@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.ir.Lit
 import com.eignex.util.collections.IntArrayList
 
@@ -43,6 +44,7 @@ internal fun PropagationState.endBindingScope() {
                 forgetDeferredClause(propagator.literals)
                 if (propagator.literals.size == 1) units = true
             }
+            if (propagator is WatchedPseudoBooleanPropagator) generalPbRows?.retireFactor(baseFactorCount + index)
             if (propagator is LearnedIntegerPropagator) {
                 val rows = checkNotNull(learned.integerRows)
                 rows.unlink(propagator)

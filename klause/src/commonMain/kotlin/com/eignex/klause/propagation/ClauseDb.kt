@@ -104,7 +104,7 @@ internal fun PropagationState.addLearnedClause(
     return newFid
 }
 
-// Watches cover only the weighted covering set from WatchedPseudoBooleanPropagator.selectWatched.
+// General-lane learned compact PB rows keep static per-literal postings in [GeneralPbRows].
 internal fun PropagationState.addLearnedPb(
     weights: LongArray,
     literals: IntArray,
@@ -114,24 +114,24 @@ internal fun PropagationState.addLearnedPb(
 ): Int {
     nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent) }
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
+    val (sortedWeights, sortedLiterals) = GeneralPbRows.sortDescending(weights, literals)
     val prop = WatchedPseudoBooleanPropagator(
-        literals.litVars(),
-        weights.copyOf(),
-        literals.copyOf(),
+        sortedLiterals.litVars(),
+        sortedWeights,
+        sortedLiterals,
         degree,
     )
     val newFid = totalFactorCount
-    addGeneralLearnedRow(prop, 0, lbd, permanent, OWN_ORIGIN)
+    addGeneralLearnedRow(prop, 16, lbd, permanent, OWN_ORIGIN)
     learned.nonClauseCount++
     admittedPbRows++
     work++
     work += learned.trackCapObject(learned.size - 1, permanent, LearnedKind.Pb)
 
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Admitted)
-    val watched = prop.selectWatched(this)
     arithmeticLearningTrace?.stored(newFid, "pb")
-    for (lit in watched) installLitWatch(lit, newFid, NO_BLOCKER)
-    refPayload[newFid] = watched
+    val pbRows = generalPbRows ?: GeneralPbRows(this).also { generalPbRows = it }
+    pbRows.addRow(newFid, prop)
     return newFid
 }
 
@@ -367,6 +367,7 @@ internal fun PropagationState.forgetLearnedClauses(
         rows.trim()
         if (rows.isEmpty()) learned.integerRows = null
     }
+    generalPbRows?.remap(baseFactorCount, remap)
 
     for (lit in 0 until watches.compactionLiterals) {
         work++
@@ -516,6 +517,7 @@ internal fun PropagationState.recheckRetractedLearning(fid: Int) {
         it.recheckAfterUndo(fid)
         return
     }
+    if (generalPbRows?.recheckAfterUndo(fid) == true) return
     deferLearnedAttachment(fid)
 }
 

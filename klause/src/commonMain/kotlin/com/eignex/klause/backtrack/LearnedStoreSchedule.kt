@@ -41,10 +41,10 @@ internal class LearnedStoreSchedule {
         val cap = params.maxLearnedClauses ?: return
         if (protectedPublication || session.bindingInForce) return
         val native = session.usesNativeSat
-        // Native PB retirement is logical and protects every row serving as a trail reason, so it bounds PB watch
-        // postings at any decision level without waiting for a restart.
-        if (native && session.nativePbOverCap(cap)) {
-            session.reduceNativePb(cap, params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold)
+        // PB retirement is logical and protects every row serving as a trail reason, so it bounds PB watch
+        // postings at any decision level on either lane without waiting for a restart.
+        if (session.pbRowsOverCap(cap)) {
+            session.reducePbRows(cap, params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold)
         }
         if (native && session.decisionLevel != 0) return
         observePasses(session)

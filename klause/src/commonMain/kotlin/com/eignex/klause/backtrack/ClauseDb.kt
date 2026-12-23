@@ -28,8 +28,9 @@ internal fun forgetIfOverCap(
     val cancelled = { params.cancellation() }
     if (session.reducibleLearnedClauseCount > cap || session.nativeCapWindowPending) {
         forgetWindow(session, params, cap, startWork, cancelled)
-    } else if (session.nativePbOverCap(cap)) {
-        session.reduceNativePb(cap, params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold)
+    }
+    if (session.pbRowsOverCap(cap)) {
+        session.reducePbRows(cap, params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold)
     }
     if (session.learnedClauseCount > session.activeLearnedClauseCount) {
         // A due compaction is funded whole: its preflight scales with the slots it frees, and a window-sized grant

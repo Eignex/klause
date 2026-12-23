@@ -181,7 +181,6 @@ private fun PropagationState.learnedSharingMemory(
             is ClausePropagator -> add(propagator.literals)
             is WatchedPseudoBooleanPropagator -> {
                 add(propagator.literals)
-                add(propagator.byWeightDesc)
                 addLong(propagator.weights)
             }
             is LearnedExactPbPropagator -> propagator.sharingMemory(sample, retained)
@@ -221,7 +220,8 @@ private fun PropagationState.learnedSharingMemory(
     }
     sample.ownedReferences(refPayloadStore, refPayloadStore.size.toLong(), baseFactorCount > 0 || protectedRows)
     learned.integerRows?.sharingMemory(sample, protectedInteger)
-    var watchers = watches.pos.primitiveCapacityBytes + (nativeBaseClauses?.baseWatchMemory(sample) ?: 0L)
+    var watchers = watches.pos.primitiveCapacityBytes + (nativeBaseClauses?.baseWatchMemory(sample) ?: 0L) +
+        (generalPbRows?.sharingMemory(sample, protected) ?: 0L)
     var protectedWatchIndex = false
     watchers += watches.observeStagedMemory(sample) { factor ->
         sample.step()

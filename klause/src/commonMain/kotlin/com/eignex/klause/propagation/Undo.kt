@@ -130,6 +130,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
         for (i in parities.indices) parities[i].onTrailTruncated(pinSize)
     }
     rewindMixedBaseClauses()
+    generalPbRows?.onRetraction(boolPinOrder.size, levelToDecisionVar.size)
     // Copied again so a later undo to the same mark returns to the same logical state.
     mark.snapshottablePayloads.forEach { fid, payload ->
         refPayloadStore[fid] = payload.snapshotCopy()

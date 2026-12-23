@@ -359,7 +359,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             rowResolvent.seedNativeCutoff = seedNativeCutoff
             rowResolvent.seedNativePbRow = seedNativePbRow
             val r = try {
-                runPbResolution(rowResolvent, seedReason, currentLevel, directSeed = seedNativeCutoff || seedNativePbRow >= 0)
+                val directNativeSeed = seedNativeCutoff || seedNativePbRow >= 0
+                runPbResolution(rowResolvent, seedReason, currentLevel, directSeed = directNativeSeed)
             } catch (stop: ArithmeticLearningDeclined) {
                 rowResolvent.resourceDecline(stop.reason)
                 AnalysisResult.NotApplicable

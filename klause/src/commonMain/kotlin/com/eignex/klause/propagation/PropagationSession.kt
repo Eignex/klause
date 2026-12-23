@@ -1425,9 +1425,12 @@ class PropagationSession private constructor(
             }
         } ?: 0
 
-    internal fun nativePbOverCap(cap: Int): Boolean = retainedState?.nativeEngine?.pbOverCap(cap) == true
+    internal fun pbRowsOverCap(cap: Int): Boolean {
+        val s = retainedState ?: return false
+        return s.nativeEngine?.pbOverCap(cap) == true || s.generalPbRows?.overCap(cap) == true
+    }
 
-    internal fun reduceNativePb(
+    internal fun reducePbRows(
         cap: Int,
         tiered: Boolean,
         glueThreshold: Int,
@@ -1435,8 +1438,19 @@ class PropagationSession private constructor(
         retiredPerMille: Int = 0,
     ): Int {
         if (retainedState == null || fixpointCancelled || inprocessingRootPending) return 0
-        return state.nativeEngine?.reducePb(cap, tiered, glueThreshold, midThreshold, retiredPerMille) ?: 0
+        val retired = state.nativeEngine?.reducePb(cap, tiered, glueThreshold, midThreshold, retiredPerMille)
+            ?: state.generalPbRows?.reduce(cap, tiered, glueThreshold, midThreshold) ?: 0
+        if (retired > 0) learnedClauseRevision++
+        return retired
     }
+
+    internal fun reduceNativePb(
+        cap: Int,
+        tiered: Boolean,
+        glueThreshold: Int,
+        midThreshold: Int,
+        retiredPerMille: Int = 0,
+    ): Int = reducePbRows(cap, tiered, glueThreshold, midThreshold, retiredPerMille)
 
     internal val learnedRetirementGeneration: Long
         get() = retainedState?.selectedRetirements?.generation ?: -1L

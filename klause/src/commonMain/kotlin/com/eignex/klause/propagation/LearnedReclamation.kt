@@ -115,6 +115,7 @@ internal fun PropagationState.sweepRetiredLearnedMemory(budget: ReclamationPrepa
         if (nativeEngine == null && learned.retiredCount > 0) trimLearnedCandidates(learned.capCandidates, budget)
         if (!incremental && nativeEngine == null) initializedWatches?.pos?.releaseReservations(budget)
         sweepRetiredGeneralWatches(budget)
+        generalPbRows?.sweepRetiredWatches(budget)
         true
     } catch (_: ReclamationPreparation.Deferred) {
         false
@@ -171,6 +172,7 @@ internal fun PropagationState.prepareReclamation(
         }
     }
     learned.store.prepareRemap(budget)
+    generalPbRows?.prepareRemap(budget)
     budget.atomic(learned.retiredBitWords)
     for (column in listOf(learned.units, learned.pendingAttach, learned.capCandidates)) {
         budget.atomic(
@@ -204,7 +206,6 @@ internal fun PropagationState.ownLearned(sample: com.eignex.klause.util.SharingM
         is ClausePropagator -> ints(prop.literals)
         is WatchedPseudoBooleanPropagator -> {
             ints(prop.literals)
-            ints(prop.byWeightDesc)
             longs(prop.weights)
         }
         is LearnedExactPbPropagator -> prop.sharingMemory(sample, protected)

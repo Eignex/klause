@@ -818,6 +818,9 @@ class PropagationState private constructor(
     internal var nativeBaseClauses: NativeSatState? = null
         private set
 
+    // Counter-based trailed-slack store for general-lane learned compact PB rows; null until one is admitted.
+    internal var generalPbRows: GeneralPbRows? = null
+
     internal fun nativeBaseClauseAt(fid: Int): Boolean = nativeBaseClauses != null &&
         fid in 0 until baseFactorCount && baseFactors[fid] === IndexedPresolveClausePropagator
 
@@ -1347,10 +1350,17 @@ class PropagationState private constructor(
         skipExpensiveBake: Boolean,
     ): IntArray? {
         val native = nativeBaseClauses
+        val pbRows = generalPbRows
         val parities = attachedParities
         do {
             if (native != null && native.bcpHead < boolPinOrder.size && !runCancelled) {
                 val conflict = native.propagate(false, cancellation)
+                if (conflict != null) return conflict
+                if (runCancelled) return null
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+            }
+            if (pbRows != null && (pbRows.hasPending || pbRows.bcpHead < boolPinOrder.size) && !runCancelled) {
+                val conflict = pbRows.propagate(cancellation)
                 if (conflict != null) return conflict
                 if (runCancelled) return null
                 drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
@@ -1364,6 +1374,7 @@ class PropagationState private constructor(
                 if (boolPinOrder.size > before) drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
             }
         } while ((native != null && native.bcpHead < boolPinOrder.size) ||
+            (pbRows != null && (pbRows.hasPending || pbRows.bcpHead < boolPinOrder.size)) ||
             (parities != null && (factorQueue.pending || dirtyBools.isNotEmpty())))
         return null
     }
