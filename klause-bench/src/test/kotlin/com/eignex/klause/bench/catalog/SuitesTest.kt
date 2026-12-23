@@ -4,6 +4,7 @@ import com.eignex.klause.bench.source.CommittedCorpusIndexes
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -140,7 +141,7 @@ class SuitesTest {
             assertNotNull(suite.sourceLayout, "suite '$id' has no sourceLayout")
             assertEquals(1, suite.defaultPerFamily)
             assertTrue(
-                java.io.File("corpus-index/${collection.id}.tsv.gz").isFile,
+                File("corpus-index/${collection.id}.tsv.gz").isFile,
                 "missing committed index file for '${collection.id}'",
             )
             if (logic in sampled) {
