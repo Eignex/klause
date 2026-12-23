@@ -10,12 +10,7 @@ import com.eignex.util.collections.IntArrayList
 class ClauseSearchComponent(clauses: Iterable<Clause>) :
     SearchComponent,
     ClauseWatchHost {
-    private var store = WatchedClauseStore(
-        deduplicate = false,
-        trackMetadata = false,
-        initialClauses = 1,
-        initialLiterals = 1,
-    )
+    private var store = WatchedClauseStore(initialClauses = 1, initialLiterals = 1)
     private var sourceClauses: Iterable<Clause>? = clauses
 
     // Falsified literals not yet propagated through the watch index.
@@ -61,8 +56,6 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
             0
         }
         val packed = WatchedClauseStore(
-            deduplicate = false,
-            trackMetadata = false,
             initialClauses = clauseCount,
             initialLiterals = minOf(totalLiterals, Int.MAX_VALUE.toLong()).toInt(),
             denseLiteralCapacity = denseCapacity,
@@ -74,7 +67,7 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
                 return@withContext ComponentResult.Indeterminate
             }
             val literals = clause.literals
-            val index = packed.add(literals, lbd = literals.size)
+            val index = packed.add(literals)
             if (index < 0) continue
             installed++
             val result = packed.attach(index, this)
