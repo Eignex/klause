@@ -4,7 +4,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.LinComb
-import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
 
@@ -108,10 +107,6 @@ internal fun Compiler.Builder.forceTrue(lit: Int) {
     factors.add(Clause(intArrayOf(lit)))
 }
 
-internal fun Compiler.Builder.forceClause(a: Int, b: Int) {
-    factors.add(Clause(intArrayOf(a, b)))
-}
-
 internal fun Compiler.Builder.compileBool(t: SExpr): Int = (evalTerm(t, Sort.BOOL) as Res.B).lit
 
 internal fun Compiler.Builder.boolBinding(name: String, b: Compiler.Builder.Binding): Int {
@@ -147,16 +142,6 @@ internal fun Compiler.Builder.isBoolExpr(t: SExpr): Boolean {
             }
         }
     }
-}
-
-internal fun Compiler.Builder.litToIntTerm(lit: Int): LinComb {
-    val z = newInt(0L, 1L)
-    val w = newBool()
-    val wlit = Lit.make(w, true)
-    factors.add(Clause(intArrayOf(Lit.negate(wlit), lit)))
-    factors.add(Clause(intArrayOf(wlit, Lit.negate(lit))))
-    channelBoolTo01(factors, w, z)
-    return LinComb(mapOf(z to 1), 0)
 }
 
 internal fun Compiler.Builder.reifyEq(a: LinComb, b: LinComb): Int = reifyRelTerms(a, b, LinearOp.EQ)

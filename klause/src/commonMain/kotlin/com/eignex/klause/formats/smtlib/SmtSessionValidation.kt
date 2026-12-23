@@ -145,26 +145,6 @@ private fun recursiveDeclaration(definition: List<SExpr>): SExpr.SList {
 internal data class SmtSessionQueries(val terms: List<SExpr>, val definitions: List<SExpr.SList>,
     val scope: SmtLibScope)
 
-internal fun smtSessionQuerySort(
-    commands: List<SExpr>, term: SExpr, control: ExecutionControl,
-    abstractValues: Map<String, SmtSort> = emptyMap(),
-): SmtSort {
-    val prepared = prepareSmtSessionQueries(commands, listOf(term), control, abstractValues)
-    return prepared.scope.termSort(prepared.terms.single())
-        ?: throw UnsupportedSmtException("query is not a closed well-sorted term")
-}
-
-internal fun prepareSmtSessionQueries(
-    commands: List<SExpr>,
-    queries: List<SExpr>,
-    control: ExecutionControl,
-    abstractValues: Map<String, SmtSort> = emptyMap(),
-): SmtSessionQueries {
-    val scope = smtSessionScope(commands, control)
-    abstractValues.forEach { (name, sort) -> scope.modelValue(name, sort) }
-    return prepareSmtSessionQueries(scope, queries, control)
-}
-
 internal fun prepareSmtSessionQueries(
     scope: SmtLibScope,
     queries: List<SExpr>,
