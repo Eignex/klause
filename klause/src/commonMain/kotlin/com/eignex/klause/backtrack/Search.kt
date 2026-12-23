@@ -56,6 +56,7 @@ import com.eignex.klause.stats.ValueOrderingStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.runAll
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
 
@@ -663,7 +664,7 @@ internal class CpSatisfactionTraversal(
                 val sample = completion.sample(event.model, cp)
                 traversal.brancher.onSolution(sample)
                 onCompletedQuery?.invoke(cp.session, false)
-                if (!rebindable) releaseLpResources(lpResources)
+                if (!rebindable) lpResources.runAll { it.releasePersistentSolvers() }
                 SearchOutcome.Found(sample)
             }
 
@@ -755,19 +756,6 @@ internal class CpSatisfactionTraversal(
             traversal.releaseRetainedState()
         }
     }
-}
-
-@Suppress("TooGenericExceptionCaught") // all owned resources must be attempted even when release fails
-private fun releaseLpResources(resources: List<LpSearchResource>) {
-    var failure: Throwable? = null
-    for (resource in resources) {
-        try {
-            resource.releasePersistentSolvers()
-        } catch (releaseFailure: Throwable) {
-            failure?.addSuppressed(releaseFailure) ?: run { failure = releaseFailure }
-        }
-    }
-    failure?.let { throw it }
 }
 
 private class CpSatisfactionTraversalPolicy(

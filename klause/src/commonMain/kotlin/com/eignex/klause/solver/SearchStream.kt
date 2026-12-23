@@ -1,5 +1,7 @@
 package com.eignex.klause.solver
 
+import com.eignex.klause.util.suppressing
+
 /**
  * A single-consumer search cursor. Request its iterator once, and close it when stopping early.
  * Completion, failure and idempotent [close] release its retained search and resources.
@@ -45,11 +47,7 @@ internal class PullSearchStream<T : Any>(
             if (checkNotNull(terminal)(value)) finish()
             return true
         } catch (failure: Throwable) {
-            try {
-                close()
-            } catch (closeFailure: Throwable) {
-                if (failure !== closeFailure) failure.addSuppressed(closeFailure)
-            }
+            failure.suppressing { close() }
             throw failure
         }
     }

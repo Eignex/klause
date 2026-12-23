@@ -29,6 +29,7 @@ import com.eignex.klause.theory.finiteLinearModel
 import com.eignex.klause.theory.unconditionalFiniteLinearModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.runAll
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.saturatedAdd
@@ -420,33 +421,22 @@ internal class LeafRealSolver(
 
     fun releaseSolvers() = release(false)
 
-    @Suppress("TooGenericExceptionCaught")
     private fun release(close: Boolean) {
         val pending = activeSolve
         activeSolve = null
-        var failure: Throwable? = null
-        try {
-            if (pending?.isAdvancing != true) pending?.close()
-        } catch (cleanup: Throwable) {
-            failure = cleanup
-        }
-        try {
-            if (close) {
-                toleranceSolver?.close()
-                toleranceSolver = null
-                toleranceModel = null
-            } else {
-                toleranceSolver?.releaseSolvers()
-            }
-        } catch (cleanup: Throwable) {
-            if (failure == null) failure = cleanup else if (failure !== cleanup) failure.addSuppressed(cleanup)
-        }
-        try {
-            if (close) solvers.close() else solvers.releaseSolvers()
-        } catch (cleanup: Throwable) {
-            if (failure == null) failure = cleanup else if (failure !== cleanup) failure.addSuppressed(cleanup)
-        }
-        failure?.let { throw it }
+        runAll(
+            { if (pending?.isAdvancing != true) pending?.close() },
+            {
+                if (close) {
+                    toleranceSolver?.close()
+                    toleranceSolver = null
+                    toleranceModel = null
+                } else {
+                    toleranceSolver?.releaseSolvers()
+                }
+            },
+            { if (close) solvers.close() else solvers.releaseSolvers() },
+        )
     }
 
     override fun close() {
