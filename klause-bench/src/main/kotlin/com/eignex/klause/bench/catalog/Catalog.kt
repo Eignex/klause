@@ -64,9 +64,6 @@ sealed interface Expected {
 
     /** Status not recorded. */
     data object Unknown : Expected
-
-    /** Whether a feasible assignment is expected to exist (true for [Sat] and [Opt]). */
-    val expectsSat: Boolean get() = this is Sat || this is Opt
 }
 
 internal sealed interface FetchMethod {
@@ -241,8 +238,6 @@ internal object Catalog {
 
     fun problems(vararg suiteIds: String): List<ProblemRef> =
         (if (suiteIds.isEmpty()) suites.map { it.id } else suiteIds.toList()).flatMap { suite(it).problems }
-
-    fun byTag(tag: String): List<ProblemRef> = suites.flatMap { it.problems }.filter { tag in it.tags }
 }
 
 internal data class ArchiveSourceLayout(val collection: ExternalCollection, val layout: CorpusSelection.Layout.Flat) {
