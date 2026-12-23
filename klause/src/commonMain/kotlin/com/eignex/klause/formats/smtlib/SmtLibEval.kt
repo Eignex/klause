@@ -487,27 +487,15 @@ internal fun Compiler.Builder.linCombRange(lin: LinComb): Pair<Long?, Long?> {
     var lo: Long? = lin.constant
     var hi: Long? = lin.constant
     for ((v, c) in lin.coeffs) {
-        val dLo: Long?
-        val dHi: Long?
-        when (val d = intDomains[v]) {
-            is PresolveDomain.Finite -> {
-                dLo = d.domain.min
-                dHi = d.domain.max
-            }
-
-            is PresolveDomain.Open -> {
-                dLo = d.lo
-                dHi = d.hi
-            }
-        }
+        val domain = intDomains[v]
         val curLo = lo
         if (curLo != null) {
-            val bnd = if (c >= 0) dLo else dHi
+            val bnd = if (c >= 0) domain.lo else domain.hi
             lo = if (bnd == null) null else mulAdd(curLo, c, bnd)
         }
         val curHi = hi
         if (curHi != null) {
-            val bnd = if (c >= 0) dHi else dLo
+            val bnd = if (c >= 0) domain.hi else domain.lo
             hi = if (bnd == null) null else mulAdd(curHi, c, bnd)
         }
     }

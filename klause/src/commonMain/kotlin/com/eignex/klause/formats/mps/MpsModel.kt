@@ -338,6 +338,18 @@ class MpsModel internal constructor(
             is MpsQuadraticResolution.Resolved -> resolved.sections
         }
         return when {
+            semantics.relaxesFeasibility && (hasFunctionConstraints || sections != null) -> {
+                val captured = captureQuadraticSource(
+                    sections, semantics, cancellation,
+                    extensions?.functions.orEmpty(), extensions?.expressions,
+                ) ?: return DeferredSourceOutcome.Declined(
+                    if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
+                )
+                DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured.source, settings),
+                    metadata = MipPreparedMetadata(rowNames, droppedCoefficients = captured.droppedCoefficients),
+                )
+            }
             hasFunctionConstraints -> prepareFunctions(sections, settings, cancellation)
             sections != null -> prepareQuadratics(sections, settings, cancellation)
             else -> {
@@ -356,18 +368,6 @@ class MpsModel internal constructor(
         settings: ProblemSettings,
         cancellation: ExecutionControl,
     ): DeferredSourceOutcome {
-        if (semantics.relaxesFeasibility) {
-            val captured = captureQuadraticSource(
-                sections, semantics, cancellation,
-                extensions?.functions.orEmpty(), extensions?.expressions,
-            ) ?: return DeferredSourceOutcome.Declined(
-                if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
-            )
-            return DeferredSourceOutcome.Ready(
-                attachment = SourceAttachment(captured.source, settings),
-                metadata = MipPreparedMetadata(rowNames, droppedCoefficients = captured.droppedCoefficients),
-            )
-        }
         val prepared = prepareFunctionSource(sections, settings, captureOverrides, cancellation)
             ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
         return DeferredSourceOutcome.Ready(
@@ -386,16 +386,6 @@ class MpsModel internal constructor(
         settings: ProblemSettings,
         cancellation: ExecutionControl,
     ): DeferredSourceOutcome {
-        if (semantics.relaxesFeasibility) {
-            val captured = captureQuadraticSource(sections, semantics, cancellation)
-                ?: return DeferredSourceOutcome.Declined(
-                    if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
-                )
-            return DeferredSourceOutcome.Ready(
-                attachment = SourceAttachment(captured.source, settings),
-                metadata = MipPreparedMetadata(rowNames, droppedCoefficients = captured.droppedCoefficients),
-            )
-        }
         val prepared = prepareExactQuadratics(sections, settings, captureOverrides, cancellation)
             ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
         return DeferredSourceOutcome.Ready(

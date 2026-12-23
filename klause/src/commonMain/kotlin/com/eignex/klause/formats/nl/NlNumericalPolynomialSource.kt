@@ -90,6 +90,17 @@ internal class NlNumericalPolynomialSource(
             }
             underParent()
         }
+
+        // Guarded-off operands need harmless, in-domain inputs for hard graph links.
+        fun guardedOperand(
+            definition: NlNumericalDefinition.Partial,
+            operand: PolynomialExpression,
+            inactive: () -> Int,
+        ): Int {
+            val coordinate = lifting.coordinate(capture(operand))
+            return definition.activeWhen?.let { select(scopedPredicate(it), coordinate, inactive()) } ?: coordinate
+        }
+
         fun captureDefinitions(definitions: List<NlNumericalDefinition>) {
             for (definition in definitions) {
                 stop.polynomialSourceCheckpoint(1L)
@@ -108,38 +119,19 @@ internal class NlNumericalPolynomialSource(
                             lifting.coordinate(lifting.multiply(numerator, reciprocal))
                         }
 
-                        is NlNumericalDefinition.PrincipalRoot -> {
-                            // Guarded-off operands need harmless, in-domain inputs for hard graph links.
-                            val radicand = lifting.coordinate(capture(definition.radicand))
-                            val selected = definition.activeWhen?.let { guard ->
-                                select(scopedPredicate(guard), radicand, zero)
-                            } ?: radicand
-                            graph.principalRoot(selected)
-                        }
+                        is NlNumericalDefinition.PrincipalRoot ->
+                            graph.principalRoot(guardedOperand(definition, definition.radicand) { zero })
 
-                        is NlNumericalDefinition.Exponential -> {
-                            val argument = lifting.coordinate(capture(definition.argument))
-                            val selected = definition.activeWhen?.let { guard ->
-                                select(scopedPredicate(guard), argument, zero)
-                            } ?: argument
-                            graph.exponential(selected)
-                        }
+                        is NlNumericalDefinition.Exponential ->
+                            graph.exponential(guardedOperand(definition, definition.argument) { zero })
 
-                        is NlNumericalDefinition.Logarithm -> {
-                            val argument = lifting.coordinate(capture(definition.argument))
-                            val selected = definition.activeWhen?.let { guard ->
-                                select(scopedPredicate(guard), argument, unit)
-                            } ?: argument
-                            graph.logarithm(selected)
-                        }
+                        is NlNumericalDefinition.Logarithm ->
+                            graph.logarithm(guardedOperand(definition, definition.argument) { unit })
 
-                        is NlNumericalDefinition.Circular -> {
-                            val argument = lifting.coordinate(capture(definition.argument))
-                            val selected = definition.activeWhen?.let { guard ->
-                                select(scopedPredicate(guard), argument, zero)
-                            } ?: argument
-                            graph.circular(definition.function, selected)
-                        }
+                        is NlNumericalDefinition.Circular -> graph.circular(
+                            definition.function,
+                            guardedOperand(definition, definition.argument) { zero },
+                        )
 
                         is NlNumericalDefinition.Elementary -> {
                             val argument = lifting.coordinate(capture(definition.argument))

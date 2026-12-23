@@ -116,17 +116,7 @@ internal fun Compiler.Builder.elementMatrix(e: XmlElement, matrix: XmlElement) {
 // Null for an array reference or a matrix with variable entries.
 internal fun Compiler.Builder.constMatrixRows(text: String): List<IntArray>? {
     if ('(' !in text) return null
-    val rows = ArrayList<IntArray>()
-    val cur = IntArrayList()
-    forEachTuple(
-        text,
-        cell = { cur.add(it.toIntOrNull() ?: return null) },
-        endRow = {
-            rows.add(cur.toIntArray())
-            cur.clear()
-        },
-    )
-    return rows
+    return tupleRows(text) { it.toIntOrNull() ?: return null }
 }
 
 // Separate axis bounds prevent an out-of-range column from aliasing a valid flattened cell.
@@ -367,19 +357,7 @@ internal fun Compiler.Builder.postLexChain(vectors: List<IntArray>, strict: Bool
 // by index, so no structure is recovered from generated names.
 internal fun Compiler.Builder.matrixRows(text: String): List<IntArray> {
     val t = text.trim()
-    if ('(' in t) {
-        val rows = ArrayList<IntArray>()
-        val cur = IntArrayList()
-        forEachTuple(
-            t,
-            cell = { cur.add(singleTermVar(it)) },
-            endRow = {
-                rows.add(cur.toIntArray())
-                cur.clear()
-            },
-        )
-        return rows
-    }
+    if ('(' in t) return tupleRows(t) { singleTermVar(it) }
     val open = t.indexOf('[')
     require(open > 0) { "<matrix> '$t' is neither tuples nor an array reference" }
     val base = t.substring(0, open)
@@ -782,7 +760,7 @@ internal fun Compiler.Builder.noOverlapMulti(e: XmlElement, originsText: String)
 internal fun Compiler.Builder.reifyLe3(a: Int, b: Int, c: Int): Int =
     reifyLinear(intArrayOf(1, 1, -1), intArrayOf(a, b, c), LinearOp.LE, 0)
 
-internal fun Compiler.Builder.tupleRows(text: String, resolve: (String) -> Int): List<IntArray> {
+private inline fun tupleRows(text: String, resolve: (String) -> Int): List<IntArray> {
     val rows = ArrayList<IntArray>()
     val cur = IntArrayList()
     forEachTuple(
