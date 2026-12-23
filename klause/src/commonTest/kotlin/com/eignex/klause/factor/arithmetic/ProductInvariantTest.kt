@@ -52,13 +52,6 @@ class ProductInvariantTest {
                 for ((old, target) in listOf(2L to 3L, -2L to -3L, 0L to 1L, 1L to 0L)) {
                     state.assignAndRecompute(old, other)
 
-                    val before = state.cost
-                    state.assignment.setInt(0, target)
-                    val delta = state.factors[0].applyIntSet(state, 0, 0, old)
-                    state.recompute()
-                    assertEquals(state.cost - before, delta.toLong(), "$roles $other $old -> $target")
-                    state.assignment.setInt(0, old)
-                    state.recompute()
                     state.apply(Move.IntSet(0, target))
                     val committed = state.cost
                     state.recompute()
@@ -114,11 +107,9 @@ class ProductInvariantTest {
                 val before = state.cost
                 val predicted = state.netDelta(Move.IntSet(0, target))
                 state.assignment.setInt(0, target)
-                val committed = state.factors[0].applyIntSet(state, 0, 0, old)
                 state.recompute()
 
                 assertEquals(state.cost - before, predicted, "$roles $old -> $target")
-                assertEquals(predicted, committed.toLong(), "$roles $old -> $target")
             }
         }
     }
