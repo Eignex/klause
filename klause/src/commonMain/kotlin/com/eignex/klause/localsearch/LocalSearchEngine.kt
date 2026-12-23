@@ -2,7 +2,6 @@
 
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.GreedyInit
@@ -112,10 +111,7 @@ internal class LocalSearchEngine(
     internal val discreteFloatFactorIds: IntArray = if (completion != null) {
         emptyIntArray()
     } else {
-        problem.factors.indices.filter { id ->
-            val factor = problem.factors[id]
-            factor is Linear && factor.hasRealStorage && factor.realVars.isEmpty()
-        }.toIntArray()
+        problem.discreteFloatFactorIds()
     }
 
     // Opt-in ratchet for violation-native arms: each feasible incumbent tightens this bound below it, so the

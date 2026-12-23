@@ -163,13 +163,25 @@ class BruteForceSolverTest {
     }
 
     @Test
-    fun `minimize should enforce a fractional row over integers beside a real`() {
-        val row = Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.75)
-        val solver = BruteForceSolver(mixed(row))
+    fun `minimize should enforce fractional rows over integers beside a real`() {
+        val rows = listOf(fractionalRow(0.75, strict = false), fractionalRow(0.5, strict = true))
 
-        val result = solver.minimize(discreteMinusReal, BruteForceParams())
+        for (row in rows) {
+            val solver = BruteForceSolver(mixed(row, RealFiniteDomain(0, doubleArrayOf(3.0, 7.0))))
 
-        assertEquals(2L, assertIs<MinimizeResult.Optimal>(result).sample.intValue(0))
+            val result = solver.minimize(LinearObjective(intCoefficients = longArrayOf(1L)), BruteForceParams())
+
+            assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
+        }
+    }
+
+    @Test
+    fun `minimize should refute a model whose reals admit no completion under a caller score`() {
+        val solver = BruteForceSolver(mixed(sumRow(LinearOp.GE, 13.5)))
+
+        val result = solver.minimize(Objective { -it.approximateRealValue(0) }, BruteForceParams())
+
+        assertIs<MinimizeResult.Infeasible>(result)
     }
 
     @Test
@@ -265,6 +277,10 @@ private fun mixed(vararg factors: Factor, upper: Double = 10.0) = Problem(
 
 private val discreteMinusReal =
     LinearObjective(intCoefficients = longArrayOf(1L), realCoefficients = doubleArrayOf(-1.0))
+
+// Half the integer, at least or above bound.
+private fun fractionalRow(bound: Double, strict: Boolean) =
+    Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, bound, strict)
 
 // The integer plus the real, against bound.
 private fun sumRow(op: LinearOp, bound: Double) =

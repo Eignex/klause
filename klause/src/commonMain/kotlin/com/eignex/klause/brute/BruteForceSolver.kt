@@ -1,7 +1,10 @@
 package com.eignex.klause.brute
 
 import com.eignex.klause.ir.values
+import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.checkDiscreteFloatFactors
+import com.eignex.klause.localsearch.discreteFloatFactorIds
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.Sample
@@ -15,8 +18,10 @@ import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.withSourceSemantics
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.kpermute.LongPermutation
 import com.eignex.kpermute.longPermutation
+import com.eignex.util.arrays.emptyIntArray
 import kotlin.random.Random
 
 /**
@@ -55,6 +60,8 @@ class BruteForceSolver(override val problem: BakedProblem) :
     Optimizer<BruteForceParams> {
 
     private val chunks: List<Chunk> = buildChunks(problem)
+    private val exactRows =
+        if (problem.semantics.relaxesFeasibility) emptyIntArray() else problem.discreteFloatFactorIds()
 
     override fun describe(params: BruteForceParams): String =
         """
@@ -110,16 +117,16 @@ class BruteForceSolver(override val problem: BakedProblem) :
                 best = s
             }
         }
-        if (leaves?.leftOpen == true) open = true
-        val proved = !budget.capped && !open
+        val settled = !budget.capped && leaves?.leftOpen != true
         val stop = if (budget.capped) TerminationReason.BudgetExhausted else TerminationReason.Unsupported
         val reportedExact = bestScore.exact.takeIf { linear == null }
         return when {
-            best != null && proved -> MinimizeResult.Optimal(best, bestScore.value, exactObjective = reportedExact)
+            best != null && settled && !open ->
+                MinimizeResult.Optimal(best, bestScore.value, exactObjective = reportedExact)
             best != null -> MinimizeResult.BestFound(best, bestScore.value, stop, exactObjective = reportedExact)
             // Feasible points exist, so the model is not refuted; none of them may be reported.
             feasible && !budget.capped -> MinimizeResult.Unknown(TerminationReason.SolutionsRejected)
-            proved -> MinimizeResult.Infeasible()
+            settled -> MinimizeResult.Infeasible()
             else -> MinimizeResult.Unknown(stop)
         }.withSourceSemantics(problem.semantics)
     }
@@ -194,11 +201,16 @@ class BruteForceSolver(override val problem: BakedProblem) :
         }
     }
 
-    // The assignment state holds as a feasible point, or null when its discrete part or its reals admit none.
+    // The assignment state holds as a feasible point, or null when its discrete part or its reals admit none. The state
+    // sums binary64 rows in floating point, so exact semantics decide those over discrete variables exactly.
     private fun feasiblePoint(state: LocalSearchState, leaves: RealLeaves?): Sample? {
         state.recompute()
-        val point = if (leaves != null) state.completionCandidate()?.let(leaves::complete)
-        else state.assignment.snapshot().takeIf { state.cost == 0L }
+        val candidate = if (leaves != null || exactRows.isNotEmpty()) state.completionCandidate() ?: return null
+        else state.assignment.snapshot().takeIf { state.cost == 0L } ?: return null
+        if (checkDiscreteFloatFactors(problem, exactRows, candidate, ExecutionControl.Never) !is Completion.Witness) {
+            return null
+        }
+        val point = if (leaves != null) leaves.complete(candidate) else candidate
         return point?.withSourceSemantics(problem.semantics)
     }
 
