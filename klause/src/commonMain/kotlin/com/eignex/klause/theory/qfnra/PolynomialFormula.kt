@@ -71,25 +71,9 @@ internal class PolynomialFormula private constructor(
     fun forcedAtoms(arithmetic: PolynomialArithmetic): List<PolynomialAtom>? {
         val state = PolynomialBooleanPropagation(nodes, root, arithmetic, skipConfirmedParents = true)
         if (!state.initialize()) return null
-        for ((index, node) in nodes.withIndex()) {
-            arithmetic.step()
-            if (node !is FormulaNode.Atom) continue
-            val atom = atoms[node.atom]
-            if (atom.polynomial.mainVariable != null) continue
-            val sign = atom.polynomial.terms.firstOrNull()?.coefficient?.signum() ?: 0
-            if (!state.assign(index, if (atom.holds(sign)) TRUE else FALSE)) return null
-        }
+        if (!state.assignConstantAtoms(atoms)) return null
         if (!state.propagate()) return null
-        val result = ArrayList<PolynomialAtom>()
-        for ((index, node) in nodes.withIndex()) {
-            arithmetic.step()
-            if (node !is FormulaNode.Atom) continue
-            val value = state.value(index)
-            if (value == UNASSIGNED) continue
-            val atom = atoms[node.atom]
-            result.add(if (value == TRUE) atom else atom.complemented())
-        }
-        return result
+        return state.assignedAtoms(atoms)
     }
 
     fun refuteBooleans(
