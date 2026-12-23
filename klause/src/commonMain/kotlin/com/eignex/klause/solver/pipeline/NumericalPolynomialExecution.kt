@@ -10,6 +10,7 @@ import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceExponentialFunction
@@ -19,7 +20,6 @@ import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective

@@ -3,6 +3,8 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -27,8 +29,6 @@ import com.eignex.klause.solver.InstructionSlicedSolve
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation

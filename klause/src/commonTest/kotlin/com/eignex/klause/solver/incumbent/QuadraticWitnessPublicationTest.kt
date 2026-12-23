@@ -2,6 +2,16 @@ package com.eignex.klause.solver.incumbent
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.evidence.QuadraticEngineSource
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -12,16 +22,6 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
-import com.eignex.klause.solver.evidence.QuadraticEngineSource
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec

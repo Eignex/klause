@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
@@ -10,8 +12,6 @@ import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.TerminationReason

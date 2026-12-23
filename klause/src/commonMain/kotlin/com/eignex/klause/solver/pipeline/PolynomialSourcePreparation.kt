@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -9,7 +10,6 @@ import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound

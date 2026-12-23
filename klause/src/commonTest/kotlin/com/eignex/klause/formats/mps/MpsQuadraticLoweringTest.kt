@@ -1,13 +1,13 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine

@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.evidence
+package com.eignex.klause.evidence
 
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRealProblem

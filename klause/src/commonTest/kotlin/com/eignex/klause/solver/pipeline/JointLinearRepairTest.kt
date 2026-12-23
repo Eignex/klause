@@ -1,16 +1,16 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl

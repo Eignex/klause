@@ -5,6 +5,12 @@ import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
@@ -18,12 +24,6 @@ import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
@@ -345,7 +345,7 @@ internal class LinearAuthorityInvocation(
             return null
         }
         if (sample.exactReals == null && context.objective.keys.any {
-                it.kind == com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Real
+                it.kind == com.eignex.klause.evidence.SourceCoordinate.Kind.Real
             }
         ) {
             observeExternalOffer(external, "MissingExactReals")

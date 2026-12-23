@@ -3,6 +3,9 @@ package com.eignex.klause.compile
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticVariable
@@ -24,9 +27,6 @@ import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.quadraticSourceResultCapture
 import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.pipeline.OpenTheoryResult

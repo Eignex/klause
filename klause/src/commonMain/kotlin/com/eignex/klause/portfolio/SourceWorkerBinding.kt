@@ -1,7 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
-import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.pipeline.PreparedSourcePlan

@@ -17,6 +17,7 @@ import com.eignex.klause.cli.output.linearNumericalSemantics
 import com.eignex.klause.cli.output.linearOptimalityTolerance
 import com.eignex.klause.cli.output.parseKeyValueWitness
 import com.eignex.klause.cli.output.wholeOrDecimal
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
@@ -28,7 +29,6 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.LinearSourceOutcome

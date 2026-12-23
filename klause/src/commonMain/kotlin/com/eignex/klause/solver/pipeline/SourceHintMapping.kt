@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
@@ -9,7 +10,6 @@ import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.retainedCoordinates
-import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap

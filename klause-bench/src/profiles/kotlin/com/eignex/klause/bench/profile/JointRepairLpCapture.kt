@@ -2,13 +2,13 @@ package com.eignex.klause.bench.profile
 
 import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.profile.NumericalResidualProfile.call
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
@@ -13,7 +14,6 @@ import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

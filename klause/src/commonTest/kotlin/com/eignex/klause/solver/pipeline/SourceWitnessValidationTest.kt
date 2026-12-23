@@ -1,12 +1,12 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.formats.smtlib.SmtSourceCheck
 import com.eignex.klause.formats.smtlib.SmtValue
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.withSourceWitnessValidation
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.TerminationReason

@@ -13,6 +13,7 @@ import com.eignex.klause.cli.output.BufferedArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.sourceQualified
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibProblem
@@ -25,7 +26,6 @@ import com.eignex.klause.formats.smtlib.smtLibSemantics
 import com.eignex.klause.formats.smtlib.smtRealTerm
 import com.eignex.klause.formats.smtlib.smtRealValue
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.SmtIncrementalQueryControls

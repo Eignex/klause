@@ -2,10 +2,10 @@ package com.eignex.klause.cli.output
 
 import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.stats.solveStatPairs
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.result.LinearOptimizationResult

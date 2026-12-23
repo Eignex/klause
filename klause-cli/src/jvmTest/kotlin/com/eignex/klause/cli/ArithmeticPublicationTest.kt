@@ -2,7 +2,7 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.ForwardingOutput
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.util.numbers.BigFraction
 import java.io.IOException
 import java.io.OutputStream

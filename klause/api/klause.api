@@ -1105,6 +1105,542 @@ public final class com/eignex/klause/count/XorHashFamily {
 	public final fun getSamplingSet ()[I
 }
 
+public final class com/eignex/klause/evidence/LinearSourceSemanticsChecker : com/eignex/klause/evidence/SourceSemanticsChecker {
+	public fun <init> (Ljava/util/Set;Ljava/util/List;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;)V
+	public synthetic fun <init> (Ljava/util/Set;Ljava/util/List;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun derivation (Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceDerivation$Extension;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public fun objectiveEquals (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public fun ray (Lcom/eignex/klause/evidence/SourceClaim$Ray;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public fun witness (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+}
+
+public final class com/eignex/klause/evidence/SourceAffineImage {
+	public fun <init> (Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;)V
+	public synthetic fun <init> (Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCoefficients ()Ljava/util/Map;
+	public final fun getConstant ()Lcom/eignex/util/numbers/BigFraction;
+}
+
+public abstract interface class com/eignex/klause/evidence/SourceClaim {
+}
+
+public final class com/eignex/klause/evidence/SourceClaim$Bound : com/eignex/klause/evidence/SourceClaim {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceValue;Z)V
+	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceValue;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/util/numbers/BigFraction;Z)V
+	public synthetic fun <init> (Lcom/eignex/util/numbers/BigFraction;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceValue;
+	public final fun component2 ()Z
+	public final fun copy (Lcom/eignex/klause/evidence/SourceValue;Z)Lcom/eignex/klause/evidence/SourceClaim$Bound;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceClaim$Bound;Lcom/eignex/klause/evidence/SourceValue;ZILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceClaim$Bound;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getStrict ()Z
+	public final fun getValue ()Lcom/eignex/klause/evidence/SourceValue;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceClaim$Clause : com/eignex/klause/evidence/SourceClaim {
+	public fun <init> (Ljava/util/Map;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLiterals ()Ljava/util/Map;
+	public fun hashCode ()I
+}
+
+public final class com/eignex/klause/evidence/SourceClaim$Consequence : com/eignex/klause/evidence/SourceClaim {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceInequality;)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceInequality;
+	public final fun copy (Lcom/eignex/klause/evidence/SourceInequality;)Lcom/eignex/klause/evidence/SourceClaim$Consequence;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceClaim$Consequence;Lcom/eignex/klause/evidence/SourceInequality;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceClaim$Consequence;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getInequality ()Lcom/eignex/klause/evidence/SourceInequality;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/evidence/SourceClaim$Extension : com/eignex/klause/evidence/SourceClaim {
+}
+
+public final class com/eignex/klause/evidence/SourceClaim$Limit : com/eignex/klause/evidence/SourceClaim {
+	public fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;)V
+	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
+	public final fun component2 ()Lcom/eignex/klause/evidence/SourceValue;
+	public final fun copy (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;)Lcom/eignex/klause/evidence/SourceClaim$Limit;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceClaim$Limit;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceClaim$Limit;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
+	public final fun getValue ()Lcom/eignex/klause/evidence/SourceValue;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceClaim$Optimal : com/eignex/klause/evidence/SourceClaim {
+	public fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;)V
+	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
+	public final fun component2 ()Lcom/eignex/klause/evidence/SourceValue;
+	public final fun copy (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;)Lcom/eignex/klause/evidence/SourceClaim$Optimal;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceClaim$Optimal;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceClaim$Optimal;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
+	public final fun getValue ()Lcom/eignex/klause/evidence/SourceValue;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceClaim$Ray : com/eignex/klause/evidence/SourceClaim {
+	public fun <init> (Lcom/eignex/klause/solution/Sample;Ljava/util/Map;)V
+	public final fun getDirection ()Ljava/util/Map;
+	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
+}
+
+public final class com/eignex/klause/evidence/SourceClaim$Refutation : com/eignex/klause/evidence/SourceClaim {
+	public static final field INSTANCE Lcom/eignex/klause/evidence/SourceClaim$Refutation;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceClaim$Unbounded : com/eignex/klause/evidence/SourceClaim {
+	public fun <init> (Lcom/eignex/klause/solution/Sample;)V
+	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
+	public final fun copy (Lcom/eignex/klause/solution/Sample;)Lcom/eignex/klause/evidence/SourceClaim$Unbounded;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceClaim$Unbounded;Lcom/eignex/klause/solution/Sample;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceClaim$Unbounded;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceClaim$Witness : com/eignex/klause/evidence/SourceClaim {
+	public fun <init> (Lcom/eignex/klause/solution/Sample;)V
+	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
+	public final fun copy (Lcom/eignex/klause/solution/Sample;)Lcom/eignex/klause/evidence/SourceClaim$Witness;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceClaim$Witness;Lcom/eignex/klause/solution/Sample;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceClaim$Witness;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceCondition {
+	public fun <init> ()V
+	public fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;)V
+	public synthetic fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBools ()Ljava/util/Map;
+	public final fun getLower ()Ljava/util/Map;
+	public final fun getUpper ()Ljava/util/Map;
+	public fun hashCode ()I
+}
+
+public final class com/eignex/klause/evidence/SourceCoordinate {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceCoordinate$Kind;I)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceCoordinate$Kind;
+	public final fun component2 ()I
+	public final fun copy (Lcom/eignex/klause/evidence/SourceCoordinate$Kind;I)Lcom/eignex/klause/evidence/SourceCoordinate;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceCoordinate;Lcom/eignex/klause/evidence/SourceCoordinate$Kind;IILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceCoordinate;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()I
+	public final fun getKind ()Lcom/eignex/klause/evidence/SourceCoordinate$Kind;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceCoordinate$Kind : java/lang/Enum {
+	public static final field Boolean Lcom/eignex/klause/evidence/SourceCoordinate$Kind;
+	public static final field Integer Lcom/eignex/klause/evidence/SourceCoordinate$Kind;
+	public static final field Real Lcom/eignex/klause/evidence/SourceCoordinate$Kind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/evidence/SourceCoordinate$Kind;
+	public static fun values ()[Lcom/eignex/klause/evidence/SourceCoordinate$Kind;
+}
+
+public abstract interface class com/eignex/klause/evidence/SourceDerivation {
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$Assumption : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceCoordinate;Z)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceCoordinate;
+	public final fun component2 ()Z
+	public final fun copy (Lcom/eignex/klause/evidence/SourceCoordinate;Z)Lcom/eignex/klause/evidence/SourceDerivation$Assumption;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceDerivation$Assumption;Lcom/eignex/klause/evidence/SourceCoordinate;ZILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceDerivation$Assumption;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCoordinate ()Lcom/eignex/klause/evidence/SourceCoordinate;
+	public final fun getUpper ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$BooleanSplit : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (ILcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;)V
+	public final fun component1 ()I
+	public final fun component2 ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun component3 ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun copy (ILcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;)Lcom/eignex/klause/evidence/SourceDerivation$BooleanSplit;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceDerivation$BooleanSplit;ILcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceDerivation$BooleanSplit;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()I
+	public final fun getWhenFalse ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun getWhenTrue ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$Combination : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (Ljava/util/List;)V
+	public final fun getTerms ()Ljava/util/List;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$Combination$Term {
+	public fun <init> (Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/evidence/SourceDerivation;)V
+	public final fun component1 ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun component2 ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun copy (Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/evidence/SourceDerivation;)Lcom/eignex/klause/evidence/SourceDerivation$Combination$Term;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceDerivation$Combination$Term;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceDerivation$Combination$Term;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDerivation ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun getWeight ()Lcom/eignex/util/numbers/BigFraction;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$Discharge : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceEvidence;)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceEvidence;
+	public final fun copy (Lcom/eignex/klause/evidence/SourceEvidence;)Lcom/eignex/klause/evidence/SourceDerivation$Discharge;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceDerivation$Discharge;Lcom/eignex/klause/evidence/SourceEvidence;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceDerivation$Discharge;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRefutation ()Lcom/eignex/klause/evidence/SourceEvidence;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/evidence/SourceDerivation$Extension : com/eignex/klause/evidence/SourceDerivation {
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$Import : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceEvidence;)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceEvidence;
+	public final fun copy (Lcom/eignex/klause/evidence/SourceEvidence;)Lcom/eignex/klause/evidence/SourceDerivation$Import;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceDerivation$Import;Lcom/eignex/klause/evidence/SourceEvidence;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceDerivation$Import;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEvidence ()Lcom/eignex/klause/evidence/SourceEvidence;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$IntegerRounding : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceDerivation;)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun copy (Lcom/eignex/klause/evidence/SourceDerivation;)Lcom/eignex/klause/evidence/SourceDerivation$IntegerRounding;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceDerivation$IntegerRounding;Lcom/eignex/klause/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceDerivation$IntegerRounding;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getInequality ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$IntegerSplit : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceCoordinate;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceCoordinate;
+	public final fun component2 ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun component3 ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun component4 ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun copy (Lcom/eignex/klause/evidence/SourceCoordinate;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;)Lcom/eignex/klause/evidence/SourceDerivation$IntegerSplit;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceDerivation$IntegerSplit;Lcom/eignex/klause/evidence/SourceCoordinate;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceDerivation$IntegerSplit;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAbove ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun getBelow ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun getCoordinate ()Lcom/eignex/klause/evidence/SourceCoordinate;
+	public final fun getThreshold ()Lcom/eignex/util/numbers/BigFraction;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$MixedIntegerRounding : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceDerivation;Ljava/util/List;)V
+	public final fun getBounds ()Ljava/util/List;
+	public final fun getInequality ()Lcom/eignex/klause/evidence/SourceDerivation;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$Optimum : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun component2 ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun copy (Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;)Lcom/eignex/klause/evidence/SourceDerivation$Optimum;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceDerivation$Optimum;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceDerivation$Optimum;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBound ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun getWitness ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$Premise : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/evidence/SourceDerivation$Premise;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceDerivation$Premise;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceDerivation$Premise;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$SourceRay : com/eignex/klause/evidence/SourceDerivation {
+	public static final field INSTANCE Lcom/eignex/klause/evidence/SourceDerivation$SourceRay;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$SourceWitness : com/eignex/klause/evidence/SourceDerivation {
+	public static final field INSTANCE Lcom/eignex/klause/evidence/SourceDerivation$SourceWitness;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceDerivation$Unavailable : com/eignex/klause/evidence/SourceDerivation {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/evidence/SourceDerivation$Unavailable;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceDerivation$Unavailable;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceDerivation$Unavailable;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceEngineAttestation {
+	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/evidence/SourceClaim;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/eignex/klause/evidence/SourceClaim;
+	public final fun copy (Ljava/lang/String;Lcom/eignex/klause/evidence/SourceClaim;)Lcom/eignex/klause/evidence/SourceEngineAttestation;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceEngineAttestation;Ljava/lang/String;Lcom/eignex/klause/evidence/SourceClaim;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEngineAttestation;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getClaim ()Lcom/eignex/klause/evidence/SourceClaim;
+	public final fun getProducer ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceEvidence {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceDerivation;)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceScope;
+	public final fun component2 ()Lcom/eignex/klause/evidence/SourceClaim;
+	public final fun component3 ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun copy (Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceDerivation;)Lcom/eignex/klause/evidence/SourceEvidence;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceEvidence;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidence;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getClaim ()Lcom/eignex/klause/evidence/SourceClaim;
+	public final fun getDerivation ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun getScope ()Lcom/eignex/klause/evidence/SourceScope;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/evidence/SourceEvidenceCheck {
+}
+
+public final class com/eignex/klause/evidence/SourceEvidenceCheck$Checked : com/eignex/klause/evidence/SourceEvidenceCheck {
+	public static final field INSTANCE Lcom/eignex/klause/evidence/SourceEvidenceCheck$Checked;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceEvidenceCheck$Rejected : com/eignex/klause/evidence/SourceEvidenceCheck {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/evidence/SourceEvidenceCheck$Rejected;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceEvidenceCheck$Rejected;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck$Rejected;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceEvidenceCheck$Unavailable : com/eignex/klause/evidence/SourceEvidenceCheck {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/evidence/SourceEvidenceCheck$Unavailable;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceEvidenceCheck$Unavailable;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck$Unavailable;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceEvidenceVerifier {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceProofContext;II)V
+	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceProofContext;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun verify (Lcom/eignex/klause/evidence/SourceEvidence;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public static synthetic fun verify$default (Lcom/eignex/klause/evidence/SourceEvidenceVerifier;Lcom/eignex/klause/evidence/SourceEvidence;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+}
+
+public final class com/eignex/klause/evidence/SourceInequality {
+	public fun <init> (Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Z)V
+	public synthetic fun <init> (Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCoefficients ()Ljava/util/Map;
+	public final fun getRhs ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getStrict ()Z
+	public fun hashCode ()I
+}
+
+public final class com/eignex/klause/evidence/SourceMappingEvidence {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/evidence/SourceResultEvidence;Ljava/util/List;)V
+	public final fun getSource ()Lcom/eignex/klause/evidence/SourceScope;
+	public final fun getTarget ()Lcom/eignex/klause/evidence/SourceResultEvidence;
+	public final fun getTransformations ()Ljava/util/List;
+	public final fun verify (Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public static synthetic fun verify$default (Lcom/eignex/klause/evidence/SourceMappingEvidence;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+}
+
+public final class com/eignex/klause/evidence/SourceObjective {
+	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/eignex/klause/ir/ObjectiveSense;
+	public final fun copy (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/evidence/SourceObjective;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceObjective;Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceObjective;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIdentity ()Ljava/lang/String;
+	public final fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourcePremise {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceInequality;Ljava/util/Map;)V
+	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceInequality;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/evidence/SourceInequality;Ljava/util/Map;Ljava/util/Map;)V
+	public final fun getGuards ()Ljava/util/Map;
+	public final fun getInequality ()Lcom/eignex/klause/evidence/SourceInequality;
+	public final fun getIntegerPins ()Ljava/util/Map;
+}
+
+public final class com/eignex/klause/evidence/SourceProofContext {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceScope;Ljava/util/Set;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/evidence/SourceSemanticsChecker;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceScope;Ljava/util/Set;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/evidence/SourceSemanticsChecker;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCoordinates ()Ljava/util/Set;
+	public final fun getObjective ()Ljava/util/Map;
+	public final fun getObjectiveConstant ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getPremises ()Ljava/util/Map;
+	public final fun getScope ()Lcom/eignex/klause/evidence/SourceScope;
+	public final fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+}
+
+public final class com/eignex/klause/evidence/SourceQuadraticBoxDerivation : com/eignex/klause/evidence/SourceDerivation$Extension {
+	public static final field INSTANCE Lcom/eignex/klause/evidence/SourceQuadraticBoxDerivation;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceResultEvidence {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceScope;Ljava/util/List;Ljava/util/List;)V
+	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceScope;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAttestations ()Ljava/util/List;
+	public final fun getDerivations ()Ljava/util/List;
+	public final fun getEngineScope ()Lcom/eignex/klause/evidence/SourceScope;
+	public final fun getMappings ()Ljava/util/List;
+	public final fun getScope ()Lcom/eignex/klause/evidence/SourceScope;
+	public final fun verify (Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public static synthetic fun verify$default (Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+}
+
+public final class com/eignex/klause/evidence/SourceRevision {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/eignex/klause/evidence/SourceRevision;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceRevision;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceRevision;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIdentity ()Ljava/lang/String;
+	public final fun getSemantics ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceScope {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceRevision;Lcom/eignex/klause/evidence/SourceCondition;Lcom/eignex/klause/evidence/SourceObjective;)V
+	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceRevision;Lcom/eignex/klause/evidence/SourceCondition;Lcom/eignex/klause/evidence/SourceObjective;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceRevision;
+	public final fun component2 ()Lcom/eignex/klause/evidence/SourceCondition;
+	public final fun component3 ()Lcom/eignex/klause/evidence/SourceObjective;
+	public final fun copy (Lcom/eignex/klause/evidence/SourceRevision;Lcom/eignex/klause/evidence/SourceCondition;Lcom/eignex/klause/evidence/SourceObjective;)Lcom/eignex/klause/evidence/SourceScope;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/evidence/SourceRevision;Lcom/eignex/klause/evidence/SourceCondition;Lcom/eignex/klause/evidence/SourceObjective;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceScope;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCondition ()Lcom/eignex/klause/evidence/SourceCondition;
+	public final fun getObjective ()Lcom/eignex/klause/evidence/SourceObjective;
+	public final fun getRevision ()Lcom/eignex/klause/evidence/SourceRevision;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/evidence/SourceSemanticsChecker {
+	public fun derivation (Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceDerivation$Extension;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public fun objectiveEquals (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public abstract fun ray (Lcom/eignex/klause/evidence/SourceClaim$Ray;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public abstract fun witness (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+}
+
+public final class com/eignex/klause/evidence/SourceSemanticsChecker$DefaultImpls {
+	public static fun derivation (Lcom/eignex/klause/evidence/SourceSemanticsChecker;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceDerivation$Extension;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public static fun objectiveEquals (Lcom/eignex/klause/evidence/SourceSemanticsChecker;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+}
+
+public final class com/eignex/klause/evidence/SourceTransformation {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/evidence/SourceScope;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;)V
+	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/evidence/SourceScope;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getImages ()Ljava/util/Map;
+	public final fun getObjectiveOffset ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getObjectiveScale ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getPremiseDerivations ()Ljava/util/Map;
+	public final fun getSource ()Lcom/eignex/klause/evidence/SourceScope;
+	public final fun getTarget ()Lcom/eignex/klause/evidence/SourceScope;
+}
+
+public abstract interface class com/eignex/klause/evidence/SourceValue {
+}
+
+public final class com/eignex/klause/evidence/SourceValue$Algebraic : com/eignex/klause/evidence/SourceValue {
+	public fun <init> (Lcom/eignex/klause/util/AlgebraicReal;)V
+	public final fun component1 ()Lcom/eignex/klause/util/AlgebraicReal;
+	public final fun copy (Lcom/eignex/klause/util/AlgebraicReal;)Lcom/eignex/klause/evidence/SourceValue$Algebraic;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceValue$Algebraic;Lcom/eignex/klause/util/AlgebraicReal;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceValue$Algebraic;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()Lcom/eignex/klause/util/AlgebraicReal;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/evidence/SourceValue$Extension : com/eignex/klause/evidence/SourceValue {
+}
+
+public final class com/eignex/klause/evidence/SourceValue$Rational : com/eignex/klause/evidence/SourceValue {
+	public fun <init> (Lcom/eignex/util/numbers/BigFraction;)V
+	public final fun component1 ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun copy (Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/evidence/SourceValue$Rational;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceValue$Rational;Lcom/eignex/util/numbers/BigFraction;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceValue$Rational;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()Lcom/eignex/util/numbers/BigFraction;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/evidence/SourceValue$Symbolic : com/eignex/klause/evidence/SourceValue$Extension {
+	public fun <init> (Lcom/eignex/klause/util/ExactRealValue;)V
+	public final fun component1 ()Lcom/eignex/klause/util/ExactRealValue;
+	public final fun copy (Lcom/eignex/klause/util/ExactRealValue;)Lcom/eignex/klause/evidence/SourceValue$Symbolic;
+	public static synthetic fun copy$default (Lcom/eignex/klause/evidence/SourceValue$Symbolic;Lcom/eignex/klause/util/ExactRealValue;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceValue$Symbolic;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()Lcom/eignex/klause/util/ExactRealValue;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/eignex/klause/factor/IntCmpReifiedKt {
 	public static final fun reifiedIntCompare (IILcom/eignex/klause/model/IntCmpOp;I)Lcom/eignex/klause/factor/arithmetic/Linear;
 }
@@ -6945,34 +7481,34 @@ public final class com/eignex/klause/lp/engine/LpZeroObjectivePricing : java/lan
 	public static fun values ()[Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;
 }
 
-public final class com/eignex/klause/lp/optimization/LinearApproach : com/eignex/klause/solver/evidence/SourceDerivation$Extension {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solution/Sample;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solution/Sample;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+public final class com/eignex/klause/lp/optimization/LinearApproach : com/eignex/klause/evidence/SourceDerivation$Extension {
+	public fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/solution/Sample;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/solution/Sample;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getBase ()Lcom/eignex/klause/solution/Sample;
 	public final fun getEndpoint ()Lcom/eignex/klause/solution/Sample;
-	public final fun getStrictBound ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
+	public final fun getStrictBound ()Lcom/eignex/klause/evidence/SourceDerivation;
 }
 
 public final class com/eignex/klause/lp/optimization/LinearApproachKt {
-	public static final fun withLinearAuthority (Lcom/eignex/klause/solver/evidence/SourceProofContext;)Lcom/eignex/klause/solver/evidence/SourceProofContext;
+	public static final fun withLinearAuthority (Lcom/eignex/klause/evidence/SourceProofContext;)Lcom/eignex/klause/evidence/SourceProofContext;
 }
 
-public final class com/eignex/klause/lp/optimization/LinearAuthoritySemantics : com/eignex/klause/solver/evidence/SourceSemanticsChecker {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceProofContext;)V
-	public fun derivation (Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceDerivation$Extension;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public fun objectiveEquals (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public fun ray (Lcom/eignex/klause/solver/evidence/SourceClaim$Ray;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public fun witness (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
+public final class com/eignex/klause/lp/optimization/LinearAuthoritySemantics : com/eignex/klause/evidence/SourceSemanticsChecker {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceProofContext;)V
+	public fun derivation (Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceDerivation$Extension;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public fun objectiveEquals (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public fun ray (Lcom/eignex/klause/evidence/SourceClaim$Ray;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public fun witness (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
 }
 
-public final class com/eignex/klause/lp/optimization/LinearPinnedObjective : com/eignex/klause/solver/evidence/SourceDerivation$Extension {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceDerivation;)V
-	public final fun getBound ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
+public final class com/eignex/klause/lp/optimization/LinearPinnedObjective : com/eignex/klause/evidence/SourceDerivation$Extension {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceDerivation;)V
+	public final fun getBound ()Lcom/eignex/klause/evidence/SourceDerivation;
 }
 
-public final class com/eignex/klause/lp/optimization/LinearPinnedRefutation : com/eignex/klause/solver/evidence/SourceDerivation$Extension {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceDerivation;)V
-	public final fun getConflict ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
+public final class com/eignex/klause/lp/optimization/LinearPinnedRefutation : com/eignex/klause/evidence/SourceDerivation$Extension {
+	public fun <init> (Lcom/eignex/klause/evidence/SourceDerivation;)V
+	public final fun getConflict ()Lcom/eignex/klause/evidence/SourceDerivation;
 }
 
 public final class com/eignex/klause/lp/relaxation/LpSourcePreparation : java/lang/Enum {
@@ -11428,23 +11964,23 @@ public final class com/eignex/klause/solver/Session$DefaultImpls {
 }
 
 public abstract interface class com/eignex/klause/solver/SolveResult {
-	public abstract fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public abstract fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public abstract fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
 }
 
 public final class com/eignex/klause/solver/SolveResult$Sat : com/eignex/klause/solver/SolveResult {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
 	public final fun component2 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component3 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public final fun component3 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun component4 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun copy (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/SolveResult$Sat;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/SolveResult$Sat;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/SolveResult$Sat;
+	public final fun copy (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/SolveResult$Sat;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/SolveResult$Sat;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/SolveResult$Sat;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAssignment ()Lcom/eignex/klause/solution/Sample;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
 	public fun hashCode ()I
@@ -11452,16 +11988,16 @@ public final class com/eignex/klause/solver/SolveResult$Sat : com/eignex/klause/
 }
 
 public final class com/eignex/klause/solver/SolveResult$Unknown : com/eignex/klause/solver/SolveResult {
-	public fun <init> (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/TerminationReason;
 	public final fun component2 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component3 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public final fun component3 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun component4 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun copy (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/SolveResult$Unknown;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/SolveResult$Unknown;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/SolveResult$Unknown;
+	public final fun copy (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/SolveResult$Unknown;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/SolveResult$Unknown;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/SolveResult$Unknown;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun getReason ()Lcom/eignex/klause/solver/result/TerminationReason;
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
@@ -11471,19 +12007,19 @@ public final class com/eignex/klause/solver/SolveResult$Unknown : com/eignex/kla
 
 public final class com/eignex/klause/solver/SolveResult$Unsat : com/eignex/klause/solver/SolveResult {
 	public fun <init> ()V
-	public fun <init> (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/UnsatCore;
 	public final fun component2 ()Lcom/eignex/klause/stats/SolveStats;
 	public final fun component3 ()Lcom/eignex/klause/propagation/Assumptions;
-	public final fun component4 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public final fun component4 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun component5 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun copy (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/SolveResult$Unsat;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/SolveResult$Unsat;Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/SolveResult$Unsat;
+	public final fun copy (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/SolveResult$Unsat;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/SolveResult$Unsat;Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/SolveResult$Unsat;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAssumptionCore ()Lcom/eignex/klause/propagation/Assumptions;
 	public final fun getCore ()Lcom/eignex/klause/solver/result/UnsatCore;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
 	public fun hashCode ()I
@@ -11611,574 +12147,38 @@ public class com/eignex/klause/solver/StatelessSession : com/eignex/klause/solve
 	public fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SolveResult;
 }
 
-public final class com/eignex/klause/solver/evidence/LinearSourceSemanticsChecker : com/eignex/klause/solver/evidence/SourceSemanticsChecker {
-	public fun <init> (Ljava/util/Set;Ljava/util/List;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;)V
-	public synthetic fun <init> (Ljava/util/Set;Ljava/util/List;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun derivation (Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceDerivation$Extension;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public fun objectiveEquals (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public fun ray (Lcom/eignex/klause/solver/evidence/SourceClaim$Ray;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public fun witness (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-}
-
 public final class com/eignex/klause/solver/evidence/PreparedSourceEvidenceKt {
-	public static final fun sourceResultCapture (Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;Lcom/eignex/klause/solver/evidence/SourceRevision;Lcom/eignex/klause/propagation/Assumptions;Ljava/lang/String;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceResultCapture;
-	public static synthetic fun sourceResultCapture$default (Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;Lcom/eignex/klause/solver/evidence/SourceRevision;Lcom/eignex/klause/propagation/Assumptions;Ljava/lang/String;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceResultCapture;
+	public static final fun sourceResultCapture (Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;Lcom/eignex/klause/evidence/SourceRevision;Lcom/eignex/klause/propagation/Assumptions;Ljava/lang/String;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceResultCapture;
+	public static synthetic fun sourceResultCapture$default (Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;Lcom/eignex/klause/evidence/SourceRevision;Lcom/eignex/klause/propagation/Assumptions;Ljava/lang/String;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceResultCapture;
 }
 
 public final class com/eignex/klause/solver/evidence/ProblemSourceEvidenceKt {
-	public static final fun sourceCondition (Lcom/eignex/klause/propagation/Assumptions;)Lcom/eignex/klause/solver/evidence/SourceCondition;
-	public static final fun sourceProofContext (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceProofContext;
-	public static synthetic fun sourceProofContext$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceProofContext;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceAffineImage {
-	public fun <init> (Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;)V
-	public synthetic fun <init> (Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getCoefficients ()Ljava/util/Map;
-	public final fun getConstant ()Lcom/eignex/util/numbers/BigFraction;
-}
-
-public abstract interface class com/eignex/klause/solver/evidence/SourceClaim {
-}
-
-public final class com/eignex/klause/solver/evidence/SourceClaim$Bound : com/eignex/klause/solver/evidence/SourceClaim {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceValue;Z)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/evidence/SourceValue;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/util/numbers/BigFraction;Z)V
-	public synthetic fun <init> (Lcom/eignex/util/numbers/BigFraction;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceValue;
-	public final fun component2 ()Z
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceValue;Z)Lcom/eignex/klause/solver/evidence/SourceClaim$Bound;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceClaim$Bound;Lcom/eignex/klause/solver/evidence/SourceValue;ZILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceClaim$Bound;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getStrict ()Z
-	public final fun getValue ()Lcom/eignex/klause/solver/evidence/SourceValue;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceClaim$Clause : com/eignex/klause/solver/evidence/SourceClaim {
-	public fun <init> (Ljava/util/Map;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getLiterals ()Ljava/util/Map;
-	public fun hashCode ()I
-}
-
-public final class com/eignex/klause/solver/evidence/SourceClaim$Consequence : com/eignex/klause/solver/evidence/SourceClaim {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceInequality;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceInequality;
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceInequality;)Lcom/eignex/klause/solver/evidence/SourceClaim$Consequence;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceClaim$Consequence;Lcom/eignex/klause/solver/evidence/SourceInequality;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceClaim$Consequence;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getInequality ()Lcom/eignex/klause/solver/evidence/SourceInequality;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public abstract interface class com/eignex/klause/solver/evidence/SourceClaim$Extension : com/eignex/klause/solver/evidence/SourceClaim {
-}
-
-public final class com/eignex/klause/solver/evidence/SourceClaim$Limit : com/eignex/klause/solver/evidence/SourceClaim {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;)V
-	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
-	public final fun component2 ()Lcom/eignex/klause/solver/evidence/SourceValue;
-	public final fun copy (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;)Lcom/eignex/klause/solver/evidence/SourceClaim$Limit;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceClaim$Limit;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceClaim$Limit;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
-	public final fun getValue ()Lcom/eignex/klause/solver/evidence/SourceValue;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceClaim$Optimal : com/eignex/klause/solver/evidence/SourceClaim {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;)V
-	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
-	public final fun component2 ()Lcom/eignex/klause/solver/evidence/SourceValue;
-	public final fun copy (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;)Lcom/eignex/klause/solver/evidence/SourceClaim$Optimal;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceClaim$Optimal;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceClaim$Optimal;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
-	public final fun getValue ()Lcom/eignex/klause/solver/evidence/SourceValue;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceClaim$Ray : com/eignex/klause/solver/evidence/SourceClaim {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;Ljava/util/Map;)V
-	public final fun getDirection ()Ljava/util/Map;
-	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceClaim$Refutation : com/eignex/klause/solver/evidence/SourceClaim {
-	public static final field INSTANCE Lcom/eignex/klause/solver/evidence/SourceClaim$Refutation;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceClaim$Unbounded : com/eignex/klause/solver/evidence/SourceClaim {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;)V
-	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
-	public final fun copy (Lcom/eignex/klause/solution/Sample;)Lcom/eignex/klause/solver/evidence/SourceClaim$Unbounded;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceClaim$Unbounded;Lcom/eignex/klause/solution/Sample;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceClaim$Unbounded;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceClaim$Witness : com/eignex/klause/solver/evidence/SourceClaim {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;)V
-	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
-	public final fun copy (Lcom/eignex/klause/solution/Sample;)Lcom/eignex/klause/solver/evidence/SourceClaim$Witness;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceClaim$Witness;Lcom/eignex/klause/solution/Sample;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceClaim$Witness;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceCondition {
-	public fun <init> ()V
-	public fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;)V
-	public synthetic fun <init> (Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getBools ()Ljava/util/Map;
-	public final fun getLower ()Ljava/util/Map;
-	public final fun getUpper ()Ljava/util/Map;
-	public fun hashCode ()I
-}
-
-public final class com/eignex/klause/solver/evidence/SourceCoordinate {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceCoordinate$Kind;I)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceCoordinate$Kind;
-	public final fun component2 ()I
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceCoordinate$Kind;I)Lcom/eignex/klause/solver/evidence/SourceCoordinate;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceCoordinate;Lcom/eignex/klause/solver/evidence/SourceCoordinate$Kind;IILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceCoordinate;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getId ()I
-	public final fun getKind ()Lcom/eignex/klause/solver/evidence/SourceCoordinate$Kind;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceCoordinate$Kind : java/lang/Enum {
-	public static final field Boolean Lcom/eignex/klause/solver/evidence/SourceCoordinate$Kind;
-	public static final field Integer Lcom/eignex/klause/solver/evidence/SourceCoordinate$Kind;
-	public static final field Real Lcom/eignex/klause/solver/evidence/SourceCoordinate$Kind;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/evidence/SourceCoordinate$Kind;
-	public static fun values ()[Lcom/eignex/klause/solver/evidence/SourceCoordinate$Kind;
-}
-
-public abstract interface class com/eignex/klause/solver/evidence/SourceDerivation {
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$Assumption : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceCoordinate;Z)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceCoordinate;
-	public final fun component2 ()Z
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceCoordinate;Z)Lcom/eignex/klause/solver/evidence/SourceDerivation$Assumption;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceDerivation$Assumption;Lcom/eignex/klause/solver/evidence/SourceCoordinate;ZILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Assumption;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCoordinate ()Lcom/eignex/klause/solver/evidence/SourceCoordinate;
-	public final fun getUpper ()Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$BooleanSplit : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (ILcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;)V
-	public final fun component1 ()I
-	public final fun component2 ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun component3 ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun copy (ILcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;)Lcom/eignex/klause/solver/evidence/SourceDerivation$BooleanSplit;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceDerivation$BooleanSplit;ILcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceDerivation$BooleanSplit;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getId ()I
-	public final fun getWhenFalse ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun getWhenTrue ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$Combination : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (Ljava/util/List;)V
-	public final fun getTerms ()Ljava/util/List;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$Combination$Term {
-	public fun <init> (Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/solver/evidence/SourceDerivation;)V
-	public final fun component1 ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun component2 ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun copy (Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/solver/evidence/SourceDerivation;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Combination$Term;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceDerivation$Combination$Term;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/solver/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Combination$Term;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getDerivation ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun getWeight ()Lcom/eignex/util/numbers/BigFraction;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$Discharge : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceEvidence;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceEvidence;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Discharge;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceDerivation$Discharge;Lcom/eignex/klause/solver/evidence/SourceEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Discharge;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getRefutation ()Lcom/eignex/klause/solver/evidence/SourceEvidence;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public abstract interface class com/eignex/klause/solver/evidence/SourceDerivation$Extension : com/eignex/klause/solver/evidence/SourceDerivation {
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$Import : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceEvidence;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceEvidence;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Import;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceDerivation$Import;Lcom/eignex/klause/solver/evidence/SourceEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Import;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceEvidence;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$IntegerRounding : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceDerivation;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceDerivation;)Lcom/eignex/klause/solver/evidence/SourceDerivation$IntegerRounding;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceDerivation$IntegerRounding;Lcom/eignex/klause/solver/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceDerivation$IntegerRounding;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getInequality ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$IntegerSplit : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceCoordinate;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceCoordinate;
-	public final fun component2 ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun component3 ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun component4 ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceCoordinate;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;)Lcom/eignex/klause/solver/evidence/SourceDerivation$IntegerSplit;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceDerivation$IntegerSplit;Lcom/eignex/klause/solver/evidence/SourceCoordinate;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceDerivation$IntegerSplit;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAbove ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun getBelow ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun getCoordinate ()Lcom/eignex/klause/solver/evidence/SourceCoordinate;
-	public final fun getThreshold ()Lcom/eignex/util/numbers/BigFraction;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$MixedIntegerRounding : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceDerivation;Ljava/util/List;)V
-	public final fun getBounds ()Ljava/util/List;
-	public final fun getInequality ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$Optimum : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun component2 ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Optimum;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceDerivation$Optimum;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Optimum;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getBound ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun getWitness ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$Premise : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Premise;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceDerivation$Premise;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Premise;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getId ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$SourceRay : com/eignex/klause/solver/evidence/SourceDerivation {
-	public static final field INSTANCE Lcom/eignex/klause/solver/evidence/SourceDerivation$SourceRay;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$SourceWitness : com/eignex/klause/solver/evidence/SourceDerivation {
-	public static final field INSTANCE Lcom/eignex/klause/solver/evidence/SourceDerivation$SourceWitness;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceDerivation$Unavailable : com/eignex/klause/solver/evidence/SourceDerivation {
-	public fun <init> (Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Unavailable;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceDerivation$Unavailable;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceDerivation$Unavailable;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReason ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceEngineAttestation {
-	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/solver/evidence/SourceClaim;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Lcom/eignex/klause/solver/evidence/SourceClaim;
-	public final fun copy (Ljava/lang/String;Lcom/eignex/klause/solver/evidence/SourceClaim;)Lcom/eignex/klause/solver/evidence/SourceEngineAttestation;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceEngineAttestation;Ljava/lang/String;Lcom/eignex/klause/solver/evidence/SourceClaim;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceEngineAttestation;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getClaim ()Lcom/eignex/klause/solver/evidence/SourceClaim;
-	public final fun getProducer ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceEvidence {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceDerivation;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceScope;
-	public final fun component2 ()Lcom/eignex/klause/solver/evidence/SourceClaim;
-	public final fun component3 ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceDerivation;)Lcom/eignex/klause/solver/evidence/SourceEvidence;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceEvidence;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceEvidence;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getClaim ()Lcom/eignex/klause/solver/evidence/SourceClaim;
-	public final fun getDerivation ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun getScope ()Lcom/eignex/klause/solver/evidence/SourceScope;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public abstract interface class com/eignex/klause/solver/evidence/SourceEvidenceCheck {
-}
-
-public final class com/eignex/klause/solver/evidence/SourceEvidenceCheck$Checked : com/eignex/klause/solver/evidence/SourceEvidenceCheck {
-	public static final field INSTANCE Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck$Checked;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceEvidenceCheck$Rejected : com/eignex/klause/solver/evidence/SourceEvidenceCheck {
-	public fun <init> (Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck$Rejected;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck$Rejected;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck$Rejected;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReason ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceEvidenceCheck$Unavailable : com/eignex/klause/solver/evidence/SourceEvidenceCheck {
-	public fun <init> (Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck$Unavailable;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck$Unavailable;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck$Unavailable;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReason ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceEvidenceVerifier {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceProofContext;II)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/evidence/SourceProofContext;IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun verify (Lcom/eignex/klause/solver/evidence/SourceEvidence;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public static synthetic fun verify$default (Lcom/eignex/klause/solver/evidence/SourceEvidenceVerifier;Lcom/eignex/klause/solver/evidence/SourceEvidence;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceInequality {
-	public fun <init> (Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Z)V
-	public synthetic fun <init> (Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCoefficients ()Ljava/util/Map;
-	public final fun getRhs ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun getStrict ()Z
-	public fun hashCode ()I
-}
-
-public final class com/eignex/klause/solver/evidence/SourceMappingEvidence {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Ljava/util/List;)V
-	public final fun getSource ()Lcom/eignex/klause/solver/evidence/SourceScope;
-	public final fun getTarget ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
-	public final fun getTransformations ()Ljava/util/List;
-	public final fun verify (Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public static synthetic fun verify$default (Lcom/eignex/klause/solver/evidence/SourceMappingEvidence;Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceObjective {
-	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Lcom/eignex/klause/ir/ObjectiveSense;
-	public final fun copy (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/evidence/SourceObjective;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceObjective;Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceObjective;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getIdentity ()Ljava/lang/String;
-	public final fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourcePremise {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceInequality;Ljava/util/Map;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/evidence/SourceInequality;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceInequality;Ljava/util/Map;Ljava/util/Map;)V
-	public final fun getGuards ()Ljava/util/Map;
-	public final fun getInequality ()Lcom/eignex/klause/solver/evidence/SourceInequality;
-	public final fun getIntegerPins ()Ljava/util/Map;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceProofContext {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceScope;Ljava/util/Set;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/solver/evidence/SourceSemanticsChecker;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/evidence/SourceScope;Ljava/util/Set;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/klause/solver/evidence/SourceSemanticsChecker;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getCoordinates ()Ljava/util/Set;
-	public final fun getObjective ()Ljava/util/Map;
-	public final fun getObjectiveConstant ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun getPremises ()Ljava/util/Map;
-	public final fun getScope ()Lcom/eignex/klause/solver/evidence/SourceScope;
-	public final fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceQuadraticBoxDerivation : com/eignex/klause/solver/evidence/SourceDerivation$Extension {
-	public static final field INSTANCE Lcom/eignex/klause/solver/evidence/SourceQuadraticBoxDerivation;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
+	public static final fun sourceCondition (Lcom/eignex/klause/propagation/Assumptions;)Lcom/eignex/klause/evidence/SourceCondition;
+	public static final fun sourceProofContext (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceProofContext;
+	public static synthetic fun sourceProofContext$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceProofContext;
 }
 
 public final class com/eignex/klause/solver/evidence/SourceQuadraticEvidenceKt {
-	public static final fun quadraticSourceProofContext (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceProofContext;
-	public static synthetic fun quadraticSourceProofContext$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceProofContext;
-	public static final fun quadraticSourceResultCapture (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceResultCapture;
-	public static synthetic fun quadraticSourceResultCapture$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceResultCapture;
+	public static final fun quadraticSourceProofContext (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceProofContext;
+	public static synthetic fun quadraticSourceProofContext$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceProofContext;
+	public static final fun quadraticSourceResultCapture (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceResultCapture;
+	public static synthetic fun quadraticSourceResultCapture$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceResultCapture;
 }
 
 public final class com/eignex/klause/solver/evidence/SourceQuadraticResultCaptureKt {
-	public static final fun verifySourceEvidence (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;Lcom/eignex/klause/solver/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public static synthetic fun verifySourceEvidence$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;Lcom/eignex/klause/solver/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
+	public static final fun verifySourceEvidence (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public static synthetic fun verifySourceEvidence$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
 }
 
 public final class com/eignex/klause/solver/evidence/SourceResultCapture {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceProofContext;)V
-	public final fun getContext ()Lcom/eignex/klause/solver/evidence/SourceProofContext;
-	public final fun minimize (Lcom/eignex/klause/solver/result/MinimizeResult;Lcom/eignex/klause/solver/objective/LinearObjective;Ljava/lang/String;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/result/MinimizeResult;
-	public static synthetic fun minimize$default (Lcom/eignex/klause/solver/evidence/SourceResultCapture;Lcom/eignex/klause/solver/result/MinimizeResult;Lcom/eignex/klause/solver/objective/LinearObjective;Ljava/lang/String;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult;
-	public final fun quadratic (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;Ljava/lang/String;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;
-	public static synthetic fun quadratic$default (Lcom/eignex/klause/solver/evidence/SourceResultCapture;Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;Ljava/lang/String;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/solver/evidence/SourceDerivation;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;
-	public final fun solve (Lcom/eignex/klause/solver/SolveResult;Ljava/lang/String;Lcom/eignex/klause/solver/evidence/SourceDerivation;)Lcom/eignex/klause/solver/SolveResult;
-	public static synthetic fun solve$default (Lcom/eignex/klause/solver/evidence/SourceResultCapture;Lcom/eignex/klause/solver/SolveResult;Ljava/lang/String;Lcom/eignex/klause/solver/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/solver/SolveResult;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceResultEvidence {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceScope;Ljava/util/List;Ljava/util/List;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/evidence/SourceScope;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getAttestations ()Ljava/util/List;
-	public final fun getDerivations ()Ljava/util/List;
-	public final fun getEngineScope ()Lcom/eignex/klause/solver/evidence/SourceScope;
-	public final fun getMappings ()Ljava/util/List;
-	public final fun getScope ()Lcom/eignex/klause/solver/evidence/SourceScope;
-	public final fun verify (Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public static synthetic fun verify$default (Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceRevision {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/eignex/klause/solver/evidence/SourceRevision;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceRevision;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceRevision;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getIdentity ()Ljava/lang/String;
-	public final fun getSemantics ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceScope {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceRevision;Lcom/eignex/klause/solver/evidence/SourceCondition;Lcom/eignex/klause/solver/evidence/SourceObjective;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/evidence/SourceRevision;Lcom/eignex/klause/solver/evidence/SourceCondition;Lcom/eignex/klause/solver/evidence/SourceObjective;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceRevision;
-	public final fun component2 ()Lcom/eignex/klause/solver/evidence/SourceCondition;
-	public final fun component3 ()Lcom/eignex/klause/solver/evidence/SourceObjective;
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceRevision;Lcom/eignex/klause/solver/evidence/SourceCondition;Lcom/eignex/klause/solver/evidence/SourceObjective;)Lcom/eignex/klause/solver/evidence/SourceScope;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/solver/evidence/SourceRevision;Lcom/eignex/klause/solver/evidence/SourceCondition;Lcom/eignex/klause/solver/evidence/SourceObjective;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceScope;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCondition ()Lcom/eignex/klause/solver/evidence/SourceCondition;
-	public final fun getObjective ()Lcom/eignex/klause/solver/evidence/SourceObjective;
-	public final fun getRevision ()Lcom/eignex/klause/solver/evidence/SourceRevision;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public abstract interface class com/eignex/klause/solver/evidence/SourceSemanticsChecker {
-	public fun derivation (Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceDerivation$Extension;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public fun objectiveEquals (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public abstract fun ray (Lcom/eignex/klause/solver/evidence/SourceClaim$Ray;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public abstract fun witness (Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceSemanticsChecker$DefaultImpls {
-	public static fun derivation (Lcom/eignex/klause/solver/evidence/SourceSemanticsChecker;Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceDerivation$Extension;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public static fun objectiveEquals (Lcom/eignex/klause/solver/evidence/SourceSemanticsChecker;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceTransformation {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/solver/evidence/SourceScope;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/evidence/SourceScope;Lcom/eignex/klause/solver/evidence/SourceScope;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/util/numbers/BigFraction;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getImages ()Ljava/util/Map;
-	public final fun getObjectiveOffset ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun getObjectiveScale ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun getPremiseDerivations ()Ljava/util/Map;
-	public final fun getSource ()Lcom/eignex/klause/solver/evidence/SourceScope;
-	public final fun getTarget ()Lcom/eignex/klause/solver/evidence/SourceScope;
-}
-
-public abstract interface class com/eignex/klause/solver/evidence/SourceValue {
-}
-
-public final class com/eignex/klause/solver/evidence/SourceValue$Algebraic : com/eignex/klause/solver/evidence/SourceValue {
-	public fun <init> (Lcom/eignex/klause/util/AlgebraicReal;)V
-	public final fun component1 ()Lcom/eignex/klause/util/AlgebraicReal;
-	public final fun copy (Lcom/eignex/klause/util/AlgebraicReal;)Lcom/eignex/klause/solver/evidence/SourceValue$Algebraic;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceValue$Algebraic;Lcom/eignex/klause/util/AlgebraicReal;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceValue$Algebraic;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getValue ()Lcom/eignex/klause/util/AlgebraicReal;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public abstract interface class com/eignex/klause/solver/evidence/SourceValue$Extension : com/eignex/klause/solver/evidence/SourceValue {
-}
-
-public final class com/eignex/klause/solver/evidence/SourceValue$Rational : com/eignex/klause/solver/evidence/SourceValue {
-	public fun <init> (Lcom/eignex/util/numbers/BigFraction;)V
-	public final fun component1 ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun copy (Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/solver/evidence/SourceValue$Rational;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceValue$Rational;Lcom/eignex/util/numbers/BigFraction;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceValue$Rational;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getValue ()Lcom/eignex/util/numbers/BigFraction;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/evidence/SourceValue$Symbolic : com/eignex/klause/solver/evidence/SourceValue$Extension {
-	public fun <init> (Lcom/eignex/klause/util/ExactRealValue;)V
-	public final fun component1 ()Lcom/eignex/klause/util/ExactRealValue;
-	public final fun copy (Lcom/eignex/klause/util/ExactRealValue;)Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;Lcom/eignex/klause/util/ExactRealValue;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getValue ()Lcom/eignex/klause/util/ExactRealValue;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
+	public fun <init> (Lcom/eignex/klause/evidence/SourceProofContext;)V
+	public final fun getContext ()Lcom/eignex/klause/evidence/SourceProofContext;
+	public final fun minimize (Lcom/eignex/klause/solver/result/MinimizeResult;Lcom/eignex/klause/solver/objective/LinearObjective;Ljava/lang/String;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/result/MinimizeResult;
+	public static synthetic fun minimize$default (Lcom/eignex/klause/solver/evidence/SourceResultCapture;Lcom/eignex/klause/solver/result/MinimizeResult;Lcom/eignex/klause/solver/objective/LinearObjective;Ljava/lang/String;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult;
+	public final fun quadratic (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;Ljava/lang/String;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;
+	public static synthetic fun quadratic$default (Lcom/eignex/klause/solver/evidence/SourceResultCapture;Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;Ljava/lang/String;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/evidence/SourceDerivation;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult;
+	public final fun solve (Lcom/eignex/klause/solver/SolveResult;Ljava/lang/String;Lcom/eignex/klause/evidence/SourceDerivation;)Lcom/eignex/klause/solver/SolveResult;
+	public static synthetic fun solve$default (Lcom/eignex/klause/solver/evidence/SourceResultCapture;Lcom/eignex/klause/solver/SolveResult;Ljava/lang/String;Lcom/eignex/klause/evidence/SourceDerivation;ILjava/lang/Object;)Lcom/eignex/klause/solver/SolveResult;
 }
 
 public final class com/eignex/klause/solver/incumbent/Candidate {
@@ -13017,8 +13017,8 @@ public final class com/eignex/klause/solver/pipeline/IntVariableOwner : java/lan
 }
 
 public final class com/eignex/klause/solver/pipeline/LinearOptimizationExecutionKt {
-	public static final fun optimizeLinear (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/evidence/SourceProofContext;Lcom/eignex/klause/solver/pipeline/TheoryParams;Lkotlin/jvm/functions/Function2;)Lcom/eignex/klause/solver/result/LinearOptimizationResult;
-	public static synthetic fun optimizeLinear$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/evidence/SourceProofContext;Lcom/eignex/klause/solver/pipeline/TheoryParams;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/LinearOptimizationResult;
+	public static final fun optimizeLinear (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/solver/pipeline/TheoryParams;Lkotlin/jvm/functions/Function2;)Lcom/eignex/klause/solver/result/LinearOptimizationResult;
+	public static synthetic fun optimizeLinear$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/solver/pipeline/TheoryParams;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/LinearOptimizationResult;
 }
 
 public final class com/eignex/klause/solver/pipeline/LinearSourceBound {
@@ -13278,20 +13278,20 @@ public final class com/eignex/klause/solver/pipeline/OpenTheoryOptimum$DefaultIm
 }
 
 public final class com/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal : com/eignex/klause/solver/pipeline/OpenTheoryOptimum {
-	public fun <init> (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/evidence/SourceValue;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/evidence/SourceValue;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;
-	public final fun component2 ()Lcom/eignex/klause/solver/evidence/SourceValue;
+	public final fun component2 ()Lcom/eignex/klause/evidence/SourceValue;
 	public final fun component3 ()Lcom/eignex/klause/stats/SolveStats;
 	public final fun component4 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun copy (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal;Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal;
+	public final fun copy (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/evidence/SourceValue;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal;Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/evidence/SourceValue;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAssignment ()Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;
 	public fun getLinearResult ()Lcom/eignex/klause/solver/result/LinearOptimizationResult;
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun getValue ()Lcom/eignex/klause/solver/evidence/SourceValue;
+	public final fun getValue ()Lcom/eignex/klause/evidence/SourceValue;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -13383,7 +13383,7 @@ public final class com/eignex/klause/solver/pipeline/OpenTheoryRequest {
 	public final fun getObjective ()Lcom/eignex/klause/solver/objective/LinearObjective;
 	public final fun getPreparedPlan ()Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;
 	public final fun getRoute ()Lcom/eignex/klause/solver/pipeline/ProblemPipeline;
-	public final fun withLinearAuthority (Lcom/eignex/klause/solver/evidence/SourceProofContext;)Lcom/eignex/klause/solver/pipeline/OpenTheoryRequest;
+	public final fun withLinearAuthority (Lcom/eignex/klause/evidence/SourceProofContext;)Lcom/eignex/klause/solver/pipeline/OpenTheoryRequest;
 	public final fun withPresolve (Lcom/eignex/klause/presolve/PresolveConfig;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;)Lcom/eignex/klause/solver/pipeline/OpenTheoryRequest;
 	public static synthetic fun withPresolve$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryRequest;Lcom/eignex/klause/presolve/PresolveConfig;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/OpenTheoryRequest;
 }
@@ -13692,7 +13692,7 @@ public final class com/eignex/klause/solver/pipeline/PreparedSourcePlan {
 	public final fun withObjective (Lcom/eignex/klause/solver/objective/LinearObjective;Z)Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;
 	public static synthetic fun withObjective$default (Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;
 	public static synthetic fun withObjective$default (Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;Lcom/eignex/klause/solver/objective/LinearObjective;ZILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;
-	public final fun workingCoordinate (Lcom/eignex/klause/solver/evidence/SourceCoordinate;)Lcom/eignex/klause/solver/evidence/SourceCoordinate;
+	public final fun workingCoordinate (Lcom/eignex/klause/evidence/SourceCoordinate;)Lcom/eignex/klause/evidence/SourceCoordinate;
 }
 
 public final class com/eignex/klause/solver/pipeline/PreparedSourcePlanKt {
@@ -14312,15 +14312,15 @@ public final class com/eignex/klause/solver/pipeline/SourceExecutionResult$Trans
 }
 
 public final class com/eignex/klause/solver/pipeline/SourceIncumbentPublication {
-	public fun <init> (JLcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;)V
+	public fun <init> (JLcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;)V
 	public final fun component1 ()J
 	public final fun component2 ()Lcom/eignex/klause/solution/Sample;
-	public final fun component3 ()Lcom/eignex/klause/solver/evidence/SourceValue;
-	public final fun copy (JLcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;)Lcom/eignex/klause/solver/pipeline/SourceIncumbentPublication;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SourceIncumbentPublication;JLcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/evidence/SourceValue;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SourceIncumbentPublication;
+	public final fun component3 ()Lcom/eignex/klause/evidence/SourceValue;
+	public final fun copy (JLcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;)Lcom/eignex/klause/solver/pipeline/SourceIncumbentPublication;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SourceIncumbentPublication;JLcom/eignex/klause/solution/Sample;Lcom/eignex/klause/evidence/SourceValue;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SourceIncumbentPublication;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getSample ()Lcom/eignex/klause/solution/Sample;
-	public final fun getValue ()Lcom/eignex/klause/solver/evidence/SourceValue;
+	public final fun getValue ()Lcom/eignex/klause/evidence/SourceValue;
 	public final fun getVersion ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -14430,7 +14430,7 @@ public final class com/eignex/klause/solver/pipeline/SourceSetupRequest {
 }
 
 public abstract interface class com/eignex/klause/solver/pipeline/SourceWitnessValidator {
-	public abstract fun validate (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
+	public abstract fun validate (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
 }
 
 public final class com/eignex/klause/solver/pipeline/StrategyAdmission {
@@ -14657,40 +14657,40 @@ public final class com/eignex/klause/solver/pipeline/VariablePartitionKt {
 }
 
 public final class com/eignex/klause/solver/result/LinearOptimizationResult {
-	public final fun getBound ()Lcom/eignex/klause/solver/evidence/SourceEvidence;
-	public final fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public final fun getBound ()Lcom/eignex/klause/evidence/SourceEvidence;
+	public final fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun getGapClosed ()Z
 	public final fun getIncumbent ()Lcom/eignex/klause/solution/Sample;
 	public final fun getReason ()Lcom/eignex/klause/solver/result/TerminationReason;
-	public final fun getScope ()Lcom/eignex/klause/solver/evidence/SourceScope;
+	public final fun getScope ()Lcom/eignex/klause/evidence/SourceScope;
 	public final fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getStats ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun getTerminal ()Lcom/eignex/klause/solver/evidence/SourceEvidence;
+	public final fun getTerminal ()Lcom/eignex/klause/evidence/SourceEvidence;
 	public final fun getValue ()Lcom/eignex/util/numbers/BigFraction;
 }
 
 public abstract interface class com/eignex/klause/solver/result/MinimizeResult {
 	public abstract fun getAssignment ()Lcom/eignex/klause/solution/Sample;
-	public abstract fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public abstract fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public abstract fun getObjectiveValue ()Ljava/lang/Double;
 	public abstract fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
 }
 
 public final class com/eignex/klause/solver/result/MinimizeResult$BestFound : com/eignex/klause/solver/result/MinimizeResult$WithSample {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
 	public final fun component2 ()D
 	public final fun component3 ()Lcom/eignex/klause/solver/result/TerminationReason;
 	public final fun component4 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component5 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public final fun component5 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun component6 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun copy (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/result/MinimizeResult$BestFound;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/MinimizeResult$BestFound;Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult$BestFound;
+	public final fun copy (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/result/MinimizeResult$BestFound;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/MinimizeResult$BestFound;Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult$BestFound;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getAssignment ()Lcom/eignex/klause/solution/Sample;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getObjective ()D
 	public fun getObjectiveValue ()Ljava/lang/Double;
 	public final fun getReason ()Lcom/eignex/klause/solver/result/TerminationReason;
@@ -14703,18 +14703,18 @@ public final class com/eignex/klause/solver/result/MinimizeResult$BestFound : co
 
 public final class com/eignex/klause/solver/result/MinimizeResult$Infeasible : com/eignex/klause/solver/result/MinimizeResult {
 	public fun <init> ()V
-	public fun <init> (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/UnsatCore;
 	public final fun component2 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component3 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public final fun component3 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun component4 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun copy (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/result/MinimizeResult$Infeasible;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/MinimizeResult$Infeasible;Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult$Infeasible;
+	public final fun copy (Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/result/MinimizeResult$Infeasible;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/MinimizeResult$Infeasible;Lcom/eignex/klause/solver/result/UnsatCore;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult$Infeasible;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getAssignment ()Lcom/eignex/klause/solution/Sample;
 	public final fun getCore ()Lcom/eignex/klause/solver/result/UnsatCore;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getObjectiveValue ()Ljava/lang/Double;
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
@@ -14723,19 +14723,19 @@ public final class com/eignex/klause/solver/result/MinimizeResult$Infeasible : c
 }
 
 public final class com/eignex/klause/solver/result/MinimizeResult$Optimal : com/eignex/klause/solver/result/MinimizeResult$WithSample {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/lang/Double;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/lang/Double;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/lang/Double;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/lang/Double;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
 	public final fun component2 ()D
 	public final fun component3 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component4 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public final fun component4 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun component5 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun component6 ()Ljava/lang/Double;
-	public final fun copy (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/lang/Double;)Lcom/eignex/klause/solver/result/MinimizeResult$Optimal;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/MinimizeResult$Optimal;Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/lang/Double;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult$Optimal;
+	public final fun copy (Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/lang/Double;)Lcom/eignex/klause/solver/result/MinimizeResult$Optimal;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/MinimizeResult$Optimal;Lcom/eignex/klause/solution/Sample;DLcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;Ljava/lang/Double;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult$Optimal;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getAssignment ()Lcom/eignex/klause/solution/Sample;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun getGapBound ()Ljava/lang/Double;
 	public fun getObjective ()D
 	public fun getObjectiveValue ()Ljava/lang/Double;
@@ -14747,20 +14747,20 @@ public final class com/eignex/klause/solver/result/MinimizeResult$Optimal : com/
 }
 
 public final class com/eignex/klause/solver/result/MinimizeResult$Unbounded : com/eignex/klause/solver/result/MinimizeResult$WithSample {
-	public fun <init> (Lcom/eignex/klause/solution/Sample;DLjava/util/List;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;DLjava/util/List;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solution/Sample;DLjava/util/List;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solution/Sample;DLjava/util/List;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solution/Sample;
 	public final fun component2 ()D
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component5 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public final fun component5 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun component6 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun copy (Lcom/eignex/klause/solution/Sample;DLjava/util/List;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/result/MinimizeResult$Unbounded;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/MinimizeResult$Unbounded;Lcom/eignex/klause/solution/Sample;DLjava/util/List;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult$Unbounded;
+	public final fun copy (Lcom/eignex/klause/solution/Sample;DLjava/util/List;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/result/MinimizeResult$Unbounded;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/MinimizeResult$Unbounded;Lcom/eignex/klause/solution/Sample;DLjava/util/List;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult$Unbounded;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getAssignment ()Lcom/eignex/klause/solution/Sample;
 	public final fun getDirection ()Ljava/util/List;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getObjective ()D
 	public fun getObjectiveValue ()Ljava/lang/Double;
 	public fun getSample ()Lcom/eignex/klause/solution/Sample;
@@ -14771,17 +14771,17 @@ public final class com/eignex/klause/solver/result/MinimizeResult$Unbounded : co
 }
 
 public final class com/eignex/klause/solver/result/MinimizeResult$Unknown : com/eignex/klause/solver/result/MinimizeResult {
-	public fun <init> (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/TerminationReason;
 	public final fun component2 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component3 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public final fun component3 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun component4 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun copy (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/result/MinimizeResult$Unknown;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/MinimizeResult$Unknown;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult$Unknown;
+	public final fun copy (Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/result/MinimizeResult$Unknown;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/MinimizeResult$Unknown;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/MinimizeResult$Unknown;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getAssignment ()Lcom/eignex/klause/solution/Sample;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getObjectiveValue ()Ljava/lang/Double;
 	public final fun getReason ()Lcom/eignex/klause/solver/result/TerminationReason;
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
@@ -14804,11 +14804,11 @@ public final class com/eignex/klause/solver/result/MinimizeResult$WithSample$Def
 
 public final class com/eignex/klause/solver/result/QuadraticCertificate {
 	public final fun getClaim ()Lcom/eignex/klause/solver/result/QuadraticClaim;
-	public final fun getDerivation ()Lcom/eignex/klause/solver/evidence/SourceDerivation;
-	public final fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
-	public final fun getScope ()Lcom/eignex/klause/solver/evidence/SourceScope;
-	public final fun verify (Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
-	public static synthetic fun verify$default (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/solver/evidence/SourceClaim;Lcom/eignex/klause/solver/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceEvidenceCheck;
+	public final fun getDerivation ()Lcom/eignex/klause/evidence/SourceDerivation;
+	public final fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
+	public final fun getScope ()Lcom/eignex/klause/evidence/SourceScope;
+	public final fun verify (Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
+	public static synthetic fun verify$default (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/evidence/SourceClaim;Lcom/eignex/klause/evidence/SourceProofContext;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceEvidenceCheck;
 }
 
 public final class com/eignex/klause/solver/result/QuadraticClaim : java/lang/Enum {
@@ -14851,25 +14851,25 @@ public final class com/eignex/klause/solver/result/QuadraticObjectiveBound {
 }
 
 public abstract interface class com/eignex/klause/solver/result/QuadraticOptimizationResult {
-	public abstract fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public abstract fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public abstract fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound : com/eignex/klause/solver/result/QuadraticOptimizationResult$WithIncumbent {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public final fun component2 ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun component3 ()Lcom/eignex/klause/solver/result/TerminationReason;
 	public final fun component4 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component5 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component6 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;
+	public final fun component6 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$BestFound;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBound ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getIncumbent ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public final fun getReason ()Lcom/eignex/klause/solver/result/TerminationReason;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
@@ -14879,17 +14879,17 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$B
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible : com/eignex/klause/solver/result/QuadraticOptimizationResult {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
 	public final fun component2 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component3 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component4 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;
+	public final fun component4 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Infeasible;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCertificate ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
 	public fun hashCode ()I
@@ -14897,21 +14897,21 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$I
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal : com/eignex/klause/solver/result/QuadraticOptimizationResult$WithIncumbent {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Z)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Z)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public final fun component2 ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun component3 ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
 	public final fun component4 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component5 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component6 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public final fun component6 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun component7 ()Z
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;Z)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ZILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;Z)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ZILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Optimal;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBound ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun getCertificate ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun getGapClosed ()Z
 	public fun getIncumbent ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
@@ -14921,20 +14921,20 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$O
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit : com/eignex/klause/solver/result/QuadraticOptimizationResult$WithIncumbent {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public final fun component2 ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun component3 ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
 	public final fun component4 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component5 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component6 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;
+	public final fun component6 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$UnattainedLimit;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBound ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun getCertificate ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getIncumbent ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
@@ -14943,18 +14943,18 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$U
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded : com/eignex/klause/solver/result/QuadraticOptimizationResult$WithIncumbent {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public final fun component2 ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
 	public final fun component3 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component4 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component5 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;
+	public final fun component5 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/result/QuadraticCertificate;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unbounded;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCertificate ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public fun getIncumbent ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
@@ -14963,18 +14963,18 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$U
 }
 
 public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown : com/eignex/klause/solver/result/QuadraticOptimizationResult {
-	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public final fun component2 ()Lcom/eignex/klause/solver/result/TerminationReason;
 	public final fun component3 ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun component4 ()Lcom/eignex/klause/stats/SolveStats;
-	public final fun component5 ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
-	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/solver/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;
+	public final fun component5 ()Lcom/eignex/klause/evidence/SourceResultEvidence;
+	public final fun copy (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/solver/result/TerminationReason;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/stats/SolveStats;Lcom/eignex/klause/evidence/SourceResultEvidence;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticOptimizationResult$Unknown;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBound ()Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
-	public fun getEvidence ()Lcom/eignex/klause/solver/evidence/SourceResultEvidence;
+	public fun getEvidence ()Lcom/eignex/klause/evidence/SourceResultEvidence;
 	public final fun getReason ()Lcom/eignex/klause/solver/result/TerminationReason;
 	public fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public fun getStats ()Lcom/eignex/klause/stats/SolveStats;
@@ -15331,17 +15331,17 @@ public final class com/eignex/klause/solver/search/BooleanCube {
 }
 
 public final class com/eignex/klause/solver/search/BooleanProofContext {
-	public fun <init> (Lcom/eignex/klause/solver/evidence/SourceScope;Ljava/lang/String;Lcom/eignex/util/numbers/BigFraction;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/evidence/SourceScope;Ljava/lang/String;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/evidence/SourceScope;
+	public fun <init> (Lcom/eignex/klause/evidence/SourceScope;Ljava/lang/String;Lcom/eignex/util/numbers/BigFraction;)V
+	public synthetic fun <init> (Lcom/eignex/klause/evidence/SourceScope;Ljava/lang/String;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/eignex/klause/evidence/SourceScope;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun copy (Lcom/eignex/klause/solver/evidence/SourceScope;Ljava/lang/String;Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/solver/search/BooleanProofContext;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/search/BooleanProofContext;Lcom/eignex/klause/solver/evidence/SourceScope;Ljava/lang/String;Lcom/eignex/util/numbers/BigFraction;ILjava/lang/Object;)Lcom/eignex/klause/solver/search/BooleanProofContext;
+	public final fun copy (Lcom/eignex/klause/evidence/SourceScope;Ljava/lang/String;Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/solver/search/BooleanProofContext;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/search/BooleanProofContext;Lcom/eignex/klause/evidence/SourceScope;Ljava/lang/String;Lcom/eignex/util/numbers/BigFraction;ILjava/lang/Object;)Lcom/eignex/klause/solver/search/BooleanProofContext;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCutoff ()Lcom/eignex/util/numbers/BigFraction;
 	public final fun getMapping ()Ljava/lang/String;
-	public final fun getScope ()Lcom/eignex/klause/solver/evidence/SourceScope;
+	public final fun getScope ()Lcom/eignex/klause/evidence/SourceScope;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -16774,7 +16774,7 @@ public final class com/eignex/klause/solver/search/Vsids : com/eignex/klause/sol
 
 public final class com/eignex/klause/solver/validation/LinearSourceWitness {
 	public final fun getAlgebraicObjective ()Lcom/eignex/klause/util/AlgebraicReal;
-	public final fun getCheckedObjective ()Lcom/eignex/klause/solver/evidence/SourceValue;
+	public final fun getCheckedObjective ()Lcom/eignex/klause/evidence/SourceValue;
 	public final fun getExact ()Z
 	public final fun getObjective ()Lcom/eignex/util/numbers/BigFraction;
 	public final fun getQuadraticSource ()Lcom/eignex/klause/ir/QuadraticSourceProblem;

@@ -1,10 +1,10 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.evidence.SourceTransformation
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceTransformation
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl

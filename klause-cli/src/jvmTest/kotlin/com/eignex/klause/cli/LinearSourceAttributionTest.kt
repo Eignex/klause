@@ -6,7 +6,7 @@ import com.eignex.klause.cli.mode.LinearSourceOutput
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction

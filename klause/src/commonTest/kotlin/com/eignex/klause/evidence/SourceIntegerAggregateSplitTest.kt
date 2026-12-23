@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.evidence
+package com.eignex.klause.evidence
 
 import com.eignex.klause.lp.optimization.LinearPinnedRefutation
 import com.eignex.klause.lp.optimization.withLinearAuthority

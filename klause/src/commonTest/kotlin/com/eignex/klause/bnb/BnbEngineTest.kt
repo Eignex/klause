@@ -1000,45 +1000,45 @@ class BnbEngineTest {
 
     @Test
     fun `maximize open linear authority solves exact optimum with consistent minimized probe sign`() {
-        val x = com.eignex.klause.solver.evidence.SourceCoordinate(
-            com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Integer,
+        val x = com.eignex.klause.evidence.SourceCoordinate(
+            com.eignex.klause.evidence.SourceCoordinate.Kind.Integer,
             0,
         )
-        val y = com.eignex.klause.solver.evidence.SourceCoordinate(
-            com.eignex.klause.solver.evidence.SourceCoordinate.Kind.Integer,
+        val y = com.eignex.klause.evidence.SourceCoordinate(
+            com.eignex.klause.evidence.SourceCoordinate.Kind.Integer,
             1,
         )
-        val scope = com.eignex.klause.solver.evidence.SourceScope(
-            com.eignex.klause.solver.evidence.SourceRevision("bnb-max-probe", "exact-affine"),
-            objective = com.eignex.klause.solver.evidence.SourceObjective(
+        val scope = com.eignex.klause.evidence.SourceScope(
+            com.eignex.klause.evidence.SourceRevision("bnb-max-probe", "exact-affine"),
+            objective = com.eignex.klause.evidence.SourceObjective(
                 "obj",
                 com.eignex.klause.ir.ObjectiveSense.MAXIMIZE,
             ),
         )
-        val source = com.eignex.klause.solver.evidence.SourceProofContext(
+        val source = com.eignex.klause.evidence.SourceProofContext(
             scope,
             setOf(x, y),
             linkedMapOf(
-                "r1" to com.eignex.klause.solver.evidence.SourcePremise(
-                    com.eignex.klause.solver.evidence.SourceInequality(
+                "r1" to com.eignex.klause.evidence.SourcePremise(
+                    com.eignex.klause.evidence.SourceInequality(
                         mapOf(x to BigFraction.ofLong(2L), y to BigFraction.ONE),
                         BigFraction.ofLong(4L),
                     ),
                 ),
-                "r2" to com.eignex.klause.solver.evidence.SourcePremise(
-                    com.eignex.klause.solver.evidence.SourceInequality(
+                "r2" to com.eignex.klause.evidence.SourcePremise(
+                    com.eignex.klause.evidence.SourceInequality(
                         mapOf(x to BigFraction.ONE, y to BigFraction.ofLong(2L)),
                         BigFraction.ofLong(4L),
                     ),
                 ),
-                "x0" to com.eignex.klause.solver.evidence.SourcePremise(
-                    com.eignex.klause.solver.evidence.SourceInequality(
+                "x0" to com.eignex.klause.evidence.SourcePremise(
+                    com.eignex.klause.evidence.SourceInequality(
                         mapOf(x to BigFraction.MINUS_ONE),
                         BigFraction.ZERO,
                     ),
                 ),
-                "y0" to com.eignex.klause.solver.evidence.SourcePremise(
-                    com.eignex.klause.solver.evidence.SourceInequality(
+                "y0" to com.eignex.klause.evidence.SourcePremise(
+                    com.eignex.klause.evidence.SourceInequality(
                         mapOf(y to BigFraction.MINUS_ONE),
                         BigFraction.ZERO,
                     ),

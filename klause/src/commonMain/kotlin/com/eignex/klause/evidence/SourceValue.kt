@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.evidence
+package com.eignex.klause.evidence
 
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealValue

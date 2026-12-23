@@ -1,11 +1,11 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.LinearActiveRefutation
 import com.eignex.klause.lp.optimization.LinearPinnedRefutation
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.util.ExecutionControl
 
 internal sealed interface SourceNumericalSupportResult {

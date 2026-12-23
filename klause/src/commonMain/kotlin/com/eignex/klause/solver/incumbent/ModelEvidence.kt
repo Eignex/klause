@@ -1,16 +1,16 @@
 package com.eignex.klause.solver.incumbent
 
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.matchSourceClaims
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.SampleCertificate
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.matchSourceClaims
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 
