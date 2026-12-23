@@ -19,6 +19,8 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
@@ -166,15 +168,9 @@ class LpHarvestTest {
 
     @Test
     fun `harvest should bake pure real root infeasibility as unsat`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         ).bake()

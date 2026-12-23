@@ -14,6 +14,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
@@ -180,12 +181,9 @@ class ArmNeedsTest {
 
     @Test
     fun `unused real declarations should preserve the integer linear model fact`() {
-        val model = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3)),
-            numRealVars = 1,
+        val model = realProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         ).bake()

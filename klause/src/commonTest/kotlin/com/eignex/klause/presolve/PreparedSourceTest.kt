@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.pipeline.prepareOpenSource
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -27,13 +28,8 @@ class PreparedSourceTest {
     @Test
     fun `required source encoders should report cost under a spent elective allowance`() {
         val budget = PresolveBudget(0L)
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
-                LinearOp.LE, BigFraction.ONE)),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        val problem = realProblem(
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ONE),
         )
 
         problem.prepareOpenSource(config = PresolveConfig.NONE, budget = budget)

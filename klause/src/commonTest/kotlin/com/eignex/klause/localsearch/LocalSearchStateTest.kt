@@ -15,6 +15,8 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.Move.BoolFlip
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test
@@ -286,16 +288,8 @@ class LocalSearchStateTest {
 
     @Test
     fun `re-summing the real rows should reconcile a drifted sum`() {
-        val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(row),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(10.0),
-        )
+        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0)
+        val problem = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0))
         val state = LocalSearchState(problem.bake(), Random(0))
         state.restart()
         state.doublePayload[0] = 5.0

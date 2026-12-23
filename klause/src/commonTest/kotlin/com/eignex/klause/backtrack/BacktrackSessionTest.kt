@@ -14,6 +14,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.result.SatisfyResult
 import com.eignex.klause.solver.result.TerminationReason
@@ -246,29 +248,17 @@ class BacktrackSessionTest {
     @Test
     fun `continuous real completion should stay sound across push and pop`() {
         // Mixed discrete-real model: r0 >= x0 and r0 <= 1.5, so x0 = 2 is infeasible while x0 = 1 is feasible.
-        val realProblem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf(
-                Linear.real(
-                    intVars = intArrayOf(0),
-                    intCoeffs = doubleArrayOf(-1.0),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.GE,
-                    bound = 0.0,
-                ),
-                Linear.real(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.LE,
-                    bound = 1.5,
-                ),
+        val realProblem = realProblem(
+            Linear.real(
+                intVars = intArrayOf(0),
+                intCoeffs = doubleArrayOf(-1.0),
+                realVars = intArrayOf(0),
+                realCoeffs = doubleArrayOf(1.0),
+                op = LinearOp.GE,
+                bound = 0.0,
             ),
-            numRealVars = 1,
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.5),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(5.0),
         ).bake()
