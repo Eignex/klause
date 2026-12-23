@@ -195,7 +195,6 @@ internal class LpRefinementResult(
     val boundUsesBasis: Boolean,
     val conflictUsesBasis: Boolean,
     val unboundednessUsesBasis: Boolean,
-    val sourceLuAttempted: Boolean,
     val sourceSingularBasis: Basis?,
     val metrics: LpRefinementMetrics,
 )
