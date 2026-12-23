@@ -38,13 +38,3 @@ internal inline fun <T> integralRow(
         long(requireNotNull(coefficients), requireNotNull(bound))
     }
 }
-
-// A finite double or `null` for the infinity on `side` (`-1` below, `1` above).
-internal fun Double.finiteOrNull(side: Int): Double? {
-    require(!isNaN() && (isFinite() || (side < 0) == (this < 0))) { "bound $this is not finite or open" }
-    return takeIf { it.isFinite() }
-}
-
-// The infinity on `side` when this side is open.
-internal fun Double?.orInfinity(side: Int): Double =
-    this ?: if (side < 0) Double.NEGATIVE_INFINITY else Double.POSITIVE_INFINITY

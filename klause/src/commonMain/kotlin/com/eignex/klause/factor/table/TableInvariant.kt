@@ -332,12 +332,6 @@ internal fun tableCellContains(
     value: Long,
 ): Boolean = value in tableCellLo(tuples, arity, row, col)..tableCellHi(tuples, hi, arity, row, col)
 
-internal fun tableCellIsPoint(tuples: LongArray, hi: LongArray?, arity: Int, row: Int, col: Int): Boolean =
-    tableCellLo(tuples, arity, row, col) == tableCellHi(tuples, hi, arity, row, col)
-
-internal fun tableCellIsFree(tuples: LongArray, hi: LongArray?, arity: Int, row: Int, col: Int): Boolean =
-    tableCellLo(tuples, arity, row, col) == Long.MIN_VALUE && tableCellHi(tuples, hi, arity, row, col) == Long.MAX_VALUE
-
 internal fun tableColumnMaps(xs: IntArray, arity: Int): Pair<IntIntMap, MutableIntObjectMap<IntArray>> {
     val occ = MutableIntObjectMap<IntArrayList>()
     for (c in 0 until arity) occ.getOrPut(xs[c]) { IntArrayList() }.add(c)
