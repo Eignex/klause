@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.localsearch.indicatorChannelProblem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Move
@@ -76,15 +77,11 @@ class ArgminJumpTest {
 
     @Test
     fun `maintained integer indicators should jump through their source`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = indicatorChannelProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ),
+            source = 0,
+            channel = 1,
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
@@ -106,15 +103,7 @@ class ArgminJumpTest {
 
     @Test
     fun `maintained Boolean predicates should choose the best inverse repair`() {
-        val source = Problem(
-            1,
-            2,
-            arrayOf(IntDomain(0, 3), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            ),
-        )
+        val source = indicatorChannelProblem(arrayOf(IntDomain(0, 3), IntDomain(0, 1)), source = 0, channel = 1)
         val lowered = Problem(
             1,
             2,
@@ -219,16 +208,18 @@ class ArgminJumpTest {
     fun `inverse jumps should preserve pinned and implicitly owned coordinates`() {
         for (protection in listOf("source pin", "indicator pin", "Boolean pin", "source owner", "indicator owner")) {
             val ownerVar = if (protection == "indicator owner") 1 else 0
-            val factors = arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ) + if (protection.endsWith("owner")) {
+            val owners = if (protection.endsWith("owner")) {
                 arrayOf<Factor>(AllDifferent(intArrayOf(ownerVar, 2), 0, 2))
             } else {
-                emptyArray()
+                emptyArray<Factor>()
             }
-            val problem = Problem(1, 3, Array(3) { IntDomain(0, 1) }, factors)
+            val problem = indicatorChannelProblem(
+                Array(3) { IntDomain(0, 1) },
+                source = 0,
+                channel = 1,
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+                *owners,
+            )
             val assumptions = when (protection) {
                 "source pin" -> Assumptions.None.withInt(0, 0)
                 "indicator pin" -> Assumptions.None.withInt(1, 1)
@@ -275,15 +266,11 @@ class ArgminJumpTest {
 
     @Test
     fun `inverse integer jumps should stay within sparse source domains`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = indicatorChannelProblem(
             arrayOf(IntDomain(0, 3).excludeValue(1).excludeValue(2), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ),
+            source = 0,
+            channel = 1,
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
@@ -302,14 +289,10 @@ class ArgminJumpTest {
     fun `Boolean inverse jumps should preserve source restrictions`() {
         for (protection in listOf("source pin", "Boolean pin", "source owner", "fixed source")) {
             val domain = IntDomain(0, if (protection == "fixed source") 0L else 2L)
-            val source = Problem(
-                1,
-                3,
+            val source = indicatorChannelProblem(
                 arrayOf(domain, IntDomain(0, 1), IntDomain(0, 2)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
+                source = 0,
+                channel = 1,
             )
             val factors = arrayOf<Factor>(source.factors[0], Clause(intArrayOf(Lit.make(0, false)))) +
                 if (protection == "source owner") {

@@ -75,15 +75,7 @@ class LiteralChannelRepairTest {
     @Test
     fun `Boolean predicate repairs should survive substituted integer pins`() {
         for ((initial, desired) in listOf(0L to true, 42L to false)) {
-            val source = Problem(
-                1,
-                2,
-                arrayOf(IntDomain(0, 89), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 42),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
-            )
+            val source = indicatorChannelProblem(arrayOf(IntDomain(0, 89), IntDomain(0, 1)), source = 42, channel = 1)
             val lowered = Problem(
                 1,
                 2,
@@ -110,15 +102,7 @@ class LiteralChannelRepairTest {
     @Test
     fun `Boolean predicate repairs should respect source pins and owners`() {
         for (protection in listOf("source pin", "source owner", "Boolean pin")) {
-            val source = Problem(
-                1,
-                2,
-                arrayOf(IntDomain(0, 89), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 42),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
-            )
+            val source = indicatorChannelProblem(arrayOf(IntDomain(0, 89), IntDomain(0, 1)), source = 42, channel = 1)
             val lowered = Problem(
                 1,
                 2,
@@ -226,15 +210,11 @@ class LiteralChannelRepairTest {
     @Test
     fun `searched predicate choices should preserve protected coordinates`() {
         for (protection in listOf("source pin", "source owner", "output pin", "output owner", "Boolean pin")) {
-            val problem = Problem(
-                1,
-                2,
+            val problem = indicatorChannelProblem(
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                    Clause(intArrayOf(Lit.make(0, true))),
-                ),
+                source = 0,
+                channel = 1,
+                Clause(intArrayOf(Lit.make(0, true))),
             )
             val assumptions = when (protection) {
                 "source pin" -> Assumptions.None.withInt(0, 0)
@@ -264,16 +244,12 @@ class LiteralChannelRepairTest {
     @Test
     fun `searched predicates should coordinate bounded source choices`() {
         for (bound in listOf(0, 1)) {
-            val problem = Problem(
-                1,
-                2,
+            val problem = indicatorChannelProblem(
                 arrayOf(IntDomain(0, 8), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
-                    Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-                    Clause(intArrayOf(Lit.make(0, bound == 1))),
-                ),
+                source = 0,
+                channel = bound,
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+                Clause(intArrayOf(Lit.make(0, bound == 1))),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
@@ -294,15 +270,11 @@ class LiteralChannelRepairTest {
 
     @Test
     fun `channel fanout should preserve independently owned outputs`() {
-        val problem = Problem(
-            1,
-            3,
+        val problem = indicatorChannelProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
-            ),
+            source = 0,
+            channel = 1,
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1, 2))).network(3, 1)
@@ -322,15 +294,7 @@ class LiteralChannelRepairTest {
     @Test
     fun `channel inverse repairs should preserve pinned and owned variables`() {
         for (protection in listOf("output pin", "source pin", "Boolean pin", "output owner", "source owner")) {
-            val problem = Problem(
-                1,
-                2,
-                arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
-            )
+            val problem = indicatorChannelProblem(arrayOf(IntDomain(0, 2), IntDomain(0, 1)), source = 0, channel = 1)
             val assumptions = when (protection) {
                 "output pin" -> Assumptions.None.withInt(1, 1)
                 "source pin" -> Assumptions.None.withInt(0, 0)
@@ -352,17 +316,13 @@ class LiteralChannelRepairTest {
     @Test
     fun `channel inverse repairs should reject absent target values`() {
         for (missing in listOf("channel", "source")) {
-            val problem = Problem(
-                1,
-                2,
+            val problem = indicatorChannelProblem(
                 arrayOf(
                     IntDomain(0, if (missing == "source") 0L else 2L),
                     IntDomain(if (missing == "channel") 1L else 0L, 1L),
                 ),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
+                source = 0,
+                channel = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)

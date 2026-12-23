@@ -28,6 +28,24 @@ internal fun localSearchStateCases(): List<LocalSearchStateCase> = listOf(
     permutationCase(),
 )
 
+// Boolean 0 holds exactly when integer 0 is `source`, and exactly when integer 1 is `channel`.
+// Factors 0 and 1 state that, in this order, and `extra` follows them.
+internal fun indicatorChannelProblem(
+    domains: Array<IntDomain>,
+    source: Int,
+    channel: Int,
+    vararg extra: Factor,
+): Problem = Problem(
+    1,
+    domains.size,
+    domains,
+    arrayOf<Factor>(
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, source),
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, channel),
+        *extra,
+    ),
+)
+
 internal fun randomPrimitiveLocalSearchMove(problem: Problem, state: LocalSearchState, rng: Random): Move? {
     val haveBool = problem.numBoolVars > 0
     val haveInt = problem.numIntVars > 0
