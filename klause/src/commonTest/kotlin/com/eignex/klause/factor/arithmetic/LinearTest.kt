@@ -27,6 +27,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Move.IntSet
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
@@ -582,15 +583,7 @@ class LinearTest {
     fun `numerical completion should retain exact negative values of a free real column`() {
         val value = BigFraction.of(bigIntOf(-1), bigIntOf(10))
         val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.EQ, value)
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(row),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(row, intDomains = arrayOf(IntDomain(0, 1)))
 
         val result = LeafRealSolver(source, null).use { it.solve(Sample(booleanArrayOf(), longArrayOf(0))) }
 
@@ -653,12 +646,9 @@ class LinearTest {
             LinearOp.EQ,
             BigFraction.ZERO,
         )
-        val model = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(row),
-            numRealVars = 1,
+        val model = realProblem(
+            row,
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -757,8 +747,7 @@ class LinearTest {
             reification = Linear.Reification.EQUIVALENT,
             activatorLit = Lit.make(0, true),
         )
-        val source = Problem(1, 0, emptyArray(), arrayOf(row), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
+        val source = realProblem(row, numBoolVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
         state.assignment.setReal(0, 1.0)
         state.assignment.setBool(0, false)
@@ -878,12 +867,9 @@ class LinearTest {
                 reification = Linear.Reification.IMPLIED,
                 activatorLit = Lit.make(0, true),
             )
-            val source = Problem(
-                1,
-                0,
-                emptyArray(),
-                arrayOf(factor),
-                numRealVars = 1,
+            val source = realProblem(
+                factor,
+                numBoolVars = 1,
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(0.0),
             )

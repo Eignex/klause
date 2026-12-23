@@ -14,6 +14,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -25,14 +26,9 @@ import kotlin.test.assertTrue
 class BacktrackSolverLpTest : RuntimeInitializedTest() {
     @Test
     fun `root shaving should fix an integer from continuous rows before a satisfaction decision`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 3L),
             intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 3L),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -51,15 +47,10 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
 
     @Test
     fun `an LP satisfaction root should retain preparation across a zero work slice`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 0L),
+            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 1L),
             intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 0L),
-                Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 1L),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )

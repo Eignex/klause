@@ -5,13 +5,12 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.openLpInfeasible
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
@@ -263,9 +262,7 @@ class LpClaimTest {
     fun `real leaf consumers should request completion or attainment explicitly`() {
         for (objective in listOf(null, LinearObjective(realCoefficients = doubleArrayOf(1.0)))) {
             val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L)
-            val problem = Problem(numBoolVars = 0, numIntVars = 0, intDomains = emptyArray(),
-                factors = arrayOf<Factor>(row), numRealVars = 1,
-                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0))
+            val problem = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0))
             val sink = LpStatsSink(LpRoute.STANDALONE)
             val claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM
 

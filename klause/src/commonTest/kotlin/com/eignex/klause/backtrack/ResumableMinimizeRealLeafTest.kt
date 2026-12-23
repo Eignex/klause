@@ -25,6 +25,8 @@ import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.objective.LinearObjective
@@ -105,12 +107,8 @@ class ResumableMinimizeRealLeafTest {
 
     @Test
     fun `exhausted numerical leaves should report infeasible without exact certificates`() {
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.GE, 4L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.GE, 4L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         ).bake()
@@ -353,14 +351,8 @@ class ResumableMinimizeRealLeafTest {
     @Test
     fun `a real leaf LP should be handed the run deadline`() {
         val deadlines = ArrayList<ComparableTimeMark?>()
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         ).bake()
@@ -510,12 +502,8 @@ class ResumableMinimizeRealLeafTest {
         for (shared in listOf(false, true)) {
             for (feasible in listOf(false, true)) {
                 val rhs = if (feasible) 1L else 3L
-                val problem = Problem(
-                    0,
-                    0,
-                    emptyArray(),
-                    arrayOf(Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, rhs)),
-                    numRealVars = 1,
+                val problem = realProblem(
+                    Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, rhs),
                     realLower = doubleArrayOf(0.0),
                     realUpper = doubleArrayOf(1.0),
                 ).bake()
@@ -739,16 +727,11 @@ class ResumableMinimizeRealLeafTest {
 
     @Test
     fun `mixed tree decisions should spend the containing solve allowance`() {
-        val problem = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 1) },
-            arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+            intDomains = Array(3) { IntDomain(0, 1) },
             realLower = doubleArrayOf(0.5),
             realUpper = doubleArrayOf(1.5),
         ).bake()
@@ -845,7 +828,7 @@ class ResumableMinimizeRealLeafTest {
         // `r1 = abs(x)`, `r2 = abs(w)` and `x + w = 0`: the leaf LP misses the optimum 0 of `r1 - r2`.
         val source = tolerantReals(
             arrayOf(Abs.real(0, 2), Abs.real(1, 3),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0)),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0)),
             doubleArrayOf(-1.0, -1.0, 0.0, 0.0), doubleArrayOf(1.0, 1.0, 1.0, 1.0),
         )
 

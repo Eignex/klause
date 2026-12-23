@@ -18,6 +18,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
@@ -122,15 +123,7 @@ class ProblemSourceEvidenceTest {
 
     @Test
     fun `an original affine source should admit exact algebraic coordinates`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
         val context = assertNotNull(model.sourceProofContext(scope))
         val value = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), algebraicReals = listOf(value))
@@ -166,12 +159,7 @@ class ProblemSourceEvidenceTest {
 
     @Test
     fun `an original affine source should admit a checked improving recession ray`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val model = realProblem(
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )

@@ -42,6 +42,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
@@ -546,15 +547,7 @@ class PreparedFactorProjectionsTest {
     @Test
     fun `omitted real relaxation should not weaken source completion`() {
         val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 1L)
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(row),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val source = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val providers = FactorProjectionProviders(relaxation = RelaxationProjectionProvider { null })
 
         val result = BacktrackSolver(source.bake(providers)).solve(BacktrackParams(randomSeed = 0L))

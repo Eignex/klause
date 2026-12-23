@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -42,16 +43,7 @@ class ExactLpInputAdapterTest {
 
     @Test
     fun `strict activated theory rows should retain their source premise`() {
-        val row = Linear.reified(
-            activatorLit = Lit.make(0, true),
-            intVars = intArrayOf(),
-            intCoeffs = doubleArrayOf(),
-            realVars = intArrayOf(0),
-            realCoeffs = doubleArrayOf(1.0),
-            op = LinearOp.LE,
-            bound = 0.5,
-            strict = true,
-        )
+        val row = reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.5, strict = true)
         val model = realProblem(row, numBoolVars = 1, intBounds = openBounds(0))
 
         val exact = QfLraSystem(model).build { true }.toExactLpModel()

@@ -1,11 +1,11 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.assertRealSetGrades
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
@@ -22,12 +22,8 @@ class RealPowerInvariantTest {
                     exponent,
                     Power.Coordinate.Real(SourceRealId(result)),
                 )
-                val source = Problem(
-                    0,
-                    0,
-                    emptyArray(),
-                    arrayOf(factor),
-                    numRealVars = 2,
+                val source = realProblem(
+                    factor,
                     realLower = doubleArrayOf(-10.0, -10.0),
                     realUpper = doubleArrayOf(10.0, 10.0),
                 )
@@ -53,12 +49,8 @@ class RealPowerInvariantTest {
                 exponent,
                 Power.Coordinate.Real(SourceRealId(1)),
             )
-            val source = Problem(
-                0,
-                0,
-                emptyArray(),
-                arrayOf(factor),
-                numRealVars = 2,
+            val source = realProblem(
+                factor,
                 realLower = doubleArrayOf(-3.0, output),
                 realUpper = doubleArrayOf(3.0, output),
             )

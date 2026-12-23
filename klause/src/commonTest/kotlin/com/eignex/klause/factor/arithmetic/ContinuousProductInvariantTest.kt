@@ -2,10 +2,10 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.assertRealSetGrades
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
@@ -22,12 +22,8 @@ class ContinuousProductInvariantTest {
             Triple(1, 0, 0),
             Triple(0, 0, 0),
         )) {
-            val source = Problem(
-                0,
-                0,
-                emptyArray(),
-                arrayOf(Product.real(a, b, result)),
-                numRealVars = 3,
+            val source = realProblem(
+                Product.real(a, b, result),
                 realLower = DoubleArray(3) { -10.0 },
                 realUpper = DoubleArray(3) { 10.0 },
             )
@@ -52,12 +48,9 @@ class ContinuousProductInvariantTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(0, false)),
         )
-        val source = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 2,
+        val source = realProblem(
+            factor,
+            numBoolVars = 1,
             realLower = DoubleArray(2),
             realUpper = DoubleArray(2) { 1.0 },
         )
@@ -89,12 +82,9 @@ class ContinuousProductInvariantTest {
             values,
             intArrayOf(Lit.make(0, true), Lit.make(0, false)),
         )
-        val source = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 2,
+        val source = realProblem(
+            factor,
+            numBoolVars = 1,
             realLower = DoubleArray(2),
             realUpper = DoubleArray(2) { 1.0 },
         )
@@ -112,12 +102,8 @@ class ContinuousProductInvariantTest {
 
     @Test
     fun `square inverse repairs should retain both signs within declared bounds`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-3.0, 4.0),
             realUpper = doubleArrayOf(3.0, 4.0),
         )
@@ -135,12 +121,8 @@ class ContinuousProductInvariantTest {
 
     @Test
     fun `overflowing product should never receive zero numerical violation`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(Double.MAX_VALUE, 1.0),
         )

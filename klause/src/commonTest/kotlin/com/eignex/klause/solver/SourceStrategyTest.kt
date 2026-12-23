@@ -40,6 +40,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.realProblem
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.eq
@@ -374,12 +375,9 @@ class SourceStrategyTest {
     @Test
     fun `source solve should keep exact products beyond double integer precision`() {
         val integer = 9007199254740993L
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(integer, integer)),
-            arrayOf(Product.mixed(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.mixed(0, 0, 1),
+            intDomains = arrayOf(IntDomain(integer, integer)),
             realLower = doubleArrayOf(1.0, 9007199254740992.0),
             realUpper = doubleArrayOf(1.0, 9007199254740994.0),
         )
@@ -480,12 +478,8 @@ class SourceStrategyTest {
 
     @Test
     fun `source solve should report budget exhausted when continuous completion needs polynomial work`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-2.0, 1.0),
             realUpper = doubleArrayOf(2.0, 1.0),
         )
@@ -626,15 +620,10 @@ class SourceStrategyTest {
 
     @Test
     fun `source solve should satisfy finite globals beside exact continuous completion`() {
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
-                Product.real(0, 0, 1),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
+            Product.real(0, 0, 1),
+            intDomains = Array(2) { IntDomain(0, 1) },
             realLower = doubleArrayOf(-2.0, 2.0),
             realUpper = doubleArrayOf(2.0, 2.0),
         )
@@ -652,15 +641,10 @@ class SourceStrategyTest {
 
     @Test
     fun `source solve should keep exact reals in finite linear completion`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Table(intArrayOf(0), longArrayOf(1)),
-                Linear(intArrayOf(0), doubleArrayOf(0.1), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.3),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            Table(intArrayOf(0), longArrayOf(1)),
+            Linear(intArrayOf(0), doubleArrayOf(0.1), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.3),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(-1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -694,12 +678,9 @@ class SourceStrategyTest {
 
     @Test
     fun `polynomial assumptions should be scoped to a single solve`() {
-        val source = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
+            numBoolVars = 1,
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )
@@ -747,12 +728,8 @@ class SourceStrategyTest {
 
     @Test
     fun `source optimize should keep exact products and engine specific optimality`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(1.0, Double.POSITIVE_INFINITY),
         )

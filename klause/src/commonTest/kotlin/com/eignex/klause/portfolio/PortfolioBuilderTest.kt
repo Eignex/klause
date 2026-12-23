@@ -26,6 +26,7 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -246,15 +247,7 @@ class PortfolioBuilderTest {
 
     @Test
     fun `numerical completion should materialize finite heuristic workers without theory neighborhoods`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
             val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = engine)
             val factory = numericalFactory(problem, scenario)
@@ -271,15 +264,7 @@ class PortfolioBuilderTest {
 
     @Test
     fun `numerical heuristic worker copies should retain the configured source tolerance guarantee`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
             val scenario = PortfolioScenario(
                 cores = 1,
@@ -305,15 +290,7 @@ class PortfolioBuilderTest {
 
     @Test
     fun `an exhausted containing allowance should not admit a tolerance completion`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         var checks = 0
         val scenario = PortfolioScenario(
             cores = 1,
@@ -444,14 +421,9 @@ class PortfolioBuilderTest {
         }
     }
 
-    private val continuous = Problem(
-        numBoolVars = 0,
-        numIntVars = 1,
+    private val continuous = realProblem(
+        Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 2L),
         intDomains = arrayOf(IntDomain(0, 5)),
-        factors = arrayOf<Factor>(
-            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 2L),
-        ),
-        numRealVars = 1,
         realLower = doubleArrayOf(0.0),
         realUpper = doubleArrayOf(3.0),
     ).bake()
@@ -506,12 +478,9 @@ class PortfolioBuilderTest {
 
     @Test
     fun `finite mixed portfolios should keep fractional cost improvements across integer branches`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(longArrayOf(-1), intArrayOf(0), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 0)),
-            numRealVars = 1,
+        val source = realProblem(
+            Linear(longArrayOf(-1), intArrayOf(0), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 0),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         ).bake()
