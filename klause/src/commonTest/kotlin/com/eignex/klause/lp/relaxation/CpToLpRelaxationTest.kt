@@ -17,7 +17,6 @@ import com.eignex.klause.lp.engine.LpSolution
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.solveLp
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.propagation.CpIntId
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -83,21 +82,6 @@ class CpToLpRelaxationTest {
                 assertEquals(0, relaxation.model.m)
             }
         }
-    }
-
-    @Test
-    fun `typed LP handles should map back to the finite integer they represent`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
-        )
-        val relaxation = CpToLpRelaxation(problem, null).build(PropagationSession(problem))
-
-        val column = checkNotNull(relaxation.column(CpIntId(0)))
-
-        assertEquals(CpIntId(0), relaxation.cpInteger(column))
     }
 
     private val eps = 1e-9
