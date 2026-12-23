@@ -516,8 +516,6 @@ internal fun LpEngine.harvestRootCuts(
         noteRootOverhead(relaxation.model.extent() * LpNodeOverhead.BUILD)
         if (relaxation.model.n == 0) return emptyList()
         if (!cutSeparationSupported(relaxation, cancellation, root = true)) return emptyList()
-        val baseRows = relaxation.model.m
-        val baseColumns = relaxation.model.n
         if (ordinaryCutSeparation) {
             pool = pool(minOf(CUT_POOL_MAX_CUTS, relaxation.model.m))
         }
