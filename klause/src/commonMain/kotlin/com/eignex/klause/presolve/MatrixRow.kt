@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -671,8 +672,6 @@ internal sealed class MatrixRow(
     }
 }
 
-private const val DEKKER_SPLIT = 134217729.0 // 2^27 + 1
-
 private fun isPowerOfTwo(value: Double): Boolean =
     value.isFinite() && value != 0.0 && (value.toRawBits() and 0x000F_FFFF_FFFF_FFFFL) == 0L
 
@@ -686,10 +685,10 @@ private fun isExactDoubleDivision(b: Double, a: Double, q: Double): Boolean {
     if (absQ < 1e-140 || absQ > 1e140 || absA < 1e-140 || absA > 1e140) return false
     val p = q * a
     if (p != b) return false
-    val cq = DEKKER_SPLIT * q
+    val cq = VELTKAMP_SPLIT * q
     val qHi = cq - (cq - q)
     val qLo = q - qHi
-    val ca = DEKKER_SPLIT * a
+    val ca = VELTKAMP_SPLIT * a
     val aHi = ca - (ca - a)
     val aLo = a - aHi
     val err = ((qHi * aHi - p) + qHi * aLo + qLo * aHi) + qLo * aLo

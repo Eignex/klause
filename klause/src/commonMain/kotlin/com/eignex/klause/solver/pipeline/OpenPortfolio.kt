@@ -42,6 +42,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigInt
@@ -725,7 +726,7 @@ private fun openWitnessVerifier(
     val agrees = if (objective.realCoefficientValues.any { it != 0.0 }) {
         abs(value - claimed) <= OPEN_OBJECTIVE_TOLERANCE * maxOf(1.0, abs(value))
     } else {
-        exact.num.abs() > bigIntOf(EXACT_DOUBLE_INTEGER) || value == claimed
+        exact.num.abs() > bigIntOf(MAX_EXACT_INTEGER) || value == claimed
     }
     if (agrees) {
         Verification.Accepted(candidate)
@@ -733,9 +734,6 @@ private fun openWitnessVerifier(
         Verification.Rejected("objective $claimed, but the assignment scores $exact")
     }
 }
-
-// Every integer up to this magnitude is a Double exactly.
-private const val EXACT_DOUBLE_INTEGER: Long = 1L shl 53
 
 // `sample` moved into `searchModel`'s windows, so it seeds a search whose invariants were sized for them.
 internal fun inWindows(sample: Sample, searchModel: LocalSearchModel): Sample {

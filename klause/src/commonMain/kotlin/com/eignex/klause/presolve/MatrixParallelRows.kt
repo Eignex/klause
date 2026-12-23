@@ -11,6 +11,7 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.klause.util.equalityIsIndivisible
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongObjectMap
@@ -2075,7 +2076,6 @@ internal class MatrixParallelRows {
     companion object {
         private const val BOOL_VAR_MARK = 1L shl 40
         private const val REAL_VAR_MARK = 1L shl 41
-        private const val DEKKER_SPLIT = 134217729.0
 
         private fun ceilDivPosLong(a: Long, g: Long): Long {
             val q = a.floorDiv(g)
@@ -2094,10 +2094,10 @@ internal class MatrixParallelRows {
             if (absQ < 1e-140 || absQ > 1e140 || absA < 1e-140 || absA > 1e140) return false
             val p = q * a
             if (p != b) return false
-            val cq = DEKKER_SPLIT * q
+            val cq = VELTKAMP_SPLIT * q
             val qHi = cq - (cq - q)
             val qLo = q - qHi
-            val ca = DEKKER_SPLIT * a
+            val ca = VELTKAMP_SPLIT * a
             val aHi = ca - (ca - a)
             val aLo = a - aHi
             val err = ((qHi * aHi - p) + qHi * aLo + qLo * aHi) + qLo * aLo

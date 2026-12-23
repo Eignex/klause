@@ -37,6 +37,7 @@ import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -721,7 +722,8 @@ internal class SpatialBnbAdapter(
             if (graph.columns[col].kind == BnbColumnKind.REAL) {
                 point[col] = if (box.isBounded) box.midpoint() else 0.0
             } else {
-                if (!box.isPoint || abs(box.lower) > MAX_EXACT_INTEGER) return null
+                // Doubles hold every integer up to this magnitude, so a point box names one value.
+                if (!box.isPoint || abs(box.lower) > MAX_EXACT_INTEGER_DOUBLE) return null
                 point[col] = box.lower
             }
         }
@@ -2218,9 +2220,6 @@ internal class SpatialBnbAdapter(
     private fun BigFraction.fitsSpatialLp(): Boolean = maxBitLength() <= SPATIAL_MAX_LP_BITS
 
     companion object {
-        // Doubles hold every integer up to this magnitude, so a point box names one value.
-        private const val MAX_EXACT_INTEGER = 9007199254740992.0
-
         @Suppress("LongParameterList")
         fun open(
             graph: SpatialExpressionGraph,

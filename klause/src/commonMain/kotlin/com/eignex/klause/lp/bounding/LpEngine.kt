@@ -96,6 +96,7 @@ import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.util.arrays.emptyDoubleArray
@@ -122,9 +123,6 @@ private class RootProgress(
     val phase: String,
     val defer: Boolean,
 )
-
-// Magnitude below which every Long and the cutoff it is compared to are exact doubles.
-private const val EXACT_LONG_DOUBLE = 9_007_199_254_740_992.0
 
 // One simplex re-solves the node-invariant relaxation with its kept factorization. The model is a pure
 // function of the enforcement, so lastEnforced/lastFeasible memoize the previous feasible verdict.
@@ -2226,7 +2224,7 @@ internal class LpEngine(
     internal fun linearBoundDominates(session: PropagationSession, cutoff: Double): Boolean {
         if (cutoff.isNaN() || cutoff == Double.POSITIVE_INFINITY) return false
         if (cutoff == Double.NEGATIVE_INFINITY) return true
-        if (abs(cutoff) < EXACT_LONG_DOUBLE) {
+        if (abs(cutoff) < MAX_EXACT_INTEGER_DOUBLE) {
             val lower = linearLowerBound(objective, session)
             return lower != Long.MIN_VALUE && lower >= cutoff
         }
@@ -2270,13 +2268,13 @@ internal class LpEngine(
             objectiveAscending: Boolean,
         ): Boolean {
             if (effectiveBound >= heldObjectiveCutoff) return false
-            if (!effectiveBound.isFinite() || abs(effectiveBound) >= EXACT_LONG_DOUBLE) {
+            if (!effectiveBound.isFinite() || abs(effectiveBound) >= MAX_EXACT_INTEGER_DOUBLE) {
                 return linearBoundDominates(session, effectiveBound)
             }
             val lower = linearLowerBound(objective, session)
             if (lower == Long.MIN_VALUE || lower < effectiveBound) return false
             // A Long this small converts exactly; a larger one keeps the cutoff as its recorded bound.
-            if (abs(lower.toDouble()) < EXACT_LONG_DOUBLE) lastPruneBound = lower.toDouble()
+            if (abs(lower.toDouble()) < MAX_EXACT_INTEGER_DOUBLE) lastPruneBound = lower.toDouble()
             return true
         }
     }

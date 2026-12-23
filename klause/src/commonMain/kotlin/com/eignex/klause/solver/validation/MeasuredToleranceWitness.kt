@@ -24,6 +24,7 @@ import com.eignex.klause.ir.complemented
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -338,9 +339,7 @@ internal class MeasuredToleranceWitness(
 private fun measured(value: BigInt): MeasuredReal {
     if (value.fitsLong()) {
         val long = value.toLongExact()
-        if (long in -EXACT_DOUBLE_INTEGER..EXACT_DOUBLE_INTEGER) return MeasuredReal.exact(long.toDouble())
+        if (long in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER) return MeasuredReal.exact(long.toDouble())
     }
     return MeasuredReal.of(BigFraction.of(value, BIG_ONE))
 }
-
-private const val EXACT_DOUBLE_INTEGER = 1L shl 53

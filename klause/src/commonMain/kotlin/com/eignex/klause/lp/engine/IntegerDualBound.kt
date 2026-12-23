@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
@@ -73,7 +74,7 @@ internal fun roundDuals(
     for (i in 0 until m) {
         inspect?.invoke()
         val s = y[i] * scaleD
-        if (!s.isFinite() || abs(s) >= MAX_EXACT_INT) return null
+        if (!s.isFinite() || abs(s) >= MAX_EXACT_INTEGER_DOUBLE) return null
         mult[i] = s.roundToLong()
     }
     return RoundedDuals(k, scale, mult)
@@ -93,7 +94,7 @@ internal fun dualRoundingScaleBits(
     }
     val k = chooseScale(maxY, scaleBits)
     val scaled = maxY * (1L shl k).toDouble()
-    return k.takeIf { scaled.isFinite() && scaled < MAX_EXACT_INT }
+    return k.takeIf { scaled.isFinite() && scaled < MAX_EXACT_INTEGER_DOUBLE }
 }
 
 // Every quantity is a valid deduction for any integer multipliers, so rounding the duals only weakens it.
@@ -614,7 +615,7 @@ private fun commonScale(
 private fun scaledInteger(value: Double, scale: Double): Long? {
     val scaled = value * scale
     // Multiplication by an in-range power of two is exact; an integral result cannot have underflowed.
-    if (!scaled.isFinite() || scaled != floor(scaled) || abs(scaled) >= MAX_EXACT_INT) return null
+    if (!scaled.isFinite() || scaled != floor(scaled) || abs(scaled) >= MAX_EXACT_INTEGER_DOUBLE) return null
     if (value != 0.0 && scaled == 0.0) return null
     return scaled.toLong()
 }
@@ -624,8 +625,8 @@ private fun scaledInteger(value: BigFraction, bits: Int): Long? {
     return (value.num * (BIG_ONE shl bits) / value.den).toLongExact()
 }
 
-// The exponents k at which value·2ᵏ is an integer below MAX_EXACT_INT in magnitude: from the power of two in the
-// denominator up to the headroom the numerator leaves. A denominator with an odd factor admits none.
+// The exponents k at which value·2ᵏ is an integer below MAX_EXACT_INTEGER_DOUBLE in magnitude: from the power of two in
+// the denominator up to the headroom the numerator leaves. A denominator with an odd factor admits none.
 private fun scaleRange(value: BigFraction): IntRange {
     if (value.isZero) return 0..MAX_DUAL_SCALE_BITS
     val need = value.denominatorBitLength() - 1
@@ -642,8 +643,5 @@ private fun IntRange.meet(other: IntRange): IntRange = maxOf(first, other.first)
 
 // Scaled multipliers stay below 2⁵² so they remain exact Doubles.
 private const val MULTIPLIER_BITS = 52
-
-// 2⁵³: integers below it round-trip exactly through Double.
-private const val MAX_EXACT_INT: Double = 9.007199254740992E15
 
 private const val EXACT_INT_BITS = 53

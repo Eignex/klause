@@ -33,6 +33,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -497,7 +498,7 @@ private fun LpEngine.projectCertifiedLowerBound(relaxation: LpRelaxation, lower:
     val integral = relaxation.model.hasIntegralObjective()
     return when {
         integral && sourceObjectiveRange(relaxation) == null -> Double.NaN
-        integral && abs(projected) >= EXACT_INTEGER_DOUBLE_LIMIT -> projected.nextDown()
+        integral && abs(projected) >= MAX_EXACT_INTEGER_DOUBLE -> projected.nextDown()
         else -> projected
     }
 }

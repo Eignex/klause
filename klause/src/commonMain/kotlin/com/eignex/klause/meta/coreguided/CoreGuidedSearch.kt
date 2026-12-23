@@ -36,6 +36,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.withLifetime
 import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
@@ -760,15 +761,14 @@ internal class CoreGuidedSearch(
 
     companion object {
         fun scalarProofs(problem: BakedProblem, objective: LinearObjective): Boolean {
-            val exactLimit = 9_007_199_254_740_992L
-            if (objective.constant !in -exactLimit..exactLimit) return false
-            var remaining = exactLimit - abs(objective.constant)
+            if (objective.constant !in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER) return false
+            var remaining = MAX_EXACT_INTEGER - abs(objective.constant)
             for (weight in objective.boolWeightValues) {
                 if (weight !in -remaining..remaining) return false
                 remaining -= abs(weight)
             }
             if (objective.intCoefficientValues.isEmpty()) return true
-            var magnitude = bigIntOf(exactLimit - remaining)
+            var magnitude = bigIntOf(MAX_EXACT_INTEGER - remaining)
             for (v in objective.intCoefficientValues.indices) {
                 val coefficient = objective.intCoefficientValues[v]
                 if (coefficient == 0L) continue
@@ -779,7 +779,7 @@ internal class CoreGuidedSearch(
                 val extreme = if (low > high) low else high
                 magnitude += bigIntOf(coefficient).abs() * extreme
             }
-            return magnitude <= bigIntOf(exactLimit)
+            return magnitude <= bigIntOf(MAX_EXACT_INTEGER)
         }
 
         fun eligible(problem: BakedProblem, objective: LinearObjective): Boolean =

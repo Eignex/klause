@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
@@ -198,8 +199,7 @@ internal fun checkNumericalDualPair(
 ): LpNumericalDirectionalBounds? {
     val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return null
     val relative = subExact(split, origin)
-    val exactLimit = 1L shl 53
-    if (relative !in -exactLimit until exactLimit) return null
+    if (relative !in -MAX_EXACT_INTEGER until MAX_EXACT_INTEGER) return null
     val meter = LpProjectionMeter(allowance, minOf(allowance, Long.MAX_VALUE / 16L) * 16L, cancellation)
     val checker = FloatDeductionCertificate.ChildBounds(model, meter, retainDeductions)
 
