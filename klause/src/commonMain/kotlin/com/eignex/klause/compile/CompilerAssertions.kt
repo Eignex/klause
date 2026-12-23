@@ -231,12 +231,9 @@ private fun floatComparison(operation: IntCmpOp): Pair<LinearOp, Boolean> = when
 internal fun Lowering.assertAllDifferent(terms: List<IntExpr>) {
     val lifted = terms.map { lift(it) }
     // The global factor needs distinct bare columns; anything else falls back to pairwise NE.
-    if (lifted.all { it is IntColumn }) {
-        val ids = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
-        if (ids.toSet().size == ids.size) {
-            factors += AllDifferentFactor(ids)
-            return
-        }
+    distinctColumnIdsOrNull(lifted)?.let { ids ->
+        factors += AllDifferentFactor(ids)
+        return
     }
     for (i in lifted.indices) {
         for (j in i + 1 until lifted.size) {
@@ -251,12 +248,16 @@ internal fun Lowering.varIdOfLifted(e: IntExpr): Int = materializeIntVar(lift(e)
 private fun Lowering.liftToColumns(exprs: List<IntExpr>, context: String, term: String = "start"): IntArray =
     bareColumns(exprs.map { lift(it) }, context, "$term term")
 
-private fun bareColumns(lifted: List<IntExpr>, context: String, role: String): IntArray {
-    require(lifted.all { it is IntColumn }) {
+internal fun columnIdsOrNull(terms: List<IntExpr>): IntArray? =
+    if (terms.all { it is IntColumn }) IntArray(terms.size) { (terms[it] as IntColumn).id } else null
+
+internal fun distinctColumnIdsOrNull(terms: List<IntExpr>): IntArray? =
+    columnIdsOrNull(terms)?.takeIf { it.toHashSet().size == it.size }
+
+private fun bareColumns(lifted: List<IntExpr>, context: String, role: String): IntArray =
+    requireNotNull(columnIdsOrNull(lifted)) {
         "$context: every $role must be a bare variable reference (no arithmetic)."
     }
-    return IntArray(lifted.size) { (lifted[it] as IntColumn).id }
-}
 
 internal fun Lowering.assertSymmetricAllDifferent(expr: SymmetricAllDifferent) {
     val ids = IntArray(expr.terms.size) { varIdOfLifted(expr.terms[it]) }
@@ -273,11 +274,10 @@ internal fun Lowering.assertInverse(expr: InverseChannel) {
 internal fun Lowering.assertCircuit(succ: List<IntExpr>, valueOffset: Int, sub: Boolean) {
     val n = succ.size
     val lifted = succ.map { lift(it) }
-    require(lifted.all { it is IntColumn }) {
+    val srcIds = requireNotNull(columnIdsOrNull(lifted)) {
         "${if (sub) "subcircuit" else "circuit"}: every successor term must be a bare " +
             "variable reference (no arithmetic). Got ${lifted.map { it::class.simpleName }}."
     }
-    val srcIds = IntArray(n) { (lifted[it] as IntColumn).id }
     val ids = if (valueOffset == 0) {
         srcIds
     } else {
@@ -309,12 +309,9 @@ internal fun Lowering.assertCumulative(expr: CumulativeExpr) {
 internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
     val lifted = expr.terms.map { lift(it) }
     val presentLits = lowerAllBool(expr.presents)
-    if (lifted.all { it is IntColumn }) {
-        val ids = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
-        if (ids.toSet().size == ids.size) {
-            factors += AllDifferentFactor(ids, presents = presentLits)
-            return
-        }
+    distinctColumnIdsOrNull(lifted)?.let { ids ->
+        factors += AllDifferentFactor(ids, presents = presentLits)
+        return
     }
     // Pairwise fallback: `(present_i ∧ present_j) → (x_i ≠ x_j)`.
     for (i in lifted.indices) {
