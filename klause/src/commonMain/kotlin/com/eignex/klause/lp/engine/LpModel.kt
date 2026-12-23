@@ -618,8 +618,6 @@ internal class LpBuilder {
         return j
     }
 
-    fun addOpenAboveRealVar(lower: Double, cost: Double): Int = addRealVar(lower, null, cost)
-
     // Forces the model onto the double view.
     fun addRealRow(
         cols: IntArray,
