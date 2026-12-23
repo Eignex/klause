@@ -42,6 +42,7 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpCounterResults
+import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
@@ -62,6 +63,7 @@ import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ResumableLpSolver
+import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealResult
@@ -100,6 +102,7 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -304,6 +307,27 @@ internal class LpEngine(
     }
 
     internal fun takePendingRootSolve(): PendingRootSolve? = pendingRootSolve.also { pendingRootSolve = null }
+
+    // Opens a resumable root solve under the remaining primal work, closing the solver when that fails.
+    @Suppress("TooGenericExceptionCaught") // Closing the solver must preserve any failure of opening it.
+    internal fun openPendingRootSolve(
+        relaxation: LpRelaxation,
+        sourceProblem: Problem?,
+        solver: ResumableLpSolver,
+        invocation: MutableExecutionControl,
+    ): PendingRootSolve {
+        val allowance = LpFloatAllowance(rootPrimalWorkBudget(), 0)
+        (solver as? RevisedSimplex)?.enableProgressTrace()
+        val cursor = try {
+            solver.openSolve(allowance)
+        } catch (failure: Throwable) {
+            failure.suppressing { solver.close() }
+            throw failure
+        }
+        return PendingRootSolve(
+            relaxation, sourceProblem, solver, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),
+        )
+    }
 
     internal fun closePendingRootSolve() {
         val pending = pendingRootSolve ?: return

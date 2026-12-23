@@ -595,7 +595,7 @@ class LpSolveTest {
         val first = solveAndCertify(model, counterResults = cache)
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, first.verdict)
         assertNotNull(cache.read(model, ProductionLpCertificationPolicy)?.bound)
-        val next = model.withSingleColumnObjective(0, -1L)
+        val next = model.withRowObjective(intArrayOf(0), longArrayOf(-1L))
         val solver = object : LpSolver {
             override val infeasibleRay: DoubleArray? = null
             override val recessionDirection = doubleArrayOf(1.0)

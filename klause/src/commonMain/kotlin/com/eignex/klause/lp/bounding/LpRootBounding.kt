@@ -11,17 +11,14 @@ import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutRowKey
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.ResumableLpSolver
-import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.certifyLpIntegerBoundOnly
@@ -281,17 +278,7 @@ private fun LpEngine.resumableStandaloneRootBound(
         }
         return bound
     }
-    val totalAllowance = rootPrimalWorkBudget()
-    (resumable as? RevisedSimplex)?.enableProgressTrace()
-    val cursor = try {
-        resumable.openSolve(LpFloatAllowance(totalAllowance, 0))
-    } catch (failure: Throwable) {
-        failure.suppressing { resumable.close() }
-        throw failure
-    }
-    val pending = PendingRootSolve(
-        relaxation, problem, resumable, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),
-    )
+    val pending = openPendingRootSolve(relaxation, problem, resumable, invocation)
     val step = try {
         pending.advance(quantum.coerceAtLeast(0L), cancellation)
     } catch (failure: Throwable) {

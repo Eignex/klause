@@ -16,13 +16,10 @@ import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.checkOrdinaryRootBound
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.ResumableLpSolver
-import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
@@ -869,17 +866,7 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         val resumable = simplex as? ResumableLpSolver ?: return solveAndCloseRoot(
             relaxation, simplex, started, primal = false, sameRootScope, cancellation, observeResult,
         ) { simplex.solve(null) }
-        val totalAllowance = rootPrimalWorkBudget()
-        (resumable as? RevisedSimplex)?.enableProgressTrace()
-        val cursor = try {
-            resumable.openSolve(LpFloatAllowance(totalAllowance, 0))
-        } catch (failure: Throwable) {
-            failure.suppressing { resumable.close() }
-            throw failure
-        }
-        PendingRootSolve(
-            relaxation, sourceProblem, resumable, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),
-        )
+        openPendingRootSolve(relaxation, sourceProblem, resumable, invocation)
     }
     val solver = pending.solver
     val step = try {

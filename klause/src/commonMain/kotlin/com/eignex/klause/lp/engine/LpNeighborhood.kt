@@ -105,7 +105,7 @@ internal inline fun LpModel.forEachUnionEntry(action: (j: Int, i: Int) -> Unit) 
 }
 
 // A row past the cap is dropped whole, never truncated. Costs are zero; a probing caller installs its objective via
-// `LpModel.withSingleColumnObjective`.
+// `LpModel.withRowObjective`.
 internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex: LpRowIndex): LpNeighborhood {
     val colMap = IntArray(n) { -1 }
     val takenRows = IntArrayList()
