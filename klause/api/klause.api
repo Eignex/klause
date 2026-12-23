@@ -6192,13 +6192,11 @@ public final class com/eignex/klause/localsearch/LocalSearchState {
 	public final fun getViolated ()Lcom/eignex/util/collections/IntSwapSet;
 	public final fun getViolationSoftCap ()I
 	public final fun getWeights ()Lcom/eignex/klause/localsearch/FactorWeightBook;
-	public final fun greedyPickByShapedBreak (Ljava/util/List;)Lcom/eignex/klause/solution/Move;
 	public final fun inspectMove (Lcom/eignex/klause/solution/Move;Lcom/eignex/klause/solver/objective/Objective;)Lcom/eignex/klause/localsearch/LocalSearchMoveInspection;
 	public static synthetic fun inspectMove$default (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Move;Lcom/eignex/klause/solver/objective/Objective;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/LocalSearchMoveInspection;
 	public final fun makeScore (Lcom/eignex/klause/solution/Move;)I
 	public final fun netDelta (Lcom/eignex/klause/solution/Move;)J
 	public final fun objectiveDelta (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solution/Move;)Ljava/lang/Double;
-	public final fun proposeMovesFromRandomViolated ()Ljava/util/List;
 	public final fun randomIntValue (I)J
 	public final fun recompute ()V
 	public final fun refreshRealRows ()V

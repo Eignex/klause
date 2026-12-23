@@ -11306,12 +11306,10 @@ final class com.eignex.klause.localsearch/LocalSearchState { // com.eignex.klaus
 
     final fun apply(com.eignex.klause.solution/Move) // com.eignex.klause.localsearch/LocalSearchState.apply|apply(com.eignex.klause.solution.Move){}[0]
     final fun breakScore(com.eignex.klause.solution/Move): kotlin/Int // com.eignex.klause.localsearch/LocalSearchState.breakScore|breakScore(com.eignex.klause.solution.Move){}[0]
-    final fun greedyPickByShapedBreak(kotlin.collections/List<com.eignex.klause.solution/Move>): com.eignex.klause.solution/Move? // com.eignex.klause.localsearch/LocalSearchState.greedyPickByShapedBreak|greedyPickByShapedBreak(kotlin.collections.List<com.eignex.klause.solution.Move>){}[0]
     final fun inspectMove(com.eignex.klause.solution/Move, com.eignex.klause.solver.objective/Objective? = ...): com.eignex.klause.localsearch/LocalSearchMoveInspection // com.eignex.klause.localsearch/LocalSearchState.inspectMove|inspectMove(com.eignex.klause.solution.Move;com.eignex.klause.solver.objective.Objective?){}[0]
     final fun makeScore(com.eignex.klause.solution/Move): kotlin/Int // com.eignex.klause.localsearch/LocalSearchState.makeScore|makeScore(com.eignex.klause.solution.Move){}[0]
     final fun netDelta(com.eignex.klause.solution/Move): kotlin/Long // com.eignex.klause.localsearch/LocalSearchState.netDelta|netDelta(com.eignex.klause.solution.Move){}[0]
     final fun objectiveDelta(com.eignex.klause.solver.objective/Objective, com.eignex.klause.solution/Move): kotlin/Double? // com.eignex.klause.localsearch/LocalSearchState.objectiveDelta|objectiveDelta(com.eignex.klause.solver.objective.Objective;com.eignex.klause.solution.Move){}[0]
-    final fun proposeMovesFromRandomViolated(): kotlin.collections/List<com.eignex.klause.solution/Move>? // com.eignex.klause.localsearch/LocalSearchState.proposeMovesFromRandomViolated|proposeMovesFromRandomViolated(){}[0]
     final fun randomIntValue(kotlin/Int): kotlin/Long // com.eignex.klause.localsearch/LocalSearchState.randomIntValue|randomIntValue(kotlin.Int){}[0]
     final fun recompute() // com.eignex.klause.localsearch/LocalSearchState.recompute|recompute(){}[0]
     final fun refreshRealRows() // com.eignex.klause.localsearch/LocalSearchState.refreshRealRows|refreshRealRows(){}[0]

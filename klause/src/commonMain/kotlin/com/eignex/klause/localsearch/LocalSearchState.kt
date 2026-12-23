@@ -11,7 +11,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.Invariant
-import com.eignex.klause.localsearch.movesource.ViolatedRepairs
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assignment
@@ -743,36 +742,6 @@ class LocalSearchState private constructor(
             checkScoringWork()
             action(factorId, factors[factorId].deltaIfRealSet(this, factorId, v, newValue))
         }
-    }
-
-    /** Repair moves of a uniformly random violated factor, or null when none is violated or it proposed none. */
-    fun proposeMovesFromRandomViolated(): List<Move>? {
-        if (violated.isEmpty()) return null
-        moveSink.clear()
-        ViolatedRepairs.SINGLE.generate(this, moveSink)
-        val raw = moveSink.list
-        return if (raw.isEmpty()) null else raw
-    }
-
-    /** Greedy reservoir-sampled pick: the move with the smallest [shapedBreakScore]
-     *  (ties broken uniformly at random). Returns `null` on an empty input. */
-    fun greedyPickByShapedBreak(moves: List<Move>): Move? {
-        if (moves.isEmpty()) return null
-        var bestBreak = Double.POSITIVE_INFINITY
-        var bestCount = 0
-        var pick: Move? = null
-        for (m in moves) {
-            val brk = shapedBreakScore(m)
-            if (brk < bestBreak) {
-                bestBreak = brk
-                bestCount = 1
-                pick = m
-            } else if (brk == bestBreak) {
-                bestCount++
-                if (rng.nextInt(bestCount) == 0) pick = m
-            }
-        }
-        return pick
     }
 
     internal fun restoreProbeCoordinate(slot: Int, value: Long) {
