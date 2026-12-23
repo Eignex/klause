@@ -9,6 +9,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.NValue
+import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -528,5 +529,96 @@ class FactorPolynomialProjectionTest {
         assertEquals(BigFraction.ofLong(Long.MIN_VALUE), optimum.incumbent.value.rational)
         assertEquals(ObjectiveSense.MAXIMIZE, optimum.sense)
         assertSame(objective, invocation.sourceObjective)
+    }
+
+    private fun numericalSumOfSquares(target: Long): Problem = Problem(
+        0,
+        2,
+        arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
+        arrayOf(
+            Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
+            Linear(longArrayOf(1), intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), LinearOp.EQ, 0),
+            Product.real(0, 0, 2),
+            Product.real(1, 1, 3),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0), intArrayOf(2, 3), LinearOp.EQ, target),
+        ),
+        openIntLo = booleanArrayOf(false, false),
+        openIntHi = booleanArrayOf(true, true),
+        numRealVars = 4,
+        realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0),
+        realUpper = doubleArrayOf(
+            Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY,
+        ),
+        semantics = flatZincSemantics.resolve(),
+    )
+
+    private fun numericalLimitCases(limit: Long): List<NonlinearIntegerTheoryParams> = listOf(
+        NonlinearIntegerTheoryParams(maximumCandidates = limit),
+        NonlinearIntegerTheoryParams(
+            polynomial = PolynomialTheoryParams(
+                strategy = PolynomialStrategyParams(backtrack = BacktrackParams(maxDecisions = limit)),
+            ),
+        ),
+        NonlinearIntegerTheoryParams(
+            polynomial = PolynomialTheoryParams(
+                strategy = PolynomialStrategyParams(backtrack = BacktrackParams(maxInstructions = limit)),
+            ),
+        ),
+    )
+
+    @Test
+    fun `numerical nonlinear integer search should honour candidate decision and instruction limits`() {
+        val satInvocation = prepareSource(SourceAttachment(numericalSumOfSquares(13L)))
+        val unlimitedSat = assertIs<SourceExecutionResult.Polynomial>(
+            SourceSetup.execute(SourceExecutionRequest(satInvocation)),
+        )
+        assertIs<OpenTheoryResult.Sat>(unlimitedSat.result.result)
+
+        val branchInvocation = prepareSource(SourceAttachment(numericalSumOfSquares(6L)))
+        val unlimitedBranch = assertIs<SourceExecutionResult.Polynomial>(
+            SourceSetup.execute(SourceExecutionRequest(branchInvocation)),
+        )
+        assertEquals(
+            TerminationReason.RepresentationDeclined,
+            assertIs<OpenTheoryResult.Unknown>(unlimitedBranch.result.result).reason,
+        )
+
+        val zeroCases = numericalLimitCases(0L)
+        val oneCases = numericalLimitCases(1L)
+        for ((invocation, cases) in listOf(satInvocation to zeroCases, branchInvocation to oneCases)) {
+            for (params in cases) {
+                val execution = assertIs<SourceExecutionResult.Polynomial>(
+                    SourceSetup.execute(SourceExecutionRequest(invocation, params)),
+                )
+                assertEquals(
+                    TerminationReason.BudgetExhausted,
+                    assertIs<OpenTheoryResult.Unknown>(execution.result.result).reason,
+                )
+            }
+        }
+
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
+        val optSat = prepareSource(
+            SourceAttachment(numericalSumOfSquares(13L)),
+            ExecutionOperation.OPTIMIZE,
+            objective = objective,
+        )
+        val optBranch = prepareSource(
+            SourceAttachment(numericalSumOfSquares(6L)),
+            ExecutionOperation.OPTIMIZE,
+            objective = objective,
+        )
+        for ((invocation, cases) in listOf(optSat to zeroCases, optBranch to oneCases)) {
+            for (params in cases) {
+                val execution = assertIs<SourceExecutionResult.Linear>(
+                    SourceSetup.execute(SourceExecutionRequest(invocation, params)),
+                )
+                val bounded = assertIs<OpenTheoryOptimum.Bounded>(
+                    assertIs<OpenTheoryExecution.Optimize>(execution.result).result,
+                )
+                assertNull(bounded.value)
+                assertEquals(TerminationReason.BudgetExhausted, bounded.reason)
+            }
+        }
     }
 }
