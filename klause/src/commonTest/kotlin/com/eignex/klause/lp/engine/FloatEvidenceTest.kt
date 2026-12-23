@@ -101,6 +101,23 @@ class FloatEvidenceTest {
     }
 
     @Test
+    fun `a farkas ray should not refute when rounding cancels a term of its column sums`() {
+        // Both systems hold at x = y = 1. The first sums column x to 0 instead of 1, the second to 32 instead of 33.
+        for (small in listOf(1L, 33L)) {
+            val large = 10_000_000_000_000_000L
+            val model = LpBuilder().apply {
+                val x = addVar(0L, if (small == 1L) 2L else 1L)
+                val y = addVar(0L, 2L)
+                addRow(intArrayOf(x, y), longArrayOf(large, -large), Relation.EQ, 0L)
+                addRow(intArrayOf(x), longArrayOf(small), Relation.EQ, small)
+                addRow(intArrayOf(x, y), longArrayOf(-large, large), Relation.EQ, 0L)
+            }.build(Sense.MINIMIZE)
+
+            assertNull(floatFarkasRay(model, doubleArrayOf(1.0, 1.0, 1.0)), "coefficient $small")
+        }
+    }
+
+    @Test
     fun `a float ray should not refute through products that underflow`() {
         // The three rows agree on x, but half of the smallest double rounds to zero.
         val tiny = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(Double.MIN_VALUE)))
