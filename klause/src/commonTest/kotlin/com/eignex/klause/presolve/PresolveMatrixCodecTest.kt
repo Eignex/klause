@@ -15,6 +15,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.ExactWitness
@@ -25,7 +26,6 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats

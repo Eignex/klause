@@ -87,6 +87,19 @@ final enum class com.eignex.klause.formats.flatzinc/FlatZincSearchVarSelector : 
     final fun values(): kotlin/Array<com.eignex.klause.formats.flatzinc/FlatZincSearchVarSelector> // com.eignex.klause.formats.flatzinc/FlatZincSearchVarSelector.values|values#static(){}[0]
 }
 
+final enum class com.eignex.klause.ir/AssignmentCheckCapability : kotlin/Enum<com.eignex.klause.ir/AssignmentCheckCapability> { // com.eignex.klause.ir/AssignmentCheckCapability|null[0]
+    enum entry EXACT // com.eignex.klause.ir/AssignmentCheckCapability.EXACT|null[0]
+    enum entry REDUNDANT // com.eignex.klause.ir/AssignmentCheckCapability.REDUNDANT|null[0]
+    enum entry SOURCE_CERTIFICATION // com.eignex.klause.ir/AssignmentCheckCapability.SOURCE_CERTIFICATION|null[0]
+    enum entry UNSUPPORTED // com.eignex.klause.ir/AssignmentCheckCapability.UNSUPPORTED|null[0]
+
+    final val entries // com.eignex.klause.ir/AssignmentCheckCapability.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.ir/AssignmentCheckCapability> // com.eignex.klause.ir/AssignmentCheckCapability.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.ir/AssignmentCheckCapability // com.eignex.klause.ir/AssignmentCheckCapability.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.ir/AssignmentCheckCapability> // com.eignex.klause.ir/AssignmentCheckCapability.values|values#static(){}[0]
+}
+
 final enum class com.eignex.klause.ir/LinearOp : kotlin/Enum<com.eignex.klause.ir/LinearOp> { // com.eignex.klause.ir/LinearOp|null[0]
     enum entry EQ // com.eignex.klause.ir/LinearOp.EQ|null[0]
     enum entry GE // com.eignex.klause.ir/LinearOp.GE|null[0]
@@ -137,6 +150,44 @@ final enum class com.eignex.klause.ir/PolynomialRelation : kotlin/Enum<com.eigne
 
     final fun valueOf(kotlin/String): com.eignex.klause.ir/PolynomialRelation // com.eignex.klause.ir/PolynomialRelation.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<com.eignex.klause.ir/PolynomialRelation> // com.eignex.klause.ir/PolynomialRelation.values|values#static(){}[0]
+}
+
+final enum class com.eignex.klause.ir/PropagationCapability : kotlin/Enum<com.eignex.klause.ir/PropagationCapability> { // com.eignex.klause.ir/PropagationCapability|null[0]
+    enum entry BOUNDS_FILTERING // com.eignex.klause.ir/PropagationCapability.BOUNDS_FILTERING|null[0]
+    enum entry DOMAIN_FILTERING // com.eignex.klause.ir/PropagationCapability.DOMAIN_FILTERING|null[0]
+    enum entry INERT // com.eignex.klause.ir/PropagationCapability.INERT|null[0]
+    enum entry SOUND_FILTERING // com.eignex.klause.ir/PropagationCapability.SOUND_FILTERING|null[0]
+    enum entry UNSUPPORTED // com.eignex.klause.ir/PropagationCapability.UNSUPPORTED|null[0]
+
+    final val entries // com.eignex.klause.ir/PropagationCapability.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.ir/PropagationCapability> // com.eignex.klause.ir/PropagationCapability.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.ir/PropagationCapability // com.eignex.klause.ir/PropagationCapability.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.ir/PropagationCapability> // com.eignex.klause.ir/PropagationCapability.values|values#static(){}[0]
+}
+
+final enum class com.eignex.klause.ir/RelaxationCapability : kotlin/Enum<com.eignex.klause.ir/RelaxationCapability> { // com.eignex.klause.ir/RelaxationCapability|null[0]
+    enum entry NONE // com.eignex.klause.ir/RelaxationCapability.NONE|null[0]
+    enum entry SOUND // com.eignex.klause.ir/RelaxationCapability.SOUND|null[0]
+
+    final val entries // com.eignex.klause.ir/RelaxationCapability.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.ir/RelaxationCapability> // com.eignex.klause.ir/RelaxationCapability.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.ir/RelaxationCapability // com.eignex.klause.ir/RelaxationCapability.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.ir/RelaxationCapability> // com.eignex.klause.ir/RelaxationCapability.values|values#static(){}[0]
+}
+
+final enum class com.eignex.klause.ir/ScoringCapability : kotlin/Enum<com.eignex.klause.ir/ScoringCapability> { // com.eignex.klause.ir/ScoringCapability|null[0]
+    enum entry GRADED // com.eignex.klause.ir/ScoringCapability.GRADED|null[0]
+    enum entry HEURISTIC // com.eignex.klause.ir/ScoringCapability.HEURISTIC|null[0]
+    enum entry INERT // com.eignex.klause.ir/ScoringCapability.INERT|null[0]
+    enum entry UNSUPPORTED // com.eignex.klause.ir/ScoringCapability.UNSUPPORTED|null[0]
+
+    final val entries // com.eignex.klause.ir/ScoringCapability.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.ir/ScoringCapability> // com.eignex.klause.ir/ScoringCapability.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.ir/ScoringCapability // com.eignex.klause.ir/ScoringCapability.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.ir/ScoringCapability> // com.eignex.klause.ir/ScoringCapability.values|values#static(){}[0]
 }
 
 final enum class com.eignex.klause.ir/SourceFormat : kotlin/Enum<com.eignex.klause.ir/SourceFormat> { // com.eignex.klause.ir/SourceFormat|null[0]
@@ -1003,57 +1054,6 @@ final enum class com.eignex.klause.solver.search/SearchStopCause : kotlin/Enum<c
 
     final fun valueOf(kotlin/String): com.eignex.klause.solver.search/SearchStopCause // com.eignex.klause.solver.search/SearchStopCause.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<com.eignex.klause.solver.search/SearchStopCause> // com.eignex.klause.solver.search/SearchStopCause.values|values#static(){}[0]
-}
-
-final enum class com.eignex.klause.solver/AssignmentCheckCapability : kotlin/Enum<com.eignex.klause.solver/AssignmentCheckCapability> { // com.eignex.klause.solver/AssignmentCheckCapability|null[0]
-    enum entry EXACT // com.eignex.klause.solver/AssignmentCheckCapability.EXACT|null[0]
-    enum entry REDUNDANT // com.eignex.klause.solver/AssignmentCheckCapability.REDUNDANT|null[0]
-    enum entry SOURCE_CERTIFICATION // com.eignex.klause.solver/AssignmentCheckCapability.SOURCE_CERTIFICATION|null[0]
-    enum entry UNSUPPORTED // com.eignex.klause.solver/AssignmentCheckCapability.UNSUPPORTED|null[0]
-
-    final val entries // com.eignex.klause.solver/AssignmentCheckCapability.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver/AssignmentCheckCapability> // com.eignex.klause.solver/AssignmentCheckCapability.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver/AssignmentCheckCapability // com.eignex.klause.solver/AssignmentCheckCapability.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver/AssignmentCheckCapability> // com.eignex.klause.solver/AssignmentCheckCapability.values|values#static(){}[0]
-}
-
-final enum class com.eignex.klause.solver/PropagationCapability : kotlin/Enum<com.eignex.klause.solver/PropagationCapability> { // com.eignex.klause.solver/PropagationCapability|null[0]
-    enum entry BOUNDS_FILTERING // com.eignex.klause.solver/PropagationCapability.BOUNDS_FILTERING|null[0]
-    enum entry DOMAIN_FILTERING // com.eignex.klause.solver/PropagationCapability.DOMAIN_FILTERING|null[0]
-    enum entry INERT // com.eignex.klause.solver/PropagationCapability.INERT|null[0]
-    enum entry SOUND_FILTERING // com.eignex.klause.solver/PropagationCapability.SOUND_FILTERING|null[0]
-    enum entry UNSUPPORTED // com.eignex.klause.solver/PropagationCapability.UNSUPPORTED|null[0]
-
-    final val entries // com.eignex.klause.solver/PropagationCapability.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver/PropagationCapability> // com.eignex.klause.solver/PropagationCapability.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver/PropagationCapability // com.eignex.klause.solver/PropagationCapability.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver/PropagationCapability> // com.eignex.klause.solver/PropagationCapability.values|values#static(){}[0]
-}
-
-final enum class com.eignex.klause.solver/RelaxationCapability : kotlin/Enum<com.eignex.klause.solver/RelaxationCapability> { // com.eignex.klause.solver/RelaxationCapability|null[0]
-    enum entry NONE // com.eignex.klause.solver/RelaxationCapability.NONE|null[0]
-    enum entry SOUND // com.eignex.klause.solver/RelaxationCapability.SOUND|null[0]
-
-    final val entries // com.eignex.klause.solver/RelaxationCapability.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver/RelaxationCapability> // com.eignex.klause.solver/RelaxationCapability.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver/RelaxationCapability // com.eignex.klause.solver/RelaxationCapability.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver/RelaxationCapability> // com.eignex.klause.solver/RelaxationCapability.values|values#static(){}[0]
-}
-
-final enum class com.eignex.klause.solver/ScoringCapability : kotlin/Enum<com.eignex.klause.solver/ScoringCapability> { // com.eignex.klause.solver/ScoringCapability|null[0]
-    enum entry GRADED // com.eignex.klause.solver/ScoringCapability.GRADED|null[0]
-    enum entry HEURISTIC // com.eignex.klause.solver/ScoringCapability.HEURISTIC|null[0]
-    enum entry INERT // com.eignex.klause.solver/ScoringCapability.INERT|null[0]
-    enum entry UNSUPPORTED // com.eignex.klause.solver/ScoringCapability.UNSUPPORTED|null[0]
-
-    final val entries // com.eignex.klause.solver/ScoringCapability.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver/ScoringCapability> // com.eignex.klause.solver/ScoringCapability.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver/ScoringCapability // com.eignex.klause.solver/ScoringCapability.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver/ScoringCapability> // com.eignex.klause.solver/ScoringCapability.values|values#static(){}[0]
 }
 
 final enum class com.eignex.klause.stats/PortfolioPhase : kotlin/Enum<com.eignex.klause.stats/PortfolioPhase> { // com.eignex.klause.stats/PortfolioPhase|null[0]
@@ -11454,12 +11454,12 @@ final class com.eignex.klause.localsearch/ObjectiveShaping { // com.eignex.klaus
 }
 
 final class com.eignex.klause.localsearch/ScoringProjection { // com.eignex.klause.localsearch/ScoringProjection|null[0]
-    constructor <init>(com.eignex.klause.solver/ScoringCapability, com.eignex.klause.solver/AssignmentCheckCapability, kotlin/String? = ..., kotlin/Function2<com.eignex.klause.ir/Factor, kotlin/Array<com.eignex.klause.ir/IntDomain>?, com.eignex.klause.localsearch/Invariant>) // com.eignex.klause.localsearch/ScoringProjection.<init>|<init>(com.eignex.klause.solver.ScoringCapability;com.eignex.klause.solver.AssignmentCheckCapability;kotlin.String?;kotlin.Function2<com.eignex.klause.ir.Factor,kotlin.Array<com.eignex.klause.ir.IntDomain>?,com.eignex.klause.localsearch.Invariant>){}[0]
+    constructor <init>(com.eignex.klause.ir/ScoringCapability, com.eignex.klause.ir/AssignmentCheckCapability, kotlin/String? = ..., kotlin/Function2<com.eignex.klause.ir/Factor, kotlin/Array<com.eignex.klause.ir/IntDomain>?, com.eignex.klause.localsearch/Invariant>) // com.eignex.klause.localsearch/ScoringProjection.<init>|<init>(com.eignex.klause.ir.ScoringCapability;com.eignex.klause.ir.AssignmentCheckCapability;kotlin.String?;kotlin.Function2<com.eignex.klause.ir.Factor,kotlin.Array<com.eignex.klause.ir.IntDomain>?,com.eignex.klause.localsearch.Invariant>){}[0]
 
     final val assignmentCheck // com.eignex.klause.localsearch/ScoringProjection.assignmentCheck|{}assignmentCheck[0]
-        final fun <get-assignmentCheck>(): com.eignex.klause.solver/AssignmentCheckCapability // com.eignex.klause.localsearch/ScoringProjection.assignmentCheck.<get-assignmentCheck>|<get-assignmentCheck>(){}[0]
+        final fun <get-assignmentCheck>(): com.eignex.klause.ir/AssignmentCheckCapability // com.eignex.klause.localsearch/ScoringProjection.assignmentCheck.<get-assignmentCheck>|<get-assignmentCheck>(){}[0]
     final val capability // com.eignex.klause.localsearch/ScoringProjection.capability|{}capability[0]
-        final fun <get-capability>(): com.eignex.klause.solver/ScoringCapability // com.eignex.klause.localsearch/ScoringProjection.capability.<get-capability>|<get-capability>(){}[0]
+        final fun <get-capability>(): com.eignex.klause.ir/ScoringCapability // com.eignex.klause.localsearch/ScoringProjection.capability.<get-capability>|<get-capability>(){}[0]
     final val inertReason // com.eignex.klause.localsearch/ScoringProjection.inertReason|{}inertReason[0]
         final fun <get-inertReason>(): kotlin/String? // com.eignex.klause.localsearch/ScoringProjection.inertReason.<get-inertReason>|<get-inertReason>(){}[0]
 }
@@ -11837,10 +11837,10 @@ final class com.eignex.klause.lp/LpSizeEstimate { // com.eignex.klause.lp/LpSize
 }
 
 final class com.eignex.klause.lp/RelaxationProjection { // com.eignex.klause.lp/RelaxationProjection|null[0]
-    constructor <init>(com.eignex.klause.solver/RelaxationCapability, kotlin/Function2<com.eignex.klause.ir/Factor, com.eignex.klause.lp/RelaxationBuilder, kotlin/Unit>) // com.eignex.klause.lp/RelaxationProjection.<init>|<init>(com.eignex.klause.solver.RelaxationCapability;kotlin.Function2<com.eignex.klause.ir.Factor,com.eignex.klause.lp.RelaxationBuilder,kotlin.Unit>){}[0]
+    constructor <init>(com.eignex.klause.ir/RelaxationCapability, kotlin/Function2<com.eignex.klause.ir/Factor, com.eignex.klause.lp/RelaxationBuilder, kotlin/Unit>) // com.eignex.klause.lp/RelaxationProjection.<init>|<init>(com.eignex.klause.ir.RelaxationCapability;kotlin.Function2<com.eignex.klause.ir.Factor,com.eignex.klause.lp.RelaxationBuilder,kotlin.Unit>){}[0]
 
     final val capability // com.eignex.klause.lp/RelaxationProjection.capability|{}capability[0]
-        final fun <get-capability>(): com.eignex.klause.solver/RelaxationCapability // com.eignex.klause.lp/RelaxationProjection.capability.<get-capability>|<get-capability>(){}[0]
+        final fun <get-capability>(): com.eignex.klause.ir/RelaxationCapability // com.eignex.klause.lp/RelaxationProjection.capability.<get-capability>|<get-capability>(){}[0]
 }
 
 final class com.eignex.klause.model/AllDifferent : com.eignex.klause.model/BoolExpr { // com.eignex.klause.model/AllDifferent|null[0]
@@ -14771,12 +14771,12 @@ final class com.eignex.klause.propagation/PropagationProblem { // com.eignex.kla
 }
 
 final class com.eignex.klause.propagation/PropagationProjection { // com.eignex.klause.propagation/PropagationProjection|null[0]
-    constructor <init>(com.eignex.klause.solver/PropagationCapability, com.eignex.klause.solver/AssignmentCheckCapability, kotlin/String? = ..., kotlin/Function1<com.eignex.klause.ir/Factor, com.eignex.klause.propagation/Propagator>) // com.eignex.klause.propagation/PropagationProjection.<init>|<init>(com.eignex.klause.solver.PropagationCapability;com.eignex.klause.solver.AssignmentCheckCapability;kotlin.String?;kotlin.Function1<com.eignex.klause.ir.Factor,com.eignex.klause.propagation.Propagator>){}[0]
+    constructor <init>(com.eignex.klause.ir/PropagationCapability, com.eignex.klause.ir/AssignmentCheckCapability, kotlin/String? = ..., kotlin/Function1<com.eignex.klause.ir/Factor, com.eignex.klause.propagation/Propagator>) // com.eignex.klause.propagation/PropagationProjection.<init>|<init>(com.eignex.klause.ir.PropagationCapability;com.eignex.klause.ir.AssignmentCheckCapability;kotlin.String?;kotlin.Function1<com.eignex.klause.ir.Factor,com.eignex.klause.propagation.Propagator>){}[0]
 
     final val assignmentCheck // com.eignex.klause.propagation/PropagationProjection.assignmentCheck|{}assignmentCheck[0]
-        final fun <get-assignmentCheck>(): com.eignex.klause.solver/AssignmentCheckCapability // com.eignex.klause.propagation/PropagationProjection.assignmentCheck.<get-assignmentCheck>|<get-assignmentCheck>(){}[0]
+        final fun <get-assignmentCheck>(): com.eignex.klause.ir/AssignmentCheckCapability // com.eignex.klause.propagation/PropagationProjection.assignmentCheck.<get-assignmentCheck>|<get-assignmentCheck>(){}[0]
     final val capability // com.eignex.klause.propagation/PropagationProjection.capability|{}capability[0]
-        final fun <get-capability>(): com.eignex.klause.solver/PropagationCapability // com.eignex.klause.propagation/PropagationProjection.capability.<get-capability>|<get-capability>(){}[0]
+        final fun <get-capability>(): com.eignex.klause.ir/PropagationCapability // com.eignex.klause.propagation/PropagationProjection.capability.<get-capability>|<get-capability>(){}[0]
     final val inertReason // com.eignex.klause.propagation/PropagationProjection.inertReason|{}inertReason[0]
         final fun <get-inertReason>(): kotlin/String? // com.eignex.klause.propagation/PropagationProjection.inertReason.<get-inertReason>|<get-inertReason>(){}[0]
 }
@@ -17434,23 +17434,23 @@ final class com.eignex.klause.solver/Assignment { // com.eignex.klause.solver/As
 
 final class com.eignex.klause.solver/FactorExecutionCapabilities { // com.eignex.klause.solver/FactorExecutionCapabilities|null[0]
     final val assignmentCheck // com.eignex.klause.solver/FactorExecutionCapabilities.assignmentCheck|{}assignmentCheck[0]
-        final fun <get-assignmentCheck>(): com.eignex.klause.solver/AssignmentCheckCapability // com.eignex.klause.solver/FactorExecutionCapabilities.assignmentCheck.<get-assignmentCheck>|<get-assignmentCheck>(){}[0]
+        final fun <get-assignmentCheck>(): com.eignex.klause.ir/AssignmentCheckCapability // com.eignex.klause.solver/FactorExecutionCapabilities.assignmentCheck.<get-assignmentCheck>|<get-assignmentCheck>(){}[0]
     final val inertReason // com.eignex.klause.solver/FactorExecutionCapabilities.inertReason|{}inertReason[0]
         final fun <get-inertReason>(): kotlin/String? // com.eignex.klause.solver/FactorExecutionCapabilities.inertReason.<get-inertReason>|<get-inertReason>(){}[0]
     final val propagation // com.eignex.klause.solver/FactorExecutionCapabilities.propagation|{}propagation[0]
-        final fun <get-propagation>(): com.eignex.klause.solver/PropagationCapability // com.eignex.klause.solver/FactorExecutionCapabilities.propagation.<get-propagation>|<get-propagation>(){}[0]
+        final fun <get-propagation>(): com.eignex.klause.ir/PropagationCapability // com.eignex.klause.solver/FactorExecutionCapabilities.propagation.<get-propagation>|<get-propagation>(){}[0]
     final val propagationCheck // com.eignex.klause.solver/FactorExecutionCapabilities.propagationCheck|{}propagationCheck[0]
-        final fun <get-propagationCheck>(): com.eignex.klause.solver/AssignmentCheckCapability // com.eignex.klause.solver/FactorExecutionCapabilities.propagationCheck.<get-propagationCheck>|<get-propagationCheck>(){}[0]
+        final fun <get-propagationCheck>(): com.eignex.klause.ir/AssignmentCheckCapability // com.eignex.klause.solver/FactorExecutionCapabilities.propagationCheck.<get-propagationCheck>|<get-propagationCheck>(){}[0]
     final val relaxation // com.eignex.klause.solver/FactorExecutionCapabilities.relaxation|{}relaxation[0]
-        final fun <get-relaxation>(): com.eignex.klause.solver/RelaxationCapability // com.eignex.klause.solver/FactorExecutionCapabilities.relaxation.<get-relaxation>|<get-relaxation>(){}[0]
+        final fun <get-relaxation>(): com.eignex.klause.ir/RelaxationCapability // com.eignex.klause.solver/FactorExecutionCapabilities.relaxation.<get-relaxation>|<get-relaxation>(){}[0]
     final val scoring // com.eignex.klause.solver/FactorExecutionCapabilities.scoring|{}scoring[0]
-        final fun <get-scoring>(): com.eignex.klause.solver/ScoringCapability // com.eignex.klause.solver/FactorExecutionCapabilities.scoring.<get-scoring>|<get-scoring>(){}[0]
+        final fun <get-scoring>(): com.eignex.klause.ir/ScoringCapability // com.eignex.klause.solver/FactorExecutionCapabilities.scoring.<get-scoring>|<get-scoring>(){}[0]
 
-    final fun component1(): com.eignex.klause.solver/PropagationCapability // com.eignex.klause.solver/FactorExecutionCapabilities.component1|component1(){}[0]
-    final fun component2(): com.eignex.klause.solver/AssignmentCheckCapability // com.eignex.klause.solver/FactorExecutionCapabilities.component2|component2(){}[0]
-    final fun component3(): com.eignex.klause.solver/AssignmentCheckCapability // com.eignex.klause.solver/FactorExecutionCapabilities.component3|component3(){}[0]
-    final fun component4(): com.eignex.klause.solver/ScoringCapability // com.eignex.klause.solver/FactorExecutionCapabilities.component4|component4(){}[0]
-    final fun component5(): com.eignex.klause.solver/RelaxationCapability // com.eignex.klause.solver/FactorExecutionCapabilities.component5|component5(){}[0]
+    final fun component1(): com.eignex.klause.ir/PropagationCapability // com.eignex.klause.solver/FactorExecutionCapabilities.component1|component1(){}[0]
+    final fun component2(): com.eignex.klause.ir/AssignmentCheckCapability // com.eignex.klause.solver/FactorExecutionCapabilities.component2|component2(){}[0]
+    final fun component3(): com.eignex.klause.ir/AssignmentCheckCapability // com.eignex.klause.solver/FactorExecutionCapabilities.component3|component3(){}[0]
+    final fun component4(): com.eignex.klause.ir/ScoringCapability // com.eignex.klause.solver/FactorExecutionCapabilities.component4|component4(){}[0]
+    final fun component5(): com.eignex.klause.ir/RelaxationCapability // com.eignex.klause.solver/FactorExecutionCapabilities.component5|component5(){}[0]
     final fun component6(): kotlin/String? // com.eignex.klause.solver/FactorExecutionCapabilities.component6|component6(){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver/FactorExecutionCapabilities.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solver/FactorExecutionCapabilities.hashCode|hashCode(){}[0]

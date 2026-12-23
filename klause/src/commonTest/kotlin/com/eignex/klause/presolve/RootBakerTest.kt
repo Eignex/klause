@@ -5,11 +5,13 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -25,9 +27,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
-import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits

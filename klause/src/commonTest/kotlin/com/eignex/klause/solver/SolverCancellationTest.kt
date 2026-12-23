@@ -9,6 +9,9 @@ import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.QuadraticNativeScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.forInvocation
+import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.withLifetime
 import com.eignex.klause.util.workScheduled
 import kotlin.test.Test
 import kotlin.test.assertEquals

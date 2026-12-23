@@ -8,13 +8,13 @@ import com.eignex.klause.propagation.RetainedBooleanClause
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.followStopControl
+import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
 
