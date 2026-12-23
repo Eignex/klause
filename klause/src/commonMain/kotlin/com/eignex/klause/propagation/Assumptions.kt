@@ -91,34 +91,27 @@ class Assumptions internal constructor(
     fun mergedWith(other: Assumptions): Assumptions {
         if (other.isEmpty && other.deductions.isEmpty) return this
         if (this.isEmpty && deductions.isEmpty) return other
-        val maxBools = boolKeys.size + other.boolKeys.size
-        val mergedBoolKeys = IntArray(maxBools)
-        val mergedBoolValues = BooleanArray(maxBools)
-        val boolCount = sortedMergeBools(
-            boolKeys,
-            boolValues,
-            other.boolKeys,
-            other.boolValues,
-            mergedBoolKeys,
-            mergedBoolValues,
-        )
+        val mergedBoolKeys = IntArrayList(boolKeys.size + other.boolKeys.size)
+        val mergedBoolValues = BooleanArray(boolKeys.size + other.boolKeys.size)
+        forEachMerged(boolKeys, other.boolKeys) { fromOther, k ->
+            val source = if (fromOther) other else this
+            mergedBoolValues[mergedBoolKeys.size] = source.boolValues[k]
+            mergedBoolKeys.add(source.boolKeys[k])
+        }
         val mergedIntKeys = IntArrayList(intKeys.size + other.intKeys.size)
         val mergedIntValues = LongArrayList(intKeys.size + other.intKeys.size)
-        sortedMergeInts(
-            intKeys,
-            intValues,
-            other.intKeys,
-            other.intValues,
-            mergedIntKeys,
-            mergedIntValues,
-        )
+        forEachMerged(intKeys, other.intKeys) { fromOther, k ->
+            val source = if (fromOther) other else this
+            mergedIntKeys.add(source.intKeys[k])
+            mergedIntValues.add(source.intValues[k])
+        }
         // Bound/hole/set tightenings drop any var the merge pins exactly (the pin subsumes).
         val pinned = IntHashSet()
         for (i in 0 until mergedIntKeys.size) pinned.add(mergedIntKeys[i])
         val mergedDeductions = deductions.mergedWith(other.deductions, pinned)
         return Assumptions(
-            boolKeys = if (boolCount == maxBools) mergedBoolKeys else mergedBoolKeys.copyOf(boolCount),
-            boolValues = if (boolCount == maxBools) mergedBoolValues else mergedBoolValues.copyOf(boolCount),
+            boolKeys = mergedBoolKeys.toIntArray(),
+            boolValues = mergedBoolValues.copyOf(mergedBoolKeys.size),
             intKeys = mergedIntKeys.toIntArray(),
             intValues = mergedIntValues.toLongArray(),
             deductions = mergedDeductions,
@@ -143,15 +136,7 @@ class Assumptions internal constructor(
             copy(boolValues = nv)
         } else {
             val insert = -(idx + 1)
-            val nk = IntArray(boolKeys.size + 1)
-            val nv = BooleanArray(boolKeys.size + 1)
-            boolKeys.copyInto(nk, 0, 0, insert)
-            boolValues.copyInto(nv, 0, 0, insert)
-            nk[insert] = id
-            nv[insert] = value
-            boolKeys.copyInto(nk, insert + 1, insert)
-            boolValues.copyInto(nv, insert + 1, insert)
-            copy(boolKeys = nk, boolValues = nv)
+            copy(boolKeys = boolKeys.inserted(insert, id), boolValues = boolValues.inserted(insert, value))
         }
     }
 
@@ -167,15 +152,11 @@ class Assumptions internal constructor(
             copy(intValues = nv, deductions = newDeductions)
         } else {
             val insert = -(idx + 1)
-            val nk = IntArray(intKeys.size + 1)
-            val nv = LongArray(intKeys.size + 1)
-            intKeys.copyInto(nk, 0, 0, insert)
-            intValues.copyInto(nv, 0, 0, insert)
-            nk[insert] = id
-            nv[insert] = value
-            intKeys.copyInto(nk, insert + 1, insert)
-            intValues.copyInto(nv, insert + 1, insert)
-            copy(intKeys = nk, intValues = nv, deductions = newDeductions)
+            copy(
+                intKeys = intKeys.inserted(insert, id),
+                intValues = intValues.inserted(insert, value),
+                deductions = newDeductions,
+            )
         }
     }
 
@@ -193,23 +174,11 @@ class Assumptions internal constructor(
     /** Map view. Allocates a `LinkedHashMap` per access; hot paths should call [forEachBool] /
      *  [boolValueOrNull] instead. */
     val bools: Map<Int, Boolean>
-        get() = if (boolKeys.isEmpty()) {
-            emptyMap()
-        } else {
-            LinkedHashMap<Int, Boolean>(boolKeys.size).also { m ->
-                for (i in boolKeys.indices) m[boolKeys[i]] = boolValues[i]
-            }
-        }
+        get() = pinMap(boolKeys) { boolValues[it] }
 
     /** Map view. Allocates per access — see [bools]. */
     val ints: Map<Int, Long>
-        get() = if (intKeys.isEmpty()) {
-            emptyMap()
-        } else {
-            LinkedHashMap<Int, Long>(intKeys.size).also { m ->
-                for (i in intKeys.indices) m[intKeys[i]] = intValues[i]
-            }
-        }
+        get() = pinMap(intKeys) { intValues[it] }
 
     override fun equals(other: Any?): Boolean {
         if (other !is Assumptions) return false
@@ -229,23 +198,7 @@ class Assumptions internal constructor(
         return h
     }
 
-    override fun toString(): String = buildString {
-        append("Assumptions(bools={")
-        for (i in boolKeys.indices) {
-            if (i > 0) append(", ")
-            append(boolKeys[i])
-            append("=")
-            append(boolValues[i])
-        }
-        append("}, ints={")
-        for (i in intKeys.indices) {
-            if (i > 0) append(", ")
-            append(intKeys[i])
-            append("=")
-            append(intValues[i])
-        }
-        append("})")
-    }
+    override fun toString(): String = "Assumptions(bools=$bools, ints=$ints)"
 
     /** Shared [Assumptions] instances and builders. */
     companion object {
@@ -261,91 +214,6 @@ class Assumptions internal constructor(
             val iKeys = ints.keys.toIntArray().also { it.sort() }
             val iVals = LongArray(iKeys.size) { ints.getValue(iKeys[it]) }
             return Assumptions(bKeys, bVals, iKeys, iVals)
-        }
-
-        private fun sortedMergeBools(
-            ak: IntArray,
-            av: BooleanArray,
-            bk: IntArray,
-            bv: BooleanArray,
-            outK: IntArray,
-            outV: BooleanArray,
-        ): Int {
-            var i = 0
-            var j = 0
-            var out = 0
-            while (i < ak.size && j < bk.size) {
-                when {
-                    ak[i] < bk[j] -> {
-                        outK[out] = ak[i]
-                        outV[out++] = av[i++]
-                    }
-
-                    ak[i] > bk[j] -> {
-                        outK[out] = bk[j]
-                        outV[out++] = bv[j++]
-                    }
-
-                    else -> {
-                        outK[out] = bk[j]
-                        outV[out++] = bv[j++]
-                        i++
-                    } // last-write wins → b
-                }
-            }
-            while (i < ak.size) {
-                outK[out] = ak[i]
-                outV[out++] = av[i++]
-            }
-            while (j < bk.size) {
-                outK[out] = bk[j]
-                outV[out++] = bv[j++]
-            }
-            return out
-        }
-
-        private fun sortedMergeInts(
-            ak: IntArray,
-            av: LongArray,
-            bk: IntArray,
-            bv: LongArray,
-            outK: IntArrayList,
-            outV: LongArrayList,
-        ) {
-            var i = 0
-            var j = 0
-            while (i < ak.size && j < bk.size) {
-                when {
-                    ak[i] < bk[j] -> {
-                        outK.add(ak[i])
-                        outV.add(av[i])
-                        i++
-                    }
-
-                    ak[i] > bk[j] -> {
-                        outK.add(bk[j])
-                        outV.add(bv[j])
-                        j++
-                    }
-
-                    else -> {
-                        outK.add(bk[j])
-                        outV.add(bv[j])
-                        i++
-                        j++
-                    }
-                }
-            }
-            while (i < ak.size) {
-                outK.add(ak[i])
-                outV.add(av[i])
-                i++
-            }
-            while (j < bk.size) {
-                outK.add(bk[j])
-                outV.add(bv[j])
-                j++
-            }
         }
     }
 }
