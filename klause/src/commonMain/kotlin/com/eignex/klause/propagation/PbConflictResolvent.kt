@@ -657,7 +657,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         val currentLimit = total - degree
         val didLimitShrink = hasCutoffBaseline &&
             (wideCutoffBaseline?.let { bigIntOf(currentLimit) < it } ?: (currentLimit < compactCutoffBaseline))
-        if (didLimitShrink) return
         var maxFalseWeight = 0L
         var minFalseWeight = Long.MAX_VALUE
         acc.forEachCompactTerm { v, c ->
@@ -669,7 +668,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         }
         if (minFalseWeight == Long.MAX_VALUE) minFalseWeight = 0L
         val keepMinDegree = maxOf(maxFalseWeight, protectedWeight)
-        if (keepMinDegree <= deficit) {
+        if (!didLimitShrink && keepMinDegree <= deficit) {
             var changed = false
             acc.forEachCompactTerm { v, c ->
                 if (c == 0L || v == protectedNonFalseVar) return@forEachCompactTerm
@@ -709,15 +708,19 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (pCmp != 0) pCmp else candWeights[a].compareTo(candWeights[b])
             }
         } else null
-        val scaledFloor = mulExactOrNull(keepMinDegree, PB_CUTOFF_NON_FALSE_DEGREE_FACTOR) ?: Long.MAX_VALUE
-        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
+        val excessFloor = maxOf(falseSum, keepMinDegree)
         var changed = false
         for (i in 0 until count) {
             val idx = order?.get(i) ?: i
             val prio = candPrio[idx]
             val w = candWeights[idx]
-            val floorDegree = if (prio <= 2) keepMinDegree else excessFloor
-            if (prio == 0 || degree - w >= floorDegree) {
+            val floorDegree = when {
+                didLimitShrink -> excessFloor
+                prio == 0 -> 0L
+                prio <= 2 -> keepMinDegree
+                else -> excessFloor
+            }
+            if (floorDegree == 0L || degree - w >= floorDegree) {
                 degree -= w
                 acc.weakenVar(candVars[idx])
                 changed = true
@@ -838,7 +841,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         if (!touchedCutoff || deficit <= BIG_ZERO) return
         val currentLimit = total - degree
         val baseline = if (hasCutoffBaseline) wideCutoffBaseline ?: bigIntOf(compactCutoffBaseline) else null
-        if (baseline != null && currentLimit < baseline) return
+        val didLimitShrink = baseline != null && currentLimit < baseline
         var maxFalseWeight = BIG_ZERO
         var minFalseWeight: BigInt? = null
         for (i in 0 until n) {
@@ -849,7 +852,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         }
         val minF = minFalseWeight ?: BIG_ZERO
         val keepMinDegree = maxOf(maxFalseWeight, protectedWeight)
-        if (keepMinDegree <= deficit) {
+        if (!didLimitShrink && keepMinDegree <= deficit) {
             for (i in 0 until n) {
                 if (!isFalse[i] && vars[i] != protectedNonFalseVar) acc.weakenVar(vars[i])
             }
@@ -876,14 +879,18 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (pCmp != 0) pCmp else weights[nfIdx[a]].compareTo(weights[nfIdx[b]])
             }
         } else null
-        val scaledFloor = keepMinDegree * bigIntOf(PB_CUTOFF_NON_FALSE_DEGREE_FACTOR)
-        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
+        val excessFloor = maxOf(falseSum, keepMinDegree)
         for (k in 0 until nfIdx.size) {
             val pos = nfOrder?.get(k) ?: k
             val i = nfIdx[pos]
             val w = weights[i]
-            val floorDegree = if (nfPrio[pos] <= 2) keepMinDegree else excessFloor
-            if (nfPrio[pos] == 0 || degree - w >= floorDegree) {
+            val floorDegree = when {
+                didLimitShrink -> excessFloor
+                nfPrio[pos] == 0 -> BIG_ZERO
+                nfPrio[pos] <= 2 -> keepMinDegree
+                else -> excessFloor
+            }
+            if (floorDegree == BIG_ZERO || degree - w >= floorDegree) {
                 degree -= w
                 acc.weakenVar(vars[i])
             }
