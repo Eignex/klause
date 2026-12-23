@@ -36,16 +36,6 @@ sealed interface ConfigSpec {
     val default: String
 }
 
-/** A Boolean knob with its [value] default. */
-@Serializable
-@SerialName("bool")
-data class BoolConfigSpec(
-    /** The knob's built-in default. */
-    val value: Boolean,
-) : ConfigSpec {
-    override val default: String get() = value.toString()
-}
-
 /** An Int knob with its [value] default. */
 @Serializable
 @SerialName("int")
@@ -62,16 +52,6 @@ data class IntConfigSpec(
 data class LongConfigSpec(
     /** The knob's built-in default. */
     val value: Long,
-) : ConfigSpec {
-    override val default: String get() = value.toString()
-}
-
-/** A Double knob with its [value] default. */
-@Serializable
-@SerialName("double")
-data class DoubleConfigSpec(
-    /** The knob's built-in default. */
-    val value: Double,
 ) : ConfigSpec {
     override val default: String get() = value.toString()
 }

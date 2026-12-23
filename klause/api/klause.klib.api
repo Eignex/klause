@@ -7367,34 +7367,6 @@ final class com.eignex.klause.compile/CompiledSchema { // com.eignex.klause.comp
     final fun sourceRealId(com.eignex.klause.schema/FloatHandle): com.eignex.klause.ir/SourceRealId? // com.eignex.klause.compile/CompiledSchema.sourceRealId|sourceRealId(com.eignex.klause.schema.FloatHandle){}[0]
 }
 
-final class com.eignex.klause.config/BoolConfigSpec : com.eignex.klause.config/ConfigSpec { // com.eignex.klause.config/BoolConfigSpec|null[0]
-    constructor <init>(kotlin/Boolean) // com.eignex.klause.config/BoolConfigSpec.<init>|<init>(kotlin.Boolean){}[0]
-
-    final val default // com.eignex.klause.config/BoolConfigSpec.default|{}default[0]
-        final fun <get-default>(): kotlin/String // com.eignex.klause.config/BoolConfigSpec.default.<get-default>|<get-default>(){}[0]
-    final val value // com.eignex.klause.config/BoolConfigSpec.value|{}value[0]
-        final fun <get-value>(): kotlin/Boolean // com.eignex.klause.config/BoolConfigSpec.value.<get-value>|<get-value>(){}[0]
-
-    final fun component1(): kotlin/Boolean // com.eignex.klause.config/BoolConfigSpec.component1|component1(){}[0]
-    final fun copy(kotlin/Boolean = ...): com.eignex.klause.config/BoolConfigSpec // com.eignex.klause.config/BoolConfigSpec.copy|copy(kotlin.Boolean){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.config/BoolConfigSpec.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.config/BoolConfigSpec.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.config/BoolConfigSpec.toString|toString(){}[0]
-
-    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.eignex.klause.config/BoolConfigSpec> { // com.eignex.klause.config/BoolConfigSpec.$serializer|null[0]
-        final val descriptor // com.eignex.klause.config/BoolConfigSpec.$serializer.descriptor|{}descriptor[0]
-            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.eignex.klause.config/BoolConfigSpec.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
-
-        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.eignex.klause.config/BoolConfigSpec.$serializer.childSerializers|childSerializers(){}[0]
-        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.eignex.klause.config/BoolConfigSpec // com.eignex.klause.config/BoolConfigSpec.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
-        final fun serialize(kotlinx.serialization.encoding/Encoder, com.eignex.klause.config/BoolConfigSpec) // com.eignex.klause.config/BoolConfigSpec.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.eignex.klause.config.BoolConfigSpec){}[0]
-    }
-
-    final object Companion { // com.eignex.klause.config/BoolConfigSpec.Companion|null[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<com.eignex.klause.config/BoolConfigSpec> // com.eignex.klause.config/BoolConfigSpec.Companion.serializer|serializer(){}[0]
-    }
-}
-
 final class com.eignex.klause.config/ConfigKey { // com.eignex.klause.config/ConfigKey|null[0]
     final val name // com.eignex.klause.config/ConfigKey.name|{}name[0]
         final fun <get-name>(): kotlin/String // com.eignex.klause.config/ConfigKey.name.<get-name>|<get-name>(){}[0]
@@ -7402,34 +7374,6 @@ final class com.eignex.klause.config/ConfigKey { // com.eignex.klause.config/Con
         final fun <get-propertyKey>(): kotlin/String // com.eignex.klause.config/ConfigKey.propertyKey.<get-propertyKey>|<get-propertyKey>(){}[0]
 
     final fun applyRaw(com.eignex.klause.config/KlauseConfig, kotlin/String): com.eignex.klause.config/KlauseConfig // com.eignex.klause.config/ConfigKey.applyRaw|applyRaw(com.eignex.klause.config.KlauseConfig;kotlin.String){}[0]
-}
-
-final class com.eignex.klause.config/DoubleConfigSpec : com.eignex.klause.config/ConfigSpec { // com.eignex.klause.config/DoubleConfigSpec|null[0]
-    constructor <init>(kotlin/Double) // com.eignex.klause.config/DoubleConfigSpec.<init>|<init>(kotlin.Double){}[0]
-
-    final val default // com.eignex.klause.config/DoubleConfigSpec.default|{}default[0]
-        final fun <get-default>(): kotlin/String // com.eignex.klause.config/DoubleConfigSpec.default.<get-default>|<get-default>(){}[0]
-    final val value // com.eignex.klause.config/DoubleConfigSpec.value|{}value[0]
-        final fun <get-value>(): kotlin/Double // com.eignex.klause.config/DoubleConfigSpec.value.<get-value>|<get-value>(){}[0]
-
-    final fun component1(): kotlin/Double // com.eignex.klause.config/DoubleConfigSpec.component1|component1(){}[0]
-    final fun copy(kotlin/Double = ...): com.eignex.klause.config/DoubleConfigSpec // com.eignex.klause.config/DoubleConfigSpec.copy|copy(kotlin.Double){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.config/DoubleConfigSpec.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.config/DoubleConfigSpec.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.config/DoubleConfigSpec.toString|toString(){}[0]
-
-    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<com.eignex.klause.config/DoubleConfigSpec> { // com.eignex.klause.config/DoubleConfigSpec.$serializer|null[0]
-        final val descriptor // com.eignex.klause.config/DoubleConfigSpec.$serializer.descriptor|{}descriptor[0]
-            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.eignex.klause.config/DoubleConfigSpec.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
-
-        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // com.eignex.klause.config/DoubleConfigSpec.$serializer.childSerializers|childSerializers(){}[0]
-        final fun deserialize(kotlinx.serialization.encoding/Decoder): com.eignex.klause.config/DoubleConfigSpec // com.eignex.klause.config/DoubleConfigSpec.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
-        final fun serialize(kotlinx.serialization.encoding/Encoder, com.eignex.klause.config/DoubleConfigSpec) // com.eignex.klause.config/DoubleConfigSpec.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.eignex.klause.config.DoubleConfigSpec){}[0]
-    }
-
-    final object Companion { // com.eignex.klause.config/DoubleConfigSpec.Companion|null[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<com.eignex.klause.config/DoubleConfigSpec> // com.eignex.klause.config/DoubleConfigSpec.Companion.serializer|serializer(){}[0]
-    }
 }
 
 final class com.eignex.klause.config/IntConfigSpec : com.eignex.klause.config/ConfigSpec { // com.eignex.klause.config/IntConfigSpec|null[0]
