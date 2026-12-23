@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -33,8 +34,7 @@ internal class SparseRegularInvariant(
         if (oldValue == newValue) return 0
         val before = state.intPayload[factorId]
         val after = computeDistance(state, overrideVar = intVar, overrideValue = newValue, interruptible = true)
-        return compressViolation(after.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
+        return state.violationChange(before = before.toLong(), after = after.toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
@@ -43,8 +43,7 @@ internal class SparseRegularInvariant(
         val before = state.intPayload[factorId]
         val after = computeDistance(state)
         state.intPayload[factorId] = after
-        return compressViolation(after.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
+        return state.violationChange(before = before.toLong(), after = after.toLong())
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

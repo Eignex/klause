@@ -2,6 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -18,8 +19,7 @@ internal class SortInvariant(private val xs: IntArray, private val ys: IntArray)
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val before = mismatches(state, ov = -1, nv = 0L)
         val after = mismatches(state, ov = intVar, nv = newValue)
-        return compressViolation(after.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
+        return state.violationChange(before = before.toLong(), after = after.toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int = 0

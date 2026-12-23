@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -43,8 +44,7 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
         for (replacement in replacements) delta += adjust(payload.counts, replacement, 1)
         for (replacement in replacements) adjust(payload.counts, replacement, -1)
         for (row in rows) adjust(payload.counts, payload.keys[row], 1)
-        return compressViolation((payload.excess + delta).toLong(), state.violationSoftCap) -
-            compressViolation(payload.excess.toLong(), state.violationSoftCap)
+        return state.violationChange(before = payload.excess.toLong(), after = (payload.excess + delta).toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {

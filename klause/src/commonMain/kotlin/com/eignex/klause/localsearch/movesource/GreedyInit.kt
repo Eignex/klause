@@ -81,28 +81,15 @@ class GreedyInit {
             var bestCost = state.cost
             var bestVal = cur
             val few = d.spanOrNull(maxTries.toLong())
-            if (few != null) {
-                for (idx in 0 until few.size) {
-                    val candidate = few.valueAt(idx)
-                    if (candidate == cur) continue
-                    state.apply(Move.IntSet(intId, candidate))
-                    if (state.cost < bestCost) {
-                        bestCost = state.cost
-                        bestVal = candidate
-                    }
-                    state.apply(Move.IntSet(intId, cur))
+            repeat(few?.size ?: maxTries) { idx ->
+                val candidate = few?.valueAt(idx) ?: state.randomIntValue(intId)
+                if (candidate == cur) return@repeat
+                state.apply(Move.IntSet(intId, candidate))
+                if (state.cost < bestCost) {
+                    bestCost = state.cost
+                    bestVal = candidate
                 }
-            } else {
-                repeat(maxTries) {
-                    val candidate = state.randomIntValue(intId)
-                    if (candidate == cur) return@repeat
-                    state.apply(Move.IntSet(intId, candidate))
-                    if (state.cost < bestCost) {
-                        bestCost = state.cost
-                        bestVal = candidate
-                    }
-                    state.apply(Move.IntSet(intId, cur))
-                }
+                state.apply(Move.IntSet(intId, cur))
             }
             if (bestVal != cur) state.apply(Move.IntSet(intId, bestVal))
         }

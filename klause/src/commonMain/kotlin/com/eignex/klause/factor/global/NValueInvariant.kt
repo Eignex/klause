@@ -2,6 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ceilingOrNull
@@ -52,8 +53,7 @@ internal class NValueInvariant(
         val before = nvDegree(s.distinctCount, state.assignment.intValue(n))
         val newDistinct = simulateDistinct(state, s, intVar, newValue)
         val newN = if (intVar == n) newValue else state.assignment.intValue(n)
-        return compressViolation(nvDegree(newDistinct, newN), state.violationSoftCap) -
-            compressViolation(before, state.violationSoftCap)
+        return state.violationChange(before = before, after = nvDegree(newDistinct, newN))
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
@@ -77,8 +77,7 @@ internal class NValueInvariant(
             s.counts.put(cur, newCount + occurrences)
         }
         val afterDeg = nvDegree(s.distinctCount, state.assignment.intValue(n))
-        return compressViolation(afterDeg, state.violationSoftCap) -
-            compressViolation(beforeDeg, state.violationSoftCap)
+        return state.violationChange(before = beforeDeg, after = afterDeg)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -101,8 +100,7 @@ internal class NValueInvariant(
             if (cntBefore == 0 && cntAfter > 0 && value !in exceptValues) distinct++
             if (cntBefore > 0 && cntAfter == 0 && value !in exceptValues) distinct--
         }
-        return compressViolation(nvDegree(distinct, nVal), state.violationSoftCap) -
-            compressViolation(before, state.violationSoftCap)
+        return state.violationChange(before = before, after = nvDegree(distinct, nVal))
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -130,8 +128,7 @@ internal class NValueInvariant(
             }
         }
         val afterDeg = nvDegree(s.distinctCount, state.assignment.intValue(n))
-        return compressViolation(afterDeg, state.violationSoftCap) -
-            compressViolation(beforeDeg, state.violationSoftCap)
+        return state.violationChange(before = beforeDeg, after = afterDeg)
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true

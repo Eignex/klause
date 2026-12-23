@@ -198,24 +198,21 @@ private fun repairSingleBrokenMatch(
     if (chosen != oldVid) inc.matchVal[oldVid] = -1
     while (cur != -1) {
         val prevMatch = inc.matchVar[cur]
-        if (inc.sccId[cur] != inc.sccId[n + chosen]) {
-            crossScc = true
-        } else {
-            dirtyLabels.add(inc.sccId[cur])
-        }
-        if (cur != u0) {
-            if (inc.sccId[cur] != inc.sccId[n + prevMatch]) {
-                crossScc = true
-            } else {
-                dirtyLabels.add(inc.sccId[cur])
-            }
-        }
+        if (crossesScc(inc, cur, chosen, dirtyLabels)) crossScc = true
+        if (cur != u0 && crossesScc(inc, cur, prevMatch, dirtyLabels)) crossScc = true
         inc.matchVar[cur] = chosen
         inc.matchVal[chosen] = cur
         chosen = prevMatch
         cur = parent[cur]
     }
     return if (crossScc) REPAIR_CROSS else REPAIR_LOCAL
+}
+
+// Whether the reversed edge between variable `i` and value `vid` left its SCC; otherwise that SCC is marked dirty.
+private fun crossesScc(inc: ReginIncrementalState, i: Int, vid: Int, dirtyLabels: IntHashSet): Boolean {
+    if (inc.sccId[i] != inc.sccId[inc.n + vid]) return true
+    dirtyLabels.add(inc.sccId[i])
+    return false
 }
 
 // The Hall violator an exhausted search left in `queue`.
@@ -317,18 +314,8 @@ private fun commitRepairedMatching(
         val oldVid = inc.matchVar[i]
         val newVid = workMatchVar[i]
         if (oldVid == newVid) continue
-        if (inc.sccId[i] != inc.sccId[n + newVid]) {
-            crossScc = true
-        } else {
-            dirtyLabels.add(inc.sccId[i])
-        }
-        if (!broken[i]) {
-            if (inc.sccId[i] != inc.sccId[n + oldVid]) {
-                crossScc = true
-            } else {
-                dirtyLabels.add(inc.sccId[i])
-            }
-        }
+        if (crossesScc(inc, i, newVid, dirtyLabels)) crossScc = true
+        if (!broken[i] && crossesScc(inc, i, oldVid, dirtyLabels)) crossScc = true
         if (workMatchVal[oldVid] == -1) inc.matchVal[oldVid] = -1
     }
     for (i in 0 until n) {

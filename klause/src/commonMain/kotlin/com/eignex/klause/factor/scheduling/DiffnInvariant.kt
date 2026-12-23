@@ -2,6 +2,7 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.scheduling.internals.DiffnLsState
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
@@ -66,23 +67,24 @@ internal class DiffnInvariant(
             val wi = rw(state, i, ov, nv)
             val hi = rh(state, i, ov, nv)
             for (j in i + 1 until n) {
-                if (overlaps(
-                        xi,
-                        yi,
-                        wi,
-                        hi,
-                        rx(state, j, ov, nv),
-                        ry(state, j, ov, nv),
-                        rw(state, j, ov, nv),
-                        rh(state, j, ov, nv),
-                    )
-                ) {
-                    bad++
-                }
+                if (overlapsRect(xi, yi, wi, hi, state, j, ov, nv)) bad++
             }
         }
         return bad
     }
+
+    @Suppress("LongParameterList")
+    private fun overlapsRect(
+        x: Long,
+        y: Long,
+        w: Long,
+        h: Long,
+        state: LocalSearchState,
+        j: Int,
+        ov: Int,
+        nv: Long,
+    ): Boolean =
+        overlaps(x, y, w, h, rx(state, j, ov, nv), ry(state, j, ov, nv), rw(state, j, ov, nv), rh(state, j, ov, nv))
 
     private fun pairsInvolvingRect(state: LocalSearchState, r: Int, ov: Int, nv: Long): Int {
         val xr = rx(state, r, ov, nv)
@@ -91,20 +93,7 @@ internal class DiffnInvariant(
         val hr = rh(state, r, ov, nv)
         var bad = 0
         for (j in 0 until n) {
-            if (j == r) continue
-            if (overlaps(
-                    xr,
-                    yr,
-                    wr,
-                    hr,
-                    rx(state, j, ov, nv),
-                    ry(state, j, ov, nv),
-                    rw(state, j, ov, nv),
-                    rh(state, j, ov, nv),
-                )
-            ) {
-                bad++
-            }
+            if (j != r && overlapsRect(xr, yr, wr, hr, state, j, ov, nv)) bad++
         }
         return bad
     }
@@ -134,8 +123,7 @@ internal class DiffnInvariant(
             val newPairsR = pairsInvolvingRect(state, r, ov = intVar, nv = newValue)
             s.overlappingPairs - oldPairsR + newPairsR
         }
-        return compressViolation(after.toLong(), state.violationSoftCap) -
-            compressViolation(s.overlappingPairs.toLong(), state.violationSoftCap)
+        return state.violationChange(before = s.overlappingPairs.toLong(), after = after.toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
@@ -152,8 +140,7 @@ internal class DiffnInvariant(
             val oldPairsR = pairsInvolvingRect(state, r, ov = intVar, nv = oldValue)
             before - oldPairsR + newPairsR
         }
-        return compressViolation(s.overlappingPairs.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
+        return state.violationChange(before = before.toLong(), after = s.overlappingPairs.toLong())
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

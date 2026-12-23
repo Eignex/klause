@@ -225,13 +225,7 @@ internal class DisjunctivePropagator(
                 if (t < w.mandatoryCount) tree.activate(t, w.ests[t], w.durs[t]) else pending.add(t)
                 k++
             }
-            if (tree.envOfTheta() > tau) {
-                state.propagatorFailures[this] = now(state).run {
-                    overloadedBy(reversed = false, tau)
-                    literals()
-                }
-                return false
-            }
+            if (tree.envOfTheta() > tau) return fail(state) { overloadedBy(reversed = false, tau) }
             if (!excludeOverloading(state, w, tree, pending, tau)) return false
         }
         return true
@@ -311,27 +305,25 @@ internal class DisjunctivePropagator(
         return null
     }
 
-    // Tightening `task`'s start failed against its other bound or a hole: the deduction's reason plus its own domain.
-    private fun failWith(state: PropagationState, task: Int, build: View.() -> Unit): Boolean {
+    private fun fail(state: PropagationState, build: View.() -> Unit): Boolean {
         state.propagatorFailures[this] = now(state).run {
             build()
-            ownDomain(task)
             literals()
         }
         return false
+    }
+
+    // Tightening `task`'s start failed against its other bound or a hole: the deduction's reason plus its own domain.
+    private fun failWith(state: PropagationState, task: Int, build: View.() -> Unit): Boolean = fail(state) {
+        build()
+        ownDomain(task)
     }
 
     // Fails where the compulsory parts overlap, then shaves each start endpoint whose placement would
     // overlap the profile.
     private fun timeTable(state: PropagationState, effDur: LongArray): Boolean {
         val profile = mandatoryProfile(state, effDur)
-        if (!profile.build(cap = 1L)) {
-            state.propagatorFailures[this] = now(state).run {
-                overloadAt(profile.overloadTime)
-                literals()
-            }
-            return false
-        }
+        if (!profile.build(cap = 1L)) return fail(state) { overloadAt(profile.overloadTime) }
         for (i in 0 until n) {
             checkSubsetWork(state)
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
@@ -416,12 +408,10 @@ internal class DisjunctivePropagator(
                 val dj = state.intDomains[starts[j]]
                 if (di.min + effDur[i] > dj.max) {
                     if (dj.min + effDur[j] > di.max) {
-                        state.propagatorFailures[this] = now(state).run {
+                        return fail(state) {
                             precedes(j, i)
                             precedes(i, j)
-                            literals()
                         }
-                        return false
                     }
                     if (dj.min + effDur[j] > newMinI) {
                         newMinI = dj.min + effDur[j]
@@ -482,13 +472,7 @@ internal class DisjunctivePropagator(
                 k++
             }
             val envTheta = tree.envOfTheta()
-            if (envTheta > tau) {
-                state.propagatorFailures[this] = now(state).run {
-                    overloadedBy(reversed, tau)
-                    literals()
-                }
-                return false
-            }
+            if (envTheta > tau) return fail(state) { overloadedBy(reversed, tau) }
             if (!pushOutOfTheta(state, sweep, k, tau, envTheta)) return false
         }
         return true
