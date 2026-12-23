@@ -4,6 +4,7 @@ import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -105,25 +106,14 @@ class DiffnPropagatorTest {
     @Test
     fun `sweep should clear a width-two box past a two-rectangle wall`() {
         // The box dodges each wall square alone by switching rows, so no single pair forces x >= 2.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = arrayOf(
-                IntDomain(0, 3),
-                IntDomain(0, 1),
-                IntDomain(1, 1),
-                IntDomain(0, 0),
-                IntDomain(1, 1),
-                IntDomain(1, 1),
+        val problem = intProblem(
+            Diffn(
+                xs = intArrayOf(0, 2, 4),
+                ys = intArrayOf(1, 3, 5),
+                widths = longArrayOf(2, 1, 1),
+                heights = longArrayOf(1, 1, 1),
             ),
-            factors = arrayOf<Factor>(
-                Diffn(
-                    xs = intArrayOf(0, 2, 4),
-                    ys = intArrayOf(1, 3, 5),
-                    widths = longArrayOf(2, 1, 1),
-                    heights = longArrayOf(1, 1, 1),
-                ),
-            ),
+            IntDomain(0, 3), IntDomain(0, 1), IntDomain(1, 1), IntDomain(0, 0), IntDomain(1, 1), IntDomain(1, 1),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -134,18 +124,14 @@ class DiffnPropagatorTest {
 
     @Test
     fun `pairwise conflict reason should be a sound nogood citing only the overlapping pair`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = Array(6) { IntDomain(0, 2) },
-            factors = arrayOf<Factor>(
-                Diffn(
-                    xs = intArrayOf(0, 1, 2),
-                    ys = intArrayOf(3, 4, 5),
-                    widths = longArrayOf(2, 2, 2),
-                    heights = longArrayOf(2, 2, 2),
-                ),
+        val problem = intProblem(
+            Diffn(
+                xs = intArrayOf(0, 1, 2),
+                ys = intArrayOf(3, 4, 5),
+                widths = longArrayOf(2, 2, 2),
+                heights = longArrayOf(2, 2, 2),
             ),
+            *Array(6) { IntDomain(0, 2) },
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -172,17 +158,7 @@ class DiffnPropagatorTest {
             widths = longArrayOf(3, 3),
             heights = longArrayOf(2, 2),
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(
-                IntDomain(0, 1),
-                IntDomain(0, 1),
-                IntDomain(0, 0),
-                IntDomain(0, 5),
-            ),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 0), IntDomain(0, 5))
         val r = problem.propagate()
         val implied = assertIs<PropagationResult.Implied>(r)
         assertEquals(2, implied.intMinOrNullCompat(3))
@@ -190,17 +166,13 @@ class DiffnPropagatorTest {
 
     @Test
     fun `variable sizes should move the origin past a compulsory part at root`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 8,
-            intDomains = arrayOf(
-                IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 0), IntDomain(0, 0),
-                IntDomain(2, 4), IntDomain(2, 4), IntDomain(2, 4), IntDomain(2, 4),
-            ),
-            factors = arrayOf<Factor>(Diffn(
+        val problem = intProblem(
+            Diffn(
                 xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(), heights = longArrayOf(),
                 widthVars = intArrayOf(4, 5), heightVars = intArrayOf(6, 7),
-            )),
+            ),
+            IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 0), IntDomain(0, 0),
+            IntDomain(2, 4), IntDomain(2, 4), IntDomain(2, 4), IntDomain(2, 4),
         )
 
         val implied = assertIs<PropagationResult.Implied>(problem.propagate())
@@ -208,17 +180,20 @@ class DiffnPropagatorTest {
         assertEquals(2L, implied.intMinOrNullCompat(1))
     }
 
+    // The box from column 1 is five wider than column 2, and column 3 adds column 2 to its start, so the box ends five
+    // past column 3. The box from column 0 shares its row.
+    private fun affineEndFactors(): Array<Factor> = arrayOf(
+        Diffn(intArrayOf(1, 0), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1), widthVars = intArrayOf(4, 6)),
+        Linear(intArrayOf(1, 1, -1), intArrayOf(1, 2, 3), LinearOp.EQ, 0),
+        Linear(intArrayOf(1, -1), intArrayOf(4, 2), LinearOp.EQ, 5),
+    )
+
     @Test
     fun `an affine end bound should move an origin until its decision is undone`() {
         val problem = Problem(0, 7, arrayOf(
             IntDomain(9, 13), IntDomain(0, 9), IntDomain(1, 8), IntDomain(1, 12),
             IntDomain(6, 13), IntDomain(0, 0), IntDomain(1, 1),
-        ), arrayOf(
-            Diffn(intArrayOf(1, 0), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
-                widthVars = intArrayOf(4, 6)),
-            Linear(intArrayOf(1, 1, -1), intArrayOf(1, 2, 3), LinearOp.EQ, 0),
-            Linear(intArrayOf(1, -1), intArrayOf(4, 2), LinearOp.EQ, 5),
-        ))
+        ), affineEndFactors())
         val session = PropagationSession(problem)
         check(session.seed(Assumptions.None) is PropagationResult.Implied)
 
@@ -235,12 +210,7 @@ class DiffnPropagatorTest {
         val problem = Problem(0, 7, arrayOf(
             IntDomain(wall, wall), IntDomain(0, wall), IntDomain(1, wall), IntDomain(1, 2 * wall),
             IntDomain(6, wall + 5), IntDomain(0, 0), IntDomain(1, 1),
-        ), arrayOf(
-            Diffn(intArrayOf(1, 0), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
-                widthVars = intArrayOf(4, 6)),
-            Linear(intArrayOf(1, 1, -1), intArrayOf(1, 2, 3), LinearOp.EQ, 0),
-            Linear(intArrayOf(1, -1), intArrayOf(4, 2), LinearOp.EQ, 5),
-        ))
+        ), affineEndFactors())
         var polls = 0
         val session = PropagationSession(problem, ExecutionControl { ++polls >= 64 }, propagationCancelFloor = 0)
         check(session.seed(Assumptions.None) is PropagationResult.Implied)
@@ -255,12 +225,7 @@ class DiffnPropagatorTest {
         val problem = Problem(0, 7, arrayOf(
             IntDomain(9, 13), IntDomain(0, 9), IntDomain(1, 8), IntDomain(1, 12),
             IntDomain(6, 13), IntDomain(0, 0), IntDomain(1, 1),
-        ), arrayOf(
-            Diffn(intArrayOf(1, 0), intArrayOf(5, 5), longArrayOf(), longArrayOf(1, 1),
-                widthVars = intArrayOf(4, 6)),
-            Linear(intArrayOf(1, 1, -1), intArrayOf(1, 2, 3), LinearOp.EQ, 0),
-            Linear(intArrayOf(1, -1), intArrayOf(4, 2), LinearOp.EQ, 5),
-        ))
+        ), affineEndFactors())
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
         state.currentLevel = 1
@@ -374,11 +339,12 @@ class DiffnPropagatorTest {
         assertEquals(10L, state.atoms.threshold[bound])
     }
 
-    @Test
-    fun `affine ends should expose opposing orders before counting the shared origin range`() {
+    // The two factors order origin columns 0 and 1 in opposite directions once the ends in columns 10 to 13 reach five.
+    // The session stops after 64 polls, far fewer than the origin range has values.
+    private fun opposingOrdersSession(ends: IntDomain): PropagationSession {
         val span = 10_000_000L
         val domains = arrayOf(IntDomain(0, span), IntDomain(0, span)) +
-            Array(4) { IntDomain(0, 4) } + Array(4) { IntDomain(1, 5) } + Array(4) { IntDomain(5, 9) }
+            Array(4) { IntDomain(0, 4) } + Array(4) { IntDomain(1, 5) } + Array(4) { ends }
         val factors = arrayOf<Factor>(
             Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(1, span + 1), longArrayOf(),
                 heightVars = intArrayOf(6, 7)),
@@ -388,8 +354,13 @@ class DiffnPropagatorTest {
             Linear(intArrayOf(1, 1, -1), intArrayOf(2 + i, 6 + i, 10 + i), LinearOp.EQ, 0)
         }
         var polls = 0
-        val session = PropagationSession(Problem(0, domains.size, domains, factors),
+        return PropagationSession(Problem(0, domains.size, domains, factors),
             ExecutionControl { ++polls >= 64 }, propagationCancelFloor = 0)
+    }
+
+    @Test
+    fun `affine ends should expose opposing orders before counting the shared origin range`() {
+        val session = opposingOrdersSession(ends = IntDomain(5, 9))
 
         val result = session.seed(Assumptions.None)
 
@@ -398,20 +369,7 @@ class DiffnPropagatorTest {
 
     @Test
     fun `an affine order cycle should report the decision levels of the linked ends`() {
-        val span = 10_000_000L
-        val domains = arrayOf(IntDomain(0, span), IntDomain(0, span)) +
-            Array(4) { IntDomain(0, 4) } + Array(4) { IntDomain(1, 5) } + Array(4) { IntDomain(1, 9) }
-        val factors = arrayOf<Factor>(
-            Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(1, span + 1), longArrayOf(),
-                heightVars = intArrayOf(6, 7)),
-            Diffn(intArrayOf(1, 0), intArrayOf(4, 5), longArrayOf(1, span + 1), longArrayOf(),
-                heightVars = intArrayOf(8, 9)),
-        ) + Array<Factor>(4) { i ->
-            Linear(intArrayOf(1, 1, -1), intArrayOf(2 + i, 6 + i, 10 + i), LinearOp.EQ, 0)
-        }
-        var polls = 0
-        val session = PropagationSession(Problem(0, domains.size, domains, factors),
-            ExecutionControl { ++polls >= 64 }, propagationCancelFloor = 0)
+        val session = opposingOrdersSession(ends = IntDomain(1, 9))
         for (end in 10..12) check(session.pinIntAtLeast(end, 5) is PropagationResult.Implied)
 
         val conflict = assertIs<PropagationResult.Unsat>(session.pinIntAtLeast(13, 5))
@@ -453,17 +411,13 @@ class DiffnPropagatorTest {
 
     @Test
     fun `a variable sweep reason should cite the size minima in force at the move`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 8,
-            intDomains = arrayOf(
-                IntDomain(0, 1), IntDomain(0, 4), IntDomain(1, 2), IntDomain(0, 3),
-                IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3),
-            ),
-            factors = arrayOf<Factor>(Diffn(
+        val problem = intProblem(
+            Diffn(
                 xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(), heights = longArrayOf(),
                 widthVars = intArrayOf(4, 5), heightVars = intArrayOf(6, 7), nonStrict = true,
-            )),
+            ),
+            IntDomain(0, 1), IntDomain(0, 4), IntDomain(1, 2), IntDomain(0, 3),
+            IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -483,17 +437,12 @@ class DiffnPropagatorTest {
 
     @Test
     fun `undo should restore an escape through a zero minimum on either non strict box`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = arrayOf(
-                IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 0), IntDomain(0, 0),
-                IntDomain(0, 2), IntDomain(0, 2),
-            ),
-            factors = arrayOf<Factor>(Diffn(
+        val problem = intProblem(
+            Diffn(
                 xs = intArrayOf(0, 1), ys = intArrayOf(2, 3), widths = longArrayOf(), heights = longArrayOf(2, 2),
                 widthVars = intArrayOf(4, 5), nonStrict = true,
-            )),
+            ),
+            IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 2), IntDomain(0, 2),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -564,18 +513,14 @@ class DiffnPropagatorTest {
         val rng = Random(0xD1FF)
         repeat(2) { iter ->
             val rects = 3
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 2 * rects,
-                intDomains = Array(2 * rects) { IntDomain(0, 3) },
-                factors = arrayOf<Factor>(
-                    Diffn(
-                        xs = IntArray(rects) { 2 * it },
-                        ys = IntArray(rects) { 2 * it + 1 },
-                        widths = LongArray(rects) { 1L + rng.nextInt(2) },
-                        heights = LongArray(rects) { 1L + rng.nextInt(2) },
-                    ),
+            val problem = intProblem(
+                Diffn(
+                    xs = IntArray(rects) { 2 * it },
+                    ys = IntArray(rects) { 2 * it + 1 },
+                    widths = LongArray(rects) { 1L + rng.nextInt(2) },
+                    heights = LongArray(rects) { 1L + rng.nextInt(2) },
                 ),
+                *Array(2 * rects) { IntDomain(0, 3) },
             )
             val (first, second) = (0 until rects).shuffled(rng)
             val x = rng.nextInt(4).toLong()
@@ -590,18 +535,14 @@ class DiffnPropagatorTest {
 
     @Test
     fun `a sweep move should cite only the compulsory parts in its way`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = Array(6) { IntDomain(0, 9) },
-            factors = arrayOf<Factor>(
-                Diffn(
-                    xs = intArrayOf(0, 2, 4),
-                    ys = intArrayOf(1, 3, 5),
-                    widths = longArrayOf(2, 2, 2),
-                    heights = longArrayOf(2, 2, 2),
-                ),
+        val problem = intProblem(
+            Diffn(
+                xs = intArrayOf(0, 2, 4),
+                ys = intArrayOf(1, 3, 5),
+                widths = longArrayOf(2, 2, 2),
+                heights = longArrayOf(2, 2, 2),
             ),
+            *Array(6) { IntDomain(0, 9) },
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
