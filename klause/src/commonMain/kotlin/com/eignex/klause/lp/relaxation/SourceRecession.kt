@@ -20,6 +20,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.RealToleranceScope
@@ -57,8 +58,8 @@ internal fun Problem.provesUnboundedWithinTolerance(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): Boolean {
     if (policy.isExact) return false
-    val reals = point.exactReals ?: point.reals.map { BigFraction.ofDouble(it) ?: return false }
-    val located = if (point.exactReals == null) point.copy(exactReals = reals) else point
+    val located = if (point.exactReals == null) point.exactly() ?: return false else point
+    val reals = checkNotNull(located.exactReals)
     if (reals.size != numRealVars || direction.size != numRealVars) return false
     if (point.numIntVars != numIntVars || point.numBoolVars != numBoolVars) return false
     if (!descends(objective, direction)) return false

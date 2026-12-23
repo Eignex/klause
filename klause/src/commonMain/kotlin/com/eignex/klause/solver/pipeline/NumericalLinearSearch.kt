@@ -24,6 +24,7 @@ import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.gapAllowance
 import com.eignex.klause.solver.result.TerminationReason
@@ -765,8 +766,6 @@ internal class NumericalLinearSearch(
 
     private fun sample(point: DoubleArray, condition: SourceCondition, box: BranchBox): Sample? {
         val model = source.problem
-        val reals = point.copyOfRange(0, model.numRealVars)
-        val exactlyReals = reals.map { BigFraction.ofDouble(it) ?: return null }
         val ints = List(model.numIntVars) { id ->
             val value = BigFraction.ofDouble(round(point[model.numRealVars + id])) ?: return null
             val lower = box.lower[id]
@@ -779,7 +778,7 @@ internal class NumericalLinearSearch(
         val booleans = BooleanArray(model.numBoolVars) { condition.bools.getValue(it) }
         val narrow = ints.all { it.fitsLong() }
         return Sample(booleans, if (narrow) LongArray(ints.size) { ints[it].toLongExact() } else LongArray(0),
-            reals, exactlyReals, if (narrow) null else ints)
+            point.copyOfRange(0, model.numRealVars), exactInts = if (narrow) null else ints).exactly()
     }
 
     private fun confirmRay(witness: NumericalLinearWitness, raw: DoubleArray, stop: ExecutionControl): Boolean {

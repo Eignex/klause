@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.selectedFactorProjections
@@ -303,10 +304,4 @@ private fun curveOf(factor: Factor): Curve? = when (factor) {
         else Curve(base.id.index, base.id.index, factor.exponent, result.id.index)
     }
     else -> null
-}
-
-// The point read as exact coordinates, or null when one is not finite. An exact zero has no sign.
-private fun Sample.exactly(): Sample? {
-    val values = DoubleArray(numRealVars) { approximateRealValue(it) + 0.0 }
-    return copy(reals = values, exactReals = values.map { BigFraction.ofDouble(it) ?: return null })
 }

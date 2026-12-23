@@ -194,6 +194,18 @@ class SourceRecessionTest {
         reals: List<BigFraction>,
         direction: List<Long>,
         lower: Double = Double.NEGATIVE_INFINITY,
+    ): Boolean = provesWithinTenth(
+        factors,
+        Sample(BooleanArray(0), LongArray(0), DoubleArray(2) { reals[it].toDouble() }, reals),
+        direction,
+        lower,
+    )
+
+    private fun provesWithinTenth(
+        factors: List<Factor>,
+        point: Sample,
+        direction: List<Long>,
+        lower: Double = Double.NEGATIVE_INFINITY,
     ): Boolean {
         val tenth = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
         val problem = Problem(
@@ -204,7 +216,6 @@ class SourceRecessionTest {
             semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
                 feasibilityTolerance = tenth).resolve(),
         )
-        val point = Sample(BooleanArray(0), LongArray(0), DoubleArray(2) { reals[it].toDouble() }, reals)
         return problem.provesUnboundedWithinTolerance(LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0)),
             point, direction.map(BigFraction::ofLong), tenth)
     }
@@ -243,6 +254,13 @@ class SourceRecessionTest {
         assertEquals(mapOf("slack row kept" to true, "row residual grows" to false,
             "absolute value sign flips" to false, "strict row on its boundary" to false, "disequality moved" to false,
             "toward a declared bound" to false), cases)
+    }
+
+    @Test
+    fun `provesUnboundedWithinTolerance should read a float point holding a negative zero`() {
+        val point = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(-0.0, 0.0))
+
+        assertEquals(true, provesWithinTenth(listOf(slackRow), point, listOf(-1L, -1L)))
     }
 
     @Test

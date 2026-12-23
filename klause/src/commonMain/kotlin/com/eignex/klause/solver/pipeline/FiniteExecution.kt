@@ -22,6 +22,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.encodingPreparationScope
+import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.OptimalityGap
@@ -751,14 +752,15 @@ private fun FiniteExecutionResult.Completed.liftedDirection(
     point: Sample,
 ): List<BigFraction>? {
     val origin = bestSample ?: return null
-    val reals = origin.exactReals ?: origin.reals.map { BigFraction.ofDouble(it) ?: return null }
+    val located = if (origin.exactReals == null) origin.exactly() ?: return null else origin
+    val reals = checkNotNull(located.exactReals)
     val direction = unboundedDirection ?: return null
     if (direction.size != reals.size) return null
     val shifted = List(reals.size) { reals[it] + direction[it] }
     val stepped = reconstruct(
         origin.copy(reals = DoubleArray(shifted.size) { shifted[it].toDouble() }, exactReals = shifted),
     )
-    val lifted = if (origin.exactReals == null) reconstruct(origin.copy(exactReals = reals)) else point
+    val lifted = if (origin.exactReals == null) reconstruct(located) else point
     val from = lifted.exactReals ?: return null
     val to = stepped.exactReals ?: return null
     if (!stepped.bools.contentEquals(point.bools) || !stepped.ints.contentEquals(point.ints)) return null
