@@ -544,40 +544,49 @@ internal class ExactRealArithmetic(
         }
         while (true) {
             transcendental.step()
-            if (first === second) {
+            val currentFirst = first
+            val currentSecond = second
+            if (currentFirst === currentSecond) {
                 if (!nextAfterMatch()) return true
                 continue
             }
             var descend = false
-            val matched = when (first) {
+            val matched = when (currentFirst) {
                 is ExactRealExpression.Algebraic ->
-                    second is ExactRealExpression.Algebraic && algebraic.compare(first.value, second.value) == 0
+                    currentSecond is ExactRealExpression.Algebraic &&
+                        algebraic.compare(currentFirst.value, currentSecond.value) == 0
                 is ExactRealExpression.Root ->
-                    second is ExactRealExpression.Root && first.rootIndex == second.rootIndex &&
-                        first.definingPolynomial == second.definingPolynomial
-                ExactRealExpression.Pi -> second === ExactRealExpression.Pi
+                    currentSecond is ExactRealExpression.Root && currentFirst.rootIndex == currentSecond.rootIndex &&
+                        currentFirst.definingPolynomial == currentSecond.definingPolynomial
+                ExactRealExpression.Pi -> currentSecond === ExactRealExpression.Pi
                 is ExactRealExpression.Function ->
-                    if (second is ExactRealExpression.Function && first.function == second.function) {
-                        first = first.argument
-                        second = second.argument
+                    if (currentSecond is ExactRealExpression.Function &&
+                        currentFirst.function == currentSecond.function
+                    ) {
+                        first = currentFirst.argument
+                        second = currentSecond.argument
                         descend = true
                         true
                     } else false
                 is ExactRealExpression.Power ->
-                    if (second is ExactRealExpression.Power && first.exponent == second.exponent) {
-                        first = first.base
-                        second = second.base
+                    if (currentSecond is ExactRealExpression.Power && currentFirst.exponent == currentSecond.exponent) {
+                        first = currentFirst.base
+                        second = currentSecond.base
                         descend = true
                         true
                     } else false
                 is ExactRealExpression.Sum ->
-                    if (second is ExactRealExpression.Sum && first.operands.size == second.operands.size) {
-                        descend = beginGroup(first.operands, second.operands)
+                    if (currentSecond is ExactRealExpression.Sum &&
+                        currentFirst.operands.size == currentSecond.operands.size
+                    ) {
+                        descend = beginGroup(currentFirst.operands, currentSecond.operands)
                         true
                     } else false
                 is ExactRealExpression.Product ->
-                    if (second is ExactRealExpression.Product && first.operands.size == second.operands.size) {
-                        descend = beginGroup(first.operands, second.operands)
+                    if (currentSecond is ExactRealExpression.Product &&
+                        currentFirst.operands.size == currentSecond.operands.size
+                    ) {
+                        descend = beginGroup(currentFirst.operands, currentSecond.operands)
                         true
                     } else false
             }
