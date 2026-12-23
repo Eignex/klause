@@ -336,8 +336,19 @@ internal sealed class MatrixRow(
         ): MatrixRow {
             require(refs.size == coeffs.size) { "row refs and coeffs size mismatch" }
             val n = refs.size
+            fun widened(): MatrixRow = ofWide(
+                refs = refs,
+                coeffs = Array(n) { bigIntOf(coeffs[it]) },
+                lower = if (hasLower || excluded) bigIntOf(lower) else null,
+                upper = if (hasUpper) bigIntOf(upper) else null,
+                lowerStrict = lowerStrict,
+                upperStrict = upperStrict,
+                excluded = excluded,
+                activator = activator,
+                lowerDivisor = lowerDivisor,
+                upperDivisor = upperDivisor,
+            )
             var shift = 0L
-            var overflow = false
             val rawCanonical = IntArray(n)
             val rawCoeffs = LongArray(n)
             for (k in 0 until n) {
@@ -345,49 +356,21 @@ internal sealed class MatrixRow(
                 val c = coeffs[k]
                 if (Term.isBool(r) && !Lit.isPositive(Term.lit(r))) {
                     rawCanonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(r)), true))
-                    if (c == Long.MIN_VALUE) {
-                        overflow = true
-                        break
-                    }
+                    if (c == Long.MIN_VALUE) return widened()
                     rawCoeffs[k] = -c
-                    val nextShift = addExactOrNull(shift, c)
-                    if (nextShift == null) {
-                        overflow = true
-                        break
-                    }
-                    shift = nextShift
+                    shift = addExactOrNull(shift, c) ?: return widened()
                 } else {
                     rawCanonical[k] = r
                     rawCoeffs[k] = c
                 }
             }
-            if (overflow) {
-                return ofWide(
-                    refs = refs,
-                    coeffs = Array(n) { bigIntOf(coeffs[it]) },
-                    lower = if (hasLower || excluded) bigIntOf(lower) else null,
-                    upper = if (hasUpper) bigIntOf(upper) else null,
-                    lowerStrict = lowerStrict,
-                    upperStrict = upperStrict,
-                    excluded = excluded,
-                    activator = activator,
-                    lowerDivisor = lowerDivisor,
-                    upperDivisor = upperDivisor,
-                )
-            }
             val shiftedLower = if (hasLower || excluded) {
-                subExactOrNull(lower, shift) ?: return promoteLongToWide(
-                    refs, coeffs, hasLower, lower, hasUpper, upper,
-                    lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                )
+                subExactOrNull(lower, shift) ?: return widened()
             } else {
                 0L
             }
             val shiftedUpper = if (hasUpper) {
-                subExactOrNull(upper, shift) ?: return promoteLongToWide(
-                    refs, coeffs, hasLower, lower, hasUpper, upper,
-                    lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                )
+                subExactOrNull(upper, shift) ?: return widened()
             } else {
                 0L
             }
@@ -398,10 +381,7 @@ internal sealed class MatrixRow(
             var hasReal = false
             var sum = 0L
             forEachEqualTermGroup(rawCanonical, { sum = rawCoeffs[it] }, {
-                sum = addExactOrNull(sum, rawCoeffs[it]) ?: return promoteLongToWide(
-                    refs, coeffs, hasLower, lower, hasUpper, upper,
-                    lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                )
+                sum = addExactOrNull(sum, rawCoeffs[it]) ?: return widened()
             }) { ref ->
                 if (sum != 0L) {
                     outRefs[outSize] = ref
@@ -417,17 +397,11 @@ internal sealed class MatrixRow(
             var finalHiStrict = upperStrict
             if (!excluded && !hasReal) {
                 if (hasLower && finalLoStrict) {
-                    finalLower = addExactOrNull(finalLower, 1L) ?: return promoteLongToWide(
-                        refs, coeffs, hasLower, lower, hasUpper, upper,
-                        lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                    )
+                    finalLower = addExactOrNull(finalLower, 1L) ?: return widened()
                     finalLoStrict = false
                 }
                 if (hasUpper && finalHiStrict) {
-                    finalUpper = subExactOrNull(finalUpper, 1L) ?: return promoteLongToWide(
-                        refs, coeffs, hasLower, lower, hasUpper, upper,
-                        lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                    )
+                    finalUpper = subExactOrNull(finalUpper, 1L) ?: return widened()
                     finalHiStrict = false
                 }
             }
@@ -449,32 +423,6 @@ internal sealed class MatrixRow(
                 upperDivisor = upperDivisor,
             )
         }
-
-        private fun promoteLongToWide(
-            refs: IntArray,
-            coeffs: LongArray,
-            hasLower: Boolean,
-            lower: Long,
-            hasUpper: Boolean,
-            upper: Long,
-            lowerStrict: Boolean,
-            upperStrict: Boolean,
-            excluded: Boolean,
-            activator: Int,
-            lowerDivisor: BigInt,
-            upperDivisor: BigInt,
-        ): MatrixRow = ofWide(
-            refs = refs,
-            coeffs = Array(coeffs.size) { bigIntOf(coeffs[it]) },
-            lower = if (hasLower || excluded) bigIntOf(lower) else null,
-            upper = if (hasUpper) bigIntOf(upper) else null,
-            lowerStrict = lowerStrict,
-            upperStrict = upperStrict,
-            excluded = excluded,
-            activator = activator,
-            lowerDivisor = lowerDivisor,
-            upperDivisor = upperDivisor,
-        )
 
         fun ofWide(
             refs: IntArray,
