@@ -71,16 +71,6 @@ internal class LpReplayStep(
 internal class LpReplayReport(val label: String, val seed: Long, val steps: List<LpReplayStep>) {
     val pivots: Int get() = steps.sumOf { it.metrics.pivots }
     val workOps: Long get() = steps.fold(0L) { total, step -> total + step.metrics.workOps }
-    val validationEligible: Int get() = steps.count {
-        it.productionVerdict != null && it.certificationCapability == LpCertificationCapability.ELIGIBLE
-    }
-    val validationPassed: Int get() = steps.count {
-        it.independentCheck.validation == LpIndependentValidation.VALIDATED
-    }
-    val validationDeclined: Int get() = steps.count {
-        it.independentCheck.validation == LpIndependentValidation.DECLINED
-    }
-    val validationRefuted: Int get() = steps.count { it.independentCheck.validation == LpIndependentValidation.REFUTED }
 }
 
 internal fun interface LpReplayValidator {
