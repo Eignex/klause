@@ -23,6 +23,7 @@ internal fun smtBuiltinResultSort(
 ): SmtSort? {
     val resolved = smtBuiltinIdentifier(identifier)
     smtBitVectorBuiltinSort(resolved, arguments)?.let { return it }
+    smtFloatingPointBuiltinSort(resolved, arguments)?.let { return it }
     if (resolved is SExpr.SList) {
         return if (resolved.items.size == 3 && (resolved.items[0] as? SExpr.Atom)?.text == "_" &&
             (resolved.items[1] as? SExpr.Atom)?.text == "divisible" && arguments == listOf(SmtSort.Int)) {

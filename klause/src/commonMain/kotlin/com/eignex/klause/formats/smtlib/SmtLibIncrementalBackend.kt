@@ -426,7 +426,7 @@ internal class SmtLibIncrementalBackend(
             SmtSort.Bool -> SmtTermSort.Bool
             SmtSort.Int -> SmtTermSort.Int
             SmtSort.Real -> SmtTermSort.Real
-            is SmtSort.BitVector -> bail()
+            is SmtSort.BitVector, is SmtSort.FloatingPoint, SmtSort.RoundingMode -> bail()
             is SmtSort.Uninterpreted -> {
                 if (datatypes.instance(sort) != null) {
                     val dtSort = makeDatatypeTermSort(sort, pendingDatatypes)
@@ -987,6 +987,12 @@ internal class SmtLibIncrementalBackend(
                 SmtSort.Int -> SmtValue.Integer("0")
                 SmtSort.Real -> SmtValue.Real("0.0")
                 is SmtSort.BitVector -> SmtValue.BitVector("0".repeat(sort.width))
+                is SmtSort.FloatingPoint -> SmtValue.FloatingPoint(
+                    false,
+                    "0".repeat(sort.exponentBits),
+                    "0".repeat(sort.significandBits - 1),
+                )
+                SmtSort.RoundingMode -> SmtValue.RoundingMode("RNE")
                 is SmtSort.Uninterpreted -> {
                     val instance = datatypes.instance(sort)
                     if (instance != null) {
@@ -1113,7 +1119,7 @@ internal class SmtLibIncrementalBackend(
                 }
 
                 is SmtSort.Array -> arrayValueFor(smtSort, termModel.representative(term))
-                is SmtSort.BitVector -> bail()
+                is SmtSort.BitVector, is SmtSort.FloatingPoint, SmtSort.RoundingMode -> bail()
             }
         }
 

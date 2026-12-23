@@ -2,6 +2,12 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.real.ExactRealFunction
 import com.eignex.klause.arithmetic.real.ExactRealValue
+import com.eignex.klause.lowering.FloatingPointBits
+import com.eignex.klause.lowering.FloatingPointFormat
+import com.eignex.klause.lowering.FloatingPointMath
+import com.eignex.klause.lowering.RoundingModeValue
+import com.eignex.klause.lowering.bigIntToMsbBits
+import com.eignex.klause.lowering.parseMsbBits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -14,6 +20,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
+import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
@@ -374,6 +381,9 @@ internal class SmtFixedModel(
         if (name.startsWith("bv") || name in setOf("concat", "ubv_to_int", "sbv_to_int", "bv2nat", "bv2int")) {
             return bitVector(name, emptyList(), args)
         }
+        if (name == "fp" || name.startsWith("fp.")) {
+            return floatingPoint(name, emptyList(), args)
+        }
         return function(name, args, null)
     }
 
@@ -463,6 +473,8 @@ internal class SmtFixedModel(
         is SmtValue.Integer -> SmtSort.Int
         is SmtValue.Real -> SmtSort.Real
         is SmtValue.BitVector -> SmtSort.BitVector(value.bits.length)
+        is SmtValue.FloatingPoint -> SmtSort.FloatingPoint(value.exponentBits.length, value.significandBits.length + 1)
+        is SmtValue.RoundingMode -> SmtSort.RoundingMode
         is SmtValue.Array -> value.sort
         is SmtValue.Uninterpreted -> value.sort
         is SmtValue.Application -> {
@@ -578,6 +590,23 @@ internal class SmtFixedModel(
             }
             return SmtValue.BitVector(bits.concatToString())
         }
+        if (name in setOf("+zero", "-zero", "+oo", "-oo", "NaN") && args.isEmpty()) {
+            val eb = (identifier.items[2] as SExpr.Atom).text.toInt()
+            val sb = (identifier.items[3] as SExpr.Atom).text.toInt()
+            val fmt = FloatingPointFormat(eb, sb)
+            val bits = when (name) {
+                "+zero" -> FloatingPointMath.zero(fmt, false)
+                "-zero" -> FloatingPointMath.zero(fmt, true)
+                "+oo" -> FloatingPointMath.inf(fmt, false)
+                "-oo" -> FloatingPointMath.inf(fmt, true)
+                else -> FloatingPointMath.nan(fmt)
+            }
+            return toSmtFpValue(bits)
+        }
+        if (name in setOf("to_fp", "to_fp_unsigned", "fp.to_ubv", "fp.to_sbv")) {
+            val indices = identifier.items.drop(2).map { (it as SExpr.Atom).text.toInt() }
+            return floatingPoint(name, indices, args)
+        }
         if (name == "divisible") {
             val divisor = parseBigInt((identifier.items[2] as SExpr.Atom).text)
             return SmtValue.Boolean(integer(args.single()).remainderOf(divisor).isZero())
@@ -629,7 +658,182 @@ internal class SmtFixedModel(
         SmtSort.Int -> SmtValue.Integer(text)
         SmtSort.Real -> real(exactLiteral(text))
         is SmtSort.BitVector -> if (text.startsWith("#b")) SmtValue.BitVector(text.drop(2)) else hex(text.drop(2))
+        SmtSort.RoundingMode -> SmtValue.RoundingMode(RoundingModeValue.fromName(symbol(text))!!.shortName)
         else -> null
+    }
+
+    private fun floatingPoint(name: String, indices: List<Int>, args: List<SmtValue>): SmtValue {
+        fun fp(v: SmtValue): FloatingPointBits {
+            val f = v as? SmtValue.FloatingPoint ?: unavailable("expected a floating-point model value")
+            return FloatingPointBits.fromMsbStrings(f.sign, f.exponentBits, f.significandBits)
+        }
+        fun rm(v: SmtValue): RoundingModeValue {
+            val r = v as? SmtValue.RoundingMode ?: unavailable("expected a rounding-mode model value")
+            return RoundingModeValue.fromName(r.mode) ?: unavailable("invalid rounding mode '${r.mode}'")
+        }
+        fun retainedBool(key: String, fallback: Boolean): Boolean = try {
+            values.boolean(key)
+        } catch (_: RuntimeException) {
+            fallback
+        }
+        fun retainedReal(key: String): SmtValue.Real? = try {
+            SmtValue.Real(values.real(key))
+        } catch (_: RuntimeException) {
+            null
+        }
+        return when (name) {
+            "fp" -> {
+                val s = (args[0] as SmtValue.BitVector).bits == "1"
+                val e = (args[1] as SmtValue.BitVector).bits
+                val m = (args[2] as SmtValue.BitVector).bits
+                toSmtFpValue(FloatingPointBits.fromMsbStrings(s, e, m))
+            }
+            "fp.abs" -> toSmtFpValue(FloatingPointMath.abs(fp(args[0])))
+            "fp.neg" -> toSmtFpValue(FloatingPointMath.neg(fp(args[0])))
+            "fp.add" -> toSmtFpValue(FloatingPointMath.fpAdd(rm(args[0]), fp(args[1]), fp(args[2])))
+            "fp.sub" -> toSmtFpValue(FloatingPointMath.fpSub(rm(args[0]), fp(args[1]), fp(args[2])))
+            "fp.mul" -> toSmtFpValue(FloatingPointMath.fpMul(rm(args[0]), fp(args[1]), fp(args[2])))
+            "fp.div" -> toSmtFpValue(FloatingPointMath.fpDiv(rm(args[0]), fp(args[1]), fp(args[2])))
+            "fp.fma" -> toSmtFpValue(FloatingPointMath.fpFma(rm(args[0]), fp(args[1]), fp(args[2]), fp(args[3])))
+            "fp.sqrt" -> toSmtFpValue(FloatingPointMath.fpSqrt(rm(args[0]), fp(args[1])))
+            "fp.rem" -> toSmtFpValue(FloatingPointMath.fpRem(fp(args[0]), fp(args[1])))
+            "fp.roundToIntegral" -> toSmtFpValue(FloatingPointMath.fpRoundToIntegral(rm(args[0]), fp(args[1])))
+            "fp.min", "fp.max" -> {
+                val a = fp(args[0])
+                val b = fp(args[1])
+                val isMin = name == "fp.min"
+                val pn = retainedBool(
+                    if (isMin) smtFpMinZeroKey(a.format.eb, a.format.sb, true)
+                    else smtFpMaxZeroKey(a.format.eb, a.format.sb, true),
+                    isMin,
+                )
+                val np = retainedBool(
+                    if (isMin) smtFpMinZeroKey(a.format.eb, a.format.sb, false)
+                    else smtFpMaxZeroKey(a.format.eb, a.format.sb, false),
+                    isMin,
+                )
+                toSmtFpValue(
+                    if (isMin) FloatingPointMath.fpMin(a, b, pn, np) else FloatingPointMath.fpMax(a, b, pn, np),
+                )
+            }
+            "fp.eq", "fp.leq", "fp.lt", "fp.geq", "fp.gt" -> {
+                val fps = args.map(::fp)
+                SmtValue.Boolean((1 until fps.size).all { i ->
+                    when (name) {
+                        "fp.eq" -> FloatingPointMath.fpEq(fps[i - 1], fps[i])
+                        "fp.leq" -> FloatingPointMath.fpLeq(fps[i - 1], fps[i])
+                        "fp.lt" -> FloatingPointMath.fpLt(fps[i - 1], fps[i])
+                        "fp.geq" -> FloatingPointMath.fpGeq(fps[i - 1], fps[i])
+                        else -> FloatingPointMath.fpGt(fps[i - 1], fps[i])
+                    }
+                })
+            }
+            "fp.isNormal", "fp.isSubnormal", "fp.isZero", "fp.isInfinite",
+            "fp.isNaN", "fp.isNegative", "fp.isPositive" -> {
+                val x = fp(args[0])
+                SmtValue.Boolean(
+                    when (name) {
+                        "fp.isNormal" -> x.isNormal
+                        "fp.isSubnormal" -> x.isSubnormal
+                        "fp.isZero" -> x.isZero
+                        "fp.isInfinite" -> x.isInfinite
+                        "fp.isNaN" -> x.isNaN
+                        "fp.isNegative" -> x.isNegative
+                        else -> x.isPositive
+                    },
+                )
+            }
+            "fp.to_real" -> {
+                val x = fp(args[0])
+                val frac = x.toExactRational()
+                if (frac != null) {
+                    real(arithmetic.rational(frac))
+                } else {
+                    val kind = if (x.isNaN) "nan" else if (x.sign) "neginf" else "posinf"
+                    retainedReal(smtFpToRealSpecialKey(x.format.eb, x.format.sb, kind))
+                        ?: real(arithmetic.rational(BigFraction.ZERO))
+                }
+            }
+            "to_fp" -> {
+                val fmt = FloatingPointFormat(indices[0], indices[1])
+                if (args.size == 1) {
+                    val word = (args[0] as SmtValue.BitVector).bits
+                    val sign = word[0] == '1'
+                    val exp = word.substring(1, 1 + fmt.eb)
+                    val sig = word.substring(1 + fmt.eb)
+                    toSmtFpValue(FloatingPointBits.fromMsbStrings(sign, exp, sig))
+                } else {
+                    val mode = rm(args[0])
+                    when (val src = args[1]) {
+                        is SmtValue.FloatingPoint -> toSmtFpValue(FloatingPointMath.fpToFp(fmt, mode, fp(src)))
+                        is SmtValue.BitVector -> {
+                            val u = parseMsbBits(src.bits)
+                            val signed = if (src.bits[0] == '1') u - (BIG_ONE shl src.bits.length) else u
+                            toSmtFpValue(FloatingPointMath.bvToFp(fmt, mode, signed))
+                        }
+                        is SmtValue.Integer, is SmtValue.Real -> {
+                            val ex = exact(src)
+                            val frac = ex.rational
+                            if (frac != null) {
+                                toSmtFpValue(FloatingPointMath.realToFp(fmt, mode, frac))
+                            } else {
+                                encloseRealToFp(fmt, mode, ex)
+                            }
+                        }
+                        else -> unavailable("unsupported to_fp operand")
+                    }
+                }
+            }
+            "to_fp_unsigned" -> {
+                val fmt = FloatingPointFormat(indices[0], indices[1])
+                val mode = rm(args[0])
+                val word = (args[1] as SmtValue.BitVector).bits
+                toSmtFpValue(FloatingPointMath.bvToFp(fmt, mode, parseMsbBits(word)))
+            }
+            "fp.to_ubv", "fp.to_sbv" -> {
+                val width = indices[0]
+                val signed = name == "fp.to_sbv"
+                val mode = rm(args[0])
+                val x = fp(args[1])
+                val exactInt = if (signed) FloatingPointMath.fpToSbv(mode, x, width)
+                else FloatingPointMath.fpToUbv(mode, x, width)
+                if (exactInt != null) {
+                    SmtValue.BitVector(bigIntToMsbBits(exactInt, width))
+                } else {
+                    val key = smtFpToBvTableKey(signed, x.format.eb, x.format.sb, width)
+                    val retainedTable = retainedFunction(key)
+                    if (retainedTable != null) {
+                        table(retainedTable, listOf(SmtValue.RoundingMode(mode.shortName), toSmtFpValue(x)))
+                    } else {
+                        SmtValue.BitVector("0".repeat(width))
+                    }
+                }
+            }
+            else -> unavailable("unsupported floating-point operator '$name'")
+        }
+    }
+
+    private fun encloseRealToFp(
+        fmt: FloatingPointFormat,
+        mode: RoundingModeValue,
+        ex: ExactRealValue,
+    ): SmtValue.FloatingPoint {
+        var terms = 4
+        while (true) {
+            checkpoint()
+            val interval = arithmetic.enclose(ex, terms)
+            val lo = FloatingPointMath.realToFp(fmt, mode, interval.lower)
+            val hi = FloatingPointMath.realToFp(fmt, mode, interval.upper)
+            if (lo == hi) return toSmtFpValue(lo)
+            if (terms > 16_384) unavailable("to_fp real rounding certification limit")
+            terms *= 2
+        }
+    }
+
+    private fun toSmtFpValue(bits: FloatingPointBits): SmtValue.FloatingPoint {
+        val canonical = bits.canonicalize()
+        val (_, expStr, sigStr) = canonical.toMsbBitStrings()
+        return SmtValue.FloatingPoint(canonical.sign, expStr, sigStr)
     }
     private fun real(value: ExactRealValue): SmtValue.Real = SmtValue.Real(smtSymbolicTerm(value, control)).also {
         authorities[it] = value
@@ -708,6 +912,10 @@ internal class SmtFixedModel(
         SmtSort.Int -> value is SmtValue.Integer
         SmtSort.Real -> numeric(value)
         is SmtSort.BitVector -> value is SmtValue.BitVector && value.bits.length == sort.width
+        is SmtSort.FloatingPoint -> value is SmtValue.FloatingPoint &&
+            value.exponentBits.length == sort.exponentBits &&
+            value.significandBits.length == sort.significandBits - 1
+        SmtSort.RoundingMode -> value is SmtValue.RoundingMode
         is SmtSort.Array -> value is SmtValue.Array && value.sort == sort
         is SmtSort.Uninterpreted -> (value is SmtValue.Uninterpreted && value.sort == sort) ||
             (value is SmtValue.Application && valueSort(value) == sort)
