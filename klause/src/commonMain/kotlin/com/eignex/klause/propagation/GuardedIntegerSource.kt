@@ -21,6 +21,7 @@ import com.eignex.klause.factor.table.ElementPropagator
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.complemented
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -222,12 +223,7 @@ internal class GuardedIntegerSource(
                     val truth = state.boolValues[aux] ?: return decline("guard-unassigned", factorId)
                     val guard = Lit.make(aux, truth)
                     if (!state.integerGuardTrueAt(guard, trail)) return decline("guard-history", factorId)
-                    val op = if (truth) original.op else when (original.op) {
-                        LinearOp.LE -> LinearOp.GE
-                        LinearOp.GE -> LinearOp.LE
-                        LinearOp.EQ -> LinearOp.NE
-                        LinearOp.NE -> LinearOp.EQ
-                    }
+                    val op = if (truth) original.op else original.op.complemented()
                     if (op == LinearOp.NE) return decline("disequality", factorId)
                     val source = state.factorAt(factorId) as? ReifiedLinearPropagator
                         ?: return decline("projection-kind", factorId)
