@@ -186,40 +186,18 @@ internal fun exportCompactPbRow(
     if (n <= maxLen) {
         for (k in 0 until n) tokens[k] = SharedClause.pbTermToken(literals[k], weights[k])
         val key = SharedClause.pbContentKey(tokens, n, degree)
-        if (alreadyShared != null) {
-            when (alreadyShared(key)) {
-                true -> return true
-                null -> return false
-                false -> Unit
-            }
+        return exportUnlessShared(key, alreadyShared, out) {
+            SharedClause.compactPb(literals.copyOf(), weights.copyOf(), degree, lbd, key)
         }
-        out.add(SharedClause.compactPb(literals.copyOf(), weights.copyOf(), degree, lbd, key))
-        return true
     }
     if (limit < 0L) return true
-    // Weights are sorted descending; the shortest prefix exceeding `limit` implies the disjunction of its literals.
     var sum = 0L
-    var projected = 0
     for (k in 0 until maxLen) {
         val w = weights[k]
         if (w < 0L) return true
-        if (sum > limit - w) {
-            projected = k + 1
-            break
-        }
+        if (sum > limit - w) return exportImpliedPrefix(literals, k + 1, lbd, tokens, alreadyShared, out)
         sum += w
     }
-    if (projected == 0) return true
-    for (k in 0 until projected) tokens[k] = literals[k].toLong()
-    val key = SharedClause.contentKey(tokens, projected)
-    if (alreadyShared != null) {
-        when (alreadyShared(key)) {
-            true -> return true
-            null -> return false
-            false -> Unit
-        }
-    }
-    out.add(SharedClause(literals.copyOf(projected), emptyLongArray(), minOf(lbd, projected), key))
     return true
 }
 
@@ -239,36 +217,43 @@ internal fun exportExactPbRow(
     if (n <= maxLen) {
         for (k in 0 until n) tokens[k] = SharedClause.pbTermToken(literals[k], weights[k])
         val key = SharedClause.pbContentKey(tokens, n, degree)
-        if (alreadyShared != null) {
-            when (alreadyShared(key)) {
-                true -> return true
-                null -> return false
-                false -> Unit
-            }
+        return exportUnlessShared(key, alreadyShared, out) {
+            SharedClause.exactPb(literals.copyOf(), weights.copyOf(), degree, lbd, key)
         }
-        out.add(SharedClause.exactPb(literals.copyOf(), weights.copyOf(), degree, lbd, key))
-        return true
     }
     if (limit < BIG_ZERO) return true
     var sum = BIG_ZERO
-    var projected = 0
     for (k in 0 until maxLen) {
         sum += weights[k]
-        if (sum > limit) {
-            projected = k + 1
-            break
-        }
+        if (sum > limit) return exportImpliedPrefix(literals, k + 1, lbd, tokens, alreadyShared, out)
     }
-    if (projected == 0) return true
-    for (k in 0 until projected) tokens[k] = literals[k].toLong()
-    val key = SharedClause.contentKey(tokens, projected)
-    if (alreadyShared != null) {
-        when (alreadyShared(key)) {
-            true -> return true
-            null -> return false
-            false -> Unit
-        }
+    return true
+}
+
+// Weights are sorted descending; the shortest prefix exceeding the row's limit implies the disjunction of its literals.
+private fun exportImpliedPrefix(
+    literals: IntArray,
+    length: Int,
+    lbd: Int,
+    tokens: LongArray,
+    alreadyShared: ((Long) -> Boolean?)?,
+    out: MutableList<SharedClause>,
+): Boolean {
+    for (k in 0 until length) tokens[k] = literals[k].toLong()
+    val key = SharedClause.contentKey(tokens, length)
+    return exportUnlessShared(key, alreadyShared, out) {
+        SharedClause(literals.copyOf(length), emptyLongArray(), minOf(lbd, length), key)
     }
-    out.add(SharedClause(literals.copyOf(projected), emptyLongArray(), minOf(lbd, projected), key))
+}
+
+// False when [alreadyShared] asks the export to stop.
+internal inline fun exportUnlessShared(
+    key: Long,
+    noinline alreadyShared: ((Long) -> Boolean?)?,
+    out: MutableList<SharedClause>,
+    clause: () -> SharedClause,
+): Boolean {
+    val shared = if (alreadyShared == null) false else alreadyShared(key) ?: return false
+    if (!shared) out.add(clause())
     return true
 }
