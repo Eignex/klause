@@ -169,60 +169,6 @@ class LocalSearchStateTest {
     }
 
     @Test
-    fun `compound intermediate costs should not set the best committed cost`() {
-        val problem = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            ),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.recompute()
-
-        state.apply(Move.Compound(listOf(Move.BoolFlip(0), Move.BoolFlip(1))))
-
-        assertEquals(1L, state.cost)
-        assertEquals(1L, state.bestCostSeen)
-    }
-
-    @Test
-    fun `definition intermediate costs should not set the best committed cost`() {
-        val problem = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, true))),
-            ),
-        )
-        val sweep = assertNotNull(
-            DefinitionalSweep.infer(
-                problem,
-                boolFolds = listOf(
-                    BoolFoldDefinition(1, intArrayOf(Lit.make(0, false)), true),
-                ),
-            ),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.invariants = sweep.network(0, 2)
-        sweep.sweep(state.assignment, state.rootDomains)
-        state.recompute()
-
-        state.apply(Move.BoolFlip(0))
-
-        assertEquals(2L, state.cost)
-        assertEquals(2L, state.bestCostSeen)
-    }
-
-    @Test
     fun `suspended initial assignment should preserve mixed seeded draws and pins`() {
         val problem = Problem(513, 513, Array(513) { IntDomain(-3, 7) }, emptyArray())
         val pins = Assumptions(bools = mapOf(0 to true, 512 to false), ints = mapOf(0 to 6L, 512 to -2L))

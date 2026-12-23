@@ -11115,8 +11115,6 @@ final class com.eignex.klause.localsearch/LocalSearchState { // com.eignex.klaus
     final var assumptions // com.eignex.klause.localsearch/LocalSearchState.assumptions|{}assumptions[0]
         final fun <get-assumptions>(): com.eignex.klause.propagation/Assumptions // com.eignex.klause.localsearch/LocalSearchState.assumptions.<get-assumptions>|<get-assumptions>(){}[0]
         final fun <set-assumptions>(com.eignex.klause.propagation/Assumptions) // com.eignex.klause.localsearch/LocalSearchState.assumptions.<set-assumptions>|<set-assumptions>(com.eignex.klause.propagation.Assumptions){}[0]
-    final var bestCostSeen // com.eignex.klause.localsearch/LocalSearchState.bestCostSeen|{}bestCostSeen[0]
-        final fun <get-bestCostSeen>(): kotlin/Long // com.eignex.klause.localsearch/LocalSearchState.bestCostSeen.<get-bestCostSeen>|<get-bestCostSeen>(){}[0]
     final var cost // com.eignex.klause.localsearch/LocalSearchState.cost|{}cost[0]
         final fun <get-cost>(): kotlin/Long // com.eignex.klause.localsearch/LocalSearchState.cost.<get-cost>|<get-cost>(){}[0]
     final var invariants // com.eignex.klause.localsearch/LocalSearchState.invariants|{}invariants[0]

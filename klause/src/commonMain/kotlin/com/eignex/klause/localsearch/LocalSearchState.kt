@@ -180,10 +180,6 @@ class LocalSearchState private constructor(
     var cost: Long = 0L
         internal set
 
-    /** Lowest [cost] this state has seen, kept across [restart] so aspiration can use the all-time minimum. */
-    var bestCostSeen: Long = Long.MAX_VALUE
-        internal set
-
     internal var booleanRepairs: BooleanRepairClosure? = null
     internal var compoundTally: CompoundTally? = null
 
@@ -384,7 +380,6 @@ class LocalSearchState private constructor(
         definitionValues?.clear()
         // Initialize break/make vectors from factor deltas (payloads are current after initialize()).
         if (boolScoresInitialized) addAllBreakMake()
-        if (cost < bestCostSeen) bestCostSeen = cost
     }
 
     // The passes of `recompute` are separate methods: each loops over every factor or variable, and one body
@@ -429,7 +424,6 @@ class LocalSearchState private constructor(
         trackedMoveStarted = false
         try {
             applyWithDefinitions(move, null)
-            if (cost < bestCostSeen) bestCostSeen = cost
         } finally {
             moveActive = false
         }

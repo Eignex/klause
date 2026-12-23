@@ -6061,7 +6061,6 @@ public final class com/eignex/klause/localsearch/LocalSearchState {
 	public final fun breakScore (Lcom/eignex/klause/solution/Move;)I
 	public final fun getAssignment ()Lcom/eignex/klause/solution/Assignment;
 	public final fun getAssumptions ()Lcom/eignex/klause/propagation/Assumptions;
-	public final fun getBestCostSeen ()J
 	public final fun getBoolConfChange ()[Z
 	public final fun getCost ()J
 	public final fun getDoublePayload ()[D
