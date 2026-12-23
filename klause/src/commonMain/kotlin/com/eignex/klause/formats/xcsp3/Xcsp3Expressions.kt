@@ -79,17 +79,9 @@ internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = fa
 
         node is FExpr.Call && node.fn in REL -> {
             val r = relationParts(node)
-            val rel = r.rel
-            val noVars = when (rel) {
-                is LinRelation.LongRel -> rel.vars.isEmpty()
-                is LinRelation.WideRel -> rel.vars.isEmpty()
-            }
-            if (noVars) {
-                val holds = when (rel) {
-                    is LinRelation.LongRel -> constRelationHolds(r.op, rel.bound)
-                    is LinRelation.WideRel -> constRelationHolds(r.op, rel.bound)
-                }
-                val v = if (holds) 1L else 0L
+            val constant = r.constantOutcome()
+            if (constant != null) {
+                val v = if (constant) 1L else 0L
                 newAuxVar(v, v)
             } else {
                 val shared = if (shareIndicators) unitEquality(r) else null
@@ -279,6 +271,12 @@ private fun Compiler.Builder.unitEquality(r: RelParts): Pair<Int, Long>? {
         -1L -> if (rel.bound == Long.MIN_VALUE) null else rel.vars[0] to -rel.bound
         else -> null
     }
+}
+
+// Whether a relation without variables holds, or null when it has some.
+internal fun RelParts.constantOutcome(): Boolean? = when (rel) {
+    is LinRelation.LongRel -> if (rel.vars.isEmpty()) constRelationHolds(op, rel.bound) else null
+    is LinRelation.WideRel -> if (rel.vars.isEmpty()) constRelationHolds(op, rel.bound) else null
 }
 
 private fun Compiler.Builder.reifyRelationFactor(r: RelParts): Int = when (val rel = r.rel) {
