@@ -168,20 +168,21 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     @Test
-    fun `adaptive neighborhoods should spend the whole move allowance without an iteration cap`() {
+    fun `adaptive neighborhoods should reach a witness beyond fifty doublings of their window`() {
         val source = SmtLibPolynomial.parse(
-            "(declare-const n Int) (assert (= (* n n) 2))",
+            "(declare-const n Int) (assert (> n 0)) " +
+                "(assert (= (* n n) 1461501637330902918203684832716283019655932542976))",
             allowIntegers = true,
         ).integerSource()
 
         val execution = OpenTheoryPipeline.execute(
             source.pipelineRequest(),
-            NonlinearIntegerTheoryParams(maximumCandidates = 2, maximumMoves = 80),
+            NonlinearIntegerTheoryParams(maximumMoves = 5_000),
             FiniteEngine.ALNS,
         )
 
-        assertIs<OpenTheoryResult.Unknown>(execution.result)
-        assertEquals(80.0, execution.result.stats.ls.moves.sum)
+        val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
+        assertEquals("1208925819614629174706176", witness.intValue(0))
     }
 
     @Test
