@@ -92,13 +92,7 @@ class Clause(literals: IntArray) :
     fun allLiteralsBool(numBoolVars: Int): Boolean {
         val m = pureBoolMemo.toInt()
         if (m >= 0) return m == 1
-        var allBool = true
-        for (lit in literals) {
-            if (Lit.variable(lit) >= numBoolVars) {
-                allBool = false
-                break
-            }
-        }
+        val allBool = literals.all { Lit.variable(it) < numBoolVars }
         pureBoolMemo = if (allBool) 1 else 0
         return allBool
     }

@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisBuildWork
 import com.eignex.klause.simplex.basis.BasisFactorCopy
@@ -2094,15 +2093,6 @@ internal class RevisedSimplex(
         VarStatus.FREE, VarStatus.BASIC -> 0.0
     }
 
-    private fun sideStatus(column: Int, upper: Boolean): VarStatus =
-        if (model.exactState != null && model.fixed(column)) {
-            VarStatus.FIXED
-        } else if (upper) {
-            VarStatus.AT_UPPER
-        } else {
-            VarStatus.AT_LOWER
-        }
-
     // Reads an artificial side where one is installed.
     private fun currentSeat(side: VarStatus, column: Int): Double = when (side) {
         VarStatus.AT_UPPER -> upperAt(column)
@@ -2204,7 +2194,7 @@ internal class RevisedSimplex(
             spike(q)
             if (!resourcesRemain(progress)) return IterationResult.FAILED
             if (abs(spikeVec[row]) < tolerance) return IterationResult.CONTINUE
-            status[leaving] = sideStatus(leaving, upper = false)
+            status[leaving] = model.sideStatus(leaving, upper = false)
             basicVar[row] = q
             status[q] = VarStatus.BASIC
             pricingState.invalidateWeights()
@@ -3076,7 +3066,7 @@ internal class RevisedSimplex(
             basicVar[i] = model.slackCol(i)
             status[model.slackCol(i)] = VarStatus.BASIC
         }
-        for (j in 0 until n) status[j] = if (model.hasFiniteLower(j)) sideStatus(j, false) else defaultStatus(j)
+        for (j in 0 until n) status[j] = if (model.hasFiniteLower(j)) model.sideStatus(j, false) else defaultStatus(j)
     }
 
     private fun basicValues(out: DoubleArray): DoubleArray {

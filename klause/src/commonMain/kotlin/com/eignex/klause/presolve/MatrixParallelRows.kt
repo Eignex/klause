@@ -1421,18 +1421,20 @@ internal class MatrixParallelRows {
         return !scan.stopped
     }
 
+    // Equal sides resolve deterministically: a row that must stay wins, then the higher `rank`, then the smaller slot.
+    private fun winsTie(a: DoubleEntry, b: DoubleEntry, rank: Int): Boolean = when {
+        a.droppable != b.droppable -> b.droppable
+        rank != 0 -> rank > 0
+        else -> a.slot < b.slot
+    }
+
     // Returns true if entry `a`'s upper side is at least as tight as `b`'s upper side in both nominal and slack bands.
     private fun dominatesUpperNumerical(a: DoubleEntry, b: DoubleEntry, relTolZero: Boolean): Boolean {
         if (a.absScale == b.absScale) {
             val tighter = a.upper < b.upper || (a.upper == b.upper && (a.upperStrict || !b.upperStrict))
             if (!tighter) return false
             if (a.upper == b.upper && a.upperStrict == b.upperStrict) {
-                // Break ties deterministically: non-droppable wins, then two-sided/EQ wins, then smaller slot wins.
-                if (!a.droppable && b.droppable) return true
-                if (a.droppable && !b.droppable) return false
-                if (a.hasLower && !b.hasLower) return true
-                if (!a.hasLower && b.hasLower) return false
-                return a.slot < b.slot
+                return winsTie(a, b, a.hasLower.compareTo(b.hasLower))
             }
             return true
         }
@@ -1445,11 +1447,7 @@ internal class MatrixParallelRows {
         val bTolDown = divDown(b.upper + b.upperSlack, b.absScale)
         if (aTolUp > bTolDown) return false
         if (aNomUp == bNomDown && aTolUp == bTolDown && a.upperStrict == b.upperStrict) {
-            if (!a.droppable && b.droppable) return true
-            if (a.droppable && !b.droppable) return false
-            if (a.absScale > b.absScale) return true
-            if (a.absScale < b.absScale) return false
-            return a.slot < b.slot
+            return winsTie(a, b, a.absScale.compareTo(b.absScale))
         }
         return true
     }
@@ -1459,11 +1457,7 @@ internal class MatrixParallelRows {
             val tighter = a.lower > b.lower || (a.lower == b.lower && (a.lowerStrict || !b.lowerStrict))
             if (!tighter) return false
             if (a.lower == b.lower && a.lowerStrict == b.lowerStrict) {
-                if (!a.droppable && b.droppable) return true
-                if (a.droppable && !b.droppable) return false
-                if (a.hasUpper && !b.hasUpper) return true
-                if (!a.hasUpper && b.hasUpper) return false
-                return a.slot < b.slot
+                return winsTie(a, b, a.hasUpper.compareTo(b.hasUpper))
             }
             return true
         }
@@ -1476,11 +1470,7 @@ internal class MatrixParallelRows {
         val bTolUp = divUp(b.lower - b.lowerSlack, b.absScale)
         if (aTolDown < bTolUp) return false
         if (aNomDown == bNomUp && aTolDown == bTolUp && a.lowerStrict == b.lowerStrict) {
-            if (!a.droppable && b.droppable) return true
-            if (a.droppable && !b.droppable) return false
-            if (a.absScale > b.absScale) return true
-            if (a.absScale < b.absScale) return false
-            return a.slot < b.slot
+            return winsTie(a, b, a.absScale.compareTo(b.absScale))
         }
         return true
     }

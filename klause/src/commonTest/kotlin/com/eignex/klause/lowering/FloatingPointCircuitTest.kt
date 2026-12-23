@@ -91,11 +91,19 @@ class FloatingPointCircuitTest {
                 assertEquals(FloatingPointMath.fpGeq(a, b), fp.fpGeq(fmt.eb, fmt.sb, ab, bb))
                 assertEquals(
                     FloatingPointMath.fpMin(a, b, minPosNegZeroSign = true, minNegPosZeroSign = false),
-                    decode(fmt, fp.fpMin(fmt.eb, fmt.sb, ab, bb, minPosNegZeroSign = true, minNegPosZeroSign = false)),
+                    decode(
+                        fmt,
+                        fp.fpExtreme(fmt.eb, fmt.sb, ab, bb, min = true, posNegZeroSign = true, negPosZeroSign = false),
+                    ),
                 )
                 assertEquals(
                     FloatingPointMath.fpMax(a, b, maxPosNegZeroSign = false, maxNegPosZeroSign = true),
-                    decode(fmt, fp.fpMax(fmt.eb, fmt.sb, ab, bb, maxPosNegZeroSign = false, maxNegPosZeroSign = true)),
+                    decode(
+                        fmt,
+                        fp.fpExtreme(
+                            fmt.eb, fmt.sb, ab, bb, min = false, posNegZeroSign = false, negPosZeroSign = true,
+                        ),
+                    ),
                 )
             }
         }

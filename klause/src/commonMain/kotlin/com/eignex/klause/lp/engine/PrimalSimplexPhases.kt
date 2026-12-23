@@ -40,15 +40,6 @@ internal class PrimalSimplexPhases(
         VarStatus.FREE, VarStatus.BASIC -> 0.0
     }
 
-    private fun sideStatus(model: LpModel, column: Int, upper: Boolean): VarStatus =
-        if (model.exactState != null && model.fixed(column)) {
-            VarStatus.FIXED
-        } else if (upper) {
-            VarStatus.AT_UPPER
-        } else {
-            VarStatus.AT_LOWER
-        }
-
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount", "LongMethod")
     suspend fun repair(
         model: LpModel,
@@ -219,7 +210,7 @@ internal class PrimalSimplexPhases(
                 advancePhaseOneValues(spike, beta, dir * tMax, leaving, enteringValue)
             }
             val evicted = basicVar[leaving]
-            status[evicted] = sideStatus(model, evicted, leavingToUpper)
+            status[evicted] = model.sideStatus(evicted, leavingToUpper)
             basicVar[leaving] = q
             status[q] = VarStatus.BASIC
             observations.pivots++
@@ -508,7 +499,7 @@ internal class PrimalSimplexPhases(
             progress.primalDegenerate = if (tMax <= tolerance) progress.primalDegenerate + 1 else 0
             progressTrace?.step(SimplexPhase.PRIMAL_OBJECTIVE, tMax, tolerance)
             val evicted = basicVar[leaving]
-            val leavingSide = sideStatus(model, evicted, leavingToUpper)
+            val leavingSide = model.sideStatus(evicted, leavingToUpper)
             var computedPivotRow = false
             val currentDuals = duals
             if (carryDuals && dualUpdates < PRIMAL_DUAL_REFRESH_INTERVAL - 1) {

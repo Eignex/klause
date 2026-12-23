@@ -60,15 +60,6 @@ internal class DualSimplexPhase(
         return DualPhaseResult.STOPPED
     }
 
-    private fun sideStatus(model: LpModel, column: Int, upper: Boolean): VarStatus =
-        if (model.exactState != null && model.fixed(column)) {
-            VarStatus.FIXED
-        } else if (upper) {
-            VarStatus.AT_UPPER
-        } else {
-            VarStatus.AT_LOWER
-        }
-
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount", "LongMethod", "LongParameterList")
     suspend fun run(
         model: LpModel,
@@ -376,7 +367,7 @@ internal class DualSimplexPhase(
             }
             val canCarryValues = carryValues && (choice.flipCount == 0 || flipDelta != null)
             val enteringSeat = if (canCarryValues) seat(numerical, status[q], q) else Double.NaN
-            val leavingSide = sideStatus(model, leaving, upper = !belowLower)
+            val leavingSide = model.sideStatus(leaving, upper = !belowLower)
             val nextDrift = if (enteringSeat.isFinite()) {
                 carryPivotValues(
                     beta, spike, flipDelta, expectedFlipRow, pivotRowEntry[q], r,

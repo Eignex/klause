@@ -15,6 +15,13 @@ internal enum class VarStatus {
     FREE,
 }
 
+// Where a column rests on one side of its box. An equality is recognized only where exact bounds back it.
+internal fun LpModel.sideStatus(column: Int, upper: Boolean): VarStatus = when {
+    exactState != null && fixed(column) -> VarStatus.FIXED
+    upper -> VarStatus.AT_UPPER
+    else -> VarStatus.AT_LOWER
+}
+
 internal fun VarStatus.allowsReducedCost(value: Double, tolerance: Double): Boolean = when (this) {
     VarStatus.AT_LOWER -> value >= -tolerance
     VarStatus.AT_UPPER -> value <= tolerance

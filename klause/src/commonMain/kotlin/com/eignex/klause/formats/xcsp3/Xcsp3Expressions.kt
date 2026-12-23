@@ -11,6 +11,7 @@ import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.REL
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.RelParts
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.mirrored
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation
@@ -348,9 +349,9 @@ private class ClauseComparisons {
                 when (relation.coeffs[0]) {
                     1L -> add(variable, op, bound, negated)
                     -1L -> if (bound == Long.MIN_VALUE) {
-                        addOutsideRange(op.flipSign(), above = true, negated = negated)
+                        addOutsideRange(op.mirrored(), above = true, negated = negated)
                     } else {
-                        add(variable, op.flipSign(), -bound, negated)
+                        add(variable, op.mirrored(), -bound, negated)
                     }
                     else -> return false
                 }
@@ -363,7 +364,7 @@ private class ClauseComparisons {
                     else -> return false
                 }
                 val bound = if (reverse) -relation.bound else relation.bound
-                val direction = if (reverse) op.flipSign() else op
+                val direction = if (reverse) op.mirrored() else op
                 if (bound.fitsLong()) add(relation.vars[0], direction, bound.toLongExact(), negated)
                 else addOutsideRange(direction, above = bound.signum() > 0, negated = negated)
             }
@@ -416,13 +417,6 @@ private class ClauseComparisons {
         hasConstant = true
         satisfied = satisfied || holds
     }
-}
-
-private fun LinearOp.flipSign(): LinearOp = when (this) {
-    LinearOp.LE -> LinearOp.GE
-    LinearOp.GE -> LinearOp.LE
-    LinearOp.EQ -> LinearOp.EQ
-    LinearOp.NE -> LinearOp.NE
 }
 
 private fun Compiler.Builder.plainVar(e: FExpr): Int? = if (e is FExpr.Ref) ref(e.name) else null
