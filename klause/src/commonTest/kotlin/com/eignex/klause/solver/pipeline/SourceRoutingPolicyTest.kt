@@ -10,6 +10,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -28,10 +29,7 @@ class SourceRoutingPolicyTest {
         for (engine in FiniteEngine.entries) {
             var charged = 0L
             var installations = 0
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = charged >= 1000
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
-            }
+            val stop = ExecutionControl(Cancellation { charged >= 1000 }, WorkMeter { charged += it })
             val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
                 val selected = BuiltInEncoderProvider.select(factor, target)
                 Encoder(selected.support, selected.requiredIntegers, selected.requiredBooleans) { view, encoding ->
@@ -110,10 +108,7 @@ class SourceRoutingPolicyTest {
     fun `native declaration inspection should retain its containing preparation allowance`() {
         val source = Problem(0, 16, Array(16) { IntDomain(0, 1) }, emptyArray())
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged > 0
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged > 0 }, WorkMeter { charged += it })
 
         val invocation = prepareSource(SourceAttachment(source), cancellation = stop)
 
@@ -214,10 +209,7 @@ class SourceRoutingPolicyTest {
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged > 0
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged > 0 }, WorkMeter { charged += it })
 
         val invocation = prepareSource(
             SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, cancellation = stop,

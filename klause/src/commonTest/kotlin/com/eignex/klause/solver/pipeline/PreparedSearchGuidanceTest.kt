@@ -21,6 +21,7 @@ import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
@@ -303,10 +304,7 @@ class PreparedSearchGuidanceTest {
             val source = guardedZeroSource(integerCount, numBoolVars = 1)
             var stopped = false
             var charged = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = stopped
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
-            }
+            val stop = ExecutionControl(Cancellation { stopped }, WorkMeter { charged += it })
             source.componentPlan().search(
                 source,
                 emptyMap(),

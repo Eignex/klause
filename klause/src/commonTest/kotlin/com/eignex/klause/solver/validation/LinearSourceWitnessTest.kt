@@ -13,6 +13,7 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.sourceRow
 import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -199,10 +200,7 @@ class LinearSourceWitnessTest {
         )
         for (source in sources) {
             var charged = 0L
-            val stop = object : ExecutionControl() {
-                override val accounting = WorkMeter { units -> charged += units }
-                override fun isCancelled(): Boolean = charged > 0L
-            }
+            val stop = ExecutionControl(Cancellation { charged > 0L }, WorkMeter { units -> charged += units })
 
             val result = checkLinearSourceWitness(source, List(source.variableValues.size) { BigFraction.ZERO }, stop)
 
@@ -218,11 +216,7 @@ class LinearSourceWitnessTest {
             listOf(LinearSourceRow(List(128) { LinearSourceTerm(0, SemanticRational.ONE) })),
         )
         var charged = 0L
-        val meter = WorkMeter { charged += it }
-        val stop = object : ExecutionControl() {
-            override val accounting: WorkMeter get() = meter
-            override fun isCancelled(): Boolean = charged >= 1L
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 1L }, WorkMeter { charged += it })
 
         val result = checkLinearSourceWitness(source, listOf(BigFraction.ZERO), stop)
 
@@ -234,10 +228,7 @@ class LinearSourceWitnessTest {
     fun `cancellation should precede rejecting a point from a short batch`() {
         val source = LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList())
         var cancelled = false
-        val stop = object : ExecutionControl() {
-            override val accounting = WorkMeter { units -> cancelled = true }
-            override fun isCancelled(): Boolean = cancelled
-        }
+        val stop = ExecutionControl(Cancellation { cancelled }, WorkMeter { units -> cancelled = true })
 
         val result = checkLinearSourceWitness(source, listOf(BigFraction.ofLong(2).reciprocal()), stop)
 
@@ -252,10 +243,7 @@ class LinearSourceWitnessTest {
             LinearSourceObjective(List(2) { LinearSourceTerm(0, SemanticRational.ONE) }),
         )
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override val accounting = WorkMeter { units -> charged += units }
-            override fun isCancelled(): Boolean = false
-        }
+        val stop = ExecutionControl(accounting = WorkMeter { units -> charged += units })
 
         checkLinearSourceWitness(source, listOf(BigFraction.ZERO), stop)
 

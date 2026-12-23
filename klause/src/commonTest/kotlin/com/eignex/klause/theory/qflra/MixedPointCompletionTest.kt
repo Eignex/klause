@@ -5,6 +5,7 @@ import com.eignex.klause.lp.exactColumnLower
 import com.eignex.klause.lp.exactColumnUpper
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -306,10 +307,7 @@ class MixedPointCompletionTest {
     @Test
     fun `stopped completion should retain caller work without publishing a point`() {
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged > 0L
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged > 0L }, WorkMeter { charged += it })
 
         val point = completeMixedPoint(1, 1, doubleArrayOf(0.0, 1.0), emptyList(), stop)
 

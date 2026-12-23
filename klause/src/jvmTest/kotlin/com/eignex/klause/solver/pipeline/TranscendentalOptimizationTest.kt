@@ -85,10 +85,7 @@ class TranscendentalOptimizationTest {
         val source = objectiveSource()
         val cap = 2500L
         var charged = 0L
-        val meter = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting = WorkMeter { charged += it }
-        }
+        val meter = ExecutionControl(accounting = WorkMeter { charged += it })
         val params = TranscendentalTheoryParams(maximumWork = cap, cancellation = meter)
 
         val execution = OpenTheoryPipeline.optimize(source.pipelineRequest(), params)

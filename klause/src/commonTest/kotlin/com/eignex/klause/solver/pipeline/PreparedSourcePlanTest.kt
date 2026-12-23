@@ -43,6 +43,7 @@ import com.eignex.klause.theory.EncodingAffineExpression
 import com.eignex.klause.theory.EncodingLinearTerm
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.LinearEncodingFormula
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
@@ -281,10 +282,7 @@ class PreparedSourcePlanTest {
             var cancelled = false
             var charged = 0L
             var limit = Long.MAX_VALUE
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = cancelled || charged >= limit
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
-            }
+            val stop = ExecutionControl(Cancellation { cancelled || charged >= limit }, WorkMeter { charged += it })
             val providers = FactorProjectionProviders(
                 encoder = EncoderProvider { factor, target ->
                     val selected = BuiltInEncoderProvider.select(factor, target)
@@ -399,10 +397,7 @@ class PreparedSourcePlanTest {
         )
         val installations = mutableMapOf<EncodingTarget, Int>()
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(accounting = WorkMeter { charged += it })
         val providers = FactorProjectionProviders(
             encoder = EncoderProvider { factor, target ->
                 val selected = BuiltInEncoderProvider.select(factor, target)
@@ -678,10 +673,7 @@ class PreparedSourcePlanTest {
             var charged = 0L
             var completedWork = 0L
             var completedInstallations = 0
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = false
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
-            }
+            val stop = ExecutionControl(accounting = WorkMeter { charged += it })
             val providers = FactorProjectionProviders(
                 encoder = EncoderProvider { factor, target ->
                     val selected = BuiltInEncoderProvider.select(factor, target)
