@@ -24,6 +24,7 @@ import com.eignex.klause.localsearch.LiteralIntDefinition
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.OptionalPresence
+import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.positiveScaledBinaryDefinition
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Move.IntSet
@@ -674,30 +675,25 @@ internal class CumulativeInvariant(
         ) {
             ScheduleRelocations(source, factorId, state, sink).propose()
         }
-        var emitted = 0
-        var attempts = 0
-        while (emitted < SCHEDULING_STRUCTURED_SWAP_CAP &&
-            attempts < SCHEDULING_STRUCTURED_SWAP_CAP * SCHEDULING_SWAP_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(SCHEDULING_STRUCTURED_SWAP_CAP, SCHEDULING_SWAP_ATTEMPT_STRIDE) {
             val i = state.rng.nextInt(n)
             val j = state.rng.nextInt(n)
-            if (i == j || starts[i] == starts[j]) continue
+            if (i == j || starts[i] == starts[j]) return@attemptMoves false
             if (!OptionalPresence.isPresentInAssignment(
                     presents,
                     i,
                     state,
                 ) || !OptionalPresence.isPresentInAssignment(presents, j, state)
             ) {
-                continue
+                return@attemptMoves false
             }
-            if (curDur(state, i) != curDur(state, j) || curRes(state, i) != curRes(state, j)) continue
+            if (curDur(state, i) != curDur(state, j) || curRes(state, i) != curRes(state, j)) return@attemptMoves false
             val si = state.assignment.intValue(starts[i])
             val sj = state.assignment.intValue(starts[j])
-            if (si == sj) continue
-            if (sj !in state.rootDomains[starts[i]] || si !in state.rootDomains[starts[j]]) continue
+            if (si == sj) return@attemptMoves false
+            if (sj !in state.rootDomains[starts[i]] || si !in state.rootDomains[starts[j]]) return@attemptMoves false
             sink.addChannelingCompound(state, listOf(IntSet(starts[i], sj), IntSet(starts[j], si)))
-            emitted++
+            true
         }
     }
 

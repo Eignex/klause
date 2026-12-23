@@ -4,6 +4,7 @@ import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.forEachCandidate
 
 internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, private val xs: IntArray) :
@@ -42,12 +43,7 @@ internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, p
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (xs.isEmpty()) return
-        var emitted = 0
-        var attempts = 0
-        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
-            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
             val i = state.rng.nextInt(xs.size)
             val v = state.assignment.intValue(xs[i])
             val d = state.rootDomains[xs[i]]
@@ -59,8 +55,8 @@ internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, p
                     if (state.rng.nextInt(seen) == 0) pick = w
                 }
             }
-            sink.addChannelingIntSet(state, xs[i], pick ?: continue)
-            emitted++
+            sink.addChannelingIntSet(state, xs[i], pick ?: return@attemptMoves false)
+            true
         }
     }
 

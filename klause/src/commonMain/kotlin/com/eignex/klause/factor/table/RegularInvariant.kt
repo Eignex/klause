@@ -5,6 +5,7 @@ import com.eignex.klause.factor.table.internals.positionsByVariable
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.forEachCandidate
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
@@ -168,12 +169,7 @@ internal class RegularInvariant(
             path[i + 1] = regularDelta(transitions, numStates, alphabetSize, path[i], state.assignment.intValue(seq[i]))
             if (path[i + 1] == 0) return
         }
-        var emitted = 0
-        var attempts = 0
-        while (emitted < AUTOMATON_STRUCTURED_MOVE_CAP &&
-            attempts < AUTOMATON_STRUCTURED_MOVE_CAP * AUTOMATON_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(AUTOMATON_STRUCTURED_MOVE_CAP, AUTOMATON_MOVE_ATTEMPT_STRIDE) {
             val i = state.rng.nextInt(n)
             val cur = state.assignment.intValue(seq[i])
             val q = path[i]
@@ -190,9 +186,9 @@ internal class RegularInvariant(
                 seen++
                 if (state.rng.nextInt(seen) == 0) pick = s
             }
-            if (pick == -1) continue
+            if (pick == -1) return@attemptMoves false
             sink.addChannelingIntSet(state, seq[i], pick.toLong())
-            emitted++
+            true
         }
     }
 
