@@ -318,7 +318,14 @@ internal interface BnbNodeAdapter {
         stop: ExecutionControl,
     ): Any? = null
 
-    // Optional branch (such as OBBT tightening or splitting an open nonlinear real coordinate)
+    // Source-feasible point near the finite end of an unbounded relaxation. It never closes the node.
+    fun unboundedIncumbent(
+        node: BnbNode,
+        result: BnbNodeLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? = null
+
+    // Optional branch (such as OBBT tightening or splitting an open nonlinear coordinate)
     // when the node LP is unbounded and checkUnbounded did not confirm a true source recession.
     fun onUnboundedRelaxation(
         node: BnbNode,

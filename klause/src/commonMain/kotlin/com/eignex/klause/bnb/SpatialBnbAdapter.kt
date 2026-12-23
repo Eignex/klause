@@ -478,6 +478,22 @@ internal class SpatialBnbAdapter(
         stop: ExecutionControl,
     ): Any? = checkUnboundedRay?.invoke(result.primal, result.direction, stop)
 
+    override fun unboundedIncumbent(
+        node: BnbNode,
+        result: BnbNodeLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        if (!numericalMode || result.primal.size < graph.numColumns) return null
+        val point = roundDiscreteAndRepair(result.primal, stop) ?: return null
+        val accepted = tryWitness(point, null, stop) ?: return null
+        return BnbIncumbentCheck.Feasible(
+            objective = accepted.objective,
+            exactObjective = accepted.exactObjective,
+            witness = accepted.witness,
+            canCloseLeaf = false,
+        )
+    }
+
     override fun onUnboundedRelaxation(
         node: BnbNode,
         result: BnbNodeLpResult.Unbounded,
@@ -502,13 +518,21 @@ internal class SpatialBnbAdapter(
                 source = BnbBranchSource.ADAPTER,
             )
         }
-        // 2. Otherwise split an open nonlinear argument at a finite pivot (0 or LP coordinate).
+        // 3. Otherwise split an open nonlinear argument at a finite pivot (0 or LP coordinate).
         for (col in 0 until graph.numColumns) {
             if (!graph.isNonlinearArgument[col]) continue
-            if (graph.columns[col].kind != BnbColumnKind.REAL) continue
             val box = nodeBoxes[col]
             if (box.isBounded) continue
             val pivot = chooseOpenSplitPoint(box, result.primal.getOrElse(col) { 0.0 }) ?: continue
+            if (graph.columns[col].kind == BnbColumnKind.INTEGER) {
+                return BnbBranch(
+                    children = splitInteger(node, col, pivot, floor(pivot).toLong(), node.dualBound, node.dualBound,
+                        preferUpper = false),
+                    source = BnbBranchSource.ADAPTER,
+                    column = col,
+                )
+            }
+            if (graph.columns[col].kind != BnbColumnKind.REAL) continue
             return buildRealSplitBranch(node, col, pivot, result.primal.getOrElse(col) { pivot })
         }
         return null
@@ -717,6 +741,16 @@ internal class SpatialBnbAdapter(
         value: Double,
         floorValue: Long,
         result: BnbNodeLpResult.Optimal,
+        downEstimate: Double,
+        upEstimate: Double,
+        preferUpper: Boolean,
+    ): List<BnbBranchChild> = splitInteger(node, column, value, floorValue, downEstimate, upEstimate, preferUpper)
+
+    private fun splitInteger(
+        node: BnbNode,
+        column: Int,
+        value: Double,
+        floorValue: Long,
         downEstimate: Double,
         upEstimate: Double,
         preferUpper: Boolean,

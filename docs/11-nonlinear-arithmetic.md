@@ -109,7 +109,7 @@ that guess and nothing more.
 
 In numerical FlatZinc, integer models that finite search cannot take use the box search of
 the previous section, where the final check still computes the integer part exactly. That
-route finds solutions and does not optimize.
+route also optimizes linear objectives, with the bounds and gap of that search.
 
 ## Polynomial reals
 

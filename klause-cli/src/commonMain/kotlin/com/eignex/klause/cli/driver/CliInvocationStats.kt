@@ -59,6 +59,8 @@ internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering)
 
                 numericalPolynomial -> "numerical_nra"
 
+                rendering.numericalInteger(kind) -> "incomplete_nia"
+
                 rendering.invocation.operation == ExecutionOperation.OPTIMIZE -> "quadratic_optimization"
 
                 kind == SourceExecutionKind.NONLINEAR_INTEGER -> "incomplete_nia"
@@ -86,11 +88,16 @@ private fun nativeCpStatPairs(search: SearchStats): List<Pair<String, String>> {
 
 private const val NANOS_PER_MS = 1_000_000L
 
+private fun SourceRendering.ExactSource.numericalInteger(kind: SourceExecutionKind?): Boolean =
+    kind == SourceExecutionKind.NONLINEAR_INTEGER && invocation.source.semantics.relaxesFeasibility
+
 private fun SourceRendering.ExactSource.nativePipelineName(kind: SourceExecutionKind): String {
     if (kind == SourceExecutionKind.LINEAR) return "open-theory"
     if (kind == SourceExecutionKind.HEURISTIC) return "open-local-search"
     if (kind == SourceExecutionKind.REFUTED) return "refuted"
-    if (invocation.operation == ExecutionOperation.OPTIMIZE && kind != SourceExecutionKind.FUNCTIONS) {
+    if (invocation.operation == ExecutionOperation.OPTIMIZE && kind != SourceExecutionKind.FUNCTIONS &&
+        !numericalInteger(kind)
+    ) {
         return if (kind == SourceExecutionKind.NONLINEAR_INTEGER) "quadratic-integer" else "quadratic-polynomial"
     }
     return when (kind) {

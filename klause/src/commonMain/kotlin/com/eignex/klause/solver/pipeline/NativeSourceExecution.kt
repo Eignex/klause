@@ -115,7 +115,8 @@ internal fun executeNativeSource(
         )
     }
     val numericalInteger = native is NativeSourceExecution.IntegerPolynomial &&
-        invocation.operation == ExecutionOperation.SATISFY
+        (invocation.operation == ExecutionOperation.SATISFY ||
+            (invocation.sourceObjective != null && native.request.numericalProjection != null))
     if (invocation.source.semantics.relaxesFeasibility && invocation.linearSource?.acceptedModelExact != true &&
         !numericalInteger
     ) {
@@ -189,6 +190,16 @@ internal fun executeNativeSource(
             val controls = request.nonlinearInteger ?: NonlinearIntegerTheoryParams(polynomial = request.polynomial)
             val params = controls.copy(polynomial = controls.polynomial.nativeBoundTo(invocation),
                 nodeBudget = controls.nodeBudget ?: request.nodeBudget)
+            val numerical = native.request.numericalProjection
+            if (affine != null && numerical != null) {
+                return SourceExecutionResult.Linear(
+                    invocation,
+                    native.request.optimizeNumerically(
+                        numerical, affine, invocation.maximizeSourceObjective, params, engine,
+                        callbacks.onLinearIncumbent,
+                    ),
+                )
+            }
             val objective = quadratic ?: affine?.toQuadraticObjectiveSpec()
             if (objective == null) {
                 SourceExecutionResult.Polynomial(
