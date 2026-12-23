@@ -168,10 +168,10 @@ class SymmetryBreakingTest {
             this[1] = point[4]
             this[4] = point[1]
         }
-        assertFalse(isFeasible(problem, BooleanArray(0), singlePair))
-        assertTrue(isFeasible(problem, BooleanArray(0), image))
-        assertTrue(isFeasible(reduced, BooleanArray(0), point))
-        assertFalse(isFeasible(reduced, BooleanArray(0), image))
+        assertFalse(isFeasible(problem, singlePair))
+        assertTrue(isFeasible(problem, image))
+        assertTrue(isFeasible(reduced, point))
+        assertFalse(isFeasible(reduced, image))
     }
 
     @Test
@@ -268,7 +268,7 @@ class SymmetryBreakingTest {
 
         val reduced = Presolver.run(problem, objSymConfig, context).problem
 
-        assertTrue(isFeasible(reduced, BooleanArray(0), longArrayOf(0, 1, 7)))
+        assertTrue(isFeasible(reduced, longArrayOf(0, 1, 7)))
     }
 
     @Test
@@ -318,7 +318,7 @@ class SymmetryBreakingTest {
 
         val reduced = Presolver.run(problem, symConfig, PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L))).problem
 
-        assertTrue(isFeasible(reduced, BooleanArray(0), optimal))
+        assertTrue(isFeasible(reduced, optimal))
     }
 
     @Test
