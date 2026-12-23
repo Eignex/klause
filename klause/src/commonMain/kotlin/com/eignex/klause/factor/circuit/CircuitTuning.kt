@@ -10,6 +10,3 @@ internal const val CIRCUIT_MAX_SWAP_CANDIDATES: Int = 4
 internal const val CIRCUIT_MOVE_ATTEMPT_STRIDE: Int = 6
 internal const val SUBCIRCUIT_STRUCTURED_MOVE_CAP: Int = 4
 internal const val SUBCIRCUIT_MOVE_ATTEMPT_STRIDE: Int = 8
-
-// Keeps a reversal a cheap local move rather than a near-global rewrite.
-internal const val CIRCUIT_MAX_REVERSAL_SEGMENT: Int = 12

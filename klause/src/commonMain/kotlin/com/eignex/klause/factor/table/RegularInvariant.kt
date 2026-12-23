@@ -283,57 +283,6 @@ internal fun regularSymbolAllowed(state: LocalSearchState, seq: IntArray, i: Int
     }
 }
 
-internal fun regularRepairPath(
-    state: LocalSearchState,
-    seq: IntArray,
-    numStates: Int,
-    alphabetSize: Int,
-    transitions: LongArray,
-    q0: Int,
-    acceptingSet: IntHashSet,
-): IntArray? {
-    val n = seq.size
-    val inf = n + 1
-    val dp = Array(n + 1) { IntArray(numStates + 1) { inf } }
-    val parentState = Array(n + 1) { IntArray(numStates + 1) { -1 } }
-    val parentSymbol = Array(n + 1) { IntArray(numStates + 1) { -1 } }
-    dp[0][q0] = 0
-    for (i in 0 until n) {
-        val cur = state.assignment.intValue(seq[i])
-        for (q in 1..numStates) {
-            val base = dp[i][q]
-            if (base >= inf) continue
-            for (s in 1..alphabetSize) {
-                if (!regularSymbolAllowed(state, seq, i, s)) continue
-                val nq = regularDelta(transitions, numStates, alphabetSize, q, s.toLong())
-                if (nq == 0) continue
-                val cost = base + if (s.toLong() == cur) 0 else 1
-                if (cost < dp[i + 1][nq]) {
-                    dp[i + 1][nq] = cost
-                    parentState[i + 1][nq] = q
-                    parentSymbol[i + 1][nq] = s
-                }
-            }
-        }
-    }
-    var best = inf
-    var bestQ = -1
-    for (q in 1..numStates) {
-        if (q in acceptingSet && dp[n][q] < best) {
-            best = dp[n][q]
-            bestQ = q
-        }
-    }
-    if (bestQ == -1) return null
-    val out = IntArray(n)
-    var q = bestQ
-    for (i in n downTo 1) {
-        out[i - 1] = parentSymbol[i][q]
-        q = parentState[i][q]
-    }
-    return out
-}
-
 // Kept so a single-symbol move recombines one column in O(Q·Σ) instead of resweeping the DP.
 private class RegularLsState(n: Int, numStates: Int) {
     // `forward(i)(q)`: min symbol changes over positions `0 until i` to reach `q` from `q0`.
