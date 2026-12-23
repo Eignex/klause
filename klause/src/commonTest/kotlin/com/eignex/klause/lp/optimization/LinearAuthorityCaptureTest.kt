@@ -9,12 +9,12 @@ import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.evidence.inequality
+import com.eignex.klause.solver.evidence.premise
 import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
 import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.util.ExecutionControl
@@ -31,7 +31,7 @@ class LinearAuthorityCaptureTest {
     private val scope = SourceScope(SourceRevision("capture", "exact-affine"),
         objective = SourceObjective("x", ObjectiveSense.MINIMIZE))
     private val source = SourceProofContext(scope, setOf(x), mapOf(
-        "lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ofLong(-2)), BigFraction.MINUS_ONE)),
+        "lower" to premise(-1L, x to -2L),
     ), mapOf(x to BigFraction.ONE))
     private val installed = LinearAuthorityFeedbackRequest(point = true,
         cuts = LinearAuthorityFeedbackRequest.Cuts.Installed)
@@ -112,8 +112,7 @@ class LinearAuthorityCaptureTest {
     fun `explicit replay should preserve strict premises under established Boolean guards`() {
         val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val guarded = SourceProofContext(scope.copy(condition = SourceCondition(bools = mapOf(0 to true))),
-            setOf(x, bool), mapOf("strict" to SourcePremise(SourceInequality(
-                mapOf(x to BigFraction.ofLong(-2)), BigFraction.MINUS_ONE, strict = true), mapOf(0 to true))),
+            setOf(x, bool), mapOf("strict" to premise(-1L, x to -2L, strict = true, guards = mapOf(0 to true))),
             mapOf(x to BigFraction.ONE))
         val template = assertNotNull(LinearAuthorityTemplate.prepare(guarded, ExecutionControl.Never, cuts = true))
         val query = assertNotNull(LinearAuthorityQuery.prepare(guarded, template, ExecutionControl.Never,
@@ -199,8 +198,7 @@ class LinearAuthorityCaptureTest {
     fun `guarded strict records should preserve activation across sibling retraction`() {
         val y = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
         val guarded = SourceProofContext(scope, setOf(x, y), mapOf(
-            "upper" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ofLong(2)),
-                BigFraction.ofLong(3), strict = true), emptyMap(), mapOf(y to BigFraction.ONE)),
+            "upper" to premise(3L, x to 2L, strict = true, pins = mapOf(y to BigFraction.ONE)),
         ), mapOf(x to BigFraction.MINUS_ONE))
         val enabled = guarded.atScope(scope.copy(condition = SourceCondition(
             lower = mapOf(y to BigFraction.ONE), upper = mapOf(y to BigFraction.ONE))))

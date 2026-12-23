@@ -12,13 +12,12 @@ import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.evidence.premise
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
@@ -289,11 +288,7 @@ class LinearOptimizationExecutionTest {
         val context = SourceProofContext(
             scope,
             setOf(real),
-            mapOf(
-                "positive" to SourcePremise(
-                    SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-                ),
-            ),
+            mapOf("positive" to premise(0L, real to -1L, strict = true)),
             mapOf(real to BigFraction.ONE),
         )
         val accepted = ArrayList<BigFraction>()
@@ -309,14 +304,7 @@ class LinearOptimizationExecutionTest {
     @Test
     fun `callback failure should retire the native invocation before another slice`() {
         val context = SourceProofContext(
-            scope,
-            setOf(real),
-            mapOf(
-                "lower" to SourcePremise(
-                    SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
-                ),
-            ),
-            mapOf(real to BigFraction.ONE),
+            scope, setOf(real), mapOf("lower" to premise(-1L, real to -1L)), mapOf(real to BigFraction.ONE),
         )
         val invocation = LinearAuthorityInvocation(context, TheoryParams())
 

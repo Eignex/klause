@@ -2,7 +2,9 @@ package com.eignex.klause.theory.qfnia
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -122,13 +124,6 @@ class NonlinearIntegerBoundsTest {
 
     private fun problem(text: String): NonlinearIntegerProblem {
         val parsed = SmtLibPolynomial.parse(text, allowIntegers = true)
-        return NonlinearIntegerProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.intVarNames,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        )
+        return parsed.integerSource(defaultIrSemantics)
     }
 }

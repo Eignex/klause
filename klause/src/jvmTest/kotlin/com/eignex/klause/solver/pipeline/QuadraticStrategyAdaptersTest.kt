@@ -3,8 +3,8 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
@@ -12,6 +12,7 @@ import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
@@ -165,15 +166,7 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const y Real) (assert (and (= x 1) (= y 2))) (check-sat)",
         )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        ).pipelineRequest()
+        val source = parsed.realSource(defaultIrSemantics).pipelineRequest()
         val x = QuadraticVariable.Real(SourceRealId(0))
         val y = QuadraticVariable.Real(SourceRealId(1))
         val objective = QuadraticObjectiveSpec(
@@ -202,15 +195,7 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const b Bool) (declare-const x Real) (assert (= x (ite b 0 0))) (check-sat)",
         )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        ).pipelineRequest()
+        val source = parsed.realSource(defaultIrSemantics).pipelineRequest()
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
         val params = PolynomialTheoryParams(

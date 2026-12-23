@@ -11,6 +11,8 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.sourceRow
+import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -29,15 +31,10 @@ class LinearSourceWitnessTest {
         val third = BigFraction.ofLong(3).reciprocal()
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("x", false)),
-            listOf(LinearSourceRow(
-                listOf(LinearSourceTerm(0, SemanticRational.ONE)),
-                lower = SemanticRational.of(BIG_ONE, bigIntOf(3)),
-            )),
+            listOf(LinearSourceRow(sourceTerms(0 to 1L), lower = SemanticRational.of(BIG_ONE, bigIntOf(3)))),
             semantics = SourceSemantics(
                 SourceFormat.MPS,
-                feasibilityTolerance = SourceTolerance(
-                    absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
-                )
+                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000))),
             ).resolve(),
         )
         val value = third - BigFraction.ofLong(2_000_000).reciprocal()
@@ -52,10 +49,7 @@ class LinearSourceWitnessTest {
 
     private fun largeRow() = LinearSourceProblem(
         listOf(LinearSourceVariable("x", false)),
-        listOf(LinearSourceRow(
-            listOf(LinearSourceTerm(0, SemanticRational.ofLong(30_000_000_000L))),
-            lower = SemanticRational.ofLong(10_000_000_000L),
-        )),
+        listOf(sourceRow(0 to 30_000_000_000L, lower = 10_000_000_000L)),
         semantics = SourceSemantics(
             SourceFormat.MPS,
             feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
@@ -150,7 +144,7 @@ class LinearSourceWitnessTest {
             listOf(LinearSourceVariable("guard", true), LinearSourceVariable("x", false)),
             listOf(
                 LinearSourceRow(
-                    listOf(LinearSourceTerm(1, SemanticRational.ONE)),
+                    sourceTerms(1 to 1L),
                     lower = SemanticRational.ONE,
                     indicator = LinearSourceIndicator(0, true),
                 )

@@ -3,14 +3,15 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.RationalPolynomial
@@ -47,15 +48,7 @@ class AffineOptimizationExecutionLimitsTest(private val sense: ObjectiveSense, p
     @Test
     fun `a strict affine limit should stay unattained in source direction`() {
         val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0)) (check-sat)")
-        val request = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        ).pipelineRequest()
+        val request = parsed.realSource(defaultIrSemantics).pipelineRequest()
 
         val result = if (affine) {
             OpenTheoryPipeline.optimize(

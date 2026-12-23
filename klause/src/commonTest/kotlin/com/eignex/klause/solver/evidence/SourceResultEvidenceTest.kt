@@ -7,13 +7,7 @@ import kotlin.test.assertIs
 
 class SourceResultEvidenceTest {
     private val scope = SourceScope(SourceRevision("original-source", "exact-affine-v1"))
-    private val context = SourceProofContext(
-        scope,
-        emptySet(),
-        mapOf(
-            "conflict" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE)),
-        ),
-    )
+    private val context = SourceProofContext(scope, emptySet(), mapOf("conflict" to premise(-1L)))
 
     @Test
     fun `mismatched captured invocation scopes should reject the result package`() {

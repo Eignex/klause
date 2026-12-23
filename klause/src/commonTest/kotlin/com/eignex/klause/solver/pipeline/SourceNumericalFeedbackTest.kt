@@ -19,12 +19,13 @@ import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceObjective
 import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.evidence.inequality
+import com.eignex.klause.solver.evidence.premise
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -40,7 +41,7 @@ class SourceNumericalFeedbackTest {
     private val scope = SourceScope(SourceRevision("feedback", "exact-affine"),
         objective = SourceObjective("x", ObjectiveSense.MINIMIZE))
     private val source = SourceProofContext(scope, setOf(x), mapOf(
-        "lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ofLong(-2)), BigFraction.MINUS_ONE)),
+        "lower" to premise(-1L, x to -2L),
     ), mapOf(x to BigFraction.ONE))
 
     @Test
@@ -86,8 +87,8 @@ class SourceNumericalFeedbackTest {
         for (edited in listOf(source, source.atScope(scope.copy(revision = SourceRevision("other", "exact-affine"))),
             pinned.atScope(pinned.scope.copy(revision = SourceRevision("feedback", "other-semantics"))),
             pinned.atScope(pinned.scope.copy(objective = SourceObjective("other", ObjectiveSense.MINIMIZE))),
-            SourceProofContext(pinned.scope, source.coordinates, mapOf("lower" to SourcePremise(
-                SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE))), source.objective))) {
+            SourceProofContext(pinned.scope, source.coordinates, mapOf("lower" to premise(-1L, x to -1L)),
+                source.objective))) {
             assertFalse(available.compatible(edited, null))
         }
     }
@@ -115,7 +116,7 @@ class SourceNumericalFeedbackTest {
         val guarded = SourceProofContext(scope.copy(condition = SourceCondition(bools = mapOf(0 to true))),
             setOf(x, bool), source.premises.mapValues { (_, premise) ->
                 SourcePremise(premise.inequality, mapOf(0 to true))
-            } + ("zero" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO))),
+            } + ("zero" to premise(0L, x to -1L)),
             source.objective)
         val retracted = guarded.atScope(scope.copy(condition = SourceCondition(bools = mapOf(0 to false))))
         val records = LinearAuthority(SourceLpBudget(funding = funding), retainLp = true).use { authority ->
@@ -135,8 +136,7 @@ class SourceNumericalFeedbackTest {
     fun `cutoff attribution should require an actual strict source objective premise`() {
         val cutoff = SourceNumericalCutoff(BigFraction.ONE, "improve")
         val conditioned = SourceProofContext(scope, source.coordinates, source.premises +
-            ("improve" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ONE,
-                strict = true))), source.objective)
+            ("improve" to premise(1L, x to 1L, strict = true)), source.objective)
 
         assertTrue(cutoff.enforcedBy(conditioned))
         assertFalse(cutoff.enforcedBy(source))
@@ -204,9 +204,9 @@ class SourceNumericalFeedbackTest {
     @Test
     fun `uncited premises should not exhaust refutation support entries`() {
         val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
-        val unused = SourcePremise(SourceInequality(emptyMap(), BigFraction.ZERO))
+        val unused = premise(0L)
         val dense = SourceProofContext(scope, source.coordinates, source.premises +
-            ("upper" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ZERO))) +
+            ("upper" to premise(0L, x to 1L)) +
             (0 until 4096).associate { "unused$it" to unused }, source.objective)
         val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
             SourceDerivation.Combination.Term(BigFraction.ofLong(2).reciprocal(), SourceDerivation.Premise("lower")),
@@ -231,7 +231,7 @@ class SourceNumericalFeedbackTest {
         val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
         val pinned = source.atScope(scope.copy(condition = SourceCondition(lower = mapOf(x to BigFraction.ONE))))
         val numeric = SourceProofContext(pinned.scope, source.coordinates, source.premises +
-            ("upper" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ZERO))),
+            ("upper" to premise(0L, x to 1L)),
             source.objective)
         val assumption = SourceDerivation.Assumption(x, false)
         val proof = LinearPinnedRefutation(SourceDerivation.Combination(listOf(
@@ -271,7 +271,7 @@ class SourceNumericalFeedbackTest {
     fun `refutation support traversal should retain its entry limit`() {
         val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
         val bounded = SourceProofContext(scope, source.coordinates, source.premises +
-            ("upper" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ZERO))),
+            ("upper" to premise(0L, x to 1L)),
             source.objective)
         val terms = listOf(
             SourceDerivation.Combination.Term(BigFraction.ofLong(2).reciprocal(), SourceDerivation.Premise("lower")),
@@ -294,7 +294,7 @@ class SourceNumericalFeedbackTest {
     fun `refutation support traversal should retain its depth limit`() {
         val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
         val bounded = SourceProofContext(scope, source.coordinates, source.premises +
-            ("upper" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ZERO))),
+            ("upper" to premise(0L, x to 1L)),
             source.objective)
         var proof: SourceDerivation = SourceDerivation.Combination(listOf(
             SourceDerivation.Combination.Term(BigFraction.ofLong(2).reciprocal(), SourceDerivation.Premise("lower")),
@@ -386,7 +386,7 @@ class SourceNumericalFeedbackTest {
         val guarded = SourceProofContext(scope.copy(condition = SourceCondition(bools = mapOf(0 to true))),
             setOf(x, bool), source.premises.mapValues { (_, premise) ->
                 SourcePremise(premise.inequality, mapOf(0 to true))
-            } + ("zero" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO))),
+            } + ("zero" to premise(0L, x to -1L)),
             source.objective)
         val retracted = guarded.atScope(scope.copy(condition = SourceCondition(bools = mapOf(0 to false))))
         val later = LinearAuthority(SourceLpBudget(funding = funding), retainLp = true).use { authority ->
@@ -482,7 +482,7 @@ class SourceNumericalFeedbackTest {
         val guarded = SourceProofContext(scope.copy(condition = SourceCondition(bools = mapOf(0 to true))),
             setOf(x, bool), source.premises.mapValues { (_, premise) ->
                 SourcePremise(premise.inequality, mapOf(0 to true))
-            } + ("zero" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO))),
+            } + ("zero" to premise(0L, x to -1L)),
             source.objective)
         val retracted = guarded.atScope(scope.copy(condition = SourceCondition(bools = mapOf(0 to false))))
         val delivered = LinearAuthority(SourceLpBudget(funding = funding), retainLp = true).use { authority ->

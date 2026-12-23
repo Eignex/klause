@@ -16,6 +16,7 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.evidence.inequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -45,12 +46,12 @@ class LinearAuthorityReplayTest {
         ), mapOf(x to BigFraction.ONE, y to BigFraction.ofLong(2)),
     )
     private val cuts = listOf(
-        SourceModelCut(0, SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
+        SourceModelCut(0, inequality(-1L, x to -1L),
             SourceDerivation.IntegerRounding(SourceDerivation.Combination(listOf(
                 SourceDerivation.Combination.Term(half, SourceDerivation.Premise("x-plus")),
                 SourceDerivation.Combination.Term(half, SourceDerivation.Premise("x-minus")),
             ))), owners = setOf(0, 1), family = CutFamily.SOURCE_AGGREGATION),
-        SourceModelCut(2, SourceInequality(mapOf(y to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
+        SourceModelCut(2, inequality(-1L, y to -1L),
             SourceDerivation.IntegerRounding(SourceDerivation.Combination(listOf(
                 SourceDerivation.Combination.Term(half, SourceDerivation.Premise("y-plus")),
                 SourceDerivation.Combination.Term(half, SourceDerivation.Premise("y-minus")),
