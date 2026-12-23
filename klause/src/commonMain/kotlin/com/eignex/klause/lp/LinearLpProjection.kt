@@ -22,8 +22,6 @@ import kotlin.math.nextUp
 internal class LinearLpProjection {
     private val wideRoundings = HashMap<LinearRow, WideRoundingResult>()
 
-    internal val cachedWideRoundingCount: Int get() = wideRoundings.size
-
     private fun wideRounding(row: LinearRow): WideRounding? =
         wideRoundings.getOrPut(row) { WideRoundingResult(computeWideRounding(row)) }.rounding
 
