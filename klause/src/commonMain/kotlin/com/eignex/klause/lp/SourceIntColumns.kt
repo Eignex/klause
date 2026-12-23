@@ -72,3 +72,14 @@ internal suspend fun SequenceScope<Unit>.prepareStatesBothBounds(problem: Proble
     }
     return true
 }
+
+// How many values the domains of `vars` list together, or null when one is open or the count is outside `1..limit`.
+internal suspend fun SequenceScope<Unit>.prepareValueCells(boxes: RootBoxes, vars: IntArray, limit: Int): Long? {
+    if (!prepareStatesBothBounds(boxes, vars)) return null
+    var cells = 0L
+    for ((position, v) in vars.withIndex()) {
+        cells += boxes.domain(v).values.size.toLong()
+        if ((position + 1) % 256 == 0) yield(Unit)
+    }
+    return cells.takeIf { it in 1L..limit }
+}

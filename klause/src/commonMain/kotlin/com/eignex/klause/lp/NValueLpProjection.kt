@@ -60,12 +60,6 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: NValue, boxes: Ro
     val xs = factor.xs
 
     if (presents.isNotEmpty()) return null
-    if (!prepareStatesBothBounds(boxes, xs)) return null
-    var cells = 0L
-    for ((position, x) in xs.withIndex()) {
-        cells += boxes.domain(x).values.size.toLong()
-        if ((position + 1) % 256 == 0) yield(Unit)
-    }
-    if (cells == 0L || cells > MAX_NVALUE_CELLS) return null
+    val cells = prepareValueCells(boxes, xs, MAX_NVALUE_CELLS) ?: return null
     return LpSizeEstimate(cols = 2L * cells, rows = cells + 2L * xs.size + 1L)
 }

@@ -179,11 +179,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 }
             }
         }
-        private var terminal: QuadraticOptimizationResult?
-            get() = runtime.terminal
-            set(value) {
-                runtime.terminal = value
-            }
+        private var terminal: QuadraticOptimizationResult? by runtime::terminal
         var readIncumbent: () -> QuadraticIncumbent? = { null }
         var onAccepted: ((QuadraticIncumbent) -> Unit)? = null
         private val stats: SolveStats get() = neighborhood?.let { sink.snapshot().mergedWith(it.stats) }
