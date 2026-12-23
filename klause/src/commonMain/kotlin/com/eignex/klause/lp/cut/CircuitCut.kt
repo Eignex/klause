@@ -39,9 +39,10 @@ internal class CircuitSeparator : CutSeparator {
     private fun separateModel(model: CircuitArcModel, ctx: CutContext, cuts: MutableList<Cut>) {
         val n = model.n
         if (n < 3) return
+        val flowTolerance = circuitFlowTolerance(ctx.feasibilityTolerance)
         // Paired adjacency over the fractional support: the reverse of edge e is e xor 1.
         var support = 0
-        for (k in model.cols.indices) if (ctx.primalOf(model.cols[k]) > CIRCUIT_FLOW_TOLERANCE) support++
+        for (k in model.cols.indices) if (ctx.primalOf(model.cols[k]) > flowTolerance) support++
         if (support == 0) return
         val eTo = IntArray(2 * support)
         val eNext = IntArray(2 * support)
@@ -50,7 +51,7 @@ internal class CircuitSeparator : CutSeparator {
         var ec = 0
         for (k in model.cols.indices) {
             val y = ctx.primalOf(model.cols[k])
-            if (y <= CIRCUIT_FLOW_TOLERANCE) continue
+            if (y <= flowTolerance) continue
             val u = model.tails[k]
             val v = model.heads[k]
             eTo[ec] = v
@@ -69,8 +70,8 @@ internal class CircuitSeparator : CutSeparator {
         val scratch = CircuitFlowScratch(n, capOrig.size)
         val reach = scratch.reach
         for (t in 1 until n) {
-            val flow = maxFlowMinCut(eHead, eTo, eNext, capOrig, root, t, scratch)
-            if (flow >= 1.0 - CIRCUIT_FLOW_TOLERANCE) continue
+            val flow = maxFlowMinCut(eHead, eTo, eNext, capOrig, root, t, scratch, flowTolerance)
+            if (flow >= 1.0 - flowTolerance) continue
             // A hash collision only drops a distinct cut, never admits a wrong one.
             var key = HASH_SEED
             for (i in 0 until n) key = key * HASH_MULT + if (reach[i]) 1L else 0L
@@ -98,6 +99,7 @@ internal class CircuitSeparator : CutSeparator {
         s: Int,
         t: Int,
         scratch: CircuitFlowScratch,
+        flowTolerance: Double,
     ): Double {
         val cap = scratch.cap
         val parentEdge = scratch.parentEdge
@@ -114,7 +116,7 @@ internal class CircuitSeparator : CutSeparator {
                 var e = eHead[u]
                 while (e != -1) {
                     val v = eTo[e]
-                    if (parentEdge[v] == -1 && cap[e] > CIRCUIT_FLOW_TOLERANCE) {
+                    if (parentEdge[v] == -1 && cap[e] > flowTolerance) {
                         parentEdge[v] = e
                         queue.addLast(v)
                     }
@@ -147,7 +149,7 @@ internal class CircuitSeparator : CutSeparator {
             var e = eHead[u]
             while (e != -1) {
                 val v = eTo[e]
-                if (!reach[v] && cap[e] > CIRCUIT_FLOW_TOLERANCE) {
+                if (!reach[v] && cap[e] > flowTolerance) {
                     reach[v] = true
                     queue.addLast(v)
                 }

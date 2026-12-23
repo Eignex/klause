@@ -152,8 +152,10 @@ class CliqueCutSeparatorTest {
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(3))).build(session)
         var charged = 0L
-        val context = CutContext(p, r, DoubleArray(r.model.n) { 0.5 }, session,
-            ExecutionControl { charged > 0L }) { charged += it }
+        val context = CutContext(
+            p, r, DoubleArray(r.model.n) { 0.5 }, session,
+            ExecutionControl { charged > 0L }, onWork = { charged += it },
+        )
 
         val cuts = CliqueCutSeparator().separate(context)
 

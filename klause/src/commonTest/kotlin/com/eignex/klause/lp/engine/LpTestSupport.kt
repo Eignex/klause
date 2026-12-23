@@ -41,9 +41,11 @@ internal class PersistentSolverRequest(
     val workLimit: Long,
     val trackDegeneracy: Boolean,
     val pricing: LpPricingOptions,
+    val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) {
     fun production(): PersistentLpSolver = ProductionLpEngineFactory.newPersistentSolver(
         model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
+        feasibilityTolerance,
     )
 }
 
@@ -58,9 +60,11 @@ internal fun persistentEngineFactory(create: (PersistentSolverRequest) -> Persis
             workLimit: Long,
             trackDegeneracy: Boolean,
             pricing: LpPricingOptions,
+            feasibilityTolerance: Double,
         ): PersistentLpSolver = create(
             PersistentSolverRequest(
                 model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
+                feasibilityTolerance,
             ),
         )
     }

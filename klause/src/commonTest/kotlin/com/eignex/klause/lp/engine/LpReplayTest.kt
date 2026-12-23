@@ -24,6 +24,7 @@ class LpReplayTest {
                 cancellation: ExecutionControl,
                 workLimit: Long,
                 pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
             ): LpSolver = object : LpSolver {
                 override val infeasibleRay: DoubleArray? = null
                 override fun solve(warm: Basis?): FloatLpResult? = null

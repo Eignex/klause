@@ -28,10 +28,13 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.lowerBoundDouble
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
+import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -89,7 +92,9 @@ internal data class SpatialBnbConfig(
     val operatorResidualRelTol: Double = 0.0,
     val absoluteGap: Double = 0.0,
     val relativeGap: Double = 0.0,
-    val integralityTolerance: Double = 1e-6,
+    val integralityTolerance: Double = lpIntegralityTolerance(
+        if (numericalMode) simplexToleranceFor(feasibilityTolerance) else SIMPLEX_FEASIBILITY_TOLERANCE,
+    ),
     val satisfactionOnly: Boolean = false,
     // The source has no real variables, so fixing every discrete column leaves one point to check.
     val discreteSource: Boolean = false,
@@ -395,7 +400,9 @@ internal class SpatialBnbAdapter(
     private fun computeNumericalDualBound(workingModel: LpModel?, res: FloatLpResult): Double {
         if (workingModel == null) return Double.NEGATIVE_INFINITY
         val observer = sink.lp.certificationObserver(LpRoute.NODE)
-        val cert = FloatDeductionCertificate.of(workingModel, res.duals, observer)
+        val cert = FloatDeductionCertificate.of(
+            workingModel, res.duals, observer, feasibilityTolerance = solveContext.feasibilityTolerance,
+        )
         if (cert != null) {
             val full = if (cert.isIntegralObjective()) cert.roundedLowerBound else cert.continuousLowerBound
             if (full.isFinite()) return full
@@ -1692,7 +1699,9 @@ internal class SpatialBnbAdapter(
                 val res = attempt?.second
                 val wm = solver.state.ownerWorkingModel()
                 if (res != null && wm != null) {
-                    val cert = FloatDeductionCertificate.of(wm, res.duals, null)
+                    val cert = FloatDeductionCertificate.of(
+                        wm, res.duals, null, feasibilityTolerance = solveContext.feasibilityTolerance,
+                    )
                     val bound = cert?.roundedLowerBound
                     if (bound != null && bound.isFinite()) {
                         val widened = if (maximize) {
@@ -2250,7 +2259,7 @@ internal class SpatialBnbAdapter(
             config: SpatialBnbConfig,
             witnessChecker: SpatialWitnessChecker,
             solveContext: LpSolveContext = if (config.numericalMode) {
-                LpSolveContext(numericalDeductions = true)
+                LpSolveContext.finite(true, simplexToleranceFor(config.feasibilityTolerance))
             } else {
                 LpSolveContext.Production
             },

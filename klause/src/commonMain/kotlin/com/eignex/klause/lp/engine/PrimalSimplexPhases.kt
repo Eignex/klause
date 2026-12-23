@@ -12,6 +12,8 @@ internal class PrimalSimplexPhases(
     private val observations: SimplexObservations,
     private val operations: PrimalBasisOperations,
     private val monitor: SimplexPhaseMonitor,
+    private val tolerance: Double = SIMPLEX_TOLERANCE,
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) {
     private val basicVar = basis.basicVar
     private val status = basis.status
@@ -21,8 +23,6 @@ internal class PrimalSimplexPhases(
     private val work = control.work
     private val progressTrace: SimplexProgressTrace? get() = monitor.trace
     private var phaseOneRatio: PrimalPhaseOneRatio? = null
-    private val tolerance = 1e-7
-    private val feasibilityTolerance = 1e-7
 
     // The improving ray of the last UNBOUNDED stop over all columns, scaled. A basic rate the ratio test read as no
     // movement, under its tolerance toward a finite bound, is zero, as that test treated it.
@@ -650,7 +650,7 @@ internal class PrimalSimplexPhases(
         val driftAllowance = 0.25 * tolerance
         val rowNorm = pivotRow.nrm2()
         if (!step.isFinite() || !spikePivot.isFinite() ||
-            pivotError > abs(alpha) * PIVOT_RELATIVE_ERROR || abs(step) * pivotError > driftAllowance ||
+            pivotError > abs(alpha) * pivotRelativeError(tolerance) || abs(step) * pivotError > driftAllowance ||
             !(abs(entries[leaving] - 1.0) <= driftAllowance / maxOf(1.0, abs(step))) ||
             !(abs(step) * rowNorm <= driftAllowance / ROUNDING_MARGIN)
         ) return false

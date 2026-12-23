@@ -34,7 +34,7 @@ internal class ImpliedBoundSeparator(private val maxCandidates: Int = MAX_IMPLIE
                 val cut = impliedBoundCut(fromLit, toLit, boolColOf) ?: continue
                 val fromVal = litValue(fromLit, boolColOf, ctx)
                 val toVal = litValue(toLit, boolColOf, ctx)
-                if (fromVal - toVal > CUT_VIOLATION_TOLERANCE) cuts.add(cut)
+                if (fromVal - toVal > cutViolationTolerance(ctx.feasibilityTolerance)) cuts.add(cut)
             }
         }
         return if (cancellation()) emptyList() else cuts

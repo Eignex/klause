@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.floor
@@ -8,6 +9,7 @@ internal class LpPassiveVariableChoice(
     private val applyAdvice: Boolean,
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
+    private val integralityTolerance: Double = lpIntegralityTolerance(),
 ) {
     data class Candidate(val variable: VarRef, val point: Double)
 
@@ -73,7 +75,7 @@ internal class LpPassiveVariableChoice(
 
     private fun Candidate.fractional(): Boolean {
         val fraction = point - floor(point)
-        return point.isFinite() && fraction > LP_INTEGRALITY_TOLERANCE && fraction < 1.0 - LP_INTEGRALITY_TOLERANCE &&
+        return point.isFinite() && fraction > integralityTolerance && fraction < 1.0 - integralityTolerance &&
             (variable !is VarRef.Bool || point in 0.0..1.0)
     }
 

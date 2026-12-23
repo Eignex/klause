@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.arithmetic.nonlinear.isTranscendental
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
@@ -170,7 +171,7 @@ internal object SpatialPropagator {
         graph: SpatialExpressionGraph,
         boxes: Array<RealBox>,
         premiseLog: SpatialPremiseLog? = null,
-        integralityTol: Double = 1e-7,
+        integralityTol: Double = lpIntegralityTolerance(),
         activeGuardedRows: List<SpatialLinearRow> = emptyList(),
         operatorAbsTol: Double = 0.0,
         operatorRelTol: Double = 0.0,

@@ -10,6 +10,7 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.AggregationMirSeparator
 import com.eignex.klause.lp.cut.AllDifferentSeparator
+import com.eignex.klause.lp.cut.CUT_TAILING_OFF_RELATIVE
 import com.eignex.klause.lp.cut.CliqueCutSeparator
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutPool
@@ -46,6 +47,7 @@ import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundDouble
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealSolver
@@ -104,8 +106,14 @@ internal class FiniteBnbAdapter(
     private val bindingRows = IntArrayList()
     private val isBinding = BooleanArray(conditionalRows.rows.size)
     private val cpNodeBindingRows = IntArrayList()
-    private val discreteRows = BnbDiscreteRows(problem)
-    private val cutPool = CutPool(maxCuts = MAX_ROOT_CUTS)
+    private val feasibilityTolerance = solveContext.feasibilityTolerance
+    private val rowTolerance = bnbRowTolerance(feasibilityTolerance)
+    private val integralityTolerance = lpIntegralityTolerance(feasibilityTolerance)
+    private val objectiveClosureTolerance = bnbObjectiveClosureTolerance(feasibilityTolerance)
+    private val rcFixingTolerance = reducedCostFixingTolerance(feasibilityTolerance)
+    private val rcFixingSafety = reducedCostFixingSafety(feasibilityTolerance)
+    private val discreteRows = BnbDiscreteRows(problem, rowTolerance)
+    private val cutPool = CutPool(maxCuts = MAX_ROOT_CUTS, feasibilityTolerance = feasibilityTolerance)
     private val structuralSeparators: List<CutSeparator> = buildSeparators()
     private var nextCutRowId: Long = driver.solver.state.rows.lastId + 1L
     private var roundingAttempts = 0L
@@ -459,7 +467,9 @@ internal class FiniteBnbAdapter(
         if (workingModel == null || stop()) return Double.NEGATIVE_INFINITY to null
         val observer = sink.lp.certificationObserver(LpRoute.NODE)
         if (numericalMode) {
-            val cert = FloatDeductionCertificate.of(workingModel, res.duals, observer)
+            val cert = FloatDeductionCertificate.of(
+                workingModel, res.duals, observer, feasibilityTolerance = feasibilityTolerance,
+            )
             if (cert != null) {
                 val full = cert.roundedLowerBound + objectiveConstant
                 if (full.isFinite()) return full to null
@@ -533,7 +543,11 @@ internal class FiniteBnbAdapter(
 
             // 1. Structural separators from lp/cut (KnapsackCover, Clique, AggregationMir, FlowCover, etc.)
             if (structuralSeparators.isNotEmpty() && !cutStop()) {
-                val ctx = CutContext(problem, curRel, current.primal, session, cutStop) { w -> totalCutWork += w }
+                val ctx = CutContext(
+                    problem, curRel, current.primal, session, cutStop,
+                    onWork = { w -> totalCutWork += w },
+                    feasibilityTolerance = feasibilityTolerance,
+                )
                 val structural = ArrayList<Cut>()
                 for (sep in structuralSeparators) {
                     if (cutStop() || totalCutWork >= ROOT_CUT_WORK_LIMIT) break
@@ -564,6 +578,7 @@ internal class FiniteBnbAdapter(
                     workLimit = (ROOT_CUT_WORK_LIMIT - totalCutWork).coerceAtMost(ROOT_CUT_ROUND_WORK_LIMIT),
                     stop = cutStop,
                     onWork = { w -> totalCutWork += w },
+                    feasibilityTolerance = feasibilityTolerance,
                 )
                 candidatesSeen += modelCuts.size
                 for (mc in modelCuts) {
@@ -641,12 +656,14 @@ internal class FiniteBnbAdapter(
             return BnbPropagationOutcome.Consistent()
         }
         val workingModel = driver.solver.state.ownerWorkingModel() ?: return BnbPropagationOutcome.Consistent()
-        val cert = FloatDeductionCertificate.of(workingModel, result.duals)
+        val cert = FloatDeductionCertificate.of(
+            workingModel, result.duals, feasibilityTolerance = feasibilityTolerance,
+        )
             ?: return BnbPropagationOutcome.Consistent()
         val unroundedBound = cert.lowerBound + objectiveConstant
         if (!unroundedBound.isFinite()) return BnbPropagationOutcome.Consistent()
         val gap = cutoff - unroundedBound
-        if (gap < -REDUCED_COST_FIXING_TOLERANCE) return BnbPropagationOutcome.Infeasible()
+        if (gap < -rcFixingTolerance) return BnbPropagationOutcome.Infeasible()
         val safeGap = maxOf(0.0, gap)
         val n = minOf(workingModel.n, relaxation.colVarId.size)
         val tightened = ArrayList<BnbBoundChange>()
@@ -658,10 +675,10 @@ internal class FiniteBnbAdapter(
             val v = relaxation.colVarId[col]
             if (v < 0 || relaxation.colRealId[col] >= 0) continue
             val rc = cert.reducedCost(col)
-            if (!rc.isFinite() || abs(rc) <= REDUCED_COST_FIXING_TOLERANCE) continue
+            if (!rc.isFinite() || abs(rc) <= rcFixingTolerance) continue
             val moveLimit = safeGap / abs(rc)
             if (!moveLimit.isFinite()) continue
-            val intMove = floor(moveLimit.nextUp() + REDUCED_COST_FIXING_SAFETY).toLong()
+            val intMove = floor(moveLimit.nextUp() + rcFixingSafety).toLong()
             if (intMove < 0L) continue
             if (relaxation.colIsBool[col]) {
                 if (session.boolValue(v) != null) continue
@@ -785,7 +802,7 @@ internal class FiniteBnbAdapter(
                 is LeafOutcome.Feasible -> {
                     val fixedLeaf = allDiscreteFixed() && outcome.optimalCompletion
                     val numLpOptimal = numericalMode && outcome.optimalCompletion && result.objective.isFinite() &&
-                        outcome.check.objective <= result.objective + BNB_INTEGRALITY_TOLERANCE
+                        outcome.check.objective <= result.objective + objectiveClosureTolerance
                     return outcome.check.copy(canCloseLeaf = fixedLeaf || numLpOptimal)
                 }
                 LeafOutcome.Paused -> return BnbIncumbentCheck.Paused
@@ -824,13 +841,13 @@ internal class FiniteBnbAdapter(
         result: BnbNodeLpResult.Unbounded,
         stop: ExecutionControl,
     ): BnbBranch? = conditionalRows.rows
-        .firstOrNull { !it.statedByRelaxation && guardValue(it) == null && it.blocks(result.direction) }
+        .firstOrNull { !it.statedByRelaxation && guardValue(it) == null && it.blocks(result.direction, rowTolerance) }
         ?.let { boolBranch(Lit.variable(it.guard), preferred = Lit.isPositive(it.guard)) }
 
     private fun violatedRowBranch(primal: DoubleArray): BnbBranch? {
         for (row in conditionalRows.rows) {
             val guard = guardValue(row)
-            if (guard == false || !row.violatedAt(primal)) continue
+            if (guard == false || !row.violatedAt(primal, rowTolerance)) continue
             if (guard == null) {
                 val id = Lit.variable(row.guard)
                 val column = relaxation.boolColOf[id]
@@ -864,7 +881,7 @@ internal class FiniteBnbAdapter(
             if (columnKind(col) == BnbColumnKind.REAL) continue
             val v = primal[col]
             if (!v.isFinite()) return false
-            if (abs(v - round(v)) > BNB_INTEGRALITY_TOLERANCE) return false
+            if (abs(v - round(v)) > integralityTolerance) return false
         }
         return true
     }

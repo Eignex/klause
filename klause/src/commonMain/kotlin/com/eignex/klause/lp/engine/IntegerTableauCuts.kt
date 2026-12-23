@@ -99,6 +99,7 @@ internal fun integerTableauCuts(
     basis: Basis,
     primal: DoubleArray,
     request: TableauCutRequest,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     live: TableauRowSource? = null,
 ): TableauCuts {
     val m = model.m
@@ -136,7 +137,7 @@ internal fun integerTableauCuts(
             if (gomory.size >= request.gomoryCuts && mir.size >= request.mirCuts) break
             val bvar = basis.basicVars[i]
             if (bvar >= n) continue
-            if (abs(primal[bvar] - round(primal[bvar])) < TABLEAU_FRAC_TOL) continue
+            if (abs(primal[bvar] - round(primal[bvar])) < lpIntegralityTolerance(feasibilityTolerance)) continue
             if (cancellation()) break
 
             val extraction = TimeSource.Monotonic.markNow()
@@ -170,14 +171,15 @@ internal fun integerTableauCuts(
             extractionNanos += extraction.elapsedNow().inWholeNanoseconds
             if (w == null || w.all { it == 0L }) continue
 
+            val minViolation = maxOf(TABLEAU_MIN_VIOLATION, lpIntegralityTolerance(feasibilityTolerance))
             if (gomory.size < request.gomoryCuts) {
                 val rounding = TimeSource.Monotonic.markNow()
-                bestRoundedCut(input, w, isLeRow, zStar, mir = false)?.let(gomory::add)
+                bestRoundedCut(input, w, isLeRow, zStar, mir = false, minViolation = minViolation)?.let(gomory::add)
                 gomoryNanos += rounding.elapsedNow().inWholeNanoseconds
             }
             if (mir.size < request.mirCuts) {
                 val rounding = TimeSource.Monotonic.markNow()
-                bestRoundedCut(input, w, isLeRow, zStar, mir = true)?.let(mir::add)
+                bestRoundedCut(input, w, isLeRow, zStar, mir = true, minViolation = minViolation)?.let(mir::add)
                 mirNanos += rounding.elapsedNow().inWholeNanoseconds
             }
         }
@@ -330,6 +332,7 @@ private fun bestRoundedCut(
     isLeRow: BooleanArray,
     zStar: DoubleArray,
     mir: Boolean,
+    minViolation: Double,
 ): Cut? {
     val model = input.model
     val m = model.m
@@ -366,7 +369,7 @@ private fun bestRoundedCut(
 
     val cAcc = Int128()
     var best: Cut? = null
-    var bestScore = TABLEAU_MIN_VIOLATION
+    var bestScore = minViolation
     for (index in 0 until divisorCount) {
         val d = divisors[divisors.lastIndex - index]
         val floorH = hAgg.floorDivPositive(d) ?: continue

@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.solveAndCertify
@@ -17,7 +18,7 @@ import com.eignex.util.collections.MutableIntIntMap
 // stays inside every linear row. Computed reals enter at their slope. Its end is a proposal that the walk still checks.
 internal class RealSegments(private val state: LocalSearchState, private val equations: RealEquations) {
     private val problem = state.problem
-    private val context = LpSolveContext.finite(problem.semantics.relaxesFeasibility)
+    private val context = LpSolveContext.forProblem(problem)
 
     // Segments of the current assignment by column and side, so repeated picks from one point solve each LP once.
     private val known = MutableIntIntMap()

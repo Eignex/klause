@@ -4,73 +4,110 @@ package com.eignex.klause.lp.engine
 // below the simplex tolerances trusts the engine further than the engine promises; one above them discards
 // evidence the engine did establish.
 
-// Simplex tolerances: what the float simplex calls zero when it prices, tests feasibility and reads a row.
-internal const val SIMPLEX_TOLERANCE: Double = 1e-7
+// Default simplex tolerances, matching the numerical source default feasibility slack (1e-7). Exact-mode
+// solves run the float simplex at this default for guidance and certify every claim in exact arithmetic.
 internal const val SIMPLEX_FEASIBILITY_TOLERANCE: Double = 1e-7
-internal const val THEORY_SUPPORT_TOLERANCE: Double = 1e-7
+internal const val SIMPLEX_TOLERANCE: Double = SIMPLEX_FEASIBILITY_TOLERANCE
 
-// Theory pricing samples only pivots large enough to be meaningful at simplex tolerance.
-internal const val THEORY_PIVOT_MAGNITUDE_FLOOR: Double = 1e-6
+// Bounds within which a solve's source feasibility tolerance drives the binary64 simplex: below 1e-9 basis
+// update drift prevents convergence; above 1e-4 pivot zeroing and 10x integrality noise grow unsafe.
+internal const val MIN_SIMPLEX_TOLERANCE: Double = 1e-9
+internal const val MAX_SIMPLEX_TOLERANCE: Double = 1e-4
 
-// Pivot acceptance, shared by the primal phases, the dual phase and dual reduced-cost pricing: the error of
-// a pivot element relative to its size, and the relative rounding one update leaves on a value.
-internal const val PIVOT_RELATIVE_ERROR: Double = 1e-7
+// Maps a solve's source feasibility tolerance to the simplex's working primal feasibility tolerance.
+internal fun simplexToleranceFor(sourceTolerance: Double): Double =
+    if (sourceTolerance.isFinite() && sourceTolerance > 0.0) {
+        sourceTolerance.coerceIn(MIN_SIMPLEX_TOLERANCE, MAX_SIMPLEX_TOLERANCE)
+    } else {
+        SIMPLEX_FEASIBILITY_TOLERANCE
+    }
+
+// Dual pricing, zero-rate and pivot-floor tolerance: follows the simplex feasibility tolerance.
+internal fun simplexDualTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    feasibilityTolerance
+
+// Dual-simplex tiny-violation refactorization check: retry once on a fresh basis when an apparent
+// infeasibility lies within one order of magnitude of the simplex feasibility tolerance.
+internal fun simplexRecoveryViolationLimit(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    10.0 * feasibilityTolerance
+
+// Theory pricing zero-support floor and minimum pivot magnitude: derived from the simplex tolerance.
+internal fun theorySupportTolerance(simplexTolerance: Double = SIMPLEX_TOLERANCE): Double = simplexTolerance
+internal fun theoryPivotMagnitudeFloor(simplexTolerance: Double = SIMPLEX_TOLERANCE): Double = 10.0 * simplexTolerance
+
+// Pivot acceptance, shared by the primal phases, the dual phase and dual reduced-cost pricing:
+// relative discrepancy between row and spike pivot elements follows the simplex tolerance; single-update
+// rounding margin is ~90 * UNIT_ROUNDOFF (binary64 arithmetic).
+internal fun pivotRelativeError(simplexTolerance: Double = SIMPLEX_TOLERANCE): Double = simplexTolerance
 internal const val ROUNDING_MARGIN: Double = 1.0e-14
 
+// Minimum relative pivot ratio in triangular crash basis construction: fixed-node MIP/LP A/B over 1e-9..1e-4
+// tied verdicts and objectives with 1e-7 giving the lowest total LP work.
 internal const val MIN_CRASH_PIVOT_RATIO: Double = 1e-7
 
-// Smallest steepest-edge weight; an update below it, or not finite, takes this value.
+// Smallest dual steepest-edge weight; an update below it, or not finite, takes this value: fixed-node MIP/LP A/B
+// over 1e-6..1e-2 tied verdicts and objectives with 1e-4 giving the lowest total LP work.
 internal const val DSE_MIN_WEIGHT: Double = 1e-4
 
-// Cost perturbation: its base size relative to a cost, its smallest size, and the share of a perturbed
-// objective a heal may move.
+// Cost perturbation: base relative scale and max heal ratio (fixed-node continuous-MIP/LP A/B sweeping 0.1x..10x
+// scale and 1e-4..1e-2 heal ratio tied verdicts and objectives with 1e-5 / 1e-3 giving the lowest LP work); the
+// absolute floor follows the simplex tolerance (20x) so perturbation always exceeds pricing tolerance.
 internal const val PERTURBATION_BASE_SCALE: Double = 1e-5
-internal const val PERTURBATION_MIN_FLOOR: Double = 2e-6
+internal fun perturbationMinFloor(simplexTolerance: Double = SIMPLEX_TOLERANCE): Double = 20.0 * simplexTolerance
 internal const val PERTURBATION_MAX_HEAL_RATIO: Double = 1e-3
 
-// Float evidence: the tolerance a numerical deduction is read under. A reduced cost summed from k terms, each a
-// double standing in for an exact cost or coefficient, carries at most about `(k + 4)·u·Σ|terms|` error, with
-// `u` the unit roundoff.
-internal const val FLOAT_EVIDENCE_TOLERANCE: Double = 1e-7
+// One LP integrality tolerance shared across engines (simplex tableau cuts, branch and bound, cut separation,
+// backtracking guidance, numerical repair, nonlinear branching, RINS): 10x simplex feasibility tolerance so
+// simplex primal feasibility error is never mistaken for fractionality.
+internal fun lpIntegralityTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    10.0 * feasibilityTolerance
 
-// Duals from a float basis solve carry error relative to the terms they price, beyond the summation's own rounding.
-// Purely relative, so a column priced only by tiny terms keeps a tiny margin; capped by the float tolerance itself.
-// It is sound only multiplied by a finite range: a column whose step only rows limit gets that range implied first.
+// Float evidence: tolerance under which numerical dual feasibility and Farkas refutations are read; follows
+// the simplex feasibility tolerance. A reduced cost summed from k terms carries at most `(k + 4)·u·Σ|terms|`.
+internal fun floatEvidenceTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    feasibilityTolerance
+
+// Duals from a float basis solve carry binary64 conditioning residual (~1e4 * UNIT_ROUNDOFF) beyond summation
+// rounding. Purely relative, so a column priced only by tiny terms keeps a tiny margin; capped by tolerance.
 internal const val DUAL_NOISE: Double = 1e-12
 
-// Multipliers of a ray with largest magnitude one that count as zero beside the rest.
+// Binary64 noise floors for normalized Farkas rays: multipliers below RAY_NOISE (~1e4 * UNIT_ROUNDOFF) are
+// dropped, and ratios within WHOLE_MULTIPLE_TOLERANCE (~1e7 * UNIT_ROUNDOFF) snap to whole candidates (always
+// re-checked by farkasSign).
 internal const val RAY_NOISE: Double = 1e-12
 internal const val WHOLE_MULTIPLE_TOLERANCE: Double = 1e-9
 
-// Slack below a numerical bound before any integral rounding: float noise of this size is not an objective step.
-internal const val INTEGRAL_SLACK: Double = 1e-6
-internal const val INTEGRAL_SLACK_RELATIVE: Double = 1e-9
+// Slack below a numerical bound before integral rounding: absolute slack follows lpIntegralityTolerance,
+// relative slack follows 0.01x feasibility tolerance so float noise is never rounded up an integer step.
+internal fun integralObjectiveSlack(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    lpIntegralityTolerance(feasibilityTolerance)
 
-// Duals this far below the largest carry no information a binary64 basis solve can resolve.
+internal fun integralObjectiveRelativeSlack(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    0.01 * feasibilityTolerance
+
+// Duals this far below the largest (~9 * UNIT_ROUNDOFF) carry no information a binary64 basis solve resolves.
 internal const val NEGLIGIBLE_DUAL: Double = 1e-15
 
-// Multiplier support. The first is relative to the largest entry; a sparse solve leaves residue near unit
-// roundoff times the basis conditioning. The second is relative to the summed magnitude of a column's
-// contributions.
+// Multiplier support for exact-mode dual/ray reconstruction: sparse LU residue relative to largest entry is
+// near u * cond(B) (~1e-9), and column cancellation follows the simplex tolerance (1e-7).
 internal const val MULTIPLIER_SUPPORT_TOLERANCE: Double = 1e-9
-internal const val MULTIPLIER_CANCELLATION_TOLERANCE: Double = 1e-7
+internal fun multiplierCancellationTolerance(simplexTolerance: Double = SIMPLEX_TOLERANCE): Double = simplexTolerance
 
-// Exact certification. A float carries about sixteen digits; the reconstruction tolerance leaves margin for
-// the arithmetic that produced it.
+// Exact-mode certification candidates (every candidate is checked in exact rational arithmetic): continued-
+// fraction tolerance (~1e7 * UNIT_ROUNDOFF for ~16-digit doubles), target proximity (10x simplex tolerance),
+// and cleanup primal pricing tolerance (~1e4 * UNIT_ROUNDOFF, well below simplex tolerance).
 internal const val RECONSTRUCTION_TOLERANCE: Double = 1e-9
-
-// Decides only whether the exact solve is worth trying; the certified value decides the claim.
-internal const val BOUND_TARGET_TOLERANCE: Double = 1e-6
+internal fun boundTargetTolerance(simplexTolerance: Double = SIMPLEX_TOLERANCE): Double = 10.0 * simplexTolerance
 internal const val CLEANUP_PRICING_TOLERANCE: Double = 1e-12
 
-// Exact duals: the floor of a basic equation's terms relative to the largest row, below which the row reads against
-// the largest instead.
+// Exact duals: `2⁻⁶⁴`, the floor of a basic equation's terms relative to the largest row, below which the row
+// reads against the largest instead (binary64 / 64-bit scale floor).
 internal const val EXACT_DUAL_TERMS_FLOOR: Double = 5.421010862427522e-20
 
-// Error-free transformations: below this magnitude the error terms of a product may underflow, so it counts as
-// rounded.
+// Error-free transformations: binary64 underflow floor (`1e-250`, well above `MIN_NORMAL ≈ 2.2e-308`) below
+// which Dekker two-product error terms may underflow, so the product counts as rounded.
 internal const val ERROR_FREE_PRODUCT_FLOOR: Double = 1e-250
 
-// Tableau cuts. A basic LP value within the first of an integer carries no Gomory cut.
-internal const val TABLEAU_FRAC_TOL: Double = 1e-6
+// Minimum tableau-cut violation score (fixed-node MIP A/B over 1e-5..1e-3, 3 seeds, tied verdicts and
+// objectives); effective floor also respects 10x simplex feasibility tolerance.
 internal const val TABLEAU_MIN_VIOLATION: Double = 1e-4

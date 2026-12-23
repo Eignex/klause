@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
@@ -17,6 +18,7 @@ import kotlin.math.min
 // Unseen columns fall back to the global average across all observed columns (never declaration order).
 internal class PseudocostStore(
     val reliabilityThreshold: Int = 8,
+    private val integralityTolerance: Double = lpIntegralityTolerance(),
 ) {
     private val downSum = MutableIntDoubleMap()
     private val downCount = MutableIntIntMap()
@@ -31,7 +33,7 @@ internal class PseudocostStore(
     fun observe(column: Int, upper: Boolean, deltaObjective: Double, fraction: Double) {
         if (column < 0 || !deltaObjective.isFinite() || !fraction.isFinite()) return
         val dist = if (upper) fraction else 1.0 - fraction
-        if (dist <= PSEUDOCOST_FRACTION_FLOOR) return
+        if (dist <= integralityTolerance) return
         val gain = max(0.0, deltaObjective) / dist
         if (!gain.isFinite()) return
         if (upper) {

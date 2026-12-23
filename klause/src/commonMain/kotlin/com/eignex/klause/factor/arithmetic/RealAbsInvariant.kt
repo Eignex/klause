@@ -7,11 +7,11 @@ import kotlin.math.abs
 import kotlin.math.ceil
 
 internal class RealAbsInvariant(private val operand: Int, private val result: Int) : RealScoreInvariant() {
-    private fun degree(input: Double, output: Double, cap: Int): Int {
+    private fun degree(input: Double, output: Double, cap: Int, solveTolerance: Double): Int {
         val residual = abs(abs(input) - output)
         if (!residual.isFinite()) return cap
-        if (residual <= REAL_RESIDUAL_TOLERANCE) return 0
-        val units = ceil(residual / REAL_RESIDUAL_UNIT).coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
+        if (residual <= realResidualTolerance(solveTolerance)) return 0
+        val units = ceil(residual / realResidualUnit(solveTolerance)).coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
         return compressViolation(maxOf(1L, units), cap)
     }
 
@@ -19,6 +19,7 @@ internal class RealAbsInvariant(private val operand: Int, private val result: In
         if (changed == operand) value else state.assignment.realValue(operand),
         if (changed == result) value else state.assignment.realValue(result),
         state.violationSoftCap,
+        state.realSolveTolerance,
     )
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

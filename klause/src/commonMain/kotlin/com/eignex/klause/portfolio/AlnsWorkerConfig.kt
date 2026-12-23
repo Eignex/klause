@@ -13,6 +13,7 @@ import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.meta.alns.DestroyOperator
@@ -137,7 +138,9 @@ internal class AlnsWorkerConfig private constructor(
             },
             destroyOperators = destroyOperators,
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = BacktrackSolver(problem, LpSolveContext.finite(floatLp), matchedPools?.nativeProjection).apply {
+            backtrack = BacktrackSolver(
+                problem, LpSolveContext.forProblem(problem, floatLp), matchedPools?.nativeProjection,
+            ).apply {
                 sharedPropagationIndexes = matchedPools?.propagationIndexes
             },
             backtrackParams = repairParams(seed + index, meter, toleranceCheck),
@@ -221,7 +224,9 @@ internal class AlnsWorkerConfig private constructor(
             pools?.localSearchInvariants?.let { engine.invariantNetwork = it }
         }
         val floatLp = numericalLp || problem.semantics.relaxesFeasibility
-        val repair = BacktrackSolver(problem, LpSolveContext.finite(floatLp), pools?.nativeProjection).apply {
+        val repair = BacktrackSolver(
+            problem, LpSolveContext.forProblem(problem, floatLp), pools?.nativeProjection,
+        ).apply {
             sharedPropagationIndexes = pools?.propagationIndexes
         }
         val scored = ScoredAlns(scorer, problem, definitionalSweep)

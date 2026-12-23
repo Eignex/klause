@@ -62,7 +62,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
             }
             if (!ok) continue
             val cover = liftedCover(factor.weights, b, xstar) { conflict.cliquePartition(factor.literals) } ?: continue
-            if (cover.activity(xstar) > cover.rhs + CUT_VIOLATION_TOLERANCE) {
+            if (cover.activity(xstar) > cover.rhs + cutViolationTolerance(ctx.feasibilityTolerance)) {
                 val cutCols = IntArray(cover.size) { cols[cover.positions[it]] }
                 val cutCoeff = LongArray(cover.size) { cover.coefficients[it] }
                 cuts.add(Cut(SparseLongRow.take(cutCols, cutCoeff), Relation.LE, cover.rhs, global = true))
@@ -215,7 +215,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
         if (b < 0L) return null
         val cover = liftedCover(weights, b, xstar) { IntArray(k) { it } } ?: return null
         var rhs = cover.rhs
-        if (cover.activity(xstar) <= rhs + CUT_VIOLATION_TOLERANCE) return null
+        if (cover.activity(xstar) <= rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
         // Uncomplement back into original LP columns: alpha * (1 - x) => -alpha * x and rhs -= alpha.
         val cutCols = IntArray(cover.size)
         val cutCoeff = LongArray(cover.size)

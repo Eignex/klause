@@ -22,6 +22,7 @@ import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -705,9 +706,10 @@ private class NonlinearIntegerBnbAdapter(
     private fun isDoubleBranchable(col: Int, value: Double): Boolean {
         val fl = floor(value)
         val frac = value - fl
+        val branchTol = lpIntegralityTolerance()
         return value.isFinite() &&
-            frac > NONLINEAR_BRANCH_TOL && frac < 1.0 - NONLINEAR_BRANCH_TOL &&
-            fl >= columnLower(col) - NONLINEAR_BRANCH_TOL && fl + 1.0 <= columnUpper(col) + NONLINEAR_BRANCH_TOL &&
+            frac > branchTol && frac < 1.0 - branchTol &&
+            fl >= columnLower(col) - branchTol && fl + 1.0 <= columnUpper(col) + branchTol &&
             fl >= Long.MIN_VALUE.toDouble() && fl < Long.MAX_VALUE.toDouble()
     }
 

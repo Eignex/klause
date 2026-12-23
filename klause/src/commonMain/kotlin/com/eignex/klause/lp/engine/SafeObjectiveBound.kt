@@ -72,10 +72,12 @@ internal fun LpModel.numericalVariableBound(
     result: FloatLpResult,
     maximize: Boolean,
     observer: LpCertificationObserver?,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): Long? {
     if (!result.optimal || result.exactState !== exactState) return null
-    val bound = FloatDeductionCertificate.of(this, result.duals, observer, requireOpenSideSupport = true)
-        ?.lowerBound ?: return null
+    val bound = FloatDeductionCertificate.of(
+        this, result.duals, observer, requireOpenSideSupport = true, feasibilityTolerance = feasibilityTolerance,
+    )?.lowerBound ?: return null
     return orientedVariableBound(bound, maximize)
 }
 

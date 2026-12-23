@@ -29,6 +29,7 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
         cancellation: ExecutionControl,
         workLimit: Long,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): LpSolver {
         calls += EngineConstructionCall(
             EngineConstruction.GENERAL,
@@ -36,7 +37,7 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
             zeroObjectivePricing = pricing.zeroObjective,
             tieSeed = pricing.tieSeed,
         )
-        return delegate.newGeneralSolver(model, cancellation, workLimit, pricing)
+        return delegate.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
     }
 
     override fun newComponentSolver(
@@ -45,9 +46,10 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
+        feasibilityTolerance: Double,
     ): ComponentLpSolverCapability {
         calls += EngineConstructionCall(EngineConstruction.COMPONENT)
-        return delegate.newComponentSolver(model, parts, solvers, isolated, numericalDeductions)
+        return delegate.newComponentSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
     }
 
     override fun newRetainedComponentSolver(
@@ -56,9 +58,12 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
+        feasibilityTolerance: Double,
     ): RetainedComponentLpSolverCapability {
         calls += EngineConstructionCall(EngineConstruction.COMPONENT)
-        return delegate.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions)
+        return delegate.newRetainedComponentSolver(
+            model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
+        )
     }
 
     override fun newTableauSolver(
@@ -68,6 +73,7 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): TableauCutSolver {
         calls += EngineConstructionCall(
             EngineConstruction.TABLEAU,
@@ -77,7 +83,9 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
             zeroObjectivePricing = pricing.zeroObjective,
             tieSeed = pricing.tieSeed,
         )
-        return delegate.newTableauSolver(model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing)
+        return delegate.newTableauSolver(
+            model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
+        )
     }
 
     override fun newPersistentSolver(
@@ -88,6 +96,7 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): PersistentLpSolver {
         calls += EngineConstructionCall(
             EngineConstruction.PERSISTENT,
@@ -106,6 +115,7 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
             workLimit,
             trackDegeneracy,
             pricing,
+            feasibilityTolerance,
         )
         return object : PersistentLpSolver by solver {
             override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
@@ -133,9 +143,10 @@ class LpSolverTest {
                 solvers: List<LpSolver>,
                 isolated: IntArray,
                 numericalDeductions: Boolean,
+                feasibilityTolerance: Double,
             ): ComponentLpSolverCapability {
                 val delegate = ProductionLpEngineFactory.newComponentSolver(
-                    model, parts, solvers, isolated, numericalDeductions,
+                    model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
                 )
                 return object : ComponentLpSolverCapability, LpSolver by delegate {
                     override fun exactBound(
@@ -169,6 +180,7 @@ class LpSolverTest {
                 cancellation: ExecutionControl,
                 workLimit: Long,
                 pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
             ): LpSolver {
                 val failure = if (created++ == 0) first else second
                 return closeTrackingSolver {
@@ -199,6 +211,7 @@ class LpSolverTest {
                 cancellation: ExecutionControl,
                 workLimit: Long,
                 pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
             ): LpSolver {
                 construction++
                 if (construction == 2) error("injected construction failure")
@@ -230,6 +243,7 @@ class LpSolverTest {
                 cancellation: ExecutionControl,
                 workLimit: Long,
                 pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
             ): LpSolver {
                 assertSame(token, cancellation)
                 return solver

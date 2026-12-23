@@ -8,6 +8,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.provesUnbounded
@@ -145,10 +146,14 @@ class FiniteSolveRequest(
 
     // A source that accepts points within a positive feasibility tolerance accepts LP deductions within
     // tolerances too; every other source, and `--exact`, which zeroes the tolerance, certifies them exactly.
-    internal val lpSolveContext: LpSolveContext get() = LpSolveContext.finite(
-        numerical = shape.sourceInvocation?.source?.semantics?.effective?.feasibilityTolerance?.isExact == false &&
-            shape.sourceInvocation?.linearSource?.acceptedModelExact != true,
-    )
+    internal val lpSolveContext: LpSolveContext get() {
+        val policy = shape.sourceInvocation?.source?.semantics?.effective?.feasibilityTolerance
+        val numerical = policy?.isExact == false && shape.sourceInvocation?.linearSource?.acceptedModelExact != true
+        return LpSolveContext.finite(
+            numerical = numerical,
+            feasibilityTolerance = policy.simplexFeasibilityTolerance(),
+        )
+    }
 
     /** Captured frontend `key=value` parameters; empty for directly typed options. */
     val engineParams: List<String> get() = executionOptions.originalPairs.toList()

@@ -219,6 +219,7 @@ class LpBoundingContinuousTest {
                     workLimit: Long,
                     trackDegeneracy: Boolean,
                     pricing: LpPricingOptions,
+                    feasibilityTolerance: Double,
                 ): TableauCutSolver {
                     val delegate = ProductionLpEngineFactory.newTableauSolver(
                         model,
@@ -298,6 +299,7 @@ class LpBoundingContinuousTest {
                 workLimit: Long,
                 trackDegeneracy: Boolean,
                 pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
             ): TableauCutSolver {
                 val delegate = ProductionLpEngineFactory.newTableauSolver(
                     model,

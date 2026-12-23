@@ -21,6 +21,7 @@ internal class ComponentLpSolver(
     private var solvers: List<LpSolver>,
     private val isolated: IntArray,
     private val numericalDeductions: Boolean = false,
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) : RetainedComponentLpSolverCapability,
     ResumableLpSolver,
     TableauCutSolver {
@@ -736,7 +737,7 @@ internal class ComponentLpSolver(
         val liftWork = model.m.toLong() + child.m
         if (!canCheck(child.farkasWorkBound() + liftWork)) return null
         var checkedWork = 0L
-        val local = floatFarkasRay(child, failed.ray, cancellation) { checkedWork += it }
+        val local = floatFarkasRay(child, failed.ray, cancellation, feasibilityTolerance) { checkedWork += it }
         if (local == null || cancellation()) {
             // A refused speculative check leaves the ordinary parent route pending.
             onAdditionalWork(checkedWork)

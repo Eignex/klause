@@ -407,11 +407,11 @@ class LpPrimalRoundingTest {
         val factory = object : LpEngineFactory by ProductionLpEngineFactory {
             override fun newTableauSolver(
                 model: LpModel, cancellation: ExecutionControl, iterationLimit: Int, workLimit: Long,
-                trackDegeneracy: Boolean, pricing: LpPricingOptions,
+                trackDegeneracy: Boolean, pricing: LpPricingOptions, feasibilityTolerance: Double,
             ): TableauCutSolver {
                 solves++
                 val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing,
+                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
                 )
                 return object : TableauCutSolver by delegate {
                     override fun close() {
@@ -751,10 +751,11 @@ class LpPrimalRoundingTest {
                     workLimit: Long,
                     trackDegeneracy: Boolean,
                     pricing: LpPricingOptions,
+                    feasibilityTolerance: Double,
                 ): TableauCutSolver {
                     val first = solves++ == 0
                     val delegate = ProductionLpEngineFactory.newTableauSolver(
-                        model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing,
+                        model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
                     )
                     return object : TableauCutSolver by delegate {
                         override val lastTermination get() =
@@ -968,11 +969,12 @@ class LpPrimalRoundingTest {
                 workLimit: Long,
                 trackDegeneracy: Boolean,
                 pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
             ): TableauCutSolver {
                 observedLimits += workLimit
                 val first = solves++ == 0
                 val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing,
+                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
                 )
                 return object : TableauCutSolver by delegate {
                     override val lastTermination get() =

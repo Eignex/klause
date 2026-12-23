@@ -102,6 +102,7 @@ class LpPrimalHeuristicsTest {
                     workLimit: Long,
                     trackDegeneracy: Boolean,
                     pricing: LpPricingOptions,
+                    feasibilityTolerance: Double,
                 ): TableauCutSolver {
                     val delegate = ProductionLpEngineFactory.newTableauSolver(
                         model,
@@ -154,6 +155,7 @@ class LpPrimalHeuristicsTest {
                 workLimit: Long,
                 trackDegeneracy: Boolean,
                 pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
             ): TableauCutSolver {
                 limits += workLimit
                 val delegate = ProductionLpEngineFactory.newTableauSolver(

@@ -70,7 +70,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         workLimit: Long,
     ): CertifiedLpResult {
         if (context.numericalDeductions && acceptFloatInfeasibility) {
-            numericalLpRefutation(model, solver, result, cancellation, observer)
+            numericalLpRefutation(model, solver, result, cancellation, observer, context.feasibilityTolerance)
                 ?.let { return it }
         }
         // Tolerance semantics accept a float optimum before any exact work. Under numerical deductions one that is not
@@ -142,8 +142,9 @@ internal fun numericalRefutationRay(
     model: LpModel,
     ray: DoubleArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): LongArray? {
-    val cited = floatFarkasRay(model, ray, cancellation)
+    val cited = floatFarkasRay(model, ray, cancellation, feasibilityTolerance)
     return if (cancellation()) null else cited ?: LongArray(0)
 }
 
@@ -153,12 +154,13 @@ internal fun numericalLpRefutation(
     result: FloatLpResult?,
     cancellation: ExecutionControl,
     observer: LpCertificationObserver?,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): CertifiedLpResult? {
     if (cancellation()) return CertifiedLpResult(null, null, null, null, null, false, { null })
     if (result != null || (model.exactState != null && solver.solvedExactState !== model.exactState)) return null
     val ray = solver.infeasibleRay ?: return null
     val timer = LpPhaseTimer(observer, LpSolvePhase.FLOAT_REFUTATION)
-    val refutation = numericalRefutationRay(model, ray, cancellation)
+    val refutation = numericalRefutationRay(model, ray, cancellation, feasibilityTolerance)
     timer.finish(if (refutation == null) "CANCELLED" else "ACCEPTED")
     return CertifiedLpResult(null, null, null, null, null, false, { null }, floatInfeasibility = refutation)
 }

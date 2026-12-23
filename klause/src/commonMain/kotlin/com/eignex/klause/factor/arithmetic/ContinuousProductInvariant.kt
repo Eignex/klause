@@ -16,11 +16,15 @@ internal class ContinuousProductInvariant(
 
     private fun score(state: LocalSearchState, changed: Int, value: Double, flipped: Int): Int {
         fun read(id: Int): Double = if (id == changed) value else state.assignment.realValue(id)
-        val product = numericalEqualityDegree(read(a) * read(b), read(result), state.violationSoftCap)
+        val product = numericalEqualityDegree(
+            read(a) * read(b), read(result), state.violationSoftCap, state.realSolveTolerance,
+        )
         val choices = factor.finiteChoices ?: return product
         val operand = read(choices.operand)
         val selectedValue = choices.nearest(operand)
-        val membership = numericalEqualityDegree(selectedValue, operand, state.violationSoftCap)
+        val membership = numericalEqualityDegree(
+            selectedValue, operand, state.violationSoftCap, state.realSolveTolerance,
+        )
         var degree = product.toLong() + membership
         if (choices.hasGuards) for (index in 0 until choices.size) {
             val literal = choices.literalAt(index)

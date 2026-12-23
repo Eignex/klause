@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.abs
@@ -10,6 +11,7 @@ internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
+    private val integralityTolerance: Double = lpIntegralityTolerance(),
 ) {
     private class Direction {
         var count = 0
@@ -158,7 +160,7 @@ internal class LpDirectionalHistory(
         if (pointScope !== scope || !point.isFinite()) return
         val fraction = point - floor(point)
         val distance = if (up) 1.0 - fraction else fraction
-        if (distance <= LP_INTEGRALITY_TOLERANCE || distance >= 1.0 - LP_INTEGRALITY_TOLERANCE) return
+        if (distance <= integralityTolerance || distance >= 1.0 - integralityTolerance) return
         val gain = (bound - objective) / distance
         if (!gain.isFinite() || gain < 0.0) return
         recordGain(variable, up, gain, scope, probe = true)
@@ -237,7 +239,7 @@ internal class LpDirectionalHistory(
         trimParents(depth)
         if (depth !in 0 until DIRECTIONAL_HISTORY_MAX_DEPTH || !objective.isFinite() || !value.isFinite()) return
         val fraction = value - floor(value)
-        if (fraction <= LP_INTEGRALITY_TOLERANCE || fraction >= 1.0 - LP_INTEGRALITY_TOLERANCE) return
+        if (fraction <= integralityTolerance || fraction >= 1.0 - integralityTolerance) return
         val records = parents ?: run {
             charge(DIRECTIONAL_HISTORY_MAX_DEPTH.toLong())
             arrayOfNulls<Parent>(DIRECTIONAL_HISTORY_MAX_DEPTH).also { parents = it }
@@ -286,7 +288,7 @@ internal class LpDirectionalHistory(
             else -> return
         }
         val distance = if (up) floor + 1.0 - parent.value else parent.value - floor
-        if (distance <= LP_INTEGRALITY_TOLERANCE || distance >= 1.0 - LP_INTEGRALITY_TOLERANCE) return
+        if (distance <= integralityTolerance || distance >= 1.0 - integralityTolerance) return
         pending = Pending(parent, up, distance, level)
     }
 
@@ -339,7 +341,7 @@ internal class LpDirectionalHistory(
         expire(history.up)
         if (!history.down.stable || !history.up.stable) return null
         val fraction = value - floor(value)
-        if (fraction <= LP_INTEGRALITY_TOLERANCE || fraction >= 1.0 - LP_INTEGRALITY_TOLERANCE) return null
+        if (fraction <= integralityTolerance || fraction >= 1.0 - integralityTolerance) return null
         return history
     }
 
@@ -349,7 +351,7 @@ internal class LpDirectionalHistory(
         expire(history.down)
         expire(history.up)
         val fraction = value - floor(value)
-        if (fraction <= LP_INTEGRALITY_TOLERANCE || fraction >= 1.0 - LP_INTEGRALITY_TOLERANCE) return null
+        if (fraction <= integralityTolerance || fraction >= 1.0 - integralityTolerance) return null
         if (history.down.count == 0 || history.up.count == 0) return null
         if (history.down.count >= RELIABILITY && history.up.count >= RELIABILITY) return null
         if (history.down.count == history.up.count) return null

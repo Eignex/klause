@@ -11,6 +11,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -530,7 +531,7 @@ internal class NumericalLinearSearch(
             val nearest = round(value)
             val frac = abs(value - nearest)
             val inHole = isRepairHole(model.intDomainOrNull(id), nearest, frac, threshold)
-            if (frac <= REPAIR_INTEGRALITY_TOL && !inHole) continue
+            if (frac <= lpIntegralityTolerance(budget.context.feasibilityTolerance) && !inHole) continue
             val next = threshold + BigFraction.ONE
             if (box.lower[id]?.let { next <= it } == true || box.upper[id]?.let { threshold >= it } == true) continue
             if (threshold.toDouble() >= next.toDouble()) {
@@ -561,7 +562,7 @@ internal class NumericalLinearSearch(
         threshold: BigFraction,
     ): Boolean {
         if (domain == null) return false
-        val nearestLong = if (frac <= REPAIR_INTEGRALITY_TOL) {
+        val nearestLong = if (frac <= lpIntegralityTolerance(budget.context.feasibilityTolerance)) {
             BigFraction.ofDouble(nearest)?.numeratorLongOrNull()
         } else null
         return nearestLong?.let { it !in domain } ?: (threshold.numeratorLongOrNull()?.let { it !in domain } == true)

@@ -22,6 +22,7 @@ import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.propagation.BakedProblem
@@ -260,7 +261,7 @@ internal class BacktrackWorkerConfig(
                     { supplier().also { observedCutoff = it } }
                 })
             } else null
-        val finite = LpSolveContext.finite(numericalLp)
+        val finite = LpSolveContext.forProblem(problem, numericalLp)
         val context = onLpQuery?.let { observer ->
             finite.copy(onQuery = { observer(workerLabel, observedCutoff, it) })
         } ?: finite
@@ -393,7 +394,7 @@ internal class BacktrackWorkerConfig(
                 solutionPhasing = true,
             )
         }
-        val solver = BacktrackSolver(problem, LpSolveContext.finite(numericalLp), pools?.nativeProjection)
+        val solver = BacktrackSolver(problem, LpSolveContext.forProblem(problem, numericalLp), pools?.nativeProjection)
         solver.sharedPropagationIndexes = pools?.propagationIndexes
         worker = PortfolioWorker.of(
             workerLabel,
