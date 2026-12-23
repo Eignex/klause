@@ -87,13 +87,15 @@ collection's declared theories. The `reference`, `reference-cvc5` and `klause-re
 recipes select all 23 ground logics (including the six datatype logics). The bounded
 `klause-reference*` recipes cap SMT suites at eight cases each.
 
-`sweep`, `sweep-v2`, `sweep-v3`, `sweep-v4`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
+`sweep`, `sweep-v2`, `sweep-v3`, `sweep-v4`, `sweep-v5`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
 retain historical selections and their catalog identities. `set=sweep-v4` extends
 `sweep-v3` with 30 compact Mittelmann LP, pathological MILP, QP, QPLIB, MINLP, and
 continuous NLP cases (213 cases total). `set=smt-datatypes-v1` selects 12 compact cases
 across the six algebraic datatype logics (`QF_DT`, `QF_UFDT`, `QF_UFBVDT`, `QF_UFDTLIA`,
 `QF_UFDTLIRA`, `QF_UFDTNIA`), and `set=sweep-v5` extends `sweep-v4` with those 12
-datatype cases (225 cases total). The historical vendored controls
+datatype cases (225 cases total). `set=smt-fp-v1` selects 8 IEEE 754 floating-point
+SMT-LIB controls across `QF_FP`, `QF_BVFP`, `QF_FPLRA` and combined logics, and
+`set=sweep-v6` extends `sweep-v5` with those 8 floating-point cases (233 cases total). The historical vendored controls
 are available with [their original cohort](https://github.com/Eignex/klause/blob/06ec98c9fd5cc790525f50051678e3ae9fec22c9/klause-bench/sets/smt-qf-witness-v1.txt).
 All sweep cohorts enumerate their cases so redrawing the thematic sets leaves
 their membership fixed.
@@ -1181,11 +1183,11 @@ across seeds before counting them as independent samples.
 
 ## Comparable sweep controls
 
-The status-sweep recipe selects `sweep-v5` with [lab/bench.json](lab/bench.json) and pins
+The status-sweep recipe selects `sweep-v6` with [lab/bench.json](lab/bench.json) and pins
 solver/compiler seed 1, one processor, a 10s CLI
 budget, 60s compiler ceiling, 3072 MiB case memory, 2560 MiB heap, default GC,
 debug statistics, uninstrumented measurement and default tolerance. The
-`sdk-v5` comparison series retains complete assignments for supported independent
+`sdk-v6` comparison series retains complete assignments for supported independent
 witness checks. A revision regression is attributed only by a fresh paired comparison
 with identical source and matched seed/repeat blocks, never by an earlier job's
 timings. A changed seed is not recovered performance.
