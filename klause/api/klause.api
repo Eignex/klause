@@ -1,103 +1,16 @@
 public final class com/eignex/klause/arithmetic/json/ExactRealJson {
 	public static final field INSTANCE Lcom/eignex/klause/arithmetic/json/ExactRealJson;
-	public final fun decodeFromJsonElement (Lkotlinx/serialization/json/JsonElement;)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
-	public final fun decodeFromString (Ljava/lang/String;)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
-	public final fun encodeToJsonElement (Lcom/eignex/klause/arithmetic/real/ExactRealValue;)Lkotlinx/serialization/json/JsonElement;
-	public final fun encodeToString (Lcom/eignex/klause/arithmetic/real/ExactRealValue;)Ljava/lang/String;
-}
-
-public final class com/eignex/klause/arithmetic/polynomial/AlgebraicReal {
-	public final fun getDefiningCoefficients ()Ljava/util/List;
-	public final fun getLowerBound ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun getRational ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun getRootIndex ()I
-	public final fun getUpperBound ()Lcom/eignex/util/numbers/BigFraction;
-	public final fun toExactString ()Ljava/lang/String;
-}
-
-public abstract interface class com/eignex/klause/arithmetic/real/ExactRealExpression {
-}
-
-public final class com/eignex/klause/arithmetic/real/ExactRealExpression$Algebraic : com/eignex/klause/arithmetic/real/ExactRealExpression {
-	public fun <init> (Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;)V
-	public final fun component1 ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
-	public final fun copy (Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;)Lcom/eignex/klause/arithmetic/real/ExactRealExpression$Algebraic;
-	public static synthetic fun copy$default (Lcom/eignex/klause/arithmetic/real/ExactRealExpression$Algebraic;Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;ILjava/lang/Object;)Lcom/eignex/klause/arithmetic/real/ExactRealExpression$Algebraic;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getValue ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/arithmetic/real/ExactRealExpression$Function : com/eignex/klause/arithmetic/real/ExactRealExpression {
-	public fun <init> (Lcom/eignex/klause/arithmetic/real/ExactRealFunction;Lcom/eignex/klause/arithmetic/real/ExactRealExpression;)V
-	public final fun component1 ()Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public final fun component2 ()Lcom/eignex/klause/arithmetic/real/ExactRealExpression;
-	public final fun copy (Lcom/eignex/klause/arithmetic/real/ExactRealFunction;Lcom/eignex/klause/arithmetic/real/ExactRealExpression;)Lcom/eignex/klause/arithmetic/real/ExactRealExpression$Function;
-	public static synthetic fun copy$default (Lcom/eignex/klause/arithmetic/real/ExactRealExpression$Function;Lcom/eignex/klause/arithmetic/real/ExactRealFunction;Lcom/eignex/klause/arithmetic/real/ExactRealExpression;ILjava/lang/Object;)Lcom/eignex/klause/arithmetic/real/ExactRealExpression$Function;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArgument ()Lcom/eignex/klause/arithmetic/real/ExactRealExpression;
-	public final fun getFunction ()Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/arithmetic/real/ExactRealExpression$Pi : com/eignex/klause/arithmetic/real/ExactRealExpression {
-	public static final field INSTANCE Lcom/eignex/klause/arithmetic/real/ExactRealExpression$Pi;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/arithmetic/real/ExactRealExpression$Power : com/eignex/klause/arithmetic/real/ExactRealExpression {
-	public final fun component1 ()Lcom/eignex/klause/arithmetic/real/ExactRealExpression;
-	public final fun component2 ()I
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getBase ()Lcom/eignex/klause/arithmetic/real/ExactRealExpression;
-	public final fun getExponent ()I
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/arithmetic/real/ExactRealExpression$Product : com/eignex/klause/arithmetic/real/ExactRealExpression {
-	public final fun getOperands ()Ljava/util/List;
-}
-
-public final class com/eignex/klause/arithmetic/real/ExactRealExpression$Root : com/eignex/klause/arithmetic/real/ExactRealExpression {
-	public final fun getDefiningCoefficients ()Ljava/util/List;
-	public final fun getRootIndex ()I
-	public final fun toExactString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/arithmetic/real/ExactRealExpression$Sum : com/eignex/klause/arithmetic/real/ExactRealExpression {
-	public final fun getOperands ()Ljava/util/List;
-}
-
-public final class com/eignex/klause/arithmetic/real/ExactRealFunction : java/lang/Enum {
-	public static final field ACOS Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public static final field ASIN Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public static final field ATAN Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public static final field COS Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public static final field EXP Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public static final field LOG Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public static final field LOGISTIC Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public static final field SIN Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-	public static fun values ()[Lcom/eignex/klause/arithmetic/real/ExactRealFunction;
-}
-
-public final class com/eignex/klause/arithmetic/real/ExactRealValue {
-	public final fun getAlgebraic ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
-	public final fun getExpression ()Lcom/eignex/klause/arithmetic/real/ExactRealExpression;
-	public final fun getRational ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun decodeFromJsonElement (Lkotlinx/serialization/json/JsonElement;)Lcom/eignex/klause/util/ExactRealValue;
+	public final fun decodeFromString (Ljava/lang/String;)Lcom/eignex/klause/util/ExactRealValue;
+	public final fun encodeToJsonElement (Lcom/eignex/klause/util/ExactRealValue;)Lkotlinx/serialization/json/JsonElement;
+	public final fun encodeToString (Lcom/eignex/klause/util/ExactRealValue;)Ljava/lang/String;
 }
 
 public final class com/eignex/klause/arithmetic/real/ExactRealValuesKt {
-	public static final fun approximate (Lcom/eignex/klause/arithmetic/real/ExactRealValue;)D
-	public static final fun compareExactly (Lcom/eignex/klause/arithmetic/real/ExactRealValue;Lcom/eignex/klause/arithmetic/real/ExactRealValue;)Ljava/lang/Integer;
-	public static final fun toExactRealValue (Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
-	public static final fun toExactRealValue (Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public static final fun approximate (Lcom/eignex/klause/util/ExactRealValue;)D
+	public static final fun compareExactly (Lcom/eignex/klause/util/ExactRealValue;Lcom/eignex/klause/util/ExactRealValue;)Ljava/lang/Integer;
+	public static final fun toExactRealValue (Lcom/eignex/klause/util/AlgebraicReal;)Lcom/eignex/klause/util/ExactRealValue;
+	public static final fun toExactRealValue (Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/util/ExactRealValue;
 }
 
 public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klause/solver/SolverParams {
@@ -1348,14 +1261,14 @@ public final class com/eignex/klause/factor/arithmetic/DivisionConvention : java
 }
 
 public final class com/eignex/klause/factor/arithmetic/ExactRealEquality : com/eignex/klause/ir/Factor {
-	public synthetic fun <init> (ILcom/eignex/klause/arithmetic/real/ExactRealValue;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (ILcom/eignex/klause/util/ExactRealValue;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun canSubstituteAffine (IIII)Z
 	public fun getBoolVars ()[I
 	public final fun getId-P0Uu7zc ()I
 	public fun getIntVars ()[I
 	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
 	public fun getStructuralKeyWeight ()I
-	public final fun getValue ()Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public final fun getValue ()Lcom/eignex/klause/util/ExactRealValue;
 	public fun getVariables ()Lcom/eignex/klause/ir/RealVars;
 	public synthetic fun getVariables ()Lcom/eignex/klause/ir/VarList;
 	public fun isValueAnonymous ()Z
@@ -3294,8 +3207,8 @@ public final class com/eignex/klause/formats/smtlib/SExprReader {
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtExactValueKt {
-	public static final fun smtAlgebraicTerm (Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
-	public static synthetic fun smtAlgebraicTerm$default (Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
+	public static final fun smtAlgebraicTerm (Lcom/eignex/klause/util/AlgebraicReal;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
+	public static synthetic fun smtAlgebraicTerm$default (Lcom/eignex/klause/util/AlgebraicReal;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
 	public static final fun smtRealTerm (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun smtRealValue (Lcom/eignex/klause/solver/Sample;ILcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
 	public static final fun smtRealValue (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;ILcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
@@ -3303,8 +3216,8 @@ public final class com/eignex/klause/formats/smtlib/SmtExactValueKt {
 	public static synthetic fun smtRealValue$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;ILcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
 	public static final fun smtRootTerm (Ljava/util/List;ILcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
 	public static synthetic fun smtRootTerm$default (Ljava/util/List;ILcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
-	public static final fun smtSymbolicTerm (Lcom/eignex/klause/arithmetic/real/ExactRealValue;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
-	public static synthetic fun smtSymbolicTerm$default (Lcom/eignex/klause/arithmetic/real/ExactRealValue;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
+	public static final fun smtSymbolicTerm (Lcom/eignex/klause/util/ExactRealValue;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
+	public static synthetic fun smtSymbolicTerm$default (Lcom/eignex/klause/util/ExactRealValue;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtLib {
@@ -3396,8 +3309,8 @@ public abstract interface class com/eignex/klause/formats/smtlib/SmtModelValues 
 	public static synthetic fun checkpoint$default (Lcom/eignex/klause/formats/smtlib/SmtModelValues;JILjava/lang/Object;)V
 	public fun equal (Lcom/eignex/klause/formats/smtlib/SmtValue;Lcom/eignex/klause/formats/smtlib/SmtValue;)Ljava/lang/Boolean;
 	public fun equal (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Boolean;
-	public fun exactReal (Lcom/eignex/klause/formats/smtlib/SmtValue$Real;)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
-	public fun exactReal (Ljava/lang/String;)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public fun exactReal (Lcom/eignex/klause/formats/smtlib/SmtValue$Real;)Lcom/eignex/klause/util/ExactRealValue;
+	public fun exactReal (Ljava/lang/String;)Lcom/eignex/klause/util/ExactRealValue;
 	public fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
 	public abstract fun integer (Ljava/lang/String;)Ljava/lang/String;
 	public abstract fun real (Ljava/lang/String;)Ljava/lang/String;
@@ -3408,8 +3321,8 @@ public final class com/eignex/klause/formats/smtlib/SmtModelValues$DefaultImpls 
 	public static synthetic fun checkpoint$default (Lcom/eignex/klause/formats/smtlib/SmtModelValues;JILjava/lang/Object;)V
 	public static fun equal (Lcom/eignex/klause/formats/smtlib/SmtModelValues;Lcom/eignex/klause/formats/smtlib/SmtValue;Lcom/eignex/klause/formats/smtlib/SmtValue;)Ljava/lang/Boolean;
 	public static fun equal (Lcom/eignex/klause/formats/smtlib/SmtModelValues;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Boolean;
-	public static fun exactReal (Lcom/eignex/klause/formats/smtlib/SmtModelValues;Lcom/eignex/klause/formats/smtlib/SmtValue$Real;)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
-	public static fun exactReal (Lcom/eignex/klause/formats/smtlib/SmtModelValues;Ljava/lang/String;)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public static fun exactReal (Lcom/eignex/klause/formats/smtlib/SmtModelValues;Lcom/eignex/klause/formats/smtlib/SmtValue$Real;)Lcom/eignex/klause/util/ExactRealValue;
+	public static fun exactReal (Lcom/eignex/klause/formats/smtlib/SmtModelValues;Ljava/lang/String;)Lcom/eignex/klause/util/ExactRealValue;
 	public static fun getCancellation (Lcom/eignex/klause/formats/smtlib/SmtModelValues;)Lcom/eignex/klause/util/ExecutionControl;
 }
 
@@ -11502,7 +11415,7 @@ public final class com/eignex/klause/solver/Sample {
 }
 
 public final class com/eignex/klause/solver/SampleExactRealsKt {
-	public static final fun exactRealValue (Lcom/eignex/klause/solver/Sample;I)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public static final fun exactRealValue (Lcom/eignex/klause/solver/Sample;I)Lcom/eignex/klause/util/ExactRealValue;
 }
 
 public final class com/eignex/klause/solver/ScoringCapability : java/lang/Enum {
@@ -12296,12 +12209,12 @@ public abstract interface class com/eignex/klause/solver/evidence/SourceValue {
 }
 
 public final class com/eignex/klause/solver/evidence/SourceValue$Algebraic : com/eignex/klause/solver/evidence/SourceValue {
-	public fun <init> (Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;)V
-	public final fun component1 ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
-	public final fun copy (Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;)Lcom/eignex/klause/solver/evidence/SourceValue$Algebraic;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceValue$Algebraic;Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceValue$Algebraic;
+	public fun <init> (Lcom/eignex/klause/util/AlgebraicReal;)V
+	public final fun component1 ()Lcom/eignex/klause/util/AlgebraicReal;
+	public final fun copy (Lcom/eignex/klause/util/AlgebraicReal;)Lcom/eignex/klause/solver/evidence/SourceValue$Algebraic;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceValue$Algebraic;Lcom/eignex/klause/util/AlgebraicReal;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceValue$Algebraic;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getValue ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
+	public final fun getValue ()Lcom/eignex/klause/util/AlgebraicReal;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -12321,12 +12234,12 @@ public final class com/eignex/klause/solver/evidence/SourceValue$Rational : com/
 }
 
 public final class com/eignex/klause/solver/evidence/SourceValue$Symbolic : com/eignex/klause/solver/evidence/SourceValue$Extension {
-	public fun <init> (Lcom/eignex/klause/arithmetic/real/ExactRealValue;)V
-	public final fun component1 ()Lcom/eignex/klause/arithmetic/real/ExactRealValue;
-	public final fun copy (Lcom/eignex/klause/arithmetic/real/ExactRealValue;)Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;Lcom/eignex/klause/arithmetic/real/ExactRealValue;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;
+	public fun <init> (Lcom/eignex/klause/util/ExactRealValue;)V
+	public final fun component1 ()Lcom/eignex/klause/util/ExactRealValue;
+	public final fun copy (Lcom/eignex/klause/util/ExactRealValue;)Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;Lcom/eignex/klause/util/ExactRealValue;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getValue ()Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public final fun getValue ()Lcom/eignex/klause/util/ExactRealValue;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -13590,7 +13503,7 @@ public final class com/eignex/klause/solver/pipeline/OpenTheoryResult$Unsat : co
 }
 
 public final class com/eignex/klause/solver/pipeline/OpenTheorySolverKt {
-	public static final fun algebraicRealValue (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;I)Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
+	public static final fun algebraicRealValue (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;I)Lcom/eignex/klause/util/AlgebraicReal;
 }
 
 public final class com/eignex/klause/solver/pipeline/PipelineConfigException : java/lang/RuntimeException {
@@ -14644,15 +14557,15 @@ public final class com/eignex/klause/solver/pipeline/TheoryParams {
 
 public final class com/eignex/klause/solver/pipeline/TranscendentalAssignment : com/eignex/klause/solver/pipeline/OpenTheoryAssignment {
 	public fun boolValue (I)Z
-	public final fun exactRealValue (I)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public final fun exactRealValue (I)Lcom/eignex/klause/util/ExactRealValue;
 	public final fun getSample ()Lcom/eignex/klause/solver/Sample;
 	public fun intValue (I)Ljava/lang/String;
 	public fun realValue (I)Ljava/lang/String;
 }
 
 public final class com/eignex/klause/solver/pipeline/TranscendentalAssignmentKt {
-	public static final fun symbolicRealValue (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;I)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
-	public static final fun toExactString (Lcom/eignex/klause/arithmetic/real/ExactRealValue;)Ljava/lang/String;
+	public static final fun symbolicRealValue (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;I)Lcom/eignex/klause/util/ExactRealValue;
+	public static final fun toExactString (Lcom/eignex/klause/util/ExactRealValue;)Ljava/lang/String;
 }
 
 public final class com/eignex/klause/solver/pipeline/TranscendentalOptimizationExecution {
@@ -14973,29 +14886,29 @@ public final class com/eignex/klause/solver/result/QuadraticClaim : java/lang/En
 }
 
 public final class com/eignex/klause/solver/result/QuadraticIncumbent {
-	public fun <init> (Lcom/eignex/klause/solver/Sample;Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;)V
+	public fun <init> (Lcom/eignex/klause/solver/Sample;Lcom/eignex/klause/util/AlgebraicReal;)V
 	public final fun component1 ()Lcom/eignex/klause/solver/Sample;
-	public final fun component2 ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
-	public final fun copy (Lcom/eignex/klause/solver/Sample;Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;)Lcom/eignex/klause/solver/result/QuadraticIncumbent;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/Sample;Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticIncumbent;
+	public final fun component2 ()Lcom/eignex/klause/util/AlgebraicReal;
+	public final fun copy (Lcom/eignex/klause/solver/Sample;Lcom/eignex/klause/util/AlgebraicReal;)Lcom/eignex/klause/solver/result/QuadraticIncumbent;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticIncumbent;Lcom/eignex/klause/solver/Sample;Lcom/eignex/klause/util/AlgebraicReal;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticIncumbent;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getSample ()Lcom/eignex/klause/solver/Sample;
-	public final fun getValue ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
+	public final fun getValue ()Lcom/eignex/klause/util/AlgebraicReal;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/eignex/klause/solver/result/QuadraticObjectiveBound {
-	public fun <init> (Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;ZLcom/eignex/klause/solver/result/QuadraticCertificate;)V
-	public final fun component1 ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
+	public fun <init> (Lcom/eignex/klause/util/AlgebraicReal;ZLcom/eignex/klause/solver/result/QuadraticCertificate;)V
+	public final fun component1 ()Lcom/eignex/klause/util/AlgebraicReal;
 	public final fun component2 ()Z
 	public final fun component3 ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
-	public final fun copy (Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;ZLcom/eignex/klause/solver/result/QuadraticCertificate;)Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;ZLcom/eignex/klause/solver/result/QuadraticCertificate;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
+	public final fun copy (Lcom/eignex/klause/util/AlgebraicReal;ZLcom/eignex/klause/solver/result/QuadraticCertificate;)Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;Lcom/eignex/klause/util/AlgebraicReal;ZLcom/eignex/klause/solver/result/QuadraticCertificate;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/QuadraticObjectiveBound;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCertificate ()Lcom/eignex/klause/solver/result/QuadraticCertificate;
 	public final fun getStrict ()Z
-	public final fun getValue ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
+	public final fun getValue ()Lcom/eignex/klause/util/AlgebraicReal;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -16082,7 +15995,7 @@ public final class com/eignex/klause/solver/search/SearchExactAlgebraicRealValue
 	public fun getValueType ()Lkotlin/reflect/KClass;
 	public final fun getVariable-P0Uu7zc ()I
 	public fun hashCode ()I
-	public fun snapshot (Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;)Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
+	public fun snapshot (Lcom/eignex/klause/util/AlgebraicReal;)Lcom/eignex/klause/util/AlgebraicReal;
 	public synthetic fun snapshot (Ljava/lang/Object;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
@@ -16110,7 +16023,7 @@ public final class com/eignex/klause/solver/search/SearchExactRealExpressionValu
 	public fun getValueType ()Lkotlin/reflect/KClass;
 	public final fun getVariable-P0Uu7zc ()I
 	public fun hashCode ()I
-	public fun snapshot (Lcom/eignex/klause/arithmetic/real/ExactRealValue;)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public fun snapshot (Lcom/eignex/klause/util/ExactRealValue;)Lcom/eignex/klause/util/ExactRealValue;
 	public synthetic fun snapshot (Ljava/lang/Object;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
@@ -16925,7 +16838,7 @@ public final class com/eignex/klause/solver/search/Vsids : com/eignex/klause/sol
 }
 
 public final class com/eignex/klause/solver/validation/LinearSourceWitness {
-	public final fun getAlgebraicObjective ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
+	public final fun getAlgebraicObjective ()Lcom/eignex/klause/util/AlgebraicReal;
 	public final fun getCheckedObjective ()Lcom/eignex/klause/solver/evidence/SourceValue;
 	public final fun getExact ()Z
 	public final fun getObjective ()Lcom/eignex/util/numbers/BigFraction;
@@ -18829,7 +18742,16 @@ public final class com/eignex/klause/theory/qfnra/ExactNraAssignment {
 	public final fun getBools ()[Z
 	public final fun getRealCount ()I
 	public final fun getReals ()Ljava/util/List;
-	public final fun realValue (I)Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
+	public final fun realValue (I)Lcom/eignex/klause/util/AlgebraicReal;
+}
+
+public final class com/eignex/klause/util/AlgebraicReal {
+	public final fun getDefiningCoefficients ()Ljava/util/List;
+	public final fun getLowerBound ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getRational ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getRootIndex ()I
+	public final fun getUpperBound ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun toExactString ()Ljava/lang/String;
 }
 
 public abstract interface class com/eignex/klause/util/Cancellation {
@@ -18852,6 +18774,84 @@ public final class com/eignex/klause/util/Cancellation$DefaultImpls {
 	public static fun deadline (Lcom/eignex/klause/util/Cancellation;)Lkotlin/time/ComparableTimeMark;
 	public static fun invoke (Lcom/eignex/klause/util/Cancellation;)Z
 	public static fun or (Lcom/eignex/klause/util/Cancellation;Lcom/eignex/klause/util/Cancellation;)Lcom/eignex/klause/util/Cancellation;
+}
+
+public abstract interface class com/eignex/klause/util/ExactRealExpression {
+}
+
+public final class com/eignex/klause/util/ExactRealExpression$Algebraic : com/eignex/klause/util/ExactRealExpression {
+	public fun <init> (Lcom/eignex/klause/util/AlgebraicReal;)V
+	public final fun component1 ()Lcom/eignex/klause/util/AlgebraicReal;
+	public final fun copy (Lcom/eignex/klause/util/AlgebraicReal;)Lcom/eignex/klause/util/ExactRealExpression$Algebraic;
+	public static synthetic fun copy$default (Lcom/eignex/klause/util/ExactRealExpression$Algebraic;Lcom/eignex/klause/util/AlgebraicReal;ILjava/lang/Object;)Lcom/eignex/klause/util/ExactRealExpression$Algebraic;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()Lcom/eignex/klause/util/AlgebraicReal;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/util/ExactRealExpression$Function : com/eignex/klause/util/ExactRealExpression {
+	public fun <init> (Lcom/eignex/klause/util/ExactRealFunction;Lcom/eignex/klause/util/ExactRealExpression;)V
+	public final fun component1 ()Lcom/eignex/klause/util/ExactRealFunction;
+	public final fun component2 ()Lcom/eignex/klause/util/ExactRealExpression;
+	public final fun copy (Lcom/eignex/klause/util/ExactRealFunction;Lcom/eignex/klause/util/ExactRealExpression;)Lcom/eignex/klause/util/ExactRealExpression$Function;
+	public static synthetic fun copy$default (Lcom/eignex/klause/util/ExactRealExpression$Function;Lcom/eignex/klause/util/ExactRealFunction;Lcom/eignex/klause/util/ExactRealExpression;ILjava/lang/Object;)Lcom/eignex/klause/util/ExactRealExpression$Function;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArgument ()Lcom/eignex/klause/util/ExactRealExpression;
+	public final fun getFunction ()Lcom/eignex/klause/util/ExactRealFunction;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/util/ExactRealExpression$Pi : com/eignex/klause/util/ExactRealExpression {
+	public static final field INSTANCE Lcom/eignex/klause/util/ExactRealExpression$Pi;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/util/ExactRealExpression$Power : com/eignex/klause/util/ExactRealExpression {
+	public final fun component1 ()Lcom/eignex/klause/util/ExactRealExpression;
+	public final fun component2 ()I
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBase ()Lcom/eignex/klause/util/ExactRealExpression;
+	public final fun getExponent ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/util/ExactRealExpression$Product : com/eignex/klause/util/ExactRealExpression {
+	public final fun getOperands ()Ljava/util/List;
+}
+
+public final class com/eignex/klause/util/ExactRealExpression$Root : com/eignex/klause/util/ExactRealExpression {
+	public final fun getDefiningCoefficients ()Ljava/util/List;
+	public final fun getRootIndex ()I
+	public final fun toExactString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/util/ExactRealExpression$Sum : com/eignex/klause/util/ExactRealExpression {
+	public final fun getOperands ()Ljava/util/List;
+}
+
+public final class com/eignex/klause/util/ExactRealFunction : java/lang/Enum {
+	public static final field ACOS Lcom/eignex/klause/util/ExactRealFunction;
+	public static final field ASIN Lcom/eignex/klause/util/ExactRealFunction;
+	public static final field ATAN Lcom/eignex/klause/util/ExactRealFunction;
+	public static final field COS Lcom/eignex/klause/util/ExactRealFunction;
+	public static final field EXP Lcom/eignex/klause/util/ExactRealFunction;
+	public static final field LOG Lcom/eignex/klause/util/ExactRealFunction;
+	public static final field LOGISTIC Lcom/eignex/klause/util/ExactRealFunction;
+	public static final field SIN Lcom/eignex/klause/util/ExactRealFunction;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/util/ExactRealFunction;
+	public static fun values ()[Lcom/eignex/klause/util/ExactRealFunction;
+}
+
+public final class com/eignex/klause/util/ExactRealValue {
+	public final fun getAlgebraic ()Lcom/eignex/klause/util/AlgebraicReal;
+	public final fun getExpression ()Lcom/eignex/klause/util/ExactRealExpression;
+	public final fun getRational ()Lcom/eignex/util/numbers/BigFraction;
 }
 
 public class com/eignex/klause/util/ExecutionControl {
