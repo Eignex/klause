@@ -35,7 +35,7 @@ class BufferedBestOutputTest(private val format: String) {
             Sample(booleanArrayOf(false, true, false), LongArray(0)),
         )
         val models = samples.map {
-            if (format == "wcnf") renderWcnfModel(2, it) else renderPbModel(2, it)
+            if (format == "wcnf") renderWcnfModel(2, it::boolValue) else renderPbModel(2, it::boolValue)
         }
 
         capture { bytes ->

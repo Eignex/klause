@@ -6,10 +6,8 @@ import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.sourceSolvable
 import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.openInputText
-import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
-import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.parseXcspWitness
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.formats.xcsp3.xcsp3Semantics
@@ -48,7 +46,7 @@ internal object Xcsp3Mode : CliMode {
             )
         }
 
-        override fun output(context: RunContext): OutputProtocol = XcspOutput()
+        override fun output(context: RunContext): OutputProtocol = CompetitionOutput(streamFiniteWitness = false)
 
         override fun parseWitness(rendered: String): ParsedWitness = parseXcspWitness(rendered)
     }
@@ -61,23 +59,4 @@ private fun renderInstantiation(names: Map<String, Int>, intValue: (Int) -> Stri
     val list = names.keys.joinToString(" ")
     val values = names.values.joinToString(" ") { intValue(it) }
     return "v <instantiation> <list> $list </list> <values> $values </values> </instantiation>"
-}
-
-internal class XcspOutput : BufferedBestOutput() {
-    override val commentPrefix: String = "c"
-    override val streamObjective: Boolean = true
-
-    override fun statusLine(verdict: Verdict): String = when (verdict) {
-        Verdict.SATISFIABLE, Verdict.BEST_FOUND, Verdict.UNBOUNDED -> "s SATISFIABLE"
-        Verdict.OPTIMAL -> "s OPTIMUM FOUND"
-        Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
-        Verdict.UNKNOWN -> "s UNKNOWN"
-    }
-
-    // XCSP comments track search shape only.
-    override fun keepStat(key: String): Boolean = key !in XCSP_OMITTED_KEYS
-
-    private companion object {
-        private val XCSP_OMITTED_KEYS = setOf("learned", "relearned")
-    }
 }

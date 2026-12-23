@@ -3,10 +3,9 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.Verdict
 
-internal class BooleanOptimizationOutput : BufferedBestOutput() {
+internal class CompetitionOutput(override val streamFiniteWitness: Boolean = true) : BufferedBestOutput() {
     override val commentPrefix: String = "c"
     override val streamObjective: Boolean = true
-    override val streamFiniteWitness: Boolean = true
 
     override fun statusLine(verdict: Verdict): String = when (verdict) {
         Verdict.SATISFIABLE, Verdict.BEST_FOUND, Verdict.UNBOUNDED -> "s SATISFIABLE"

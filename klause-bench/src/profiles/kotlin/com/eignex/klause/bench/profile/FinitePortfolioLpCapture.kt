@@ -6,6 +6,7 @@ import com.eignex.klause.bench.lab.configureLabPaths
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.SolveEvidence
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.profile.NumericalResidualProfile.call
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.source.CommittedCorpusIndexes
 import com.eignex.klause.bench.source.CorpusFetcher
@@ -1084,8 +1085,4 @@ internal object FinitePortfolioLpCapture {
     }
 
     private fun get(owner: Any, name: String): Any = requireNotNull(call(owner, "get$name"))
-
-    @Suppress("SpreadOperator")
-    private fun call(owner: Any, name: String, vararg arguments: Any?): Any? =
-        NumericalResidualProfile.call(owner, name, *arguments)
 }
