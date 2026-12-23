@@ -9,6 +9,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.internals.CountedLiterals
+import com.eignex.klause.factor.bool.toPbOp
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearConstants
@@ -832,13 +833,7 @@ internal object PresolveMatrixCodec {
         rhs: Long,
     ): Factor {
         if (lits.none { Lit.variable(it) == activator }) {
-            val pbOp = when (op) {
-                LinearOp.EQ -> PbOp.EQ
-                LinearOp.LE -> PbOp.LE
-                LinearOp.GE -> PbOp.GE
-                LinearOp.NE -> error("pseudo-Boolean does not support NE")
-            }
-            return ReifiedPseudoBoolean(activator, weights, lits, pbOp, rhs)
+            return ReifiedPseudoBoolean(activator, weights, lits, op.toPbOp(), rhs)
         }
         val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
         val coeffs = List(weights.size) { BigFraction.ofLong(weights[it]) }
@@ -853,13 +848,7 @@ internal object PresolveMatrixCodec {
         rhs: BigInt,
     ): Factor {
         if (lits.none { Lit.variable(it) == activator }) {
-            val pbOp = when (op) {
-                LinearOp.EQ -> PbOp.EQ
-                LinearOp.LE -> PbOp.LE
-                LinearOp.GE -> PbOp.GE
-                LinearOp.NE -> error("pseudo-Boolean does not support NE")
-            }
-            return ReifiedPseudoBoolean(activator, weights, lits, pbOp, rhs)
+            return ReifiedPseudoBoolean(activator, weights, lits, op.toPbOp(), rhs)
         }
         val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
         val coeffs = List(weights.size) { BigFraction.of(weights[it], BIG_ONE) }

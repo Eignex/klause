@@ -133,19 +133,10 @@ class PseudoBoolean private constructor(
 
     // The factor *is* its own exact linear row over its Boolean literals, read by presolve with no
     // allocation.
-    override val relation: LinearOp = when (op) {
-        PbOp.LE -> LinearOp.LE
-        PbOp.GE -> LinearOp.GE
-        PbOp.EQ -> LinearOp.EQ
-    }
+    override val relation: LinearOp = op.toLinearOp()
 
     /** Comparison of the weighted literal sum with its exact right-hand side. */
-    val op: PbOp get() = when (relation) {
-        LinearOp.LE -> PbOp.LE
-        LinearOp.GE -> PbOp.GE
-        LinearOp.EQ -> PbOp.EQ
-        LinearOp.NE -> error("a pseudo-Boolean row has no excluded point")
-    }
+    val op: PbOp get() = relation.toPbOp()
     override val size: Int get() = literals.size
     override fun ref(k: Int): Int = Term.ofLit(literals[k])
     override val isIntegerOnly: Boolean get() = false
@@ -153,4 +144,17 @@ class PseudoBoolean private constructor(
     // The row already belongs to this factor. Form readers need only a temporary view of it.
     override val linearForm: LinearForm
         get() = authoredTerms?.form(this) ?: LinearForm.Conjunction(listOf(this))
+}
+
+internal fun PbOp.toLinearOp(): LinearOp = when (this) {
+    PbOp.LE -> LinearOp.LE
+    PbOp.GE -> LinearOp.GE
+    PbOp.EQ -> LinearOp.EQ
+}
+
+internal fun LinearOp.toPbOp(): PbOp = when (this) {
+    LinearOp.LE -> PbOp.LE
+    LinearOp.GE -> PbOp.GE
+    LinearOp.EQ -> PbOp.EQ
+    LinearOp.NE -> error("a pseudo-Boolean row has no excluded point")
 }
