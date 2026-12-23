@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.difference
 
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
@@ -56,11 +57,7 @@ class DifferenceGraphTest {
             differenceShortestPaths(edges, booleanArrayOf(true, true), point, 0, endpoints, scratch),
         )
         var work = 0L
-        val meter = WorkMeter { work += it }
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 3L
-            override val accounting: WorkMeter get() = meter
-        }
+        val stop = ExecutionControl(Cancellation { work >= 3L }, WorkMeter { work += it })
 
         val result = differenceShortestPaths(
             edges,

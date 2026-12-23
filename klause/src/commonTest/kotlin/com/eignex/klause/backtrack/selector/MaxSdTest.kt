@@ -10,6 +10,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.random.Random
@@ -125,10 +126,7 @@ class MaxSdTest {
     @Test
     fun `support discovery should observe cancellation before an unsupported fallback`() {
         var cancelled = false
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled() = cancelled
-            override val accounting: WorkMeter get() = WorkMeter { }
-        }
+        val cancellation = ExecutionControl(Cancellation { cancelled }, WorkMeter { })
         val problem = Problem(
             0, 2, Array(2) { IntDomain(0, 2) },
             arrayOf<Factor>(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 3)),

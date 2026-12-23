@@ -23,10 +23,7 @@ class QuadraticControlTest {
     @Test
     fun `a quadratic primitive should charge one polynomial unit and pure polls none`() {
         var charged = 0L
-        val polynomial = PolynomialArithmetic(object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        })
+        val polynomial = PolynomialArithmetic(ExecutionControl(accounting = WorkMeter { charged += it }))
         val control = QuadraticControl(execution = polynomial.execution)
 
         control.poll()
@@ -40,10 +37,7 @@ class QuadraticControlTest {
     @Test
     fun `local work admission should precede the containing debit`() {
         var charged = 0L
-        val control = QuadraticControl(object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }, maximumWork = 0)
+        val control = QuadraticControl(ExecutionControl(accounting = WorkMeter { charged += it }), maximumWork = 0)
 
         val stop = assertFailsWith<QuadraticInterrupted> { control.step() }
 

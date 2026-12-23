@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -258,11 +259,7 @@ class LpPreparationBoundRowsTest {
         containing = 0L
         var cancelled = false
         var work = 0L
-        val meter = WorkMeter { work += it }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = cancelled
-            override val accounting: WorkMeter get() = meter
-        }
+        val token = ExecutionControl(Cancellation { cancelled }, WorkMeter { work += it })
         val root = RootDomains(problem)
         val domains = object : RelaxationDomains by root {
             override fun intDomain(varId: Int): IntDomain {
