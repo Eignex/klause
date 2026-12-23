@@ -105,34 +105,16 @@ internal object ExternalCollections {
     )
 
     val smtlibGround: Map<String, ExternalCollection> = listOf(
-        "QF_ABV", "QF_ABVFP", "QF_ABVFPLRA", "QF_ALIA", "QF_ANIA", "QF_AUFBV", "QF_AUFBVFP",
-        "QF_AUFLIA", "QF_AUFNIA", "QF_AX", "QF_BV", "QF_BVFP", "QF_BVFPLRA", "QF_DT", "QF_FP",
-        "QF_FPLRA", "QF_NIA", "QF_NIRA", "QF_S", "QF_SLIA", "QF_SNIA", "QF_UF", "QF_UFBV",
-        "QF_UFBVDT", "QF_UFDT", "QF_UFDTLIA", "QF_UFDTLIRA", "QF_UFDTNIA", "QF_UFFP",
-        "QF_UFFPDTNIRA", "QF_UFIDL", "QF_UFLIA", "QF_UFLIRA", "QF_UFLRA", "QF_UFNIA",
-        "QF_UFNIRA", "QF_UFNRA",
+        "QF_ABV", "QF_ALIA", "QF_ANIA", "QF_AUFBV", "QF_AUFLIA", "QF_AUFNIA", "QF_AX",
+        "QF_BV", "QF_DT", "QF_NIA", "QF_NIRA", "QF_UF", "QF_UFBV", "QF_UFBVDT",
+        "QF_UFDT", "QF_UFDTLIA", "QF_UFDTLIRA", "QF_UFDTNIA", "QF_UFIDL", "QF_UFLIA",
+        "QF_UFLIRA", "QF_UFLRA", "QF_UFNIA", "QF_UFNIRA", "QF_UFNRA",
     ).associateWith { logic ->
         smtlibArchive(
             logic,
             license = "SMT-LIB (per-family licenses; preserve source attribution)",
-            reason = "ground arithmetic, bitvector, array, datatype, floating-point, string and free-function " +
-                "benchmarks; fetched rather than vendored",
-        )
-    }
-
-    val smtlibQuantified: Map<String, ExternalCollection> = listOf(
-        "ABV", "ABVFP", "ABVFPLRA", "ALIA", "ANIA", "AUFBV", "AUFBVDTLIA", "AUFBVDTNIA",
-        "AUFBVDTNIRA", "AUFBVFP", "AUFBVFPDTNIRA", "AUFDTLIA", "AUFDTLIRA", "AUFDTNIRA",
-        "AUFFPDTNIRA", "AUFLIA", "AUFLIRA", "AUFNIA", "AUFNIRA", "BV", "BVFP", "BVFPLRA",
-        "FP", "FPLRA", "LIA", "LRA", "NIA", "NRA", "UF", "UFBV", "UFBVDT", "UFBVDTLIA",
-        "UFBVDTNIA", "UFBVDTNIRA", "UFBVFP", "UFBVFPDTNIRA", "UFBVLIA", "UFDT", "UFDTLIA",
-        "UFDTLIRA", "UFDTNIA", "UFDTNIRA", "UFFPDTNIRA", "UFIDL", "UFLIA", "UFLRA", "UFNIA",
-        "UFNIRA",
-    ).associateWith { logic ->
-        smtlibArchive(
-            logic,
-            license = "SMT-LIB (per-family licenses; preserve source attribution)",
-            reason = "quantified SMT-LIB benchmarks; fetched rather than vendored",
+            reason = "ground arithmetic, bitvector, array, datatype and free-function benchmarks; " +
+                "fetched rather than vendored",
         )
     }
 

@@ -1,8 +1,0 @@
-(set-logic QF_FPLRA)
-(declare-const r Real)
-(declare-const f (_ FloatingPoint 2 3))
-(assert (= f ((_ to_fp 2 3) RNE r)))
-(assert (= f ((_ to_fp 2 3) RNE 1.5)))
-(assert (> r 1.55))
-(assert (= (fp.to_real f) 1.5))
-(check-sat)

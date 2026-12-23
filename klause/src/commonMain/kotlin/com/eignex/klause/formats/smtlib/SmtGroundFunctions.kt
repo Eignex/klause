@@ -490,8 +490,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
 }
 
 private fun lexicalLiteral(text: String): Boolean = text in setOf("true", "false") ||
-    (text.isNotEmpty() && text[0] in '0'..'9') || text.startsWith('#') ||
-    smtFloatingPointLiteralSort(polynomialSymbol(text)) != null
+    (text.isNotEmpty() && text[0] in '0'..'9') || text.startsWith('#')
 
 private data class FreeSortReconstruction(val sort: SmtSort.Uninterpreted, val name: String) : SmtReconstruction {
     override fun reconstruct(values: SmtModelValues): SmtValue =

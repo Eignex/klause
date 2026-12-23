@@ -407,8 +407,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
                     } else if ((expression.items.firstOrNull() as? SExpr.Atom)?.text == "_") {
                         val normalized = smtBuiltinIdentifier(expression) as SExpr.SList
                         val sort = smtIndexedBitVectorSort(normalized, emptyList())
-                            ?: smtIndexedFloatingPointSort(normalized, emptyList())
-                            ?: smtUnsupported("invalid indexed constant literal")
+                            ?: smtUnsupported("invalid indexed bitvector literal")
                         val term = raw(normalized, sort)
                         indexedBitVectorOffset(normalized, sort)?.let { offsets[term.id] = it }
                         rewritten[key] = term
@@ -949,14 +948,12 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
 
     private fun literal(expression: SExpr.Atom): Term {
         val text = expression.text
-        val sort = smtBitVectorLiteralSort(text)
-            ?: smtFloatingPointLiteralSort(polynomialSymbol(text))
-            ?: when {
-                text in setOf("true", "false") -> SmtSort.Bool
-                text == "pi" || '.' in text -> SmtSort.Real
-                text.all { it in '0'..'9' } -> SmtSort.Int
-                else -> smtUnsupported("unbound array-lowering symbol '$text'")
-            }
+        val sort = smtBitVectorLiteralSort(text) ?: when {
+            text in setOf("true", "false") -> SmtSort.Bool
+            text == "pi" || '.' in text -> SmtSort.Real
+            text.all { it in '0'..'9' } -> SmtSort.Int
+            else -> smtUnsupported("unbound array-lowering symbol '$text'")
+        }
         val term = atom(text, sort)
         if (term.id !in offsets) {
             literalOffset(text, sort)?.let { offsets[term.id] = it }
