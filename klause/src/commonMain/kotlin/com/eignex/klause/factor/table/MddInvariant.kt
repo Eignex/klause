@@ -77,7 +77,7 @@ internal class MddInvariant(
                 val changed = updateLayer(state, st, layer, forward = false)
                 if (!changed && layer <= first) break
             }
-            st.distance = acceptingDistance(st.forward)
+            st.distance = acceptingDistance(st.forward[seq.size])
             st.weight = currentWeight(state, st.distance)
         }
         return violationDegree(state, factorId) - before
@@ -95,26 +95,45 @@ internal class MddInvariant(
     private fun updateLayer(state: LocalSearchState, st: MddLsState, layer: Int, forward: Boolean): Boolean {
         val source = if (forward) st.forward[layer] else st.backward[layer + 1]
         val target = if (forward) st.forward[layer + 1] else st.backward[layer]
-        val scratch = st.scratch
+        st.scratch.fill(seq.size + 1, 0, target.size)
+        relaxLayer(source, st.scratch, layer, state.assignment.intValue(seq[layer]), forward) {}
+        return copyChanged(st.scratch, target) {}
+    }
+
+    // Lowers the distances in [target] to the best way over one record of [layer] from a reached [source] state.
+    private inline fun relaxLayer(
+        source: IntArray,
+        target: IntArray,
+        layer: Int,
+        symbol: Long,
+        forward: Boolean,
+        afterRecord: () -> Unit,
+    ) {
         val inf = seq.size + 1
-        scratch.fill(inf, 0, target.size)
-        val symbol = state.assignment.intValue(seq[layer])
         var record = layerStarts[layer]
-        while (record < layerStarts[layer + 1]) {
+        val end = layerStarts[layer + 1]
+        while (record < end) {
             val from = transitions[record].toInt()
             val to = transitions[record + 2].toInt()
-            val input = if (forward) from else to
-            val output = if (forward) to else from
-            val distance = source[input] + if (recordMatches(record, symbol)) 0 else 1
-            if (distance < scratch[output]) scratch[output] = distance
+            val base = source[if (forward) from else to]
+            if (base < inf) {
+                val output = if (forward) to else from
+                val distance = base + if (recordMatches(record, symbol)) 0 else 1
+                if (distance < target[output]) target[output] = distance
+            }
             record += recordStride
+            afterRecord()
         }
+    }
+
+    private inline fun copyChanged(scratch: IntArray, target: IntArray, afterState: (Int) -> Unit): Boolean {
         var changed = false
         for (q in target.indices) {
             if (target[q] != scratch[q]) {
                 target[q] = scratch[q]
                 changed = true
             }
+            afterState(q)
         }
         return changed
     }
@@ -201,39 +220,19 @@ internal class MddInvariant(
             scratch.fill(inf, start, minOf(start + LOCAL_SEARCH_OPERATION_BATCH, target.size))
             yield(null)
         }
-        val symbol = state.assignment.intValue(seq[layer])
-        var record = layerStarts[layer]
         var work = 0
-        while (record < layerStarts[layer + 1]) {
-            val from = transitions[record].toInt()
-            val to = transitions[record + 2].toInt()
-            val input = if (forward) from else to
-            val output = if (forward) to else from
-            val distance = source[input] + if (recordMatches(record, symbol)) 0 else 1
-            if (distance < scratch[output]) scratch[output] = distance
-            record += recordStride
+        relaxLayer(source, scratch, layer, state.assignment.intValue(seq[layer]), forward) {
             if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
                 yield(null)
                 work = 0
             }
         }
-        var changed = false
-        for (q in target.indices) {
-            if (target[q] != scratch[q]) {
-                target[q] = scratch[q]
-                changed = true
-            }
-            if (q % LOCAL_SEARCH_OPERATION_BATCH == 0) yield(null)
-        }
+        val changed = copyChanged(scratch, target) { q -> if (q % LOCAL_SEARCH_OPERATION_BATCH == 0) yield(null) }
         yield(changed)
     }
 
     private fun fullDegree(state: LocalSearchState): Int = compressViolation(
-        mddAcceptDistance(
-            seq, numStatesPerLayer, layerStarts, transitions, recordStride, initial, accepting, symbolHi,
-        ) {
-            state.assignment.intValue(seq[it])
-        }.toLong() + costGap(state, -1, 0L),
+        acceptDistance({}) { state.assignment.intValue(seq[it]) }.toLong() + costGap(state, -1, 0L),
         state.violationSoftCap,
     )
 
@@ -277,38 +276,35 @@ internal class MddInvariant(
     }
 
     private fun buildState(state: LocalSearchState): MddLsState {
-        val getSym = { i: Int -> state.assignment.intValue(seq[i]) }
-        val forward = mddForwardLayers(
-            seq.size,
-            numStatesPerLayer,
-            layerStarts,
-            transitions,
-            recordStride,
-            initial,
-            symbolHi,
-            getSym,
-        )
-        val backward = mddBackwardLayers(
-            seq.size, numStatesPerLayer, layerStarts, transitions, recordStride, accepting, symbolHi, getSym,
-        )
-        val distance = acceptingDistance(forward)
-        return MddLsState(forward, backward, distance).also { it.weight = currentWeight(state, distance) }
+        val n = seq.size
+        fun unreached() = Array(n + 1) { layer -> IntArray(numStatesPerLayer[layer]) { n + 1 } }
+        val st = MddLsState(forward = unreached(), backward = unreached())
+        if (initial < st.forward[0].size) st.forward[0][initial] = 0
+        for (s in accepting) if (s < st.backward[n].size) st.backward[n][s] = 0
+        for (layer in 0 until n) updateLayer(state, st, layer, forward = true)
+        for (layer in n - 1 downTo 0) updateLayer(state, st, layer, forward = false)
+        st.distance = acceptingDistance(st.forward[n])
+        st.weight = currentWeight(state, st.distance)
+        return st
+    }
+
+    // Min symbol changes that turn the word `symbolAt` spells into an accepted one, or seq.size + 1.
+    private inline fun acceptDistance(poll: () -> Unit, symbolAt: (Int) -> Long): Int {
+        val inf = seq.size + 1
+        var reached = IntArray(numStatesPerLayer[0]) { inf }
+        if (initial < reached.size) reached[initial] = 0
+        for (layer in seq.indices) {
+            val next = IntArray(numStatesPerLayer[layer + 1]) { inf }
+            relaxLayer(reached, next, layer, symbolAt(layer), forward = true, afterRecord = poll)
+            reached = next
+        }
+        return acceptingDistance(reached)
     }
 
     private fun distanceWith(state: LocalSearchState, st: MddLsState, intVar: Int, newValue: Long): Int {
         val positions = positionsByVar[intVar]
         if (positions == null || positions.size != 1) {
-            return mddAcceptDistance(
-                seq,
-                numStatesPerLayer,
-                layerStarts,
-                transitions,
-                recordStride,
-                initial,
-                accepting,
-                symbolHi,
-                poll = state::checkScoringWork,
-            ) {
+            return acceptDistance(state::checkScoringWork) {
                 if (seq[it] == intVar) newValue else state.assignment.intValue(seq[it])
             }
         }
@@ -332,10 +328,9 @@ internal class MddInvariant(
         return best
     }
 
-    private fun acceptingDistance(forward: Array<IntArray>): Int {
-        val n = seq.size
-        var best = n + 1
-        for (s in accepting) if (s < forward[n].size && forward[n][s] < best) best = forward[n][s]
+    private fun acceptingDistance(last: IntArray): Int {
+        var best = seq.size + 1
+        for (s in accepting) if (s < last.size && last[s] < best) best = last[s]
         return best
     }
 
@@ -611,111 +606,11 @@ internal fun mddPickAllowed(
     return d.ceilingOrNull(lo)?.takeIf { it <= hi }
 }
 
-@Suppress("LongParameterList")
-internal fun mddAcceptDistance(
-    seq: IntArray,
-    numStatesPerLayer: IntArray,
-    layerStarts: IntArray,
-    transitions: LongArray,
-    recordStride: Int,
-    initial: Int,
-    accepting: IntArray,
-    symbolHi: LongArray? = null,
-    poll: () -> Unit = {},
-    getSym: (Int) -> Long,
-): Int {
-    val inf = seq.size + 1
-    var dp = IntArray(numStatesPerLayer[0]) { inf }
-    if (initial < dp.size) dp[initial] = 0
-    for (i in 0 until seq.size) {
-        val cur = getSym(i)
-        val ndp = IntArray(numStatesPerLayer[i + 1]) { inf }
-        var p = layerStarts[i]
-        val end = layerStarts[i + 1]
-        while (p < end) {
-            poll()
-            val from = transitions[p].toInt()
-            val base = dp[from]
-            if (base < inf) {
-                val matches = cur in transitions[p + 1]..mddRecordHi(transitions, symbolHi, recordStride, p)
-                val cost = base + if (matches) 0 else 1
-                val to = transitions[p + 2].toInt()
-                if (cost < ndp[to]) ndp[to] = cost
-            }
-            p += recordStride
-        }
-        dp = ndp
-    }
-    var best = inf
-    for (s in accepting) if (s < dp.size && dp[s] < best) best = dp[s]
-    return best
-}
-
 // Kept so a single-symbol move recombines one layer in O(Q·Σ) instead of resweeping the DP.
-internal class MddLsState(val forward: Array<IntArray>, val backward: Array<IntArray>, var distance: Int) {
-    val scratch = IntArray(forward.maxOf { it.size })
-    var weight: Long? = null
-}
-
 // `forward(i)(q)`: min symbol changes over layers `0 until i` to reach `q` from `initial`.
-internal fun mddForwardLayers(
-    n: Int,
-    numStatesPerLayer: IntArray,
-    layerStarts: IntArray,
-    transitions: LongArray,
-    recordStride: Int,
-    initial: Int,
-    symbolHi: LongArray? = null,
-    getSym: (Int) -> Long,
-): Array<IntArray> {
-    val inf = n + 1
-    val fwd = Array(n + 1) { IntArray(numStatesPerLayer[it]) { inf } }
-    if (initial < fwd[0].size) fwd[0][initial] = 0
-    for (i in 0 until n) {
-        val cur = getSym(i)
-        var p = layerStarts[i]
-        val end = layerStarts[i + 1]
-        while (p < end) {
-            val from = transitions[p].toInt()
-            val base = fwd[i][from]
-            if (base < inf) {
-                val matches = cur in transitions[p + 1]..mddRecordHi(transitions, symbolHi, recordStride, p)
-                val cost = base + if (matches) 0 else 1
-                val to = transitions[p + 2].toInt()
-                if (cost < fwd[i + 1][to]) fwd[i + 1][to] = cost
-            }
-            p += recordStride
-        }
-    }
-    return fwd
-}
-
 // `backward(i)(q)`: min symbol changes over layers `i until n` to drive `q` to an accepting state.
-internal fun mddBackwardLayers(
-    n: Int,
-    numStatesPerLayer: IntArray,
-    layerStarts: IntArray,
-    transitions: LongArray,
-    recordStride: Int,
-    accepting: IntArray,
-    symbolHi: LongArray? = null,
-    getSym: (Int) -> Long,
-): Array<IntArray> {
-    val inf = n + 1
-    val bwd = Array(n + 1) { IntArray(numStatesPerLayer[it]) { inf } }
-    for (s in accepting) if (s < bwd[n].size) bwd[n][s] = 0
-    for (i in n - 1 downTo 0) {
-        val cur = getSym(i)
-        var p = layerStarts[i]
-        val end = layerStarts[i + 1]
-        while (p < end) {
-            val from = transitions[p].toInt()
-            val to = transitions[p + 2].toInt()
-            val matches = cur in transitions[p + 1]..mddRecordHi(transitions, symbolHi, recordStride, p)
-            val c = (if (matches) 0 else 1) + bwd[i + 1][to]
-            if (c < bwd[i][from]) bwd[i][from] = c
-            p += recordStride
-        }
-    }
-    return bwd
+private class MddLsState(val forward: Array<IntArray>, val backward: Array<IntArray>) {
+    val scratch = IntArray(forward.maxOf { it.size })
+    var distance = 0
+    var weight: Long? = null
 }
