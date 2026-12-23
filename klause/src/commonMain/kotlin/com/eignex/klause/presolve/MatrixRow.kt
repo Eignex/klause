@@ -1467,6 +1467,6 @@ private fun foldSingleRealExact(
         return RowFoldResult.Retain(row, changedReal = ch)
     }
     // One side of a two-sided exact real row folded into column bounds; retain only the remaining non-dyadic side.
-    val remaining = row.withoutSide(dropLower = foldedLower).let { it.withRefs(it.refs) }
+    val remaining = row.withoutSide(dropLower = foldedLower)
     return RowFoldResult.Retain(remaining, changedReal = ch)
 }
