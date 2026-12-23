@@ -3,6 +3,7 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.lowering.SetLayout
@@ -27,7 +28,7 @@ data class FlatZincProgram(
     /** Ordered output items, empty for an empty solution block, or null to render all scalar coordinates. */
     val outputItems: List<OutputItem>?,
     /** Search hints inferred from search annotations. */
-    val searchHints: FlatZincSearchHints?,
+    val searchHints: SearchHints?,
     /** Enum labels preserved by the FlatZinc frontend. */
     val enumLabelsByVar: Map<String, List<String>> = emptyMap(),
     /** Set variable layouts by name. */

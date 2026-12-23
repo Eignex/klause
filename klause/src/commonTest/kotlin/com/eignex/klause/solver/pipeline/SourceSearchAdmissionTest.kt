@@ -6,7 +6,6 @@ import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.flatzinc.toSearchHints
 import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
@@ -38,7 +37,7 @@ class SourceSearchAdmissionTest {
         val objective = assertNotNull(program.linearObjective())
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             SourceAttachment(program.problem, program.definitionHints,
-                assertNotNull(program.searchHints).toSearchHints()),
+                assertNotNull(program.searchHints)),
             ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, objective,
         ))
         val points = ArrayList<Sample>()
@@ -81,7 +80,7 @@ class SourceSearchAdmissionTest {
             )
             val invocation = SourceSetup.prepare(SourceSetupRequest(
                 SourceAttachment(program.problem, program.definitionHints,
-                    assertNotNull(program.searchHints).toSearchHints()),
+                    assertNotNull(program.searchHints)),
                 ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, assertNotNull(program.linearObjective()),
             ))
             val shape = invocation.finiteShape()

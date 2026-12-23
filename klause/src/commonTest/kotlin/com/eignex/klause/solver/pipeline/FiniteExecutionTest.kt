@@ -8,7 +8,6 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.prepareSourceExecution
 import com.eignex.klause.formats.flatzinc.sourceAttachment
-import com.eignex.klause.formats.flatzinc.toSearchHints
 import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
@@ -636,7 +635,7 @@ class FiniteExecutionTest {
                 "solve :: int_search([a,b], input_order, indomain_max, complete) minimize a;",
         )
         val shape = FiniteSolveShape(program.problem, true, false, null, program.linearObjective(), null, null,
-            searchHints = assertNotNull(program.searchHints).toSearchHints())
+            searchHints = assertNotNull(program.searchHints))
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
             shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
         )
