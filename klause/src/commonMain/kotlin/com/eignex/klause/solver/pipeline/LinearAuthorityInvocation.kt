@@ -103,8 +103,6 @@ internal class LinearAuthorityInvocation(
     )
     val numericalSearch = numerical?.invoke(budget) { sample, exact -> acceptOffer(sample, exact, external = false) }
     val isDone: Boolean get() = result != null
-    val hasIncumbent: Boolean get() = incumbent != null
-    val incumbentIsImported: Boolean get() = incumbent != null && incumbent === importedIncumbent
     fun captureTo(journal: LinearAuthorityCapture) = component.captureTo(journal)
     val work: Long get() = state.work.spent.let { it + minOf(funding.spent / LP_WORK_PER_NODE, Long.MAX_VALUE - it) }
 

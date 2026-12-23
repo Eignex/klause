@@ -69,7 +69,6 @@ internal class JointLinearRepair(
     onObservation: ((JointRepairObservation) -> Unit)? = null,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
-    private class CheckedProposal(val condition: ExactNeighborhoodCondition, val sample: Sample)
 
     private val sourceIntegers = sourceIntegers?.copyOf()
     private val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -78,7 +77,6 @@ internal class JointLinearRepair(
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
     private val stages = linkedMapOf<String, Long>()
-    private var queryOriginalCondition: ExactNeighborhoodCondition? = null
     private val observation = onObservation?.let { JointRepairObservationCapture(budget, stop, it) }
     private var proposalSequence = 0L
     private var observationQuery = 0L
@@ -88,14 +86,9 @@ internal class JointLinearRepair(
     private var conditionSequence = 0L
     private var importedCenter: Sample? = null
     private var preparedCenter: CheckedCenter? = null
-    private var checkedProposal: CheckedProposal? = null
-    private var relaxationProposal: ExactNeighborhoodCondition? = null
-    private var retainedProposal: ExactNeighborhoodCondition? = null
-    private var publishedQueryIncumbent: Sample? = null
     private var bootstrapHint: LinearRepairGuidance.Hint? = null
     private var bootstrapPending = false
     private var bootstrapTried = false
-    private var relaxationAttempted = false
     private val authority = LinearAuthority(budget, onLpShape = { shape ->
         if (shape.sparse) observe(shape.phase?.let { "jointRepairLpPhase_$it" } ?: "jointRepairLpNoPhase")
         if (!shape.admitted) observe("jointRepairLpDeclinedAttempts")
@@ -113,7 +106,6 @@ internal class JointLinearRepair(
     private var queryRefutationKey: ExactNeighborhoodCondition? = null
     private var queryRefutationScope: SourceScope? = null
     private var querySawExternal = false
-    private var guidedProposal: ExactNeighborhoodCondition? = null
     private var queryFreedIntegers = 0
     private var checkedTrialWidth = 0
     private var checkedTrialCenter: Sample? = null
@@ -250,13 +242,6 @@ internal class JointLinearRepair(
             rootCoordinateCount = model.numIntVars,
             completionExhausted = { exhausted },
             centerPreparationPending = { rootPreparationPending },
-            continuePausedCompletion = {
-                val proposal = checkedProposal
-                val carries = proposal != null && proposal.condition === queryOriginalCondition &&
-                    query?.hasIncumbent == true
-                if (carries) observe("jointRepairGrantedQueryResumeRequests")
-                carries
-            },
             onProposalOperator = observation?.let {
                 { operator, round ->
                     observedOperator = operator
@@ -264,7 +249,6 @@ internal class JointLinearRepair(
                 }
             },
             proposal = ExactNeighborhoodProposal { centers, bools, count, round, radius, cutoff ->
-                retainedProposal?.let { return@ExactNeighborhoodProposal it }
                 var bootstrap = bootstrapPending
                 val checked = preparedCenter?.takeIf {
                     round == 0L &&
@@ -313,7 +297,6 @@ internal class JointLinearRepair(
                 val proposalRound = if (bootstrap) 0L else round
                 val size = if (enlargedTrialPending && width > checkedTrialWidth)
                     minOf(width, checkedTrialWidth + 1) else width
-                val guided = requireNotNull(selection).guide(null, from, budget, stop)
                 requireNotNull(selection).propose(
                     from, pooled?.bools ?: bools, size, proposalRound, radius, limit)
                     .also { condition ->
@@ -323,8 +306,6 @@ internal class JointLinearRepair(
                             bootstrapHint = null
                             observe("jointRepairPaidRootBootstraps")
                         }
-                        relaxationProposal = null
-                        checkedProposal = null
                         if (observation != null) {
                             proposalSequence++
                             observationQuery = 0L
@@ -336,7 +317,6 @@ internal class JointLinearRepair(
                                 },
                                 from, model.numIntVars, sourceIntegers, condition)
                         }
-                        guidedProposal = condition.takeIf { guided }
                         if (enlargedTrialPending && width > checkedTrialWidth) enlargedTrialProposal = condition
                     }
             },
@@ -515,13 +495,10 @@ internal class JointLinearRepair(
             queryRefutationKey = key
             queryRefutationScope = querySource.scope
             querySawExternal = false
-            queryOriginalCondition = condition
-            val seed = checkedProposal?.takeIf { it.condition === condition }?.sample
             query = LinearAuthorityInvocation(querySource,
                 params,
                 external = {
-                    (if (seed != null && query?.hasIncumbent != true) seed
-                    else externalIncumbent() ?: seed ?: anchor).also { sample ->
+                    (externalIncumbent() ?: anchor).also { sample ->
                         if (sample != null) {
                             querySawExternal = true
                             refutedConditions.clear()
@@ -533,7 +510,6 @@ internal class JointLinearRepair(
                 observeExternalIncumbents = observeExternalIncumbents)
             val freed = (sourceIntegers?.size ?: model.numIntVars) - pinnedIntegers
             queryFreedIntegers = freed
-            if (condition === guidedProposal) observe("jointRepairSharedGuidanceQueries")
             stages["jointRepairMaxFreedIntegers"] = maxOf(stages["jointRepairMaxFreedIntegers"] ?: 0L, freed.toLong())
             if (condition === enlargedTrialProposal) observe("jointRepairEnlargedTrialStarts")
             observe("jointRepairCandidates")
@@ -547,7 +523,7 @@ internal class JointLinearRepair(
         }
         val result = active.runSlice(ExecutionControl.Never, millis, REPAIR_QUERY_SLICE_WORK) { _, _ -> }
         val snapshot = result ?: active.snapshot(TerminationReason.BudgetExhausted)
-        val sample = snapshot.incumbent?.takeUnless { it === publishedQueryIncumbent }?.takeIf {
+        val sample = snapshot.incumbent?.takeIf {
             condition.cutoff == null || requireNotNull(objective).evaluateExact(it) < condition.cutoff
         }
         if (sample != null) {
@@ -572,12 +548,7 @@ internal class JointLinearRepair(
             if (accepted) {
                 compare("discovery", "checked", cutoff = condition.cutoff, candidate = comparisonValue(sample))
             }
-            val liveRelaxation = result == null && condition === relaxationProposal
-            if (accepted && liveRelaxation && !stop() && !exhausted) {
-                retainedProposal = condition
-                publishedQueryIncumbent = sample
-                observe("jointRepairRetainedQueryIncumbents")
-            } else retire()
+            retire()
             if (accepted) {
                 anchor = sample
                 refutedConditions.clear()
@@ -713,10 +684,7 @@ internal class JointLinearRepair(
         pending = null
         queryRefutationKey = null
         queryRefutationScope = null
-        queryOriginalCondition = null
         querySawExternal = false
-        retainedProposal = null
-        publishedQueryIncumbent = null
         active?.close()
     }
 
@@ -728,10 +696,7 @@ internal class JointLinearRepair(
         enlargedTrialAfterWitness = false
         enlargedTrialProposal = null
         checkedTrialCenter = null
-        checkedProposal = null
-        relaxationProposal = null
         bootstrapHint = null
-        guidedProposal = null
         refutedConditions.clear()
         queryFreedIntegers = 0
         val resources = SearchInvocationResources()
