@@ -1,11 +1,9 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
@@ -91,35 +89,7 @@ class ApproxMCTest {
     @Test
     fun `real constraints should exclude infeasible integer projections in counting`() {
         for (max in listOf(1L, 2L)) {
-            val model = Problem(
-                numBoolVars = 1,
-                numIntVars = 1,
-                intDomains = arrayOf(IntDomain(1, max)),
-                factors = arrayOf(
-                    Clause(intArrayOf(Lit.make(0, true))),
-                    Linear.reified(
-                        Lit.make(0, true),
-                        intArrayOf(0),
-                        doubleArrayOf(-1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(3.0),
-                        LinearOp.LE,
-                        0.0,
-                    ),
-                    Linear.reified(
-                        Lit.make(0, true),
-                        intArrayOf(0),
-                        doubleArrayOf(-1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(3.0),
-                        LinearOp.GE,
-                        0.0,
-                    ),
-                ),
-                numRealVars = 1,
-                realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(0.5),
-            )
+            val model = tripledRealProblem(IntDomain(1, max))
 
             val count = BacktrackSolver(model.bake()).approximateCount(
                 ApproxCountConfig(samplingSet = intArrayOf(), intSamplingSet = intArrayOf(0), seed = 0L),

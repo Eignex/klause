@@ -1,7 +1,6 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -80,35 +79,7 @@ class CellContextTest {
 
     @Test
     fun `hashed mixed cells should preserve source valid real witnesses`() {
-        val model = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val model = tripledRealProblem(IntDomain(0, 1), realUpper = 1.0).bake()
         val context = CellContext.resolve(model, intArrayOf(), intArrayOf(0))
         val hash = Xor(intArrayOf(Lit.make(context.hashDomain.single(), true)), 1)
 
