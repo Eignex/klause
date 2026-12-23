@@ -47,6 +47,21 @@ class LearnedRowActivityTest {
     }
 
     @Test
+    fun `a learned row should tighten when a bound returns to its value from before a backtrack`() {
+        val learned = rowSession(4, bound = 6)
+        val scanned = linearSession(4, bound = 6)
+        for (session in listOf(learned, scanned)) {
+            session.pinIntAtLeast(0, 3)
+            session.pinIntAtLeast(1, 3)
+            session.popToLevel(1)
+        }
+
+        for (session in listOf(learned, scanned)) session.pinIntAtLeast(1, 3)
+
+        assertEquals(scanned.domains(4), learned.domains(4))
+    }
+
+    @Test
     fun `a row admitted above the root should sum the restored bounds after backtracking past its admission`() {
         val learned = rowSession(4, bound = 9, admitted = false)
         val scanned = linearSession(4, bound = 9)

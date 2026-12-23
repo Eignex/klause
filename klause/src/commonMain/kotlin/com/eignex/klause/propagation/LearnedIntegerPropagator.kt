@@ -71,8 +71,11 @@ internal class LearnedIntegerPropagator(
         if (!state.integerGuardTrueAt(row.guard)) return true
         compact?.let {
             activity?.let { summed ->
-                if (!summed.synced) summed.sync()
-                if (summed.slackCovers(it.bound)) return true
+                if (summed.synced && summed.slackCovers(it.bound)) return true
+                if (!summed.exact) {
+                    summed.sync()
+                    if (summed.slackCovers(it.bound)) return true
+                }
                 return propagateWordSafeLinearUpperBoundFrom(state, it.coeffs, intVars, it.bound, summed.minimum,
                     extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE)
             }
@@ -108,16 +111,21 @@ internal class LearnedIntegerPropagator(
 
     // Called with the watched event of term [term] before the row is queued. False only when a fire would change
     // nothing. Every tightening target depends on the activity and the minimizing bounds alone, so an event that
-    // moves neither leaves the row where its last fire or a pending one puts it. Once synced the activity is exact,
-    // and slack covering every term width leaves no bound to tighten.
+    // moves neither leaves the row where its last fire or a pending one puts it. Slack covering every term width
+    // leaves no bound to tighten, and a sum an undo left stale only understates it, so a covered row needs no resum.
     override fun advise(state: PropagationState, term: Int): Boolean {
         val summed = activity ?: return !outsidePublicationSubtree
         if (!summed.synced) return !outsidePublicationSubtree
         state.work++
         state.integerRowPropagationWork++
-        if (!summed.advance(term)) return false
+        val moved = summed.advance(term)
         if (outsidePublicationSubtree || !state.integerGuardTrueAt(row.guard)) return false
-        return !summed.slackCovers(checkNotNull(compact).bound)
+        val bound = checkNotNull(compact).bound
+        if (summed.slackCovers(bound)) return false
+        if (summed.exact) return moved
+        summed.refresh()
+        state.integerRowPropagationWork += intVars.size
+        return !summed.slackCovers(bound)
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray =

@@ -1,35 +1,34 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.util.SharingMemoryObservation
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 
 // The least activity Σ c(i)·b(i) of a word-safe learned row `Σ c(i)·x(i) ≤ bound`, where b(i) is the bound of x(i)
-// that minimizes its term. Every write is trailed, so undo restores the activity together with the bounds it sums.
-// It starts from the root bounds and unsynced; the first fire sums the live bounds on the trail, and an undo past that
-// fire leaves it unsynced again instead of summing bounds tighter than the restored ones. Root bounds keep every
+// that minimizes its term. It starts from the root bounds and unsynced; the first fire sums the live bounds.
+// Backtracking only loosens bounds and every tightening reaches [advance], so a synced sum never falls below the
+// live one: slack it leaves is there, and only a row it shows as tight needs [refresh]. Undo therefore leaves the
+// sum alone, which spares the many rows with slack to spare a trail entry per moved bound. Root bounds keep every
 // partial sum within a word, as [LearnedIntegerPropagator] verifies at admission.
 internal class LearnedRowActivity(
     private val state: PropagationState,
     private val coeffs: LongArray,
     private val vars: IntArray,
-) : Trailed {
+) {
     private val seen = LongArray(vars.size)
 
-    // The activity of the bounds last summed; exact for the live bounds once [synced].
+    // The activity of the bounds last summed: at least the live activity once [synced], equal to it while [exact].
     var minimum = 0L
         private set
 
     var synced = false
         private set
 
+    private var summedAt = 0L
+
+    // Whether no undo has loosened a bound since every term was last summed.
+    val exact: Boolean get() = synced && summedAt == state.undoEpoch
+
     // The widest root term bounds every live term, so slack at least this wide leaves nothing to tighten.
     private var widest = 0L
-
-    private val priorTerm = IntArrayList()
-    private val priorBound = LongArrayList()
-    private val priorMinimum = LongArrayList()
 
     init {
         state.work += vars.size.toLong()
@@ -53,61 +52,37 @@ internal class LearnedRowActivity(
     // Sum term [term] at its live minimizing bound; false when that bound did not move.
     fun advance(term: Int): Boolean {
         val domain = state.intDomains[vars[term]]
-        return move(term, minimizingBound(coeffs[term], domain.min, domain.max))
-    }
-
-    // Sum every term at its live bound. An interrupted sync stays unsynced with each moved term summed exactly.
-    fun sync() {
-        for (term in vars.indices) {
-            state.checkFiniteWork()
-            advance(term)
-        }
-        if (synced) return
-        log(SYNC, 0L)
-        synced = true
-    }
-
-    private fun move(term: Int, bound: Long): Boolean {
+        val bound = minimizingBound(coeffs[term], domain.min, domain.max)
         val previous = seen[term]
         if (previous == bound) return false
-        log(term, previous)
         seen[term] = bound
         minimum += coeffs[term] * (bound - previous)
         return true
     }
 
-    private fun log(term: Int, bound: Long) {
-        if (!state.undoLogging) return
-        priorTerm.add(term)
-        priorBound.add(bound)
-        priorMinimum.add(minimum)
-        state.logReversible(this)
+    // Sum every term at its live bound within one event delivery, which has no cancellation point.
+    fun refresh() {
+        state.work += vars.size.toLong()
+        for (term in vars.indices) advance(term)
+        summedAt = state.undoEpoch
     }
 
-    override fun restore() {
-        val last = priorTerm.size - 1
-        val term = priorTerm[last]
-        if (term == SYNC) synced = false else seen[term] = priorBound[last]
-        minimum = priorMinimum[last]
-        priorTerm.truncateTo(last)
-        priorBound.truncateTo(last)
-        priorMinimum.truncateTo(last)
+    // Sum every term at its live bound. An interrupted sync leaves the row as it was, each moved term summed exactly.
+    fun sync() {
+        for (term in vars.indices) {
+            state.checkFiniteWork()
+            advance(term)
+        }
+        summedAt = state.undoEpoch
+        synced = true
     }
 
     fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, 2L * Long.SIZE_BYTES + 1L, protected)
+        sample.owned(this, 3L * Long.SIZE_BYTES + 1L, protected)
         sample.owned(seen, seen.size.toLong() * Long.SIZE_BYTES, protected)
-        val terms = priorTerm.borrowBackingArray()
-        val bounds = priorBound.borrowBackingArray()
-        val minima = priorMinimum.borrowBackingArray()
-        sample.owned(terms, terms.size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(bounds, bounds.size.toLong() * Long.SIZE_BYTES, protected)
-        sample.owned(minima, minima.size.toLong() * Long.SIZE_BYTES, protected)
     }
 
-    companion object {
-        private const val SYNC = -1
-
+    private companion object {
         private fun minimizingBound(coefficient: Long, min: Long, max: Long): Long = if (coefficient > 0L) min else max
     }
 }
