@@ -800,7 +800,7 @@ class SpatialBnbTest {
         val slack = BigFraction.ofLong(2L).reciprocal()
         val graph = SpatialExpressionGraph(
             columns = listOf(
-                SpatialColumnSpec("a", BnbColumnKind.BINARY, 0.0, 1.0),
+                SpatialColumnSpec("a", BnbColumnKind.BOOLEAN, 0.0, 1.0),
                 SpatialColumnSpec("x", BnbColumnKind.REAL, 2.0, 3.0),
                 SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 10.0),
             ),
