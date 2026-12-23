@@ -62,8 +62,6 @@ internal class ExactNeighborhood(
     private val completionExhausted: () -> Boolean = { false },
     private val centerPreparationPending: () -> Boolean = { false },
     private val onProposalOperator: ((Int, Long) -> Unit)? = null,
-    private val reviseRefutedCenter: ((MutableList<BigFraction>, BooleanArray,
-        ExactNeighborhoodCondition, ExecutionControl) -> Unit)? = null,
     private val continuePausedCompletion: () -> Boolean = { false },
     private val completeWithinWork:
     ((ExactNeighborhoodCondition, ExecutionControl, () -> Long) -> ExactNeighborhoodResult)? = null,
@@ -174,9 +172,6 @@ internal class ExactNeighborhood(
             pending = operator to condition
             val result = completeWithinWork?.invoke(condition, cancellation) { remainingWork(end, before) }
                 ?: completion.check(condition, cancellation)
-            if (result == ExactNeighborhoodResult.Refuted) {
-                reviseRefutedCenter?.invoke(centers, bools, condition, cancellation)
-            }
             val cost = 1 + ceil((nativeWork() - before).coerceAtLeast(0) * 0.8).toLong()
             charge(cost)
             if (result == ExactNeighborhoodResult.Paused) {
