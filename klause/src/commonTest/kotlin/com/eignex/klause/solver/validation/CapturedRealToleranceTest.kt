@@ -64,6 +64,20 @@ class CapturedRealToleranceTest {
         Sample(bools, ints, reals)
 
     @Test
+    fun `a residual hidden by cancelling large terms should not be accepted`() {
+        val sum = Linear(intArrayOf(), doubleArrayOf(), IntArray(5) { it }, DoubleArray(5) { 1.0 }, LinearOp.EQ, 0.0)
+        val open = Problem.of(0, 0, emptyArray(), arrayOf(sum), numRealVars = 5,
+            realLower = DoubleArray(5) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(5) { Double.POSITIVE_INFINITY },
+            semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
+                feasibilityTolerance = tenth).resolve())
+        val accepts = assertNotNull(capturedRealAcceptance(open, ExecutionControl.Never))
+
+        assertFalse(accepts(point(1e100, 1e50, 1.0, -1e100, -1e50)))
+        assertTrue(accepts(point(1e10, 1e5, 0.05, -1e10, -1e5)))
+    }
+
+    @Test
     fun `equal decimal sums should violate a real all different`() {
         fun decimal(numerator: Long) = BigFraction.of(numerator, 10L)
         fun operand(real: Int, vararg numerators: Long) = AllDifferent.Operand(

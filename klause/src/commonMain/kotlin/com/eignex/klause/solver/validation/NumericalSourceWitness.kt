@@ -84,7 +84,7 @@ private class NumericalSourcePoint(
             record(residual(result, evaluate(function)) ?: reject())
         }
         val objective = source.objective?.let { affine(it.termValues, it.constant.measured) }
-        if (stop() || objective?.isDecided == false) decline()
+        if (stop() || objective?.isReportable() == false) decline()
         val missed = BigFraction.ofDouble(violation) ?: decline()
         return LinearSourceCheck.Accepted(LinearSourceWitness(
             quadratic?.affine ?: source, reportedCoordinates(), objective?.fraction(), missed.isZero, missed,
@@ -104,7 +104,7 @@ private class NumericalSourcePoint(
             val value = coordinates[id]
             if (id < originals.size) {
                 if (variable.integer && !originals[id].isInteger) reject()
-                if (id in source.binaryColumns && !value.isZero() && !value.isOne()) reject()
+                if (id in source.binaryColumns && !matches(value, 0.0) && !matches(value, 1.0)) reject()
             }
             record(bandMiss(value, variable.lower?.measured, variable.upper?.measured, MeasuredReal.ZERO, absolute)
                 ?: reject())
@@ -135,7 +135,16 @@ private class NumericalSourcePoint(
     }
 
     private fun isEnabled(guard: LinearSourceIndicator): Boolean =
-        if (guard.whenOne) coordinates[guard.column].isOne() else coordinates[guard.column].isZero()
+        matches(coordinates[guard.column], if (guard.whenOne) 1.0 else 0.0)
+
+    // Whether a value that reads no slack is exactly `target`.
+    private fun matches(value: MeasuredReal, target: Double): Boolean {
+        val difference = value - MeasuredReal.exact(target)
+        return (difference.sign() ?: decline()) == 0
+    }
+
+    // Whether the error of an objective value is too small to matter to the binary64 number it is reported as.
+    private fun MeasuredReal.isReportable(): Boolean = error <= MAX_OBJECTIVE_ERROR * maxOf(1.0, magnitude().hi)
 
     // The amount `value` lies outside its band, or null when the slack does not cover it.
     private fun bandMiss(
@@ -201,7 +210,7 @@ private class NumericalSourcePoint(
         is LinearSourceExtension.NonzeroCount -> {
             val count = extension.operands.count { column ->
                 visit()
-                !coordinates[column].isZero()
+                !matches(coordinates[column], 0.0)
             }
             residual(coordinates[extension.result], MeasuredReal.exact(count.toDouble()))
         }
@@ -209,10 +218,10 @@ private class NumericalSourcePoint(
         is LinearSourceExtension.BooleanFold -> {
             val decisive = extension.operands.any { column ->
                 visit()
-                coordinates[column].isZero() == extension.conjunction
+                matches(coordinates[column], 0.0) == extension.conjunction
             }
             val result = coordinates[extension.result]
-            val holds = if (decisive == extension.conjunction) result.isZero() else result.isOne()
+            val holds = matches(result, if (decisive == extension.conjunction) 0.0 else 1.0)
             if (holds) MeasuredReal.ZERO else null
         }
     }
@@ -318,7 +327,7 @@ private class NumericalSourcePoint(
         }
         is SourceRationalPower -> {
             val base = coordinates[function.input]
-            if (base.measuredSign() < 0 || (base.isZero() && function.exponent.signum() < 0)) reject()
+            if (base.sign() == -1 || (base.isZero() && function.exponent.signum() < 0)) reject()
             rationalPower(base, function.exponent)
         }
         is SourcePolynomialFunction -> {
@@ -415,3 +424,4 @@ private class NumericalSourcePoint(
 
 private const val NUMERICAL_POINT_POLL_BATCH = 64
 private const val SHORT_EXPONENT_BITS = 6
+private const val MAX_OBJECTIVE_ERROR = 1e-9

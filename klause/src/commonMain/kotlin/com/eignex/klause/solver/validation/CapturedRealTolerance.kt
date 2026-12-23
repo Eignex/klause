@@ -200,10 +200,9 @@ internal class RealToleranceScope private constructor(
         for (id in reals.indices) {
             cancellation.charge(1)
             if (cancellation()) return Verification.Indeterminate("tolerance declaration check cancelled")
-            if (!check.withinDeclaration(id, source.realLower[id], source.realUpper[id], exact[id])) {
-                onRejected?.invoke(RealVars(intArrayOf(id)))
-                return Verification.Rejected("real $id is outside its declared range")
-            }
+            val verdict = check.declaration(id, source.realLower[id], source.realUpper[id], exact[id])
+            if (verdict is Verification.Rejected) onRejected?.invoke(RealVars(intArrayOf(id)))
+            verdict?.let { return it }
         }
         if (integerRows) {
             for (id in this.integerRows) {

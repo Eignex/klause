@@ -50,13 +50,13 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
     fun isAtMostZero(): Boolean = isDecided && hi + (lo + error) <= 0.0
 
     // Whether this miss is at most `slack`; null when its error leaves that open. A miss that equals the slack to the
-    // resolution of the pair is covered.
+    // resolution of the pair is covered, and a zero slack covers the residue of an equality.
     fun coveredBy(slack: MeasuredReal): Boolean? {
         val excess = this - slack
         return when {
             excess.isAtMostZero() -> true
             excess.sign() == 1 -> false
-            excess.error <= slack.hi * PAIR_RESOLUTION -> true
+            excess.error <= if (slack.hi > 0.0) slack.hi * PAIR_RESOLUTION else MAX_RESIDUE -> true
             else -> null
         }
     }

@@ -46,22 +46,33 @@ internal class MeasuredToleranceWitness(
     private val readsRelative = relative.measuredSign() > 0
     private val relativeCoversAll = relative >= MeasuredReal.ONE
 
-    fun withinDeclaration(id: Int, lowerBound: Double, upperBound: Double, exact: Boolean): Boolean {
+    // Whether the current relation read a comparison its measurement leaves open. Such a comparison reads as false, and
+    // a relation that fails with one is undecided rather than refuted.
+    private var unresolved = false
+
+    private fun refuted(message: String): Verification<Nothing, Nothing> =
+        if (unresolved) Verification.Indeterminate("undecided residual: $message") else Verification.Rejected(message)
+
+    fun declaration(id: Int, lowerBound: Double, upperBound: Double, exact: Boolean): Verification<Nothing, Nothing>? {
+        unresolved = false
         val lower = MeasuredReal.exact(lowerBound)
         val upper = MeasuredReal.exact(upperBound)
-        return (!lower.isDecided || covers(lower - reals[id], slack(lower, exact = exact))) &&
+        val holds = (!lower.isDecided || covers(lower - reals[id], slack(lower, exact = exact))) &&
             (!upper.isDecided || covers(reals[id] - upper, slack(upper, exact = exact)))
+        return if (holds) null else refuted("real $id is outside its declared range")
     }
 
     fun membership(id: Int, factor: RealFiniteDomain, exact: Boolean): Verification<Nothing, Nothing>? {
+        unresolved = false
         for (index in 0 until factor.size) {
             if (stoppedAfterVisit()) return Verification.Indeterminate("tolerance membership check cancelled")
             if (equals(reals[factor.variable], MeasuredReal.exact(factor.valueAt(index)), exact)) return null
         }
-        return Verification.Rejected("real factor $id refutes its finite membership")
+        return refuted("real factor $id refutes its finite membership")
     }
 
     fun relation(id: Int, factor: Factor, exact: Boolean): Verification<Nothing, Nothing>? {
+        unresolved = false
         val holds = when {
             factor is AllDifferent -> distinct(factor)
             factor is Abs && factor.isReal ->
@@ -84,13 +95,14 @@ internal class MeasuredToleranceWitness(
         if (cancellation()) return Verification.Indeterminate("tolerance relation check cancelled")
         return when (holds) {
             true -> null
-            false -> Verification.Rejected("real factor $id refutes the assignment within tolerance")
+            false -> refuted("real factor $id refutes the assignment within tolerance")
             null -> Verification.Indeterminate("real factor $id has an undecided residual")
         }
     }
 
     // An unconditional strict row read as its equilibrated closed margin row with slack capped below the margin.
     fun margin(id: Int, row: Linear, margin: BigFraction): Verification<Nothing, Nothing>? {
+        unresolved = false
         val linearRow = checkNotNull(row.linearForm).rows.single()
         val rowExponent = exponent(id, 0)
         val rowMargin = MeasuredReal.of(margin).scaled(-rowExponent)
@@ -100,10 +112,11 @@ internal class MeasuredToleranceWitness(
         val miss = if (linearRow.relation == LinearOp.LE) measured.activity - bound else bound - measured.activity
         val holds = covers(miss, allowed)
         if (cancellation()) return Verification.Indeterminate("tolerance margin check cancelled")
-        return if (holds) null else Verification.Rejected("real factor $id refutes its strict margin")
+        return if (holds) null else refuted("real factor $id refutes its strict margin")
     }
 
     fun rows(id: Int, factor: Factor, exact: Boolean): Verification<Nothing, Nothing>? {
+        unresolved = false
         val valid = if (factor is Linear && factor.isImplied) {
             val lit = factor.activatorLit
             !truth(lit) || factor.toleranceRows().withIndex()
@@ -119,7 +132,7 @@ internal class MeasuredToleranceWitness(
                 return Verification.Indeterminate("real factor $id has no complete witness checker")
         }
         if (cancellation()) return Verification.Indeterminate("tolerance row check cancelled")
-        return if (valid) null else Verification.Rejected("real factor $id refutes the assignment within tolerance")
+        return if (valid) null else refuted("real factor $id refutes the assignment within tolerance")
     }
 
     private fun exponent(factor: Int, position: Int): Int = rowScale?.exponent(factor, position) ?: 0
@@ -143,7 +156,7 @@ internal class MeasuredToleranceWitness(
         }
         // A row whose activator is false states its complement.
         val strict = row.strict == active
-        val sign = difference.sign() ?: return false
+        val sign = difference.sign() ?: return undecided()
         return when (if (active) row.relation else row.relation.complemented()) {
             LinearOp.LE -> sign < 0 || (sign == 0 && !strict)
             LinearOp.GE -> sign > 0 || (sign == 0 && !strict)
@@ -225,12 +238,15 @@ internal class MeasuredToleranceWitness(
 
     private fun extremum(factor: ArrayMinMax): MeasuredReal? {
         var selected = factor.realConstant?.let(MeasuredReal::exact) ?: reals[factor.xs[0]]
+        var error = selected.error
         for (operand in factor.xs) {
             if (stoppedAfterVisit()) return null
             val order = reals[operand].compareTo(selected)
             if (if (factor.max) order > 0 else order < 0) selected = reals[operand]
+            error = maxOf(error, reals[operand].error)
         }
-        return selected
+        // The extreme of measured values lies within the largest of their errors of the measured extreme.
+        return if (error == selected.error) selected else selected + MeasuredReal.within(-error, error)
     }
 
     private fun product(factor: Product, exact: Boolean): Boolean? {
@@ -303,9 +319,12 @@ internal class MeasuredToleranceWitness(
         return if (floor > scaled) floor else scaled
     }
 
-    // Sums and products carry about twice the binary64 precision, so the measured order decides what is left open.
-    private fun covers(miss: MeasuredReal, slack: MeasuredReal): Boolean =
-        miss.coveredBy(slack) ?: (miss.isDecided && slack.isDecided && miss <= slack)
+    private fun covers(miss: MeasuredReal, slack: MeasuredReal): Boolean = miss.coveredBy(slack) ?: undecided()
+
+    private fun undecided(): Boolean {
+        unresolved = true
+        return false
+    }
 
     private fun smaller(left: MeasuredReal, right: MeasuredReal): MeasuredReal =
         if (left <= right) left else right
