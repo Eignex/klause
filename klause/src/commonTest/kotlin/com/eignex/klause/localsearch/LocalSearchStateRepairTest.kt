@@ -12,6 +12,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -177,18 +179,14 @@ class LocalSearchStateRepairTest {
     fun `unrelated primitive repair scores should preserve weights and committed state`() {
         for (coordinate in listOf("boolean", "integer", "real")) {
             for (allocated in listOf(false, true)) {
-                val problem = Problem(
-                    1,
-                    3,
-                    arrayOf(IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 3)),
-                    arrayOf<Factor>(
-                        Cumulative(intArrayOf(0, 1), longArrayOf(84, 84), longArrayOf(1, 1), 1),
-                        Clause(intArrayOf(Lit.make(0, true))),
-                        Linear(intArrayOf(2), intArrayOf(2), LinearOp.GE, 6),
-                        Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 2),
-                        Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 3.0),
-                    ),
-                    numRealVars = 1,
+                val problem = realProblem(
+                    Cumulative(intArrayOf(0, 1), longArrayOf(84, 84), longArrayOf(1, 1), 1),
+                    Clause(intArrayOf(Lit.make(0, true))),
+                    Linear(intArrayOf(2), intArrayOf(2), LinearOp.GE, 6),
+                    Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 2),
+                    realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 3.0),
+                    numBoolVars = 1,
+                    intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 3)),
                     realLower = doubleArrayOf(0.0),
                     realUpper = doubleArrayOf(10.0),
                 )

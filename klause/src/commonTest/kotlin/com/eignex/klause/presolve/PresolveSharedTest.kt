@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -104,20 +105,16 @@ class PresolveSharedTest {
         val sourceMatrix = checkNotNull(PresolveMatrixCodec.load(sourceProblem, foldSingleVar = false))
         assertEquals(PresolveShared.sourceProblemComplexity(sourceProblem), matrixComplexity(sourceMatrix))
 
-        val finiteSource = Problem(
+        val finiteSource = realProblem(
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 50),
             numBoolVars = 3,
-            numIntVars = 3,
             intDomains = arrayOf(
                 IntDomain(0, 1_000_000_000L),
                 IntDomain(-5, 5).excludeValue(0),
                 IntDomain(4, 4),
             ),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 50),
-            ),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 2.5),
             realUpper = doubleArrayOf(10.0, 2.5),
         ).bake()

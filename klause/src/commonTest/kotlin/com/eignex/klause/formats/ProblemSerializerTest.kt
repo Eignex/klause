@@ -12,6 +12,7 @@ import com.eignex.klause.formats.json.parityCodec
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.realProblem
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
@@ -181,13 +182,9 @@ class ProblemSerializerTest {
     fun `binary and JSON documents should round-trip exact real expressions deeper than 128 levels`() {
         var expression: ExactRealExpression = ExactRealExpression.Pi
         repeat(256) { expression = ExactRealExpression.Function(ExactRealFunction.EXP, expression) }
-        val source = Problem(
-            numBoolVars = 0,
+        val source = realProblem(
+            ExactRealEquality(SourceRealId(0), ExactRealValue(expression)),
             intBounds = IntBounds.fromModelBounds(LongArray(0), LongArray(0), null, null),
-            factors = arrayOf(ExactRealEquality(SourceRealId(0), ExactRealValue(expression))),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
         val jsonRoundTripped = json.decodeFromJsonElement(json.encodeToJsonElement(source))
         assertEquals(

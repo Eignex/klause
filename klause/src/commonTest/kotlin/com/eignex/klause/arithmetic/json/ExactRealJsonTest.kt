@@ -4,8 +4,8 @@ import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.arithmetic.real.compareExactly
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.IntBounds
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
@@ -103,13 +103,9 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
         )) {
             val decoded = ExactRealJson.decodeFromString(text)
             assertNull(decoded.compareExactly(decoded), text)
-            val problem = Problem(
-                numBoolVars = 0,
+            val problem = realProblem(
+                ExactRealEquality(SourceRealId(0), decoded),
                 intBounds = IntBounds.fromModelBounds(LongArray(0), LongArray(0), null, null),
-                factors = arrayOf(ExactRealEquality(SourceRealId(0), decoded)),
-                numRealVars = 1,
-                realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             )
             val invocation = prepareSource(SourceAttachment(problem))
             assertIs<SourceProblemRoute.Refuted>(invocation.route, text)
@@ -119,11 +115,9 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
     @Test
     fun `interrupted exact real certification during preparation should decline cleanly and preserve problem reuse`() {
         val decoded = ExactRealJson.decodeFromString("""{"root":{"terms":[[0,"-2"],[64,"1"]],"index":2}}""")
-        val problem = Problem(
-            numBoolVars = 0,
+        val problem = realProblem(
+            ExactRealEquality(SourceRealId(0), decoded),
             intBounds = IntBounds.fromModelBounds(LongArray(0), LongArray(0), null, null),
-            factors = arrayOf(ExactRealEquality(SourceRealId(0), decoded)),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(4.0),
         )

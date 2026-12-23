@@ -23,6 +23,7 @@ import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -41,14 +42,9 @@ class LpTreeSearchTest {
 
     @Test
     fun `an unbounded leaf should supply a feasible point without a terminal claim`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val p = realProblem(
+            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L),
             intDomains = arrayOf(IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -146,21 +142,16 @@ class LpTreeSearchTest {
 
     @Test
     fun `the shared primal search should certify real values in source units`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf<Factor>(
-                Linear(
-                    intVars = intArrayOf(0),
-                    intCoeffs = doubleArrayOf(1.0),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.GE,
-                    bound = 1.5,
-                ),
+        val problem = realProblem(
+            Linear(
+                intVars = intArrayOf(0),
+                intCoeffs = doubleArrayOf(1.0),
+                realVars = intArrayOf(0),
+                realCoeffs = doubleArrayOf(1.0),
+                op = LinearOp.GE,
+                bound = 1.5,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -187,12 +178,8 @@ class LpTreeSearchTest {
 
     @Test
     fun `a cancelled mixed completion should not seed an incumbent`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            emptyArray(),
-            numRealVars = 1,
+        val problem = realProblem(
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -215,12 +202,9 @@ class LpTreeSearchTest {
 
     @Test
     fun `a nonlinear real leaf should decline numerical completion`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.real(0, 1, 2)),
-            numRealVars = 3,
+        val problem = realProblem(
+            Product.real(0, 1, 2),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0, 0.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0, 1.0),
         )
@@ -233,16 +217,11 @@ class LpTreeSearchTest {
 
     @Test
     fun `fractional alternatives should retain a completed mixed cover under source assumptions`() {
-        val problem = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 1) },
-            arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+            intDomains = Array(3) { IntDomain(0, 1) },
             realLower = doubleArrayOf(0.5),
             realUpper = doubleArrayOf(1.5),
         )
@@ -268,14 +247,9 @@ class LpTreeSearchTest {
 
     @Test
     fun `uncertified numerical targets should order mixed choices without accepting a leaf`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 3)),
-            arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5),
+            intDomains = arrayOf(IntDomain(0, 3)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -332,14 +306,9 @@ class LpTreeSearchTest {
 
     @Test
     fun `mixed fractional descent should try the nearer integer side before completing a point`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.75),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.75),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )

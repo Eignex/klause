@@ -20,6 +20,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
@@ -100,14 +101,9 @@ class PortfolioLanesTest {
     @Test
     fun `a lane's unbounded ray should end the minimize`() {
         // x in [0,3], r >= 0 with x - r <= 1: minimizing -r descends without limit.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L),
             intDomains = arrayOf(IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         ).bake()

@@ -12,6 +12,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
@@ -141,18 +143,14 @@ class MatrixRowSweepTest {
     @Test
     fun `activity tightening narrows an open integer column while leaving real column boxes untouched`() {
         val openHi = Bits(2).apply { set(1) }
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(2L, 0L), longArrayOf(5L, 0L), null, openHi),
-            factors = arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-                Linear(
-                    intVars = intArrayOf(0), intCoeffs = doubleArrayOf(1.0),
-                    realVars = intArrayOf(0), realCoeffs = doubleArrayOf(2.0),
-                    op = LinearOp.LE, bound = 8.0,
-                ),
+        val problem = realProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear(
+                intVars = intArrayOf(0), intCoeffs = doubleArrayOf(1.0),
+                realVars = intArrayOf(0), realCoeffs = doubleArrayOf(2.0),
+                op = LinearOp.LE, bound = 8.0,
             ),
-            numRealVars = 1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(2L, 0L), longArrayOf(5L, 0L), null, openHi),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -169,17 +167,9 @@ class MatrixRowSweepTest {
 
     @Test
     fun `exact activity sweep leaves non-dyadic real column bounds untouched while keeping refutation`() {
-        val feasible = Problem(
-            numBoolVars = 0,
+        val feasible = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(3.0, 3.0), LinearOp.LE, 1.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(3.0, 3.0),
-                    op = LinearOp.LE, bound = 1.0,
-                ),
-            ),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
@@ -192,17 +182,9 @@ class MatrixRowSweepTest {
         assertEquals(Double.POSITIVE_INFINITY, feasibleMatrix.columns.realUpper(0))
         assertEquals(Double.POSITIVE_INFINITY, feasibleMatrix.columns.realUpper(1))
 
-        val infeasible = Problem(
-            numBoolVars = 0,
+        val infeasible = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(3.0, 3.0), LinearOp.LE, -1.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(3.0, 3.0),
-                    op = LinearOp.LE, bound = -1.0,
-                ),
-            ),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
@@ -221,11 +203,7 @@ class MatrixRowSweepTest {
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
             factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(1.0, 1.0),
-                    op = LinearOp.GE, bound = 2.00000005,
-                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 2.00000005),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
@@ -242,11 +220,7 @@ class MatrixRowSweepTest {
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
             factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(1.0, 1.0),
-                    op = LinearOp.GE, bound = 2.01,
-                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 2.01),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
