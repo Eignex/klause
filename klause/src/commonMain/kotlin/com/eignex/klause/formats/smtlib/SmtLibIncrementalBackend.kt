@@ -1277,18 +1277,7 @@ internal class SmtLibIncrementalBackend(
         while (stack.isNotEmpty()) {
             val (cur, depth) = stack.removeLast()
             if (depth > maxDepth) maxDepth = depth
-            when (cur) {
-                is SmtSort.Array -> {
-                    stack.addLast(cur.index to depth + 1)
-                    stack.addLast(cur.element to depth + 1)
-                }
-
-                is SmtSort.Uninterpreted -> {
-                    for (arg in cur.arguments) stack.addLast(arg to depth + 1)
-                }
-
-                else -> Unit
-            }
+            for (child in cur.children()) stack.addLast(child to depth + 1)
         }
         return maxDepth
     }

@@ -138,3 +138,17 @@ internal class ExactRealNodeIdentity(private val node: ExactRealExpression) {
     override fun hashCode(): Int = identityHash(node)
     override fun equals(other: Any?): Boolean = other is ExactRealNodeIdentity && node === other.node
 }
+
+// Bottom-up evaluation that computes each expression object once; `combine` receives the operand values in order.
+internal inline fun <V> ExactRealExpression.evaluate(
+    step: () -> Unit,
+    combine: (ExactRealExpression, List<V>) -> V,
+): V = HashMap<ExactRealNodeIdentity, V>().postOrder(this, ::ExactRealNodeIdentity, step, { it.children() }, combine)
+
+internal fun ExactRealExpression.children(): List<ExactRealExpression> = when (this) {
+    is ExactRealExpression.Function -> listOf(argument)
+    is ExactRealExpression.Sum -> operands
+    is ExactRealExpression.Product -> operands
+    is ExactRealExpression.Power -> listOf(base)
+    else -> emptyList()
+}

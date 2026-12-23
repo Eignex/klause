@@ -7,11 +7,13 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.children
 import com.eignex.klause.lowering.PolynomialConditional
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.lowerQuadraticObjective
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.foldGraph
 import com.eignex.util.numbers.BigFraction
 
 internal object SmtLibQuadraticObjective {
@@ -63,34 +65,19 @@ internal object SmtLibQuadraticObjective {
                 )),
             ))
         }
-        val values = mutableMapOf<PolynomialExpression, PolynomialExpression>()
-        val work = ArrayDeque<Pair<PolynomialExpression, Boolean>>()
-        work.addLast(expression to false)
-        while (work.isNotEmpty()) {
-            cancellation.polynomialSourceCheckpoint()
-            val (node, combine) = work.removeLast()
-            if (node in values) continue
-            val children = when (node) {
-                is PolynomialExpression.Sum -> node.operands
-                is PolynomialExpression.Product -> node.operands
-                is PolynomialExpression.Power -> listOf(node.base)
-                is PolynomialExpression.Variable -> replacements[node.id.index]?.let(::listOf) ?: emptyList()
-                else -> emptyList()
-            }
-            if (!combine && children.isNotEmpty()) {
-                work.addLast(node to true)
-                for (child in children.asReversed()) work.addLast(child to false)
-                continue
-            }
-            values[node] = when (node) {
+        val expanded: PolynomialExpression = foldGraph(expression, { cancellation.polynomialSourceCheckpoint() }, {
+            (it as? PolynomialExpression.Variable)?.let { variable -> listOfNotNull(replacements[variable.id.index]) }
+                ?: it.children()
+        }) { node, operands ->
+            when (node) {
                 is PolynomialExpression.Constant -> node
-                is PolynomialExpression.Variable -> replacements[node.id.index]?.let(values::getValue) ?: node
-                is PolynomialExpression.Sum -> PolynomialExpression.Sum(children.map(values::getValue))
-                is PolynomialExpression.Product -> PolynomialExpression.Product(children.map(values::getValue))
-                is PolynomialExpression.Power -> PolynomialExpression.Power(values.getValue(node.base), node.exponent)
+                is PolynomialExpression.Variable -> operands.singleOrNull() ?: node
+                is PolynomialExpression.Sum -> PolynomialExpression.Sum(operands)
+                is PolynomialExpression.Product -> PolynomialExpression.Product(operands)
+                is PolynomialExpression.Power -> PolynomialExpression.Power(operands.single(), node.exponent)
             }
         }
-        return lowerQuadraticObjective(values.getValue(expression), variables, cancellation)
+        return lowerQuadraticObjective(expanded, variables, cancellation)
             ?: smtUnsupported("objective must be quadratic over original source coordinates")
     }
 }

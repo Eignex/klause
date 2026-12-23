@@ -9,6 +9,7 @@ import com.eignex.klause.lowering.parseMsbBits
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.foldTree
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -503,24 +504,12 @@ internal class SmtFixedModel(
 
     private fun copyExpression(root: SExpr): SExpr {
         // Rank metadata must distinguish syntax occurrences shared across lexical scopes.
-        val work = ArrayDeque<Pair<SExpr, Boolean>>()
-        val expressions = ArrayDeque<SExpr>()
-        work += root to false
-        while (work.isNotEmpty()) {
-            checkpoint()
-            val (expression, combine) = work.removeLast()
-            when (expression) {
-                is SExpr.Atom -> expressions += SExpr.Atom(expression.text)
-                is SExpr.SList -> if (combine) {
-                    val items = List(expression.items.size) { expressions.removeLast() }.reversed().toMutableList()
-                    expressions += SExpr.SList(items)
-                } else {
-                    work += expression to true
-                    expression.items.asReversed().forEach { work += it to false }
-                }
+        return foldTree(root, { checkpoint() }, { (it as? SExpr.SList)?.items.orEmpty() }) { node, operands ->
+            when (node) {
+                is SExpr.Atom -> SExpr.Atom(node.text)
+                is SExpr.SList -> SExpr.SList(operands.toMutableList())
             }
         }
-        return expressions.single()
     }
 
     private fun table(table: SmtValue.Function, args: List<SmtValue>): SmtValue {

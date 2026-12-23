@@ -1,5 +1,6 @@
 package com.eignex.klause.ir
 
+import com.eignex.klause.util.foldGraph
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.div
@@ -81,52 +82,25 @@ sealed interface PolynomialExpression {
     }
 }
 
-internal fun PolynomialExpression.remap(remap: VarRemap): PolynomialExpression {
-    val work = ArrayDeque<Pair<PolynomialExpression, Boolean>>()
-    val values = ArrayDeque<PolynomialExpression>()
-    val remapped = HashMap<PolynomialExpression, PolynomialExpression>()
-    work.addLast(this to false)
-    while (work.isNotEmpty()) {
-        val (node, combine) = work.removeLast()
-        val retained = remapped[node]
-        if (!combine && retained != null) {
-            values.addLast(retained)
-            continue
-        }
+internal fun PolynomialExpression.children(): List<PolynomialExpression> = when (this) {
+    is PolynomialExpression.Sum -> operands
+    is PolynomialExpression.Product -> operands
+    is PolynomialExpression.Power -> listOf(base)
+    is PolynomialExpression.Constant, is PolynomialExpression.Variable -> emptyList()
+}
+
+internal fun PolynomialExpression.remap(remap: VarRemap): PolynomialExpression =
+    foldGraph(this, {}, { it.children() }) { node, operands ->
         when (node) {
-            is PolynomialExpression.Constant -> values.addLast(node)
-            is PolynomialExpression.Variable -> values.addLast(
-                PolynomialExpression.Variable(requireNotNull(remap.real(node.id)) { "removed polynomial variable" }),
+            is PolynomialExpression.Constant -> node
+            is PolynomialExpression.Variable -> PolynomialExpression.Variable(
+                requireNotNull(remap.real(node.id)) { "removed polynomial variable" },
             )
-            is PolynomialExpression.Power -> if (combine) {
-                values.addLast(PolynomialExpression.Power(values.removeLast(), node.exponent))
-            } else {
-                work.addLast(node to true)
-                work.addLast(node.base to false)
-            }
-            is PolynomialExpression.Sum, is PolynomialExpression.Product -> {
-                val operands = when (node) {
-                    is PolynomialExpression.Sum -> node.operands
-                    is PolynomialExpression.Product -> node.operands
-                }
-                if (combine) {
-                    val args = List(operands.size) { values.removeLast() }.reversed()
-                    values.addLast(
-                        if (node is PolynomialExpression.Sum) PolynomialExpression.Sum(args)
-                        else PolynomialExpression.Product(args),
-                    )
-                } else {
-                    work.addLast(node to true)
-                    for (operand in operands.asReversed()) work.addLast(operand to false)
-                }
-            }
-        }
-        if (combine || node is PolynomialExpression.Constant || node is PolynomialExpression.Variable) {
-            remapped[node] = values.last()
+            is PolynomialExpression.Power -> PolynomialExpression.Power(operands.single(), node.exponent)
+            is PolynomialExpression.Sum -> PolynomialExpression.Sum(operands)
+            is PolynomialExpression.Product -> PolynomialExpression.Product(operands)
         }
     }
-    return values.single()
-}
 
 internal fun polynomialExpressionsEqual(left: PolynomialExpression, right: PolynomialExpression): Boolean {
     val work = ArrayDeque<Pair<PolynomialExpression, PolynomialExpression>>()

@@ -7,8 +7,12 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
+import com.eignex.klause.ir.children
+import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.polynomialDistinctEncoding
 import com.eignex.klause.lowering.polynomialSelectionEncoding
+import com.eignex.klause.util.foldGraph
+import com.eignex.klause.util.postOrder
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.numbers.BigFraction
 
@@ -22,14 +26,7 @@ internal data class PolynomialAtom(val polynomial: Polynomial, val relation: Pol
         PolynomialRelation.GE -> PolynomialRelation.LT
     })
 
-    fun holds(sign: Int): Boolean = when (relation) {
-        PolynomialRelation.EQ -> sign == 0
-        PolynomialRelation.NE -> sign != 0
-        PolynomialRelation.LT -> sign < 0
-        PolynomialRelation.LE -> sign <= 0
-        PolynomialRelation.GT -> sign > 0
-        PolynomialRelation.GE -> sign >= 0
-    }
+    fun holds(sign: Int): Boolean = relation.holds(sign)
 }
 
 internal class PolynomialFormula private constructor(
@@ -410,35 +407,22 @@ internal class PolynomialFormula private constructor(
             sharePredicates: Boolean = true,
         ): PolynomialFormula {
             val expressions = PolynomialNormalizer(arithmetic, fixed)
-            val indices = HashMap<PolynomialRealFormula, Int>()
             val nodes = mutableListOf<FormulaNode>()
             val atoms = mutableListOf<PolynomialAtom>()
             val booleans = LinkedHashSet<Int>()
             val expansions = HashMap<PolynomialRealFormula, PolynomialRealFormula>()
-            val pending = ArrayDeque<Pair<PolynomialRealFormula, Boolean>>()
-            pending.addLast(formula to false)
-            while (pending.isNotEmpty()) {
-                arithmetic.step()
-                val (node, combine) = pending.removeLast()
-                if (node in indices) continue
-                val children = when (node) {
-                    is PolynomialRealFormula.Not -> listOf(node.operand)
-                    is PolynomialRealFormula.And -> node.operands
-                    is PolynomialRealFormula.Or -> node.operands
+            val root = foldGraph(formula, { arithmetic.step() }, { node ->
+                when (node) {
                     is PolynomialDistinct -> listOf(expansions.getOrPut(node) {
                         polynomialDistinctEncoding(node, arithmetic::step)
                     })
                     is PolynomialSelection -> listOf(expansions.getOrPut(node) {
                         polynomialSelectionEncoding(node, arithmetic::step)
                     })
-                    else -> emptyList()
+                    else -> node.children()
                 }
-                if (!combine && children.isNotEmpty()) {
-                    pending.addLast(node to true)
-                    for (child in children.asReversed()) pending.addLast(child to false)
-                    continue
-                }
-                val normalized = when (node) {
+            }) { node, operands ->
+                nodes += when (node) {
                     is PolynomialRealFormula.Constant -> FormulaNode.Constant(node.value)
                     is PolynomialRealFormula.BooleanVariable -> {
                         booleans.add(node.id.index)
@@ -451,31 +435,24 @@ internal class PolynomialFormula private constructor(
                         atoms.add(PolynomialAtom(polynomial, node.relation))
                         FormulaNode.Atom(atoms.lastIndex)
                     }
-                    is PolynomialRealFormula.Not -> FormulaNode.Not(indices.getValue(node.operand))
+                    is PolynomialRealFormula.Not -> FormulaNode.Not(operands.single())
                     is PolynomialDistinct, is PolynomialSelection -> FormulaNode.Junction(
-                        intArrayOf(indices.getValue(children.single())), true,
+                        intArrayOf(operands.single()), true,
                     )
                     is PolynomialRealFormula.And -> FormulaNode.Junction(
-                        children.map {
-                            arithmetic.step()
-                            indices.getValue(it)
-                        }.toIntArray(), true,
+                        operands.onEach { arithmetic.step() }.toIntArray(), true,
                     )
                     is PolynomialRealFormula.Or -> FormulaNode.Junction(
-                        children.map {
-                            arithmetic.step()
-                            indices.getValue(it)
-                        }.toIntArray(), false,
+                        operands.onEach { arithmetic.step() }.toIntArray(), false,
                     )
                 }
-                indices[node] = nodes.size
-                nodes.add(normalized)
+                nodes.lastIndex
             }
             val variables = booleans.sortedWith(Comparator { left, right ->
                 arithmetic.step()
                 left.compareTo(right)
             })
-            val normalized = PolynomialFormula(nodes, indices.getValue(formula), atoms, variables)
+            val normalized = PolynomialFormula(nodes, root, atoms, variables)
             return if (sharePredicates) normalized.sharePredicates(arithmetic) else normalized
         }
     }
@@ -495,47 +472,20 @@ private class PolynomialNormalizer(
 ) {
     private val normalized = HashMap<PolynomialExpression, Polynomial>()
 
-    fun normalize(expression: PolynomialExpression): Polynomial {
-        val pending = ArrayDeque<Pair<PolynomialExpression, Boolean>>()
-        pending.addLast(expression to false)
-        while (pending.isNotEmpty()) {
-            arithmetic.step()
-            val (node, combine) = pending.removeLast()
-            if (node in normalized) continue
-            if (node is PolynomialExpression.Power && node.exponent == 0) {
-                normalized[node] = Polynomial.ONE
-                continue
-            }
-            val children = when (node) {
-                is PolynomialExpression.Sum -> node.operands
-                is PolynomialExpression.Product -> node.operands
-                is PolynomialExpression.Power -> listOf(node.base)
-                else -> emptyList()
-            }
-            if (!combine && children.isNotEmpty()) {
-                pending.addLast(node to true)
-                for (child in children.asReversed()) pending.addLast(child to false)
-                continue
-            }
-            normalized[node] = when (node) {
+    fun normalize(expression: PolynomialExpression): Polynomial =
+        normalized.postOrder(expression, { arithmetic.step() }, { node ->
+            if (node is PolynomialExpression.Power && node.exponent == 0) emptyList() else node.children()
+        }) { node, operands ->
+            when (node) {
                 is PolynomialExpression.Constant -> Polynomial.constant(
                     BigFraction.of(node.numerator, node.denominator),
                 )
                 is PolynomialExpression.Variable -> fixed[node.id.index]?.let(Polynomial::constant)
                     ?: Polynomial.variable(node.id.index)
-                is PolynomialExpression.Power -> arithmetic.power(normalized.getValue(node.base), node.exponent)
-                is PolynomialExpression.Sum -> {
-                    var value = Polynomial.ZERO
-                    for (child in children) value = arithmetic.add(value, normalized.getValue(child))
-                    value
-                }
-                is PolynomialExpression.Product -> {
-                    var value = Polynomial.ONE
-                    for (child in children) value = arithmetic.multiply(value, normalized.getValue(child))
-                    value
-                }
+                is PolynomialExpression.Power ->
+                    if (node.exponent == 0) Polynomial.ONE else arithmetic.power(operands.single(), node.exponent)
+                is PolynomialExpression.Sum -> operands.fold(Polynomial.ZERO, arithmetic::add)
+                is PolynomialExpression.Product -> operands.fold(Polynomial.ONE, arithmetic::multiply)
             }
         }
-        return normalized.getValue(expression)
-    }
 }

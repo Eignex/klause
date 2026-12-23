@@ -2,41 +2,21 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.foldTree
 
 internal fun substituteSmtSort(root: SmtSort, substitution: Map<String, SmtSort>,
     cancellation: ExecutionControl): SmtSort =
     substituteSmtSort(root, substitution) { cancellation.polynomialSourceCheckpoint(1) }
 
-internal inline fun substituteSmtSort(root: SmtSort, substitution: Map<String, SmtSort>, step: () -> Unit): SmtSort {
-    val work = ArrayDeque<Pair<SmtSort, Boolean>>()
-    val values = ArrayDeque<SmtSort>()
-    work.addLast(root to false)
-    while (work.isNotEmpty()) {
-        step()
-        val (sort, combine) = work.removeLast()
-        when (sort) {
-            is SmtSort.Array -> if (combine) {
-                val element = values.removeLast()
-                values.addLast(SmtSort.Array(values.removeLast(), element))
-            } else {
-                work.addLast(sort to true)
-                work.addLast(sort.element to false)
-                work.addLast(sort.index to false)
-            }
-            is SmtSort.Uninterpreted -> if (sort.arguments.isEmpty()) {
-                values.addLast(substitution[polynomialSymbol(sort.name)] ?: sort)
-            } else if (combine) {
-                values.addLast(SmtSort.Uninterpreted(sort.name,
-                    List(sort.arguments.size) { values.removeLast() }.reversed()))
-            } else {
-                work.addLast(sort to true)
-                for (argument in sort.arguments.asReversed()) work.addLast(argument to false)
-            }
-            else -> values.addLast(sort)
+internal inline fun substituteSmtSort(root: SmtSort, substitution: Map<String, SmtSort>, step: () -> Unit): SmtSort =
+    foldTree(root, step, { it.children() }) { sort, operands ->
+        when {
+            sort is SmtSort.Array -> SmtSort.Array(operands[0], operands[1])
+            sort !is SmtSort.Uninterpreted -> sort
+            operands.isEmpty() -> substitution[polynomialSymbol(sort.name)] ?: sort
+            else -> SmtSort.Uninterpreted(sort.name, operands)
         }
     }
-    return values.single()
-}
 
 internal fun smtSortParameters(root: SmtSort, parameters: Set<String>, cancellation: ExecutionControl): Set<String> {
     val found = LinkedHashSet<String>()
@@ -44,19 +24,11 @@ internal fun smtSortParameters(root: SmtSort, parameters: Set<String>, cancellat
     work.addLast(root)
     while (work.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)
-        when (val sort = work.removeLast()) {
-            is SmtSort.Array -> {
-                work.addLast(sort.index)
-                work.addLast(sort.element)
-            }
-            is SmtSort.Uninterpreted -> {
-                if (sort.arguments.isEmpty() && polynomialSymbol(sort.name) in parameters) {
-                    found += polynomialSymbol(sort.name)
-                }
-                for (argument in sort.arguments) work.addLast(argument)
-            }
-            else -> Unit
+        val sort = work.removeLast()
+        if (sort is SmtSort.Uninterpreted && sort.arguments.isEmpty() && polynomialSymbol(sort.name) in parameters) {
+            found += polynomialSymbol(sort.name)
         }
+        work.addAll(sort.children())
     }
     return found
 }
