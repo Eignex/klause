@@ -68,6 +68,23 @@ class ExactNeighborhoodTest {
     }
 
     @Test
+    fun `a stalled search should offer its best solution again`() {
+        val best = Sample(booleanArrayOf(), longArrayOf(3))
+        var found = false
+        val search = ExactNeighborhood(0, listOf(BigFraction.ZERO), ExactNeighborhoodCompletion { _, _ ->
+            if (found) ExactNeighborhoodResult.Refuted
+            else ExactNeighborhoodResult.Witness(best).also { found = true }
+        }, objective = LinearObjective(intCoefficients = longArrayOf(1)),
+            coordinateValues = { listOf(BigFraction.ofLong(3)) }, maximumMoves = 10)
+        val offers = mutableListOf<Sample>()
+
+        search.advance(ExecutionControl.Never, 100) { sample, _ -> offers += sample }
+
+        assertTrue(offers.size > 1)
+        assertTrue(offers.all { it === best })
+    }
+
+    @Test
     fun `cancellation should stop private resumption within the same grant`() {
         var work = 0L
         var checks = 0
