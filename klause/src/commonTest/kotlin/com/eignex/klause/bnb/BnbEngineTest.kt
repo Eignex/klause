@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -287,6 +288,58 @@ class BnbEngineTest {
         assertTrue(isLinearBnbModel(model(Linear.implied(guard, longArrayOf(1), intArrayOf(0), LinearOp.LE, 5))))
         assertTrue(isLinearBnbModel(model(Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 5))))
         assertFalse(isLinearBnbModel(model(conditional(guard, LinearOp.NE, 5))))
+        assertFalse(isLinearBnbModel(model(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+            LinearOp.LE, BigFraction.ofLong(5), reification = Linear.Reification.EQUIVALENT, activatorLit = guard))))
+    }
+
+    @Test
+    fun `an unbounded direction no conditional row blocks ends the search without settling the guards`() {
+        // Real 0 falls without limit, while every guarded row bounds another real.
+        val guards = 20
+        val rows = Array<Factor>(guards) { id ->
+            Linear.exact(intArrayOf(Term.ofRealVar(id + 1)), listOf(BigFraction.ONE), LinearOp.LE,
+                BigFraction.ofLong(5), reification = Linear.Reification.IMPLIED, activatorLit = Lit.make(id, true))
+        }
+        val total = Linear.exact(IntArray(guards) { Term.ofRealVar(it + 1) }, List(guards) { BigFraction.ONE },
+            LinearOp.GE, BigFraction.ONE)
+        val problem = Problem(
+            numBoolVars = guards, numIntVars = 0, intDomains = emptyArray(), factors = arrayOf(total, *rows),
+            numRealVars = guards + 1,
+            realLower = DoubleArray(guards + 1) { if (it == 0) Double.NEGATIVE_INFINITY else 0.0 },
+            realUpper = DoubleArray(guards + 1) { Double.POSITIVE_INFINITY },
+        )
+        val config = LpConfig(LpEmphasis.DEFAULT)
+        FiniteBnbSearch(
+            problem = problem.bake(),
+            objective = LinearObjective(realCoefficients = DoubleArray(guards + 1) { if (it == 0) 1.0 else 0.0 }),
+            params = BacktrackParams(randomSeed = 0L, lpConfig = config),
+            lpConfig = config,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+        ).use { search ->
+            val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 200L) {}
+
+            assertIs<MinimizeResult.Unknown>(result)
+        }
+    }
+
+    @Test
+    fun `a disequality beyond double precision ends in a domain split`() {
+        val target = 1L shl 54
+        val terms = intArrayOf(0, 1)
+        val problem = Problem(
+            numBoolVars = 0, numIntVars = 2, intDomains = arrayOf(IntDomain(target - 4, target), IntDomain(0, 4)),
+            factors = arrayOf(
+                Linear(longArrayOf(1, 1), terms, LinearOp.GE, target),
+                Linear(longArrayOf(1, 1), terms, LinearOp.NE, target),
+            ),
+        )
+
+        val optimum = bnbOptimum(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L)), numerical = true) {
+            it.ints.sum() > target
+        }
+
+        assertTrue(optimum.assignment.ints.sum() > target)
     }
 
     @Test
