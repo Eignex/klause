@@ -3429,6 +3429,34 @@ public final class com/eignex/klause/formats/smtlib/SmtReconstruction$Bits : com
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/formats/smtlib/SmtReconstruction$FloatingPoint : com/eignex/klause/formats/smtlib/SmtReconstruction {
+	public fun <init> (IILjava/util/List;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()Ljava/util/List;
+	public final fun copy (IILjava/util/List;)Lcom/eignex/klause/formats/smtlib/SmtReconstruction$FloatingPoint;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/smtlib/SmtReconstruction$FloatingPoint;IILjava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtReconstruction$FloatingPoint;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getExponentBits ()I
+	public final fun getNames ()Ljava/util/List;
+	public final fun getSignificandBits ()I
+	public fun hashCode ()I
+	public fun reconstruct (Lcom/eignex/klause/formats/smtlib/SmtModelValues;)Lcom/eignex/klause/formats/smtlib/SmtValue;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/smtlib/SmtReconstruction$RoundingMode : com/eignex/klause/formats/smtlib/SmtReconstruction {
+	public fun <init> (Ljava/util/List;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;)Lcom/eignex/klause/formats/smtlib/SmtReconstruction$RoundingMode;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/smtlib/SmtReconstruction$RoundingMode;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtReconstruction$RoundingMode;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getNames ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun reconstruct (Lcom/eignex/klause/formats/smtlib/SmtModelValues;)Lcom/eignex/klause/formats/smtlib/SmtValue;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/eignex/klause/formats/smtlib/SmtReconstruction$Scalar : com/eignex/klause/formats/smtlib/SmtReconstruction {
 	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/formats/smtlib/SmtSort;)V
 	public final fun component1 ()Ljava/lang/String;
@@ -3533,6 +3561,19 @@ public final class com/eignex/klause/formats/smtlib/SmtSort$Bool : com/eignex/kl
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/formats/smtlib/SmtSort$FloatingPoint : com/eignex/klause/formats/smtlib/SmtSort {
+	public fun <init> (II)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun copy (II)Lcom/eignex/klause/formats/smtlib/SmtSort$FloatingPoint;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/smtlib/SmtSort$FloatingPoint;IIILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtSort$FloatingPoint;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getExponentBits ()I
+	public final fun getSignificandBits ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/eignex/klause/formats/smtlib/SmtSort$Int : com/eignex/klause/formats/smtlib/SmtSort {
 	public static final field INSTANCE Lcom/eignex/klause/formats/smtlib/SmtSort$Int;
 	public fun equals (Ljava/lang/Object;)Z
@@ -3542,6 +3583,13 @@ public final class com/eignex/klause/formats/smtlib/SmtSort$Int : com/eignex/kla
 
 public final class com/eignex/klause/formats/smtlib/SmtSort$Real : com/eignex/klause/formats/smtlib/SmtSort {
 	public static final field INSTANCE Lcom/eignex/klause/formats/smtlib/SmtSort$Real;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/smtlib/SmtSort$RoundingMode : com/eignex/klause/formats/smtlib/SmtSort {
+	public static final field INSTANCE Lcom/eignex/klause/formats/smtlib/SmtSort$RoundingMode;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -3679,6 +3727,22 @@ public final class com/eignex/klause/formats/smtlib/SmtValue$DefaultImpls {
 	public static fun semanticEquals (Lcom/eignex/klause/formats/smtlib/SmtValue;Lcom/eignex/klause/formats/smtlib/SmtValue;Lcom/eignex/klause/formats/smtlib/SmtModelValues;)Ljava/lang/Boolean;
 }
 
+public final class com/eignex/klause/formats/smtlib/SmtValue$FloatingPoint : com/eignex/klause/formats/smtlib/SmtValue {
+	public fun <init> (ZLjava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (ZLjava/lang/String;Ljava/lang/String;)Lcom/eignex/klause/formats/smtlib/SmtValue$FloatingPoint;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/smtlib/SmtValue$FloatingPoint;ZLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtValue$FloatingPoint;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getExponentBits ()Ljava/lang/String;
+	public final fun getSign ()Z
+	public final fun getSignificandBits ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun semanticEquals (Lcom/eignex/klause/formats/smtlib/SmtValue;Lcom/eignex/klause/formats/smtlib/SmtModelValues;)Ljava/lang/Boolean;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/eignex/klause/formats/smtlib/SmtValue$Function : com/eignex/klause/formats/smtlib/SmtValue {
 	public fun <init> (Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/formats/smtlib/SmtValue;)V
 	public final fun component1 ()Ljava/util/List;
@@ -3714,6 +3778,18 @@ public final class com/eignex/klause/formats/smtlib/SmtValue$Real : com/eignex/k
 	public static synthetic fun copy$default (Lcom/eignex/klause/formats/smtlib/SmtValue$Real;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtValue$Real;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getTerm ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun semanticEquals (Lcom/eignex/klause/formats/smtlib/SmtValue;Lcom/eignex/klause/formats/smtlib/SmtModelValues;)Ljava/lang/Boolean;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/smtlib/SmtValue$RoundingMode : com/eignex/klause/formats/smtlib/SmtValue {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/formats/smtlib/SmtValue$RoundingMode;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/smtlib/SmtValue$RoundingMode;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtValue$RoundingMode;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMode ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun semanticEquals (Lcom/eignex/klause/formats/smtlib/SmtValue;Lcom/eignex/klause/formats/smtlib/SmtModelValues;)Ljava/lang/Boolean;
 	public fun toString ()Ljava/lang/String;

@@ -10,6 +10,8 @@ import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
+import com.eignex.klause.lowering.FloatingPointBits
+import com.eignex.klause.lowering.RoundingModeValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -37,6 +39,11 @@ private class SmtValueComparison(private val values: SmtModelValues) {
                 a is SmtValue.Boolean && b is SmtValue.Boolean -> a.value == b.value
                 a is SmtValue.Integer && b is SmtValue.Integer -> parseBigInt(a.value) == parseBigInt(b.value)
                 a is SmtValue.BitVector && b is SmtValue.BitVector -> a.bits == b.bits
+                a is SmtValue.FloatingPoint && b is SmtValue.FloatingPoint ->
+                    FloatingPointBits.fromMsbStrings(a.sign, a.exponentBits, a.significandBits) ==
+                        FloatingPointBits.fromMsbStrings(b.sign, b.exponentBits, b.significandBits)
+                a is SmtValue.RoundingMode && b is SmtValue.RoundingMode ->
+                    RoundingModeValue.fromName(a.mode) == RoundingModeValue.fromName(b.mode)
                 a is SmtValue.Uninterpreted && b is SmtValue.Uninterpreted ->
                     a.sort == b.sort && a.identity == b.identity
                 numeric(a) && numeric(b) -> {

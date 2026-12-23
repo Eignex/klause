@@ -195,9 +195,10 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                                 values.addLast(term)
                             }
                             "_" -> {
-                                val width = node.polynomialAtom(2).toIntOrNull()
-                                    ?: smtUnsupported("invalid indexed bitvector constant")
-                                values.addLast(Term(SmtSort.BitVector(width), node))
+                                val sort = smtIndexedBitVectorSort(node, emptyList())
+                                    ?: smtIndexedFloatingPointSort(node, emptyList())
+                                    ?: smtUnsupported("invalid indexed constant")
+                                values.addLast(Term(sort, node))
                             }
                             else -> {
                                 work.addLast(Frame.Combine(identifier, name,
@@ -433,6 +434,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
             text in setOf("true", "false") -> SmtSort.Bool
             text.startsWith("#b") -> SmtSort.BitVector(text.length - 2)
             text.startsWith("#x") -> SmtSort.BitVector((text.length - 2) * 4)
+            smtFloatingPointLiteralSort(polynomialSymbol(text)) != null -> SmtSort.RoundingMode
             text == "pi" || '.' in text -> SmtSort.Real
             text.isNotEmpty() && text.all { it in '0'..'9' } -> SmtSort.Int
             else -> smtUnsupported("unbound datatype-lowering symbol '$text'")
@@ -442,6 +444,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
 
     private fun lexicalLiteral(text: String): Boolean = text in setOf("true", "false") ||
         text.startsWith("#b") || text.startsWith("#x") ||
+        smtFloatingPointLiteralSort(polynomialSymbol(text)) != null ||
         (text.isNotEmpty() && text.all { it in '0'..'9' }) ||
         text.indexOf('.').let { dot ->
             dot > 0 && dot < text.lastIndex && text.indices.all { it == dot || text[it] in '0'..'9' }
