@@ -8,6 +8,7 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.prepareSourceExecution
 import com.eignex.klause.formats.flatzinc.sourceAttachment
+import com.eignex.klause.formats.flatzinc.toSearchHints
 import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
@@ -32,6 +33,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -567,6 +569,32 @@ class FiniteExecutionTest {
     }
 
     @Test
+    fun `satisfiable strict real inequalities should be decided in numerical mode`() {
+        val cases = mapOf(
+            "satisfy pinned" to ("var 0.0..10.0: x; var 0.0..10.0: y; constraint float_lt(x, y); " +
+                "constraint float_eq(x, 1.0); solve satisfy;" to FiniteSolveVerdict.SAT),
+            "minimize pinned" to ("var 0.0..10.0: x; var 0.0..10.0: y; constraint float_lt(x, y); " +
+                "constraint float_eq(x, 1.0); solve minimize y;" to FiniteSolveVerdict.OPTIMAL),
+            "minimize unpinned" to ("var 0.0..10.0: x; var 0.0..10.0: y; constraint float_lt(x, y); " +
+                "solve minimize y;" to FiniteSolveVerdict.OPTIMAL),
+            "satisfy unpinned" to ("var 0.0..10.0: x; var 0.0..10.0: y; constraint float_lt(x, y); " +
+                "solve satisfy;" to FiniteSolveVerdict.SAT),
+            "lin lt minimize" to ("var 0.0..10.0: x; var 0.0..10.0: y; " +
+                "constraint float_lin_lt([1.0, -1.0], [x, y], 0.0); solve minimize y;" to FiniteSolveVerdict.OPTIMAL),
+            "scaled lin lt minimize" to ("var 0.0..10.0: x; var 0.0..10.0: y; " +
+                "constraint float_lin_lt([10.0, -10.0], [x, y], 0.0); solve minimize y;" to FiniteSolveVerdict.OPTIMAL),
+        )
+
+        for ((name, entry) in cases) {
+            var witness: Sample? = null
+            val verdict = solveFlatZinc(SemanticOverrides(), source = entry.first, onSample = { witness = it })
+            assertEquals(entry.second, verdict, name)
+            val sample = assertNotNull(witness, name)
+            assertTrue(sample.approximateRealValue(0) < sample.approximateRealValue(1), "$name: $sample")
+        }
+    }
+
+    @Test
     fun `a real relation violated beyond the declared tolerance should be refuted`() {
         val verdict = solveFlatZinc(SemanticOverrides(), declarations = "var -1.0..1.0: a; var 0.0..0.4: b;",
             constraints = "constraint float_abs(a, b); constraint float_eq(a, -0.5);")
@@ -599,6 +627,24 @@ class FiniteExecutionTest {
             assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
             assertTrue(completed.stats.search.learning.getValue("propagationScheduleDispatches") > 0)
         }
+    }
+
+    @Test
+    fun `fixed optimization should keep the annotated value order after a solution`() {
+        val program = parseFlatZinc(
+            "var 0..2: a; var 0..2: b; constraint int_lin_le([1,1], [a,b], 3); " +
+                "solve :: int_search([a,b], input_order, indomain_max, complete) minimize a;",
+        )
+        val shape = FiniteSolveShape(program.problem, true, false, null, program.linearObjective(), null, null,
+            searchHints = assertNotNull(program.searchHints).toSearchHints())
+        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
+            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
+        )
+        val points = ArrayList<List<Long>>()
+
+        FinitePipeline.solve(request, FiniteSolveCallbacks({ points += listOf(it.intValue(0), it.intValue(1)) }, {}))
+
+        assertEquals(listOf(listOf(2L, 1L), listOf(1L, 2L), listOf(0L, 2L)), points.distinct())
     }
 
     @Test

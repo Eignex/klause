@@ -27,6 +27,7 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
+import com.eignex.klause.solver.objective.WideScore
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
@@ -61,6 +62,17 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
         val best = assertIs<MinimizeResult.BestFound>(result)
         assertEquals(optimum.objective, best.objective)
         assertContentEquals(optimum.sample.ints, best.sample.ints)
+    }
+
+    @Test
+    fun `complete repairs should reach the exact optimum among scores that tie in binary64`() {
+        val objective = WideScore { productScore(it).toLong() }
+
+        val result = repairing(grid, objective).minimize(objective, origin)
+
+        val best = assertIs<MinimizeResult.BestFound>(result)
+        assertContentEquals(longArrayOf(2, 3), best.sample.ints)
+        assertEquals(objective.exact(2L), best.exactObjective)
     }
 
     @Test

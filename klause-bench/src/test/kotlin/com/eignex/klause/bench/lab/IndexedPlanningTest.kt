@@ -14,6 +14,8 @@ import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.CorpusIndex
 import com.eignex.klause.bench.source.CorpusIndexes
 import com.eignex.klause.bench.source.CorpusSelection
+import com.eignex.klause.bench.source.ProblemKind
+import com.eignex.klause.bench.target.BenchCli
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.BenchRequest
@@ -332,6 +334,55 @@ class IndexedPlanningTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `classification reads the indexed kind without fetching the collection`(cop: Boolean) =
+        withCache { cache ->
+            val kind = if (cop) ProblemKind.COP else ProblemKind.CSP
+            val entry = CorpusIndex.Entry("model.opb", sha256("model"), 5, kind)
+            CorpusIndexes(cache).save(CorpusIndex(collection.id, listOf(entry)))
+
+            val classified = withProperties(cache, declared = true) { ProblemKind.isCop(opb("model.opb.zst")) }
+
+            assertEquals(cop, classified)
+            assertFalse(File(cache, collection.id).exists())
+        }
+
+    @Test
+    fun `classification fails when neither the index nor a local source gives the kind`() = withCache { cache ->
+        CorpusIndexes(cache).save(
+            CorpusIndex(collection.id, listOf(CorpusIndex.Entry("model.opb", sha256("model"), 5))),
+        )
+
+        val failure = assertFailsWith<IllegalArgumentException> {
+            withProperties(cache, declared = true) { ProblemKind.isCop(opb("model.opb")) }
+        }
+
+        assertTrue("${collection.id}/model.opb" in failure.message.orEmpty())
+        assertFalse(File(cache, collection.id).exists())
+    }
+
+    @Test
+    fun `classification reads a materialized source that the index does not classify`() = withCache { cache ->
+        File(cache, "${collection.id}/model.opb").apply { parentFile.mkdirs() }
+            .writeText("min: +1 x1 ;\n+1 x1 >= 1 ;\n")
+
+        assertTrue(withProperties(cache, declared = true) { ProblemKind.isCop(opb("model.opb.zst")) })
+    }
+
+    @Test
+    fun `committed kinds split the pseudo-Boolean set without corpus bytes`() = withCache { cache ->
+        withProperties(cache, declared = true) {
+            fun names(kind: String) = BenchCli.selectProblems(mapOf("set" to "pb", "kind" to kind)).map { it.ref.name }
+
+            val (decision, optimization) = names("csp") to names("cop")
+
+            assertTrue(decision.isNotEmpty() && decision.all { "DEC-" in it })
+            assertTrue(optimization.isNotEmpty() && optimization.none { "DEC-" in it })
+            assertTrue(cache.listFiles().orEmpty().all { it.name.startsWith(".") })
+        }
+    }
+
     @Test
     fun `external LP AMPL NL and Mittelmann MPS selections plan offline with features`() = withCache { cache ->
         withProperties(cache, declared = true) {
@@ -400,6 +451,14 @@ class IndexedPlanningTest {
             write(File(cache, collection.id))
             assertEquals(null, withProperties(cache, declared = true) { CorpusFetcher.indexed(collection) })
         }
+
+    private fun opb(path: String) = ProblemRef(
+        "model",
+        Format.OPB,
+        ProblemSource.External(collection, path),
+        Category.OPTIMIZATION,
+        Expected.Unknown,
+    )
 
     private fun planned(cache: File, declared: Boolean): List<BenchInput> = withProperties(cache, declared) {
         select().flatMap { LabInputs.resolve(it, inputOnly = true) }

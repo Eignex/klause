@@ -51,9 +51,9 @@ flowchart TD
 constraint may be missed by `1e-7`. In FlatZinc this applies only to constraints with real
 variables, in MPS, LP and NL to every row. For MPS, LP and NL models, optimization also
 stops at a relative gap of `1e-4`. A solution with real values is still checked against
-the source model, in source units, before it is reported. A claim that no solution exists,
-or that none is better, rests on the engine's tolerances and carries that weight and no
-more.
+the source model, with the slack read on each row's own scale, before it is reported. A
+claim that no solution exists, or that none is better, rests on the engine's tolerances
+and carries that weight and no more.
 
 **Exact mode** uses floating point too, but only to make suggestions. A fast simplex run
 finds a likely answer, and rational arithmetic checks it. When the check fails, the solver
@@ -65,23 +65,23 @@ It would be easy to let a numerical solve switch to exact arithmetic when it get
 Klause does not do this. In numerical mode an undecided case answers `UNKNOWN`, and the
 user can run the model again with `--exact`.
 
-One reason is meaning. The two modes answer different questions. Under a tolerance, a
-model can have solutions that the exact model lacks. An exact refutation of one branch and
-a tolerance-accepted solution in another would be statements about two different models,
-and combining them would give a verdict about neither.
+The reason is cost. Exact arithmetic can be slower by orders of magnitude, and its running
+time is hard to predict. A fallback would make a fast solve slow at unpredictable moments,
+for users who have said that they do not need the extra precision. An honest `UNKNOWN`
+leaves that decision with them.
 
-The other reason is cost. Exact arithmetic can be slower by orders of magnitude, and its
-running time is hard to predict. A fallback would make a fast solve slow at unpredictable
-moments, for users who have said that they do not need the extra precision. An honest
-`UNKNOWN` leaves that decision with them.
+The tolerance is the error a numerical solve is allowed. It does not define a second,
+larger model that every step has to preserve. A deduction that happens to be more precise
+than the tolerance requires is welcome, and a model whose only solutions lie within the
+slack may be reported feasible or infeasible.
 
 Three things look like exceptions and are not:
 
 - Boolean and integer reasoning is exact by construction in both modes. A clause is true
   or false, and an integer sum is computed without rounding. Tolerance can loosen an
   integer row in MPS, LP or NL, but it never lets an integer take a fractional value.
-- Checking a finished solution against the source may use precise arithmetic to measure
-  how far a constraint is missed. The comparison is still with the source tolerance.
+- Checking a finished solution against the source carries extra digits to measure how far
+  a constraint is missed. The digits are floating point, and the slack is the source's.
 - For MPS input the user can ask for exact reasoning over rows that have first been
   widened by the absolute tolerance. That is an exact solve of a slightly larger model,
   and it is exact throughout.

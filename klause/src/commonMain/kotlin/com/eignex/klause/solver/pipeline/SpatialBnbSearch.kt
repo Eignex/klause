@@ -4,7 +4,9 @@ import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.bnb.BnbColumnKind
@@ -36,6 +38,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
@@ -47,6 +50,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -61,6 +65,7 @@ import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
+import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
@@ -326,7 +331,9 @@ internal object SpatialBnbGraphBuilder {
             when (factor) {
                 is Linear -> {
                     val isStrictMargin = factor.statesStrictMargin(strictMargin)
-                    val effective = if (isStrictMargin) factor.marginRow(strictMargin) else factor
+                    val effective = if (isStrictMargin) {
+                        factor.marginRow(strictRowMargin(strictMargin, toleranceRowScale, factorIdx))
+                    } else factor
                     val readsRowSlack = tolerancePolicy != null && toleranceScope != null &&
                         !isStrictMargin &&
                         factor.variables.reals.isNotEmpty() &&
@@ -1005,17 +1012,24 @@ internal fun runNumericalSpatialBnb(
         if (nodeBudget == null) {
             engine.run(stop)
         } else {
-            val remaining = (nodeBudget.limit - nodeBudget.spent).coerceAtLeast(0L)
+            val remaining = nodeBudget.decisionsLeft()
             if (remaining <= 0L) {
                 BnbTerminal.Stopped(
                     TerminationReason.BudgetExhausted,
                     null, null, null, Double.NEGATIVE_INFINITY, null,
                 )
             } else {
-                val nodesBefore = engine.stats.nodesProcessed
-                val terminal = engine.runSlice(stop, Long.MAX_VALUE, remaining)
-                val delta = (engine.stats.nodesProcessed - nodesBefore).coerceAtLeast(0L)
-                repeat(delta.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) { nodeBudget.spend() }
+                var charged = engine.stats.nodesProcessed
+                fun charge() {
+                    nodeBudget.allowance.spendWork(engine.stats.nodesProcessed - charged)
+                    charged = engine.stats.nodesProcessed
+                }
+                // Charged at every node, since other workers draw from the same budget.
+                val terminal = engine.runSlice(stop, Long.MAX_VALUE, remaining) {
+                    charge()
+                    nodeBudget.exhausted()
+                }
+                charge()
                 terminal ?: BnbTerminal.Stopped(
                     TerminationReason.BudgetExhausted,
                     engine.incumbentObjective.takeIf { v -> v.isFinite() },
@@ -1029,16 +1043,110 @@ internal fun runNumericalSpatialBnb(
     }
 }
 
-@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun executeNumericalNonlinearInteger(
     projection: FactorPolynomialProjection,
     params: NonlinearIntegerTheoryParams,
 ): PolynomialTheoryExecution {
+    val search = searchNumericalNonlinearInteger(projection, params, goal = null)
+    val witness = search.incumbent
+    val result = when {
+        witness != null -> OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(witness), search.stats)
+        search.complete -> OpenTheoryResult.Unsat(search.stats)
+        else -> OpenTheoryResult.Unknown(search.reason, search.stats)
+    }
+    return PolynomialTheoryExecution(
+        result,
+        PolynomialTheoryStats(workSpent = search.scope.work),
+        search.scope.resource,
+        nativeWorkScope = "numerical-nonlinear-integer",
+    )
+}
+
+/** Minimize or maximize [objective] over the same boxes; an optimum carries the bound that closed its gap. */
+internal fun optimizeNumericalNonlinearInteger(
+    projection: FactorPolynomialProjection,
+    params: NonlinearIntegerTheoryParams,
+    objective: LinearObjective,
+    maximize: Boolean,
+    onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+): OpenTheoryExecution {
+    val semantics = projection.original.semantics
+    val publication = SourcePublicationObserver(onAccepted)
+    val goal = NumericalIntegerGoal(objective, maximize, semantics.effective.optimalityTolerance, publication)
+    return publication.execute {
+        val search = searchNumericalNonlinearInteger(projection, params, goal)
+        val point = search.incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
+        val value = goal.exactValue
+        val result = when {
+            search.complete && point == null -> OpenTheoryOptimum.Infeasible(search.stats, semantics = semantics)
+            search.complete && point != null && value != null -> OpenTheoryOptimum.Optimal(
+                point, value, search.stats, semantics = semantics,
+                gapBound = search.dualBound.takeIf { it < goal.value }?.let { BigFraction.ofDouble(it) },
+            )
+            else -> OpenTheoryOptimum.Bounded(point, value, search.reason, search.stats, semantics = semantics)
+        }
+        OpenTheoryExecution.Optimize(result).also { it.retainPublication(publication.latest) }
+    }
+}
+
+/** Objective of one box search in minimization sense, with the best checked source point it has accepted. */
+private class NumericalIntegerGoal(
+    val objective: LinearObjective,
+    val maximize: Boolean,
+    tolerance: OptimalityTolerance?,
+    private val publication: SourcePublicationObserver,
+) {
+    val absoluteGap = tolerance?.absolute?.let { BigFraction.of(it.numerator, it.denominator).toDouble() } ?: 0.0
+    val relativeGap = tolerance?.relative?.let { BigFraction.of(it.numerator, it.denominator).toDouble() } ?: 0.0
+    var exactValue: BigFraction? = null
+        private set
+    var value = Double.POSITIVE_INFINITY
+        private set
+
+    fun accept(sample: Sample): SpatialWitnessOutcome {
+        val original = objective.evaluateExact(sample)
+        val minimized = if (maximize) original.negated() else original
+        val upper = minimized.toOutwardUpperDouble()
+        val standing = exactValue
+        if (!upper.isFinite()) return SpatialWitnessOutcome.Rejected
+        if (standing != null && minimized >= standing) return SpatialWitnessOutcome.Refuted
+        exactValue = minimized
+        value = upper
+        publication.accepted(sample, SourceValue.Rational(original))
+        return SpatialWitnessOutcome.Accepted(upper, minimized, sample)
+    }
+}
+
+private fun Verification<*, *>.failure(): SpatialWitnessOutcome? = when (this) {
+    is Verification.Accepted -> null
+    is Verification.Rejected -> SpatialWitnessOutcome.Refuted
+    is Verification.Indeterminate -> SpatialWitnessOutcome.Rejected
+}
+
+private class NumericalIntegerSearch(
+    val incumbent: Sample?,
+    // Whether every box was closed under relaxations that cover the accepted source points.
+    val complete: Boolean,
+    val dualBound: Double,
+    val reason: TerminationReason,
+    val stats: SolveStats,
+    val scope: QuadraticNativeScope,
+)
+
+@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+private fun searchNumericalNonlinearInteger(
+    projection: FactorPolynomialProjection,
+    params: NonlinearIntegerTheoryParams,
+    goal: NumericalIntegerGoal?,
+): NumericalIntegerSearch {
     val polynomial = params.polynomial
     val backtrack = polynomial.strategy.backtrack.withAssumptions(polynomial.strategy.assumptions)
     val budget = params.nodeBudget ?: backtrack.nodeBudget ?: polynomial.strategy.localSearch.nodeBudget
     val scope = QuadraticNativeScope(polynomial, concurrent = false)
     val stop = scope.numerical or backtrack.cancellation
+    fun unsearched(reason: TerminationReason) = NumericalIntegerSearch(
+        null, false, Double.NEGATIVE_INFINITY, reason, SolveStats.EMPTY, scope,
+    )
     val source = projection.original
     val owner = projection.finiteOwnership ?: ComponentPlan(
         projection.model, Array(projection.model.numIntVars) { IntVariableOwner.THEORY },
@@ -1047,36 +1155,24 @@ internal fun executeNumericalNonlinearInteger(
     )
     val cp = owner.cpProjection(projection.model, emptyMap(), stop)
     if (cp == null || stop() || budget?.exhausted() == true) {
-        return PolynomialTheoryExecution(
-            OpenTheoryResult.Unknown(
-                if (stop()) scope.reason() else TerminationReason.BudgetExhausted,
-                SolveStats.EMPTY,
-            ),
-            scope.polynomialStats,
-            nativeWorkScope = "numerical-nonlinear-integer",
-        )
+        return unsearched(if (stop()) scope.reason() else TerminationReason.BudgetExhausted)
     }
     val hasOpenRestrictions = with(backtrack.assumptions.deductions) {
         intMinKeys.any { cp.cpId(it) < 0 } || intMaxKeys.any { cp.cpId(it) < 0 } ||
             intHoleVarIds.any { cp.cpId(it) < 0 } || intSetKeys.any { cp.cpId(it) < 0 }
     }
-    if (hasOpenRestrictions) {
-        return PolynomialTheoryExecution(
-            OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY),
-            scope.polynomialStats,
-            nativeWorkScope = "numerical-nonlinear-integer",
-        )
-    }
+    if (hasOpenRestrictions) return unsearched(TerminationReason.Unsupported)
     val refutesNumerically = projection.refutesSource && !source.readsRealSlack()
     val sink = SolveStatsSink("numerical-nonlinear-integer", LpRoute.STANDALONE).apply { start() }
     val built = SpatialBnbGraphBuilder.build(
         problem = source,
-        objective = null,
-        maximize = false,
+        objective = goal?.objective,
+        maximize = goal?.maximize == true,
         assumptions = backtrack.assumptions,
         quadraticSource = null,
         stop = stop,
     )
+    var incumbent: Sample? = null
     val terminal = when (built) {
         SpatialBnbGraphResult.Infeasible -> BnbTerminal.Infeasible
         SpatialBnbGraphResult.Unsupported -> null
@@ -1093,8 +1189,7 @@ internal fun executeNumericalNonlinearInteger(
             val bakedFinite = if (identityCp) cp.problem.bake(stop) else null
             val discreteFormula = (projection.discreteWitnessFormula ?: projection.formula.formula)
                 .takeUnless { it is PolynomialRealFormula.Constant && it.value }
-            val checker = SpatialWitnessChecker { point, _, checkStop ->
-                val sample = build.toSample(point) ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+            fun checkSource(sample: Sample, checkStop: ExecutionControl): SpatialWitnessOutcome {
                 if (cpCheck != null) {
                     val cpInts = LongArray(cp.problem.numIntVars) { sample.intValue(cp.sourceId(it)) }
                     val cpSample = Sample(
@@ -1102,9 +1197,7 @@ internal fun executeNumericalNonlinearInteger(
                         cpInts,
                         DoubleArray(0),
                     )
-                    if (cpCheck.check(Candidate(cpSample, Unit), checkStop, cpAssumptions) !is Verification.Accepted) {
-                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
-                    }
+                    cpCheck.check(Candidate(cpSample, Unit), checkStop, cpAssumptions).failure()?.let { return it }
                 }
                 if (discreteFormula != null) {
                     val arith = PolynomialArithmetic(
@@ -1117,18 +1210,29 @@ internal fun executeNumericalNonlinearInteger(
                         if (col < intCount) alg.rational(BigFraction.ofLong(sample.intValue(col)))
                         else alg.rational(
                             BigFraction.ofDouble(sample.approximateRealValue(col - intCount))
-                                ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected,
+                                ?: return SpatialWitnessOutcome.Rejected,
                         )
                     }
                     val bools = BooleanArray(source.numBoolVars) { sample.boolValue(it) }
-                    if (!checkNonlinearSource(discreteFormula, QfNraAssignment(bools, vals), arith) || checkStop()) {
-                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
-                    }
+                    val holds = checkNonlinearSource(discreteFormula, QfNraAssignment(bools, vals), arith)
+                    if (checkStop()) return SpatialWitnessOutcome.Rejected
+                    if (!holds) return SpatialWitnessOutcome.Refuted
                 }
-                if (realScope.verify(source, sample, tol, checkStop, integerRows = true) !is Verification.Accepted) {
-                    return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                realScope.verify(source, sample, tol, checkStop, integerRows = true).failure()?.let { return it }
+                val outcome = goal?.accept(sample) ?: SpatialWitnessOutcome.Accepted(0.0, null, sample)
+                if (outcome is SpatialWitnessOutcome.Accepted) incumbent = sample
+                return outcome
+            }
+            val checker = SpatialWitnessChecker { point, _, checkStop ->
+                val sample = build.toSample(point)
+                try {
+                    if (sample == null) SpatialWitnessOutcome.Rejected else checkSource(sample, checkStop)
+                } catch (_: PolynomialInterrupted) {
+                    SpatialWitnessOutcome.Rejected
+                } catch (failure: PolynomialResourceLimit) {
+                    scope.decline(failure.resource)
+                    SpatialWitnessOutcome.Rejected
                 }
-                SpatialWitnessOutcome.Accepted(0.0, null, sample)
             }
             runNumericalSpatialBnb(
                 build = build,
@@ -1140,7 +1244,10 @@ internal fun executeNumericalNonlinearInteger(
                     feasibilityTolerance = absTol,
                     operatorResidualAbsTol = absTol,
                     operatorResidualRelTol = relTol,
-                    satisfactionOnly = true,
+                    absoluteGap = goal?.absoluteGap ?: 0.0,
+                    relativeGap = goal?.relativeGap ?: 0.0,
+                    satisfactionOnly = goal == null,
+                    discreteSource = source.numRealVars == 0,
                 ),
                 witnessChecker = checker,
                 checkUnboundedRay = null,
@@ -1150,30 +1257,26 @@ internal fun executeNumericalNonlinearInteger(
         }
     }
     sink.stop()
-    val stats = sink.snapshot()
-    val result = when {
-        terminal is BnbTerminal.Optimal && !stop() ->
-            OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(terminal.witness as Sample), stats)
-        terminal is BnbTerminal.Infeasible && !stop() && refutesNumerically ->
-            OpenTheoryResult.Unsat(stats)
-        else -> OpenTheoryResult.Unknown(
-            when {
-                polynomial.timeout() || stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-                polynomial.cancellation() || backtrack.cancellation() -> TerminationReason.Cancelled
-                scope.resource != null -> TerminationReason.RepresentationDeclined
-                scope.stopped -> scope.reason()
-                stop() -> TerminationReason.Cancelled
-                budget?.exhausted() == true -> TerminationReason.BudgetExhausted
-                terminal is BnbTerminal.Stopped -> terminal.reason
-                else -> TerminationReason.RepresentationDeclined
-            },
-            stats,
-        )
+    val closed = when (terminal) {
+        is BnbTerminal.Optimal, BnbTerminal.Infeasible, is BnbTerminal.ExhaustedByCutoff -> true
+        else -> false
     }
-    return PolynomialTheoryExecution(
-        result,
-        PolynomialTheoryStats(workSpent = scope.work),
-        scope.resource,
-        nativeWorkScope = "numerical-nonlinear-integer",
+    val dualBound = when (terminal) {
+        is BnbTerminal.Optimal -> terminal.dualBound
+        is BnbTerminal.ExhaustedByCutoff -> terminal.dualBound
+        else -> Double.NEGATIVE_INFINITY
+    }
+    val reason = when {
+        polynomial.timeout() || stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
+        polynomial.cancellation() || backtrack.cancellation() -> TerminationReason.Cancelled
+        scope.resource != null -> TerminationReason.RepresentationDeclined
+        scope.stopped -> scope.reason()
+        stop() -> TerminationReason.Cancelled
+        budget?.exhausted() == true -> TerminationReason.BudgetExhausted
+        terminal is BnbTerminal.Stopped -> terminal.reason
+        else -> TerminationReason.RepresentationDeclined
+    }
+    return NumericalIntegerSearch(
+        incumbent, closed && refutesNumerically && !stop(), dualBound, reason, sink.snapshot(), scope,
     )
 }

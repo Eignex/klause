@@ -210,7 +210,7 @@ class MpsModeLoadingTest {
         }
 
         assertNull(original.checkMpsWitness(listOf(BigFraction.ofLong(3) * BigFraction.ofLong(2).reciprocal())))
-        assertTrue("o 0.3000000000000000166533453693773481063544750213623046875" in text.lines(), text)
+        assertTrue("o 0.30000000000000004" in text.lines(), text)
         assertTrue("s SATISFIABLE" in text.lines(), text)
         assertTrue("MPS source tolerance witness" in text, text)
     }

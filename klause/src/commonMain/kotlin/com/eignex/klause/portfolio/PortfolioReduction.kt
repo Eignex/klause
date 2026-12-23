@@ -7,6 +7,7 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.util.numbers.BigFraction
 
 internal object PortfolioReduction {
 
@@ -67,6 +68,14 @@ internal object PortfolioReduction {
     fun gapBound(gap: OptimalityGap?, incumbent: Double, incumbentBound: Double, proved: Double): Double? =
         if (gap == null || proved >= incumbent) null else gap.exhaustedBound(incumbentBound, proved)
 
+    // The gap bound beside an exact incumbent. Every cutoff an arm reads is the score of a pooled point or above it, so
+    // an exhausted run leaves a point below the incumbent unseen only where a gap prune did.
+    fun exactGapBound(incumbent: BigFraction, gapFloor: Double): Double? {
+        if (gapFloor == Double.POSITIVE_INFINITY) return null
+        val floor = BigFraction.ofDouble(gapFloor) ?: return gapFloor
+        return gapFloor.takeIf { floor < incumbent }
+    }
+
     // dirty means the run stopped without proving the space covered. Taking one incumbent snapshot rather than a
     // (sample, bound) pair keeps a reported bound from belonging to a different assignment than its sample.
     fun terminal(
@@ -75,6 +84,7 @@ internal object PortfolioReduction {
         reason: TerminationReason,
         stats: SolveStats,
         gapBound: Double? = null,
+        exactObjective: BigFraction? = null,
     ): MinimizeResult =
         when {
             incumbent != null && dirty -> MinimizeResult.BestFound(
@@ -82,10 +92,11 @@ internal object PortfolioReduction {
                 incumbent.objective,
                 reason,
                 stats,
+                exactObjective = exactObjective,
             )
 
             incumbent != null -> MinimizeResult.Optimal(incumbent.assignment, incumbent.objective, stats,
-                gapBound = gapBound)
+                gapBound = gapBound, exactObjective = exactObjective)
 
             dirty -> MinimizeResult.Unknown(reason, stats)
 

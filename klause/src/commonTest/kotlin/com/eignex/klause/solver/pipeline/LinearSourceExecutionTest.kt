@@ -619,7 +619,7 @@ class LinearSourceExecutionTest {
         val completed = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
         val outcome = assertNotNull(result.linearSource)
         val diagnostic = "native=${outcome.nativeConclusion}, source=${outcome.conclusion}, " +
-            "nominal=${outcome.nominalSourceExact}, coverage=${outcome.claimsCoverTolerance}, " +
+            "nominal=${outcome.nominalSourceExact}, " +
             "unrestricted=${outcome.nativeClaimsUnrestricted}, exact=${outcome.incumbent?.exact}, " +
             "values=${outcome.incumbent?.values}, objective=${outcome.incumbent?.objective}, " +
             "arms=${completed.stats.portfolio.arms}"
@@ -818,7 +818,6 @@ class LinearSourceExecutionTest {
         assertEquals(BigFraction.ofLong(31) * BigFraction.ofLong(10).reciprocal(), points.last().objective)
         assertEquals(points.last().objective, outcome.incumbent?.objective)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
-        assertTrue(outcome.claimsCoverTolerance)
     }
 
     @Test
@@ -1026,7 +1025,7 @@ class LinearSourceExecutionTest {
         val point = assertNotNull(assertNotNull(result.linearSource).incumbent)
         assertEquals(1, point.values.size)
         assertEquals(BigFraction.ZERO, point.values.single())
-        assertEquals(BigFraction.ofLong(3) * BigFraction.ofLong(10).reciprocal(), point.objective)
+        assertEquals(BigFraction.ofDouble(0.3), point.objective)
         assertEquals(1, assertNotNull(invocation.preparedPlan).sourceRealCount)
         assertEquals(2, assertNotNull(invocation.preparedPlan).model?.numRealVars)
     }
@@ -1070,7 +1069,6 @@ class LinearSourceExecutionTest {
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, outcome.nativeConclusion)
         assertTrue(outcome.nominalConstraintsExact)
         assertFalse(outcome.nominalSourceExact)
-        assertTrue(outcome.claimsCoverTolerance)
         assertNull(outcome.incumbent)
     }
 
@@ -1155,6 +1153,35 @@ class LinearSourceExecutionTest {
         assertEquals(BigFraction.ZERO, outcome.incumbent?.objective)
         assertEquals(2, assertNotNull(outcome.incumbent).values.size)
         assertSame(source, invocation.source.originalSource)
+    }
+
+    @Test
+    fun `tolerance bands should be unavailable where an indicator channel outgrows the pose`() {
+        val tolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))
+        val source = LinearSourceProblem(
+            listOf(
+                LinearSourceVariable("guard", true, SemanticRational.ONE, SemanticRational.ofLong(3)),
+                LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ofLong(2)),
+            ),
+            listOf(
+                LinearSourceRow(
+                    listOf(LinearSourceTerm(1, SemanticRational.ONE)),
+                    lower = SemanticRational.ONE,
+                    indicator = LinearSourceIndicator(0, true),
+                )
+            ),
+            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val shape = invocation.finiteShape()
+        val preparation = FinitePipeline.prepare(FinitePipelineRequest(
+            shape.problem, FiniteEngine.BACKTRACK, preparedPlan = shape.preparedPlan, numericalLp = true,
+        ))
+
+        val bands = assertNotNull(assertNotNull(invocation.linearSource).leafToleranceModel(preparation, false))
+
+        assertNull(bands(ExecutionControl.Never))
     }
 
     @Test
@@ -1278,6 +1305,39 @@ class LinearSourceExecutionTest {
         val witness = assertNotNull(outcome.incumbent)
         assertEquals(listOf(BigFraction.ONE, BigFraction.ofLong(5)), witness.values)
         assertFalse(witness.exact)
+    }
+
+    @Test
+    fun `integer rows no slack can move should keep their source bound under relative tolerance`() {
+        val source = assertNotNull(Mps.parse(
+            """
+            ROWS
+             N COST
+             G R
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             X COST 1 R 2
+             Y COST 3 R 1
+             M1 'MARKER' 'INTEND'
+            RHS
+             RHS R 5
+            BOUNDS
+             UP B X 2
+             UP B Y 4
+            ENDATA
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(
+                relative = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000_000L)))),
+        ).toLinearSourceProblem())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
+
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        assertEquals(BigFraction.ofLong(5), outcome.incumbent?.objective)
+        assertTrue(outcome.nominalSourceExact)
     }
 
     private fun openMpsResult(text: String): SourceExecutionResult {

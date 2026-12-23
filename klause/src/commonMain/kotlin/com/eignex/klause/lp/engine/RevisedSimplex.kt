@@ -3262,7 +3262,7 @@ internal class RevisedSimplex(
 
         const val THEORY_SUPPORT_TOLERANCE: Double = 1e-7
 
-        const val FEAS_TOL: Double = 1e-6
+        const val FEAS_TOL: Double = 1e-7
 
         const val CANCEL_POLL: Int = 32
 

@@ -22,13 +22,11 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
-import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
-import com.eignex.klause.simplex.exact.ExactDoubleBoundedRow
-import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.result.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
@@ -65,6 +63,8 @@ internal class SourceLpBudget(
     private val onWork: (SourceLpWorkStats) -> Unit = {},
     val onBasisVerification: ((ExactBasisMetrics) -> Unit)? = null,
     val funding: SourceLpFunding? = null,
+    // Sizes the modeled reservation of one operation. Without it, funding and the stop token alone bound the work.
+    val boundedInput: Boolean = true,
 ) {
     val context: LpSolveContext get() = solveContext()
     private var finishingExactQuery = false
@@ -79,6 +79,34 @@ internal class SourceLpBudget(
             finishingExactQuery = false
         }
     }
+
+    fun <T> withinHalfAllowance(block: () -> T): T {
+        val granted = funding ?: return block()
+        return granted.withinWorkAllowance(granted.availableWork / 2L, block)
+    }
+
+    // Funds work as it charges the token, and stops it when the funding pauses.
+    fun metered(cancellation: ExecutionControl, onCharge: (Long) -> Unit = {}): ExecutionControl {
+        val granted = funding ?: return cancellation
+        val meter = WorkMeter { units ->
+            cancellation.charge(units)
+            granted.charge(units)
+            onCharge(units)
+        }
+        return object : ExecutionControl(cancellation) {
+            override val accounting: WorkMeter get() = meter
+            override fun isCancelled(): Boolean = granted.paused || cancellation()
+        }
+    }
+
+    // An unbounded operation has no work limit of its own, so a stop for lack of work always leaves the funding paused.
+    fun solveToken(cancellation: ExecutionControl): ExecutionControl {
+        prepaid = 0L
+        if (boundedInput) return cancellation
+        return metered(cancellation) { prepaid += minOf(it, Long.MAX_VALUE - prepaid) }
+    }
+
+    fun admitsScalars(values: List<BigFraction>): Boolean = !boundedInput || values.admittedSourcePoint()
 
     var operations: Int = 0
         private set
@@ -104,6 +132,15 @@ internal class SourceLpBudget(
     var measuredConflictCertificationWork: Long = 0L
         private set
 
+    // Work of the current solve that its token has already funded; the reports that follow include it.
+    private var prepaid = 0L
+
+    private fun fund(work: Long) {
+        val covered = minOf(work, prepaid)
+        prepaid -= covered
+        funding?.charge(work - covered)
+    }
+
     private var reported = SourceLpWorkStats()
 
     fun observe(
@@ -114,12 +151,12 @@ internal class SourceLpBudget(
         boundCertification: Long = 0L,
         conflictCertification: Long = 0L,
     ) {
-        funding?.charge(preparation)
-        funding?.charge(floatWork)
-        funding?.charge(continuation)
-        funding?.charge(refinement)
-        funding?.charge(boundCertification)
-        funding?.charge(conflictCertification)
+        fund(preparation)
+        fund(floatWork)
+        fund(continuation)
+        fund(refinement)
+        fund(boundCertification)
+        fund(conflictCertification)
         measuredPreparationWork += minOf(preparation, Long.MAX_VALUE - measuredPreparationWork)
         measuredFloatWork += minOf(floatWork, Long.MAX_VALUE - measuredFloatWork)
         measuredContinuationWork += minOf(continuation, Long.MAX_VALUE - measuredContinuationWork)
@@ -291,6 +328,12 @@ internal class SourceLpBudget(
             val admittedVariables = prepared?.variables ?: variables
             val admittedRhs = prepared?.rhs ?: rhs
             val groups = listOf(prepared?.rows ?: rows) + additional
+            if (!boundedInput) {
+                if (groups.any { group -> group.any { row -> row.columns.any { it !in 0 until admittedVariables } } }) {
+                    return null
+                }
+                return block(token).takeUnless { token() }
+            }
             val rowCount = groups.sumOf { it.size.toLong() }
             if (!admitsDimensions(admittedVariables, rowCount) || admittedRhs.size > 128) {
                 onDecline("Dimension")
@@ -363,7 +406,7 @@ internal class SourceLp(
     private val inputRows: List<ExactRationalInequality>,
     private val variables: Int,
     private val budget: SourceLpBudget,
-    private val cone: Boolean = false,
+    private val columnBounds: (Int) -> ExactLpBounds = { ExactLpBounds() },
 ) : AutoCloseable {
     private var frozenRows: List<ExactRationalInequality>? = null
     private val rows: List<ExactRationalInequality> get() = checkNotNull(frozenRows)
@@ -407,7 +450,8 @@ internal class SourceLp(
                 cancellation,
                 listOf(definitionRows, branches),
                 rhs ?: emptyList(),
-            ) { token ->
+            ) { admitted ->
+                val token = budget.solveToken(admitted)
                 currentToken = token
                 if (frozenRows == null) {
                     frozenRows = admittedRows.map {
@@ -422,9 +466,9 @@ internal class SourceLp(
                     LpExactState(model()),
                     cancelledWhen({ currentToken.deadline() }) { currentToken() },
                     context = budget.context,
-                    iterationLimit = 1024,
-                    workLimit = 2_000_000L,
-                    maxRetainedRows = 128,
+                    iterationLimit = if (budget.boundedInput) 1024 else 0,
+                    workLimit = if (budget.boundedInput) 2_000_000L else 0L,
+                    maxRetainedRows = if (budget.boundedInput) 128 else Int.MAX_VALUE,
                 ).also {
                     owner = it
                     installedRhs = rows.map { row -> row.rhs }
@@ -444,7 +488,7 @@ internal class SourceLp(
                     if (row.columns.size == 1 && !row.coefficients.single().isZero) continue
                     val terms = row.columns.indices.map { row.columns[it] to row.coefficients[it] }
                     if (terms in definitions) continue
-                    if (current.state.model.numVars >= 128) return@run null
+                    if (budget.boundedInput && current.state.model.numVars >= 128) return@run null
                     val column = current.state.model.numVars
                     val appended = budget.run(
                         rows,
@@ -499,7 +543,7 @@ internal class SourceLp(
                         } else {
                             row.rhs.negated()
                         }
-                        if (!listOf(side).admittedSourcePoint()) return@run null
+                        if (!budget.admitsScalars(listOf(side))) return@run null
                         assertions += LpBoundAssertion(
                             column,
                             singleton && row.coefficients.single() > BigFraction.ZERO,
@@ -522,13 +566,13 @@ internal class SourceLp(
                     val result = solved ?: return@run null
                     val point = result.exactPrimal?.take(variables)
                     if (point != null && (
-                            !point.admittedSourcePoint() || !point.satisfiesSourceRows(currentRows, token) ||
+                            !budget.admitsScalars(point) || !point.satisfiesSourceRows(currentRows, token) ||
                                 !point.satisfiesSourceRows(branches, token)
                             )
                     ) {
                         return@run null
                     }
-                    if (result.lowerBound?.let { !listOf(it).admittedSourcePoint() } == true) return@run null
+                    if (result.lowerBound?.let { !budget.admitsScalars(listOf(it)) } == true) return@run null
                     result
                 }
             }.also { if (it == null) failed = true }
@@ -553,29 +597,17 @@ internal class SourceLp(
 
     private fun model(): ExactLpModel {
         val zero = ExactLpNumber.of(0L)
-        val columns = List(variables) { column ->
-            rows.mapIndexedNotNull { index, row ->
-                row.columns.indexOf(column).takeIf { it >= 0 }?.let {
-                    ExactLpEntry(index, ExactLpNumber.of(row.coefficients[it]))
-                }
+        val columns = List(variables) { ArrayList<ExactLpEntry>() }
+        for ((index, row) in rows.withIndex()) {
+            for (entry in row.columns.indices) {
+                columns[row.columns[entry]] += ExactLpEntry(index, ExactLpNumber.of(row.coefficients[entry]))
             }
         }
         return ExactLpModel(
             columns,
             rows.map { ExactLpNumber.of(it.rhs) },
-            List(variables) {
-                ExactLpColumn(
-                    if (cone) {
-                        ExactLpBounds(
-                            ExactLpSide(ExactLpNumber.of(-1L)),
-                            ExactLpSide(ExactLpNumber.of(1L)),
-                        )
-                    } else {
-                        ExactLpBounds()
-                    },
-                    integral = false,
-                )
-            } + rows.map { ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false) },
+            List(variables) { ExactLpColumn(columnBounds(it), integral = false) } +
+                rows.map { ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false) },
             rows.map { ExactLpRow(strict = it.strict) },
             ExactLpObjective(List(variables + rows.size) { zero }),
         )
@@ -625,9 +657,12 @@ internal fun sourceEqualityRows(
     rows.filterIndexed { index, _ -> selected[index] }
 }
 
-private class SourcePairedBounds(val lower: List<BigFraction?>, val opposite: IntArray)
+internal class SourcePairedBounds(val lower: List<BigFraction?>, val opposite: IntArray)
 
-private fun pairedSourceLowerBounds(rows: List<ExactRationalInequality>, token: ExecutionControl): SourcePairedBounds? {
+internal fun pairedSourceLowerBounds(
+    rows: List<ExactRationalInequality>,
+    token: ExecutionControl,
+): SourcePairedBounds? {
     val scales = rows.map { row ->
         if (token()) return null
         row.coefficients.firstOrNull { !it.isZero }?.let { if (it < BigFraction.ZERO) it.negated() else it }
@@ -663,50 +698,6 @@ private fun pairedSourceLowerBounds(rows: List<ExactRationalInequality>, token: 
     return SourcePairedBounds(lower, oppositeRows)
 }
 
-internal fun sourceDoubleBoundedSplit(
-    rows: List<ExactRationalInequality>,
-    variables: Int,
-    budget: SourceLpBudget,
-    cancellation: ExecutionControl,
-): ExactDoubleBoundedSplit {
-    return budget.run(rows, variables, cancellation) { token ->
-        val pairedLower = pairedSourceLowerBounds(rows, token) ?: return@run ExactDoubleBoundedSplit.Unknown
-        val homogeneous = rows.map { ExactRationalInequality(it.columns, it.coefficients, BigFraction.ZERO) }
-        SourceLp(homogeneous, variables, budget, cone = true).use { cone ->
-            SourceLp(rows, variables, budget).use { source ->
-                val bounded = ArrayList<ExactDoubleBoundedRow>()
-                val unbounded = ArrayList<Int>()
-                for (index in rows.indices) {
-                    if (token()) return@run ExactDoubleBoundedSplit.Unknown
-                    val impliedLower = pairedLower.lower[index]
-                    if (impliedLower != null) {
-                        if (impliedLower > rows[index].rhs) return@run ExactDoubleBoundedSplit.Unknown
-                        bounded += ExactDoubleBoundedRow(index, rows[index], impliedLower)
-                        continue
-                    }
-                    val direction = cone.solve(token, activity = index) ?: return@run ExactDoubleBoundedSplit.Unknown
-                    val activity = direction.witness?.objective
-                    if (activity != null && activity < BigFraction.ZERO) {
-                        unbounded += index
-                        continue
-                    }
-                    if (direction.lowerBound?.let { it >= BigFraction.ZERO } !=
-                        true
-                    ) {
-                        return@run ExactDoubleBoundedSplit.Unknown
-                    }
-                    val result = source.solve(token, activity = index) ?: return@run ExactDoubleBoundedSplit.Unknown
-                    if (result.verdict == LpVerdict.INFEASIBLE) return@run ExactDoubleBoundedSplit.Infeasible
-                    val lower = result.lowerBound ?: return@run ExactDoubleBoundedSplit.Unknown
-                    if (lower > rows[index].rhs) return@run ExactDoubleBoundedSplit.Unknown
-                    bounded += ExactDoubleBoundedRow(index, rows[index], lower)
-                }
-                ExactDoubleBoundedSplit.Split(bounded, unbounded)
-            }
-        }
-    } ?: ExactDoubleBoundedSplit.Unknown
-}
-
 internal fun sourceDescendingDirection(
     rows: List<ExactRationalInequality>,
     activity: ExactRationalInequality,
@@ -722,7 +713,7 @@ internal fun sourceDescendingDirection(
                 BigFraction.ZERO,
             )
         }
-        SourceLp(homogeneous, variables, budget, cone = true).use { cone ->
+        SourceLp(homogeneous, variables, budget, { UNIT_BOX }).use { cone ->
             val result = cone.solve(token, activity = rows.size) ?: return@run null
             if (result.witness?.objective?.let { it < BigFraction.ZERO } == true) return@run true
             false.takeIf { result.lowerBound?.let { it >= BigFraction.ZERO } == true }
@@ -742,3 +733,8 @@ internal fun closeSourceLpOwners(owners: List<AutoCloseable>) {
     }
     primary?.let { throw it }
 }
+
+private val UNIT_BOX = ExactLpBounds(
+    ExactLpSide(ExactLpNumber.of(-1L)),
+    ExactLpSide(ExactLpNumber.of(1L)),
+)

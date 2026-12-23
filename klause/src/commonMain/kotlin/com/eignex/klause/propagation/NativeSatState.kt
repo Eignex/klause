@@ -53,6 +53,7 @@ internal class NativeSatState(
     private var capWork = 0L
     private var capVisits = 0L
     internal val capWindowPending: Boolean get() = capRanking.hasPending || defaultCapIndex?.hasPending == true
+    internal val capPasses: Long get() = capRanking.passes
     internal val capTraversalVisits: Long get() = capVisits
     internal val capContinuationCursor: Long
         get() = defaultCapIndex?.takeUnless { it.bootstrapping && capRanking.hasPending }
@@ -611,6 +612,7 @@ internal class NativeSatState(
         canDrop: (Int) -> Boolean,
         keep: (Int) -> Boolean,
         nativePolicy: NativeCapConfiguration? = null,
+        retiredPerMille: Int = 0,
     ): Int {
         capCalls++
         if (unitsPending || recheckHead < rechecks.size) capPendingReplayCalls++
@@ -692,7 +694,7 @@ internal class NativeSatState(
                     }
                     if (defaultCapIndex == null &&
                         (nativePolicy == null || capRanking.hasPending || learnedCount - retiredCount > cap)) {
-                        advanceCapRanking(cap, budget, canDrop, keep)
+                        advanceCapRanking(cap, budget, canDrop, keep, retiredPerMille)
                     }
                 }
             }
@@ -708,8 +710,10 @@ internal class NativeSatState(
         budget: ReclamationPreparation,
         canDrop: (Int) -> Boolean,
         keep: (Int) -> Boolean,
+        retiredPerMille: Int = 0,
     ): Boolean {
-        val completed = capRanking.advance(cap, permanentCount, budget, capPolicy(budget, canDrop, keep))
+        val completed =
+            capRanking.advance(cap, permanentCount, budget, capPolicy(budget, canDrop, keep), retiredPerMille)
         if (!completed) capPreparationDefers++
         return completed
     }
@@ -788,6 +792,8 @@ internal class NativeSatState(
         }
     }
 
+    // A unit is a root fact, a permanent row is promised to outlive every pass, and a row that is the reason of a trail
+    // fact may still be walked by conflict analysis, so none of them retires whatever its rank.
     private fun capProtected(index: Int, length: Int): Boolean =
         length <= 1 || metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0 ||
             metadata[index, NativeLearnedMetadata.BOOL_REASONS] > 0

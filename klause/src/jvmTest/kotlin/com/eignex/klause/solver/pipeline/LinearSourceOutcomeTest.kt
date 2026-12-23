@@ -75,7 +75,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
 
         val outcome = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
-        assertEquals(tenth, outcome.incumbent?.objective)
+        assertEquals(cost, outcome.incumbent?.objective)
         assertEquals(!exact, outcome.numericalClaims)
     }
 
@@ -157,7 +157,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             SemanticRational.ofLong(1_000_000_000))
 
         val conclusion = gapConclusion(listOf(real("x", BigFraction.ZERO, BigFraction.ofLong(2))), objective,
-            listOf(BigFraction.ONE), offset + BigFraction.ONE + BigFraction.ofLong(1_000).reciprocal())
+            listOf(BigFraction.ONE), offset + BigFraction.ONE - BigFraction.ofLong(1_000).reciprocal())
 
         assertEquals(LinearSourceConclusion.SATISFIABLE, conclusion)
     }
@@ -183,7 +183,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))), semantics(),
         )
         val point = Sample(booleanArrayOf(), longArrayOf(3L), doubleArrayOf())
-        val optimum = BigFraction.ofLong(3) + BigFraction.ofLong(1_000_000_000).reciprocal()
+        val optimum = BigFraction.ofLong(3) - BigFraction.ofLong(1_000_000_000).reciprocal()
 
         assertEquals(LinearSourceConclusion.SATISFIABLE, nativeOptimumConclusion(source, point, optimum))
     }
@@ -211,14 +211,36 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     }
 
     @Test
-    fun `an incumbent better than the proved optimum within the gap should not be optimal`() {
+    fun `a decimal cost over integers should keep its proved optimum in a numerical solve`() {
+        val tenth = BigFraction.ofLong(10).reciprocal()
+        val objective = LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(tenth.num, tenth.den))))
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", true, SemanticRational.ONE, SemanticRational.ofLong(9))),
+            emptyList(), objective, semantics(),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val scale = assertNotNull(invocation.linearSource).view.objectiveScale
+        val native = OpenTheoryExecution.Optimize(OpenTheoryOptimum.Optimal(
+            OpenTheoryAssignment.Sampled(Sample(booleanArrayOf(), longArrayOf(1L), doubleArrayOf())), tenth * scale,
+            SolveStats.EMPTY))
+
+        val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, _ ->
+            SourceExecutionResult.Linear(invocation, native)
+        }
+
+        assertEquals(LinearSourceConclusion.OPTIMAL, assertNotNull(result.linearSource).conclusion)
+    }
+
+    @Test
+    fun `an incumbent better than the proved optimum should be optimal in a numerical solve`() {
         val objective = LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)))
         val proved = BigFraction.ofLong(20_001)
 
         val conclusion = gapConclusion(listOf(real("x", BigFraction.ZERO, BigFraction.ofLong(30_000))), objective,
             listOf(proved), proved, published = listOf(BigFraction.ofLong(20_000)))
 
-        assertEquals(LinearSourceConclusion.SATISFIABLE, conclusion)
+        assertEquals(numericalOnly, conclusion)
     }
 
     @Test
@@ -357,7 +379,6 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
         val outcome = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, outcome.conclusion)
         assertEquals(!exact, outcome.numericalClaims)
-        assertEquals(exact, outcome.claimsCoverTolerance)
     }
 
     @Test

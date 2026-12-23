@@ -184,7 +184,10 @@ never claims a tighter one.
 
 An objective known only as a scoring function gives the search nothing to propagate. It
 then enumerates feasible models, scores each and excludes it. If the function can supply
-bounds, those are used to skip branches.
+bounds, those are used to skip branches. Floating-point scores can tie when the true
+values differ: `2^60` and `2^60 + 1` round to the same number. A function can therefore
+supply a rational score as well. In [exact mode](08-numbers.md) that score decides which
+solution is better and what is proved, while the rounded one still guides the search.
 
 ## At a leaf
 
@@ -220,9 +223,10 @@ LP gives 23 with every choice whole. One split settles the problem.
 
 A restart here returns the current subtree to the pool of open nodes, so the global bound
 is never lost. The price of the design is memory for the open nodes and no learning from
-conflicts. The engine serves optimization models made of unconditional linear constraints,
-continuous variables included. Disequalities and conditional rows are excluded. Variants
-of it handle open integers and numerical [nonlinear problems](11-nonlinear-arithmetic.md).
+conflicts. The engine serves optimization models made of linear constraints, continuous
+variables included. A conditional row joins the LP once its Boolean is fixed, and an integer
+disequality is split into its two sides. Variants of the engine handle open integers and
+numerical [nonlinear problems](11-nonlinear-arithmetic.md).
 A model with scheduling or other combinatorial constraints stays with the conflict-driven
 search, which can still use LP bounds at its nodes.
 

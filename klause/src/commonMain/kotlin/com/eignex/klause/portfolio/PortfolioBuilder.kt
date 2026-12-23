@@ -64,31 +64,31 @@ object PortfolioBuilder {
         onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
         profile: ProblemProfile = ProblemProfile.of(problem, scenario.kind == Kind.COP),
     ): List<PortfolioWorker> {
-        val scorer = scorerOf(objective, lsObjective, scenario.kind)
+        val scorer = scorerOf(problem, objective, lsObjective, scenario.kind)
         val binding = runtimeBinding(problem, scorer?.objective ?: objective)
         val factories = factories(
             problem, scenario, objective as? LinearObjective, lsObjective, definitionalSweep, onEvent, profile,
             numericalCompletion = false, scorer = scorer,
         )
         val count = maxOf(factories.size, scenario.cores)
-        val quotas = if (scenario.cores > 1) scenario.nodeBudget?.quotas(count) else null
         return materializeBound(count, binding) { index ->
-            factories[index % factories.size].materialize(
-                index,
-                scenario.seed,
-                quotas?.get(index) ?: scenario.nodeBudget,
-            )
+            factories[index % factories.size].materialize(index, scenario.seed, scenario.nodeBudget)
         }
     }
 
     // The one scorer a pool shares, or null for an objective its arms read as a linear row.
-    private fun scorerOf(objective: Objective?, lsObjective: IncrementalObjective?, kind: Kind): ObjectiveScorer? {
+    private fun scorerOf(
+        problem: BakedProblem,
+        objective: Objective?,
+        lsObjective: IncrementalObjective?,
+        kind: Kind,
+    ): ObjectiveScorer? {
         if (objective == null || objective is LinearObjective) return null
         require(kind == Kind.COP) { "Kind.CSP has no objective to minimize; a caller's score needs Kind.COP" }
         require(lsObjective == null) {
             "lsObjective guides a LinearObjective; an objective known by its score implements IncrementalObjective"
         }
-        return ObjectiveScorer.of(objective)
+        return ObjectiveScorer.of(objective, problem.semantics)
     }
 
     internal fun factories(
@@ -289,7 +289,7 @@ object PortfolioBuilder {
         onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
     ): List<PortfolioWorker> {
         val linear = objective as? LinearObjective
-        val scorer = scorerOf(objective, lsObjective, kind)
+        val scorer = scorerOf(problem, objective, lsObjective, kind)
         val facts = ProblemFacts.assumed(kind, linearObjective = scorer == null)
         val arms = explicitArms(lsLabels, backtrackWorkers, kind, facts)
         return materializeExplicit(problem, arms, scorer?.objective ?: objective) { arm, index ->

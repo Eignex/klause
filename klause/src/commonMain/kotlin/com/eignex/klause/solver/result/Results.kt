@@ -126,13 +126,20 @@ sealed interface MinimizeResult {
 
         /** Objective value of [sample]. */
         val objective: Double
+
+        /**
+         * Exact value of [sample] under a [com.eignex.klause.solver.objective.ExactObjective] on a model with exact
+         * semantics, whose nearest finite double is [objective]; null for any other objective.
+         */
+        val exactObjective: BigFraction? get() = null
         override val assignment: Sample get() = sample
         override val objectiveValue: Double get() = objective
     }
 
     /**
      * A proven-optimal solution: exactly when [gapBound] is null, otherwise within the optimality gap of
-     * [gapBound], a proved bound below [objective] on every feasible objective value.
+     * [gapBound], a proved bound below [objective] on every feasible objective value. Beside an [exactObjective]
+     * the bound is rounded down and [objective] to the nearest double, so the two can coincide.
      */
     data class Optimal(
         override val sample: Sample,
@@ -142,6 +149,7 @@ sealed interface MinimizeResult {
         override val semantics: EffectiveSourceSemantics? = sample.semantics,
         /** Proved objective bound that closes the optimality gap, or null for an exact optimum. */
         val gapBound: Double? = null,
+        override val exactObjective: BigFraction? = null,
     ) : WithSample
 
     /** Best solution found before the search stopped. */
@@ -153,6 +161,7 @@ sealed interface MinimizeResult {
         override val stats: SolveStats = SolveStats.EMPTY,
         override val evidence: SourceResultEvidence? = null,
         override val semantics: EffectiveSourceSemantics? = sample.semantics,
+        override val exactObjective: BigFraction? = null,
     ) : WithSample
 
     /**

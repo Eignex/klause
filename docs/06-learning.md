@@ -189,10 +189,15 @@ SAT-style workers sort clauses into three groups:
 | Middle | up to 6 | Kept while in use |
 | Local | more than 6 | Dropped first, promoted if used in a conflict |
 
-In the general engine, workers with a limited store clean it in passes whose spacing
-increases, so the store can grow slowly as the search gets deeper into the problem. The
-pure SAT engine cleans at a restart, once the store is over its limit. Some workers have
-no limit and never clean.
+Workers with a limited store clean it in passes counted in conflicts, whose spacing
+increases, so the store can grow slowly as the search gets deeper into the problem. A pass
+drops most of the local clauses that went unused since the previous one, worst first, long
+before the store reaches its limit: a store left to fill up makes every step pay for
+watching clauses that no longer help. The limit is a ceiling, and a restart over it cleans
+as well. Both engines follow the same schedule. The pure SAT engine runs its passes only
+once the search is back at the root, where the trail holds no reasons a learned clause
+could be supplying. The SAT-style and conflict-driven workers have a limited store; the
+other tree-search workers have none and never clean.
 
 Whatever the policy says, a clause that currently serves as the reason for something on
 the trail has to stay, since a later conflict may need to walk through it. The optional

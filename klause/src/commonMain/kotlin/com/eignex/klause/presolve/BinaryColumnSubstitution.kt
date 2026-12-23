@@ -570,7 +570,7 @@ internal object BinaryColumnSubstitution {
         control: ExecutionControl,
     ): LinearObjective? {
         val columns = matrix.columns
-        if (matrix.numRealVars > 0 || columns.semantics.relaxesFeasibility ||
+        if (matrix.numRealVars > 0 ||
             objective.realCoefficientValues.any { it != 0.0 } ||
             objective.boolWeightValues.size > matrix.numBoolVars ||
             objective.intCoefficientValues.none { it != 0L }

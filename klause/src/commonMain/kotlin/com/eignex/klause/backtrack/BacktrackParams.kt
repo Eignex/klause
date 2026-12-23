@@ -122,8 +122,9 @@ data class BacktrackParams(
      * Cap on the learned-clause database size. Once exceeded, a forgetting pass keeps permanent clauses and glue
      * clauses (LBD ≤ [lbdGlueThreshold]) and the lowest-LBD rest up to the cap (G. Audemard, L. Simon, "Predicting
      * learnt clauses quality in modern SAT solvers", IJCAI 2009, https://www.ijcai.org/Proceedings/09/Papers/074.pdf).
-     * Passes run at restarts; native SAT passes count every active clause. The general store counts only clauses that
-     * may retire and also runs a pass at a node boundary once a tenth of the cap has been learned since the last one.
+     * Passes run at restarts and on a conflict schedule that retires a share of the clauses idle since the previous
+     * pass, so the store grows well below the cap. Native SAT passes count every active clause and run at decision
+     * level 0; the general store counts only clauses that may retire and passes at any node boundary.
      * `null` (default) disables forgetting.
      */
     val maxLearnedClauses: Int? = null,
@@ -200,14 +201,16 @@ data class BacktrackParams(
     /**
      * Shared objective upper bound for branch-and-bound minimization: the search prunes a subtree whose proved
      * objective lower bound is `≥ supplier()`, alongside its own incumbent. An objective known only by its score
-     * needs [com.eignex.klause.solver.objective.BoundedObjective] to prune; its improvements must beat the bound
-     * either way. `null` (default) disables external bound sharing.
+     * needs [com.eignex.klause.solver.objective.BoundedObjective] to prune, or
+     * [com.eignex.klause.solver.objective.ExactObjective.exactLowerBound] where exact scores decide; its
+     * improvements must beat the bound either way. `null` (default) disables external bound sharing.
      */
     val objectiveBoundSupplier: (() -> Double)? = null,
     /**
      * Verified incumbents of the pool [objectiveBoundSupplier] reads, in this search's coordinates. A
      * minimization that holds an objective cutoff row bounds the row, at its search root, by the best of them as
-     * well as its own incumbent, evaluated exactly from the assignment. A search given these reports exhaustion as
+     * well as its own incumbent, evaluated exactly from the assignment. A minimization by exact scores reads a
+     * rational objective beside the rounded bound. A search given these reports exhaustion as
      * a search exhausted under a shared bound, never as optimality. `null` (default) disables it.
      */
     val sharedIncumbents: IncumbentSource<Sample, *>? = null,

@@ -47,7 +47,7 @@ internal object MpsLpQuery {
         bean: ThreadMXBean,
         emit: (JsonObject) -> Unit,
     ) {
-        val plan = LpPlan(bounding = true, boundMaxDepth = 0, probe = false, cuts = false, rootBudgetFraction = 0.0)
+        val plan = LpPlan(bounding = true, boundMaxDepth = 0, probe = false, cuts = false, rootMaxWork = 0L)
         val containing = ExecutionControl.after(30.seconds)
         var callStop: ExecutionControl = containing
         val token = object : ExecutionControl() {

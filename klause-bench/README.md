@@ -31,7 +31,7 @@ source feasibility tolerance flags.
 `param.source-infinite-bound`, `param.source-small-coefficient` and
 `param.source-large-coefficient` forward the matching CLI source policy flags.
 `param.source-tolerance-envelope=true` forwards the CLI's opt-in absolute MPS tolerance
-envelope control; its accepted-set bounds retain a separate scope from nominal bounds.
+envelope control; its bounds carry their own `nativeObjectiveBoundScope`.
 
 Declared-input planning uses the complete corpus-pack index even when only a subset
 of its members is materialized locally. Each solve verifies its planned input bytes.
@@ -52,8 +52,10 @@ and records original-source identity, bounded default/protected preparation, and
 generators that move objective columns. It does not solve or establish performance.
 
 Corpus input indexes are committed under `klause-bench/corpus-index/<collection>.tsv.gz`
-(`path<TAB>sha256<TAB>bytes`), so indexed inputs with decoded entries can be planned offline
-without source files. Regenerate them from complete collection trees with
+(`path<TAB>sha256<TAB>bytes`, plus `<TAB>kind` where the source text declares the objective), so
+indexed inputs with decoded entries can be planned offline without source files. `kind=cop` and
+`kind=csp` read that column. A source the index does not classify is read only if it is already on
+disk, and otherwise fails the plan. Regenerate them from complete collection trees with
 `CommittedCorpusIndexes CORPUS_CACHE WORKSPACE [COLLECTION...]` on the bench classpath.
 The generator records decoded bytes under plain names for compressed members. Plans use those
 entries, and materialization verifies their hash and size and retains packed siblings. Committed

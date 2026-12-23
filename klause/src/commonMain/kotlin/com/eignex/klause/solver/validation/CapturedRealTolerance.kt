@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
-import com.eignex.klause.arithmetic.nonlinear.outwardRealBox
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -12,39 +10,27 @@ import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.absoluteRowSlack
-import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.lp.ExactComparison
-import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
 
 internal fun Factor.hasCapturedLinearTolerance(): Boolean = this is Linear
 
@@ -54,8 +40,17 @@ private val STRICT_REAL_MARGIN = BigFraction.of(1L, 1_000_000L)
 internal fun SourceTolerance?.strictMargin(): BigFraction =
     if (this == null || isExact) BigFraction.ZERO else STRICT_REAL_MARGIN
 
-// Whether this relation is an unconditional strict row over real coordinates that a positive `margin` states as the
-// closed row `a·x <= b - margin`. That row reads no slack, so a point on the boundary `a·x = b` stays refused.
+// The strict margin in source units on row `factorId` of `rowScale`: `margin * 2^-p`, matching the
+// LP engine's equilibration so scaled coefficients keep a `1e-6` separation on the equilibrated row.
+internal fun strictRowMargin(
+    margin: BigFraction,
+    rowScale: ToleranceRowScale?,
+    factorId: Int,
+): BigFraction = if (margin.isZero) BigFraction.ZERO else absoluteRowSlack(margin, rowScale?.exponent(factorId) ?: 0)
+
+// Whether this relation is an unconditional strict row over real coordinates that a positive `margin` states as a
+// closed margin row `a·x <= b - margin * 2^-p`. Acceptance caps its slack at a tenth of that margin so the boundary
+// `a·x = b` stays refused.
 internal fun Factor.statesStrictMargin(margin: BigFraction): Boolean =
     margin > BigFraction.ZERO && this is Linear && isUnconditional && isSingleComparison &&
         realConstants?.strict == true
@@ -71,7 +66,8 @@ internal fun Linear.marginRow(margin: BigFraction): Linear {
     val constants = checkNotNull(realConstants) { "only a real row keeps a margin" }
     val coefficients = List(size) { index -> checkNotNull(constants.exactCoeff(index)) }
     val bound = checkNotNull(BigFraction.ofDouble(constants.bound))
-    return Linear.exact(IntArray(size, ::ref), coefficients, LinearOp.LE, bound - margin)
+    val shifted = if (op == LinearOp.LE) bound - margin else bound + margin
+    return Linear.exact(IntArray(size, ::ref), coefficients, op, shifted)
 }
 
 // `max(absolute * 2^-rowExponent, relative * max(abs(bound), magnitude))`: a row of equilibrated exponent
@@ -152,8 +148,9 @@ internal fun capturedRealAcceptance(source: Problem, cancellation: ExecutionCont
 //
 // Rows read the slack as MPS rows do: an active non-strict row holds within `max(absolute * 2^-p, relative *
 // max(abs(bound), sum(abs(a(i) * x(i)))))`, where `p` is the row's exponent in `Problem.toleranceRowScale`. An
-// unconditional strict row `a·x < b` over real coordinates holds as the
-// closed row `a·x <= b - 1e-6`, exactly and in every component. A strict row under an activator, a disequality and
+// unconditional strict row `a·x < b` over real coordinates holds in every component as the closed row
+// `a·x <= b - 1e-6 * 2^-p`, reading its feasibility slack capped at a tenth of that margin so binary64 rounding on
+// the margin boundary is admitted while `a·x = b` stays refused. A strict row under an activator, a disequality and
 // a row whose activator is false hold exactly. A finite membership admits a value within the slack of a member,
 // measured as a declaration bound.
 // Absolute value, minimum and maximum, selection over variables, an integer times a real, a real product and a
@@ -188,32 +185,30 @@ internal class RealToleranceScope private constructor(
         if (sample.numRealVars != source.numRealVars || sample.numIntVars != source.numIntVars ||
             sample.numBoolVars != source.numBoolVars
         ) return Verification.Rejected("assignment does not cover original source coordinates")
-        val reals = sample.exactReals ?: List(source.numRealVars) {
-            BigFraction.ofDouble(sample.approximateRealValue(it))
-                ?: return Verification.Rejected("real $it has no finite value")
+        val reals = sample.exactReals?.map(MeasuredReal::of) ?: List(source.numRealVars) {
+            MeasuredReal.exact(sample.approximateRealValue(it))
         }
-        val point = if (sample.exactReals != null) sample else sample.copy(exactReals = reals)
-        val exactPoint = ExactRealPoint(point, reals)
+        val unbounded = reals.indexOfFirst { !it.isDecided }
+        if (unbounded >= 0) return Verification.Rejected("real $unbounded has no finite value")
         val rowScale = if (policy.isExact) {
             null
         } else {
             source.toleranceRowScale(cancellation)
                 ?: return Verification.Indeterminate("tolerance row scale cancelled")
         }
-        val check = ToleranceWitness(exactPoint, policy, cancellation, rowScale)
+        val check = MeasuredToleranceWitness(sample, reals, policy, cancellation, rowScale)
         for (id in reals.indices) {
             cancellation.charge(1)
             if (cancellation()) return Verification.Indeterminate("tolerance declaration check cancelled")
-            if (!check.withinDeclaration(id, source.realLower[id], source.realUpper[id], exact[id])) {
-                onRejected?.invoke(RealVars(intArrayOf(id)))
-                return Verification.Rejected("real $id is outside its declared range")
-            }
+            val verdict = check.declaration(id, source.realLower[id], source.realUpper[id], exact[id])
+            if (verdict is Verification.Rejected) onRejected?.invoke(RealVars(intArrayOf(id)))
+            verdict?.let { return it }
         }
         if (integerRows) {
             for (id in this.integerRows) {
                 cancellation.charge(1)
                 if (cancellation()) return Verification.Indeterminate("tolerance row check cancelled")
-                check.rows(id, source.factors[id])?.let { return it }
+                check.rows(id, source.factors[id], exact = false)?.let { return it }
             }
         }
         val margin = policy.strictMargin()
@@ -225,9 +220,7 @@ internal class RealToleranceScope private constructor(
                 check.membership(id, factor, exact[factor.variable])
             } else if (factor.statesStrictMargin(margin)) {
                 check.margin(id, factor as Linear, margin)
-            } else if (exact[factor.variables.reals[0]]) {
-                checkExactRealRelation(id, factor, exactPoint, cancellation)
-            } else check.relation(id, factor)
+            } else check.relation(id, factor, exact[factor.variables.reals[0]])
             if (verdict is Verification.Rejected) onRejected?.invoke(factor.variables)
             verdict?.let { return it }
         }
@@ -303,385 +296,7 @@ internal fun Factor.hasToleranceReading(): Boolean = toleranceReading() != null
 // Whether an active row reads the slack: a strict row and a disequality hold exactly.
 internal val LinearRow.readsSlack: Boolean get() = !strict && relation != LinearOp.NE
 
-private class ToleranceWitness(
-    private val exactPoint: ExactRealPoint,
-    private val policy: SourceTolerance,
-    private val cancellation: ExecutionControl,
-    private val rowScale: ToleranceRowScale?,
-) {
-    private val point = exactPoint.sample
-    private val reals = exactPoint.reals
-
-    fun withinDeclaration(id: Int, lowerBound: Double, upperBound: Double, exact: Boolean): Boolean {
-        val lower = BigFraction.ofDouble(lowerBound)
-        val upper = BigFraction.ofDouble(upperBound)
-        return (lower == null || reals[id] >= lower - slack(lower, exact)) &&
-            (upper == null || reals[id] <= upper + slack(upper, exact))
-    }
-
-    fun membership(id: Int, factor: RealFiniteDomain, exact: Boolean): Verification<Nothing, Nothing>? {
-        for (index in 0 until factor.size) {
-            cancellation.charge(1)
-            if (cancellation()) return Verification.Indeterminate("tolerance membership check cancelled")
-            val member = checkNotNull(BigFraction.ofDouble(factor.valueAt(index)))
-            if ((reals[factor.variable] - member).magnitude() <= slack(member, exact)) return null
-        }
-        return Verification.Rejected("real factor $id refutes its finite membership")
-    }
-
-    fun relation(id: Int, factor: Factor): Verification<Nothing, Nothing>? {
-        val holds = when (factor) {
-            is AllDifferent -> return checkExactRealRelation(id, factor, exactPoint, cancellation)
-            is Abs -> if (factor.isReal) {
-                reals[factor.operand].magnitude().let { value -> residual(reals[factor.result], value) }
-            } else return rows(id, factor)
-            is ArrayMinMax -> if (factor.isReal) {
-                residual(
-                    reals[factor.result],
-                    extremum(factor) ?: return Verification.Indeterminate("tolerance extrema check cancelled"),
-                )
-            } else return rows(id, factor)
-            is Element -> if (factor.isReal) {
-                val index = point.exactIntValue(factor.idx)
-                val position = (if (index.fitsLong()) factor.position(index.toLongExact()) else null)
-                    ?: return Verification.Rejected("real factor $id has an invalid index")
-                if (factor.arrIsVars) residual(reals[factor.result], reals[factor.realEntries[position]])
-                else constant(reals[factor.result], checkNotNull(BigFraction.ofDouble(factor.realConstants[position])))
-            } else return rows(id, factor)
-            is Product -> if (!factor.isInteger) {
-                product(factor) ?: return Verification.Indeterminate("tolerance choice check cancelled")
-            } else return rows(id, factor)
-            is Power -> power(factor) ?: return Verification.Indeterminate("tolerance power check unavailable")
-            is RealFunction -> realFunction(factor)
-                ?: return Verification.Indeterminate("tolerance function residual unavailable")
-            else -> return rows(id, factor)
-        }
-        if (cancellation()) return Verification.Indeterminate("tolerance relation check cancelled")
-        return if (holds) null else Verification.Rejected("real factor $id refutes the assignment within tolerance")
-    }
-
-    // An unconditional strict row read as its closed margin row, exactly.
-    fun margin(id: Int, row: Linear, margin: BigFraction): Verification<Nothing, Nothing>? {
-        val linearRow = checkNotNull(row.linearForm).rows.single()
-        cancellation.charge(linearRow.authoredSize.toLong() + 1L)
-        if (cancellation()) return Verification.Indeterminate("tolerance margin check cancelled")
-        val holds = linearRow.exactComparison(reals.size, true, exactPoint::truth)
-            .withMargin(margin).holdsAt(exactPoint)
-        return if (holds) null else Verification.Rejected("real factor $id refutes its strict margin")
-    }
-
-    fun rows(id: Int, factor: Factor): Verification<Nothing, Nothing>? {
-        val valid = if (factor is Linear && factor.isImplied) {
-            val lit = factor.activatorLit
-            !Lit.evaluate(lit, exactPoint.truth(Lit.variable(lit))) ||
-                factor.toleranceRows().withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
-        } else when (val form = factor.linearForm) {
-            is LinearForm.Conjunction -> {
-                val rows = if (factor is Linear) form.rowsForTolerance() else form.rows
-                rows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
-            }
-            is LinearForm.Disjunction -> form.rows.withIndex().any { (index, row) -> holds(row, exponent(id, index)) }
-            is LinearForm.Relaxation, null ->
-                return Verification.Indeterminate("real factor $id has no complete witness checker")
-        }
-        if (cancellation()) return Verification.Indeterminate("tolerance row check cancelled")
-        return if (valid) null else Verification.Rejected("real factor $id refutes the assignment within tolerance")
-    }
-
-    private fun exponent(factor: Int, position: Int): Int = rowScale?.exponent(factor, position) ?: 0
-
-    private fun holds(row: LinearRow, exponent: Int): Boolean {
-        cancellation.charge(row.authoredSize.toLong() + 1L)
-        if (cancellation()) return false
-        val active = row.activator == LinearRow.ALWAYS || exactPoint.truth(row.activator)
-        if (active && row.readsSlack) {
-            slackedRow(row, point, policy, cancellation, exponent)?.let { return it }
-            if (cancellation()) return false
-        }
-        return row.exactComparison(reals.size, active, exactPoint::truth).holdsAt(exactPoint)
-    }
-
-    // `result = value` read as the row `result - value = 0`.
-    private fun residual(result: BigFraction, value: BigFraction): Boolean =
-        (result - value).magnitude() <= capturedSourceSlack(policy, BigFraction.ZERO,
-            result.magnitude() + value.magnitude())
-
-    private fun constant(result: BigFraction, constant: BigFraction): Boolean =
-        (result - constant).magnitude() <= capturedSourceSlack(policy, constant, result.magnitude())
-
-    private fun extremum(factor: ArrayMinMax): BigFraction? {
-        var selected = factor.realConstant?.let { BigFraction.ofDouble(it) } ?: reals[factor.xs[0]]
-        for (operand in factor.xs) {
-            cancellation.charge(1)
-            if (cancellation()) return null
-            val value = reals[operand]
-            if (if (factor.max) value > selected else value < selected) selected = value
-        }
-        return selected
-    }
-
-    private fun product(factor: Product): Boolean? {
-        val choices = factor.finiteChoices ?: return residual(
-            reals[factor.result],
-            exactPoint.termValue(factor.aRef) * exactPoint.termValue(factor.bRef),
-        )
-        val other = reals[if (choices.operand == factor.a) factor.b else factor.a]
-        fun selects(value: BigFraction): Boolean =
-            (reals[choices.operand] - value).magnitude() <= capturedSourceSlack(policy, value) &&
-                residual(reals[factor.result], value * other)
-        if (!choices.hasGuards) {
-            for (index in 0 until choices.size) {
-                cancellation.charge(1)
-                if (cancellation()) return null
-                if (selects(checkNotNull(BigFraction.ofDouble(choices.valueAt(index))))) return true
-            }
-            return false
-        }
-        var selected: Double? = null
-        for (index in 0 until choices.size) {
-            cancellation.charge(1)
-            if (cancellation()) return null
-            val literal = choices.literalAt(index)
-            if (!Lit.evaluate(literal, point.boolValue(Lit.variable(literal)))) continue
-            if (selected != null && selected != choices.valueAt(index)) return false
-            selected = choices.valueAt(index)
-        }
-        val member = selected ?: return false
-        for (index in 0 until choices.size) {
-            val literal = choices.literalAt(index)
-            if (choices.valueAt(index) == member && !Lit.evaluate(literal, point.boolValue(Lit.variable(literal)))) {
-                return false
-            }
-        }
-        return selects(checkNotNull(BigFraction.ofDouble(member)))
-    }
-
-    private fun power(factor: Power): Boolean? {
-        val base = reals[(factor.base as Power.Coordinate.Real).id.index]
-        val result = reals[(factor.result as Power.Coordinate.Real).id.index]
-        return when (factor.exponent) {
-            0 -> constant(result, BigFraction.ONE)
-            1 -> residual(result, base)
-            else -> powerResidual(result, base, factor.exponent)
-        }
-    }
-
-    @Suppress("CyclomaticComplexMethod", "ReturnCount")
-    private fun realFunction(factor: RealFunction): Boolean? {
-        val args = List(factor.arguments.size) { reals[factor.arguments[it]].outwardRealBox() }
-        val img = NonlinearFunctionTable.forwardNumerical(factor.toNonlinearOperator(), args) {
-            cancellation.charge(1)
-        }
-        if (cancellation()) return null
-        if (img.isEmpty) return false
-        if (!img.isBounded) return null
-        val actual = reals[factor.result]
-        val imgLo = BigFraction.ofDouble(img.lower) ?: return null
-        val imgHi = BigFraction.ofDouble(img.upper) ?: return null
-        val toLo = (actual - imgLo).magnitude()
-        val toHi = (actual - imgHi).magnitude()
-        val farthest = if (toLo >= toHi) toLo else toHi
-        val loMag = imgLo.magnitude()
-        val hiMag = imgHi.magnitude()
-        val minValMag = when {
-            imgLo.signum() <= 0 && imgHi.signum() >= 0 -> BigFraction.ZERO
-            loMag <= hiMag -> loMag
-            else -> hiMag
-        }
-        val maxValMag = if (loMag >= hiMag) loMag else hiMag
-        if (farthest <= capturedSourceSlack(policy, BigFraction.ZERO, actual.magnitude() + minValMag)) return true
-        val nearest = when {
-            actual >= imgLo && actual <= imgHi -> BigFraction.ZERO
-            toLo <= toHi -> toLo
-            else -> toHi
-        }
-        if (nearest > capturedSourceSlack(policy, BigFraction.ZERO, actual.magnitude() + maxValMag)) return false
-        return null
-    }
-
-    // `result = base^exponent` read as a residual row. Beyond `EXACT_WITNESS_POWER_BITS`, bit lengths can resolve
-    // powers far from the result's slack. Comparable magnitudes use directed rounding to bracket the power.
-    private fun powerResidual(result: BigFraction, base: BigFraction, exponent: Int): Boolean? {
-        val magnitude = base.magnitude()
-        if (magnitude.isZero || magnitude == BigFraction.ONE || base.width() * exponent <= EXACT_WITNESS_POWER_BITS) {
-            return residual(result, rationalPower(base, exponent, cancellation) ?: return null)
-        }
-        val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
-        val relative = BigFraction.of(policy.relative.numerator, policy.relative.denominator)
-        if (relative >= BigFraction.ONE) return true
-        val target = result.magnitude()
-        // `2^low <= abs(base^exponent) < 2^high`.
-        val low = exponent.toLong() * magnitude.log2Floor()
-        val high = exponent.toLong() * (magnitude.log2Floor() + 2)
-        val above = ((BigFraction.ONE + relative) * target + absolute) * (BigFraction.ONE - relative).reciprocal()
-        if (above.isZero || low >= above.log2Floor() + 2) return false
-        val alone = capturedSourceSlack(policy, BigFraction.ZERO, target)
-        if (target < alone && high <= (alone - target).log2Floor()) return true
-        if (target > alone && high + 1 <= (target - alone).log2Floor()) return false
-        var bits = POWER_BRACKET_BITS
-        while (bits <= EXACT_WITNESS_POWER_BITS) {
-            val bracket = powerBracket(magnitude, exponent, bits, cancellation) ?: return null
-            val negative = base.signum() < 0 && exponent and 1 != 0
-            val lowest = if (negative) bracket.second.negated() else bracket.first
-            val highest = if (negative) bracket.first.negated() else bracket.second
-            val toLowest = (result - lowest).magnitude()
-            val toHighest = (result - highest).magnitude()
-            val farthest = if (toLowest > toHighest) toLowest else toHighest
-            if (farthest <= capturedSourceSlack(policy, BigFraction.ZERO, target + bracket.first)) return true
-            val nearest = when {
-                result >= lowest && result <= highest -> BigFraction.ZERO
-                toLowest < toHighest -> toLowest
-                else -> toHighest
-            }
-            if (nearest > capturedSourceSlack(policy, BigFraction.ZERO, target + bracket.second)) return false
-            bits *= 2
-        }
-        return null
-    }
-
-    private fun slack(bound: BigFraction, exact: Boolean): BigFraction =
-        if (exact) BigFraction.ZERO else capturedSourceSlack(policy, bound)
-}
-
-// `value^exponent` by repeated squaring, charging each product by its operand width; null when cancelled.
-private fun rationalPower(value: BigFraction, exponent: Int, cancellation: ExecutionControl): BigFraction? {
-    var remaining = exponent
-    var base = value
-    var result = BigFraction.ONE
-    while (remaining > 0) {
-        if (remaining and 1 != 0) {
-            cancellation.charge(result.width() + base.width())
-            if (cancellation()) return null
-            result *= base
-        }
-        remaining = remaining ushr 1
-        if (remaining > 0) {
-            cancellation.charge(2 * base.width())
-            if (cancellation()) return null
-            base *= base
-        }
-    }
-    return result
-}
-
-private fun BigFraction.width(): Long = numeratorBitLength().toLong() + denominatorBitLength()
-
-// `[lower, upper]` around `magnitude^exponent` for a positive `magnitude`, each product rounded outward to `bits`
-// significant bits; null when cancelled or when the bracket leaves the range a fraction can hold.
-private fun powerBracket(
-    magnitude: BigFraction,
-    exponent: Int,
-    bits: Int,
-    cancellation: ExecutionControl,
-): Pair<BigFraction, BigFraction>? {
-    fun round(value: Dyadic, up: Boolean): Dyadic {
-        val excess = value.mantissa.magnitudeBitLength() - bits
-        if (excess <= 0) return value
-        val divisor = BIG_ONE shl excess
-        val floor = value.mantissa / divisor
-        return Dyadic(if (up) floor + BIG_ONE else floor, value.exponent + excess)
-    }
-    fun times(left: Dyadic, right: Dyadic, up: Boolean): Dyadic? {
-        cancellation.charge(2L * bits)
-        if (cancellation()) return null
-        val product = Dyadic(left.mantissa * right.mantissa, left.exponent + right.exponent)
-        return round(product, up).takeIf { kotlin.math.abs(it.exponent) <= POWER_EXPONENT_RANGE }
-    }
-    val shift = magnitude.numeratorBitLength() - magnitude.denominatorBitLength() - bits
-    val floor = if (shift >= 0) magnitude.num / (magnitude.den shl shift)
-    else (magnitude.num shl -shift) / magnitude.den
-    var lowBase = Dyadic(floor, shift.toLong())
-    var highBase = Dyadic(floor + BIG_ONE, shift.toLong())
-    var low = Dyadic(BIG_ONE, 0L)
-    var high = Dyadic(BIG_ONE, 0L)
-    var remaining = exponent
-    while (remaining > 0) {
-        if (remaining and 1 != 0) {
-            low = times(low, lowBase, up = false) ?: return null
-            high = times(high, highBase, up = true) ?: return null
-        }
-        remaining = remaining ushr 1
-        if (remaining > 0) {
-            lowBase = times(lowBase, lowBase, up = false) ?: return null
-            highBase = times(highBase, highBase, up = true) ?: return null
-        }
-    }
-    return low.fraction() to high.fraction()
-}
-
-// `mantissa * 2^exponent`.
-private class Dyadic(val mantissa: BigInt, val exponent: Long) {
-    fun fraction(): BigFraction = if (exponent >= 0) BigFraction.of(mantissa shl exponent.toInt(), BIG_ONE)
-    else BigFraction.of(mantissa, BIG_ONE shl (-exponent).toInt())
-}
-
-// A lower bound on `log2(this)` for a positive fraction, which lies below `2^(log2Floor() + 2)`.
-private fun BigFraction.log2Floor(): Long = numeratorBitLength().toLong() - denominatorBitLength() - 1
-
-// Powers up to this many bits are formed exactly; wider ones are bracketed from this many significant bits upward.
+// Exact powers of a witness stay within this many bits.
 internal const val EXACT_WITNESS_POWER_BITS = 1L shl 16
-private const val POWER_BRACKET_BITS = 128
-
-// The binary exponents a bracket may reach: a power this far from one is decided from bit lengths before bracketing.
-private const val POWER_EXPONENT_RANGE = 1L shl 20
-
-private fun slackedRow(
-    row: LinearRow,
-    sample: Sample,
-    policy: SourceTolerance,
-    cancellation: ExecutionControl,
-    exponent: Int,
-): Boolean? {
-    val constants = row.constants
-    val bound = when (constants) {
-        is IntegralConstants -> BigFraction.of(constants.exactBound, BIG_ONE)
-        is RealConstants -> BigFraction.ofDouble(constants.bound) ?: return null
-    }
-    var activity = BigFraction.ZERO
-    var magnitude = BigFraction.ZERO
-    val real = constants as? RealConstants
-    for (index in 0 until row.size) {
-        cancellation.charge(1L)
-        if (cancellation()) return null
-        val reference = row.ref(index)
-        val value = when {
-            Term.isBool(reference) -> {
-                val literal = Term.lit(reference)
-                if (Lit.evaluate(literal, sample.boolValue(Lit.variable(literal)))) BigFraction.ONE
-                else BigFraction.ZERO
-            }
-            Term.isInt(reference) -> BigFraction.of(sample.exactIntValue(Term.intVar(reference)), BIG_ONE)
-            else -> requireNotNull(sample.exactReals)[Term.realVar(reference)]
-        }
-        if (real == null) {
-            val term = BigFraction.of((constants as IntegralConstants).exactCoeff(index), BIG_ONE) * value
-            activity += term
-            magnitude += term.magnitude()
-        } else {
-            val source = real.coefficientsAt(index)
-            val local = real.localIndex(index)
-            val first = source.sourceStart(local)
-            val end = source.sourceStart(local + 1)
-            for (position in first until end) {
-                if (position != first) {
-                    cancellation.charge(1L)
-                    if (cancellation()) return null
-                }
-                val coefficient = BigFraction.ofDouble(source.sourceAt(position)) ?: return null
-                val term = coefficient * value
-                activity += term
-                magnitude += term.magnitude()
-            }
-        }
-    }
-    val slack = capturedSourceSlack(policy, bound, magnitude, exponent)
-    if (cancellation()) return null
-    return when (row.relation) {
-        LinearOp.LE -> activity <= bound + slack
-        LinearOp.GE -> activity >= bound - slack
-        LinearOp.EQ -> (activity - bound).magnitude() <= slack
-        LinearOp.NE -> null
-    }
-}
 
 private fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this

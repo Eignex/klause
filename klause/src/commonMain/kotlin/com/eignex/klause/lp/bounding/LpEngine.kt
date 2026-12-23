@@ -1046,7 +1046,7 @@ internal class LpEngine(
         ) return
         val remaining = rootPrimalWorkBudget()
         if (remaining > 0L && remaining <= 1L) return
-        if (retainedRootEnabled && SPARSE_LP_MAX_WORK - minOf(SPARSE_LP_MAX_WORK, totalSolveOps) <= 1L) return
+        if (retainedRootEnabled && retainedRootWorkLimit - totalSolveOps <= 1L) return
         val started = TimeSource.Monotonic.markNow()
         // The auxiliary solver has closed; its completed output buffer belongs to this private worker.
         // Pause bookkeeping preserves it while future pinning polls the next invocation's token.
@@ -1305,6 +1305,19 @@ internal class LpEngine(
         workAllowance = lpWorkAllowance(params.solveBudgetMillis, params.lpPlan.lpWorkBudgetFraction),
         warmupSolves = LpEffortLadder.DEFAULT_WARMUP,
     )
+
+    // The solve budget raises both root limits, so a long solve gives its root more work.
+    private val rootWorkShare: Long =
+        lpWorkAllowance(params.solveBudgetMillis, params.lpPlan.lpWorkBudgetFraction * params.lpPlan.rootWorkFraction)
+
+    // Zero means unlimited.
+    private val rootWorkLimit: Long =
+        if (params.lpPlan.rootMaxWork > 0L) maxOf(params.lpPlan.rootMaxWork, rootWorkShare) else 0L
+
+    private val retainedRootWorkLimit: Long = maxOf(SPARSE_LP_MAX_WORK, rootWorkShare).let {
+        if (rootWorkLimit > 0L) minOf(rootWorkLimit, it) else it
+    }
+
     private val componentReuseFunded = componentReuseFundingAvailable(lpEffortGovernor.remainingWork(),
         params.componentReuseWorkHorizon, params.cancellation.deadline() != null)
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
@@ -1526,10 +1539,7 @@ internal class LpEngine(
     }
 
     internal fun rootQueryStopView(): String {
-        val rootCap = minOf(params.lpPlan.rootMaxWork.takeIf { it > 0L } ?: SPARSE_LP_MAX_WORK,
-            SPARSE_LP_MAX_WORK)
-        val rootSpent = totalSolveOps >= rootCap ||
-            workSpentExceeds(params.lpPlan.rootMaxWork, sink.lp.standaloneWork)
+        val rootSpent = totalSolveOps >= retainedRootWorkLimit || rootWorkSpent()
         val lpState = if (lpWorkAllowanceSpent(sink.lp.standaloneWork)) "LP_SPENT" else "LP_OPEN"
         val rootState = if (rootSpent) "ROOT_SPENT" else "ROOT_OPEN"
         val offered = lastRootWorkOffer
@@ -1542,10 +1552,12 @@ internal class LpEngine(
         return "${lpState}_${rootState}_${offerState}_$cursorState"
     }
 
+    internal fun rootWorkSpent(): Boolean = workSpentExceeds(rootWorkLimit, sink.lp.standaloneWork)
+
+    internal fun rootWorkSpentSince(work: Long): Boolean = rootWorkLimit > 0L && totalSolveOps - work >= rootWorkLimit
+
     internal fun retainedRootCumulativeWork(): Long {
-        val requested = params.lpPlan.rootMaxWork
-        val cap = if (requested > 0L) minOf(requested, SPARSE_LP_MAX_WORK) else SPARSE_LP_MAX_WORK
-        var remaining = (cap - minOf(cap, totalSolveOps)).coerceAtLeast(0L)
+        var remaining = (retainedRootWorkLimit - totalSolveOps).coerceAtLeast(0L)
         lpEffortGovernor.remainingWork()?.let { remaining = minOf(remaining, it) }
         return remaining
     }
@@ -1598,9 +1610,9 @@ internal class LpEngine(
     internal fun rootSliceWorkAllowance(): Long? = rootWorkAllowance()?.coerceAtLeast(0L)
 
     internal fun rootPrimalRemainingWork(additionalWork: Long = 0L): Long? {
-        val root = params.lpPlan.rootMaxWork.takeIf {
-            it > 0L && params.lpPlan.rootBudgetFraction > 0.0
-        }?.let { (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(0L) }
+        val root = rootWorkLimit.takeIf { it > 0L }?.let {
+            (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(0L)
+        }
         val remaining = lpEffortGovernor.remainingWork()?.let { (it - additionalWork).coerceAtLeast(0L) }
         return when {
             root == null -> remaining
@@ -1755,8 +1767,7 @@ internal class LpEngine(
         return (cappedExtent * SIZE_BUDGET_EXTENT_FACTOR).coerceIn(MIN_NODE_WORK_OPS, MAX_NODE_WORK_OPS)
     }
 
-    // Root and node work share one allowance, so the root cannot consume the whole slice under the looser
-    // rootBudgetFraction cap.
+    // Root and node work share one allowance.
     internal fun lpWorkAllowanceSpent(additionalWork: Long = 0L): Boolean =
         lpEffortGovernor.allowanceSpent || lpEffortGovernor.remainingWork()?.let { it <= additionalWork } == true
 
@@ -1944,7 +1955,7 @@ internal class LpEngine(
         var charged = 0L
         val token = lifetime or ExecutionControl {
             retainedRootCumulativeWork() <= 0L ||
-                workSpentExceeds(params.lpPlan.rootMaxWork, sink.lp.standaloneWork) ||
+                rootWorkSpent() ||
                 lpWorkAllowanceSpent(sink.lp.standaloneWork)
         }
         layoutPreparationRelaxer = relaxer

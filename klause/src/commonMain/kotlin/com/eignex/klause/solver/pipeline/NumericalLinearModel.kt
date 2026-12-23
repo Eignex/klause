@@ -9,7 +9,9 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -28,6 +30,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
+import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.solver.validation.withMargin
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -42,6 +45,7 @@ internal class NumericalLinearModel private constructor(
     private val groups: List<RowGroup>,
     private val clauses: List<Clause>,
     private val cardinalities: List<Cardinality>,
+    private val columnModel: BooleanColumnModel?,
 ) {
     fun coordinate(integer: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, integer)
 
@@ -91,8 +95,19 @@ internal class NumericalLinearModel private constructor(
                 row.emit(booleans, rows)
             }
         }
+        if (columnModel != null) {
+            rows += columnModel.rows
+            for (guarded in columnModel.guardedRows) if (guarded.slack >= 0) rows += guarded.row
+        }
         return rows
     }
+
+    // The slack columns of the guarded rows that bind within these integer bounds.
+    fun closedSlacks(lower: Array<BigFraction?>, upper: Array<BigFraction?>): List<Int> =
+        columnModel?.guardedRows?.filter { it.slack >= 0 && it.isBinding(lower, upper) }?.map { it.slack }.orEmpty()
+
+    fun openGuard(point: DoubleArray, lower: Array<BigFraction?>, upper: Array<BigFraction?>) =
+        columnModel?.openGuard(point, lower, upper)
 
     fun hasInvalidChoice(condition: SourceCondition): Boolean {
         val booleans = condition.bools
@@ -163,20 +178,16 @@ internal class NumericalLinearModel private constructor(
     ) {
         val form = row.exactForm(realColumns)
         private val activator = row.activator
+        private val rounding = if (form.hasReals || !margin.isZero) null else IntegerRowRounding(form.ordered)
 
         fun active(value: (Int) -> Boolean): Boolean = activator == LinearRow.ALWAYS || value(activator)
 
         fun emit(booleans: Map<Int, Boolean>, rows: MutableList<ExactRationalInequality>) {
             val truth = booleans::getValue
             val comparison = form.comparison(active(truth), truth)
-            val stated = when {
-                !margin.isZero -> comparison.withMargin(margin)
-                comparison.strict && !comparison.hasReals &&
-                    (comparison.op == LinearOp.LE || comparison.op == LinearOp.GE) ->
-                    comparison.withMargin(BigFraction.ONE)
-                else -> comparison
-            }
             val direction = side?.select(booleans)?.let { if (it == 0) LinearOp.LE else LinearOp.GE }
+            if (rounding != null) return rounding.rowsInto(rows, comparison, direction)
+            val stated = if (margin.isZero) comparison else comparison.withMargin(margin)
             stated.rowsInto(rows, direction, retainConstant = true)
         }
     }
@@ -188,6 +199,7 @@ internal class NumericalLinearModel private constructor(
             funding: SourceLpFunding,
             stop: ExecutionControl,
             rangedIndicators: Boolean,
+            columnModel: BooleanColumnModel? = null,
         ): NumericalLinearModel? {
             val groups = ArrayList<RowGroup>()
             val clauses = ArrayList<Clause>()
@@ -195,13 +207,22 @@ internal class NumericalLinearModel private constructor(
             var booleans = problem.numBoolVars
             val usedBooleans = BooleanArray(booleans)
             val margin = problem.semantics.effective.feasibilityTolerance.strictMargin()
+            var rowScaleLoaded = false
+            var rowScale: ToleranceRowScale? = null
+            fun strictScale(): ToleranceRowScale? {
+                if (!rowScaleLoaded) {
+                    rowScale = problem.toleranceRowScale(stop)
+                    rowScaleLoaded = true
+                }
+                return rowScale
+            }
             fun selector(choices: Int): Selector? {
                 if (choices < 2) return null
                 val bits = Int.SIZE_BITS - (choices - 1).countLeadingZeroBits()
                 if (booleans > Int.MAX_VALUE - bits) return null
                 return Selector(booleans, bits).also { booleans += bits }
             }
-            for (factor in problem.factors) {
+            for ((factorIndex, factor) in problem.factors.withIndex()) {
                 if (stop() || funding.paused) return null
                 val variables = factor.variables
                 for (id in variables.boolVars) usedBooleans[id] = true
@@ -222,7 +243,9 @@ internal class NumericalLinearModel private constructor(
                 } else null
                 if (form is LinearForm.Disjunction && form.rows.size > 1 && alternatives == null) return null
                 val rows = ArrayList<SelectedRow>()
-                val strictMargin = if (factor.statesStrictMargin(margin)) margin else BigFraction.ZERO
+                val strictMargin = if (factor.statesStrictMargin(margin)) {
+                    strictRowMargin(margin, strictScale() ?: return null, factorIndex)
+                } else BigFraction.ZERO
                 for (row in form.rows) {
                     if (stop() || funding.paused) return null
                     funding.charge(1L + row.size)
@@ -294,7 +317,8 @@ internal class NumericalLinearModel private constructor(
             val constant = BigFraction.ofLong(objective?.constant ?: 0L)
             val context = SourceProofContext(scope, coordinates, emptyMap(), coefficients, constant,
                 semantics = problem.semantics)
-            return NumericalLinearModel(problem, context, costs, constant, columns, groups, clauses, cardinalities)
+            return NumericalLinearModel(problem, context, costs, constant, columns, groups, clauses, cardinalities,
+                columnModel)
         }
     }
 }

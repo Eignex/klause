@@ -223,6 +223,18 @@ class CliModeVerdictTest {
     }
 
     @Test
+    fun `numerical FlatZinc should publish a solution for a minimizing strict real inequality`() {
+        val source = "var 0.0..10.0: x :: output_var; var 0.0..10.0: y :: output_var; " +
+            "constraint float_lt(x,y); constraint float_eq(x,1.0); solve minimize y;"
+
+        val out = solveFlatZinc(source)
+
+        assertTrue("----------" in out.lines(), out)
+        assertTrue("==========" in out.lines(), out)
+        assertFalse("=====UNKNOWN=====" in out.lines(), out)
+    }
+
+    @Test
     fun `incomplete engines should accept a FlatZinc float bound that tolerance admits`() {
         val source = File.createTempFile("rounded-bound", ".fzn").apply {
             writeText("var 0.0..2.0: y :: output_var; var 200..200: n; var 0.0..200.0: nf; " +

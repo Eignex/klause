@@ -49,28 +49,28 @@ only and says nothing about the model.
 
 ## What tolerance does to a claim
 
-Under a positive tolerance there are really two sets of solutions: the ones that satisfy
-the model exactly, and the slightly larger set that is accepted. For the plant, a flow of
+A positive tolerance is the error a solve is allowed, and a point is accepted when it
+misses each constraint by no more than the slack. For the plant, a flow of
 `x + y = 11.99999999` is accepted under the default slack although it is strictly below
-12.
+12. Acceptance is all that the tolerance promises. A model whose only solutions lie within
+the slack may be reported feasible or infeasible.
 
-Candidate points are measured with exact arithmetic even in numerical mode. The point
-itself came from floating point, but how far it misses each source constraint is computed
-exactly and compared with the declared slack. This does not make the solve exact. It only
-means that the acceptance rule itself has no rounding error in it.
+Candidate points in numerical mode are measured in floating point too. How far the point
+misses each source constraint is summed in pairs of doubles that carry the rounding error
+along, about twice the usual digits, and compared with the declared slack. Rounding can
+decide the comparison only when a miss equals the slack in all of those digits.
 
-Negative claims are more delicate. "Infeasible" from a floating-point LP means infeasible
-under the engine's own tolerance, and Klause reports it as such. When the output format
-has room for it, results say whether an optimum is exact, within tolerance, or within the
-declared optimality gap.
+Claims in numerical mode rest on the engine's own tolerance. "Infeasible" and "optimal"
+are what the floating-point engine proves about the constraints as written, and Klause
+reports them as such, with values printed as decimals. When the output format has room for
+it, results say whether an optimum is attained or only within the declared optimality gap.
 
-A few combinations are refused. An accepted point can turn out slightly *better* than the
-proved optimum, since it may use slack the proof did not have. If the difference is more
-than tolerance can explain, the point is reported as the best found and the optimality
-claim is dropped. An unboundedness claim needs a feasible point and a direction that keeps
-every constraint satisfied however far one goes, checked against the source coefficients.
-A tiny violation is harmless at one point and is not harmless when multiplied forever. In
-numerical mode, a drift no larger than rounding error is treated as zero.
+An accepted point can turn out slightly *better* than the proved optimum, since it may use
+slack the proof did not have. It is still reported as optimal. An unboundedness claim needs
+more: a feasible point and a direction that keeps every constraint satisfied however far
+one goes, checked against the source coefficients. A tiny violation is harmless at one
+point and is not harmless when multiplied forever. In numerical mode, a drift no larger
+than rounding error is treated as zero.
 
 ## Bounds without solutions
 

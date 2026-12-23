@@ -28,6 +28,7 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.transcendental.TranscendentalCheckResult
 import com.eignex.klause.theory.transcendental.TranscendentalCondition
 import com.eignex.klause.theory.transcendental.TranscendentalSearchComponent
+import com.eignex.klause.theory.transcendental.TranscendentalSplitDepth
 import com.eignex.klause.theory.transcendental.TranscendentalTheoryService
 import com.eignex.klause.theory.transcendental.TranscendentalWitness
 import com.eignex.klause.util.ExecutionControl
@@ -82,18 +83,52 @@ internal class FiniteTranscendentalWorker(
             nodeBudget = params.nodeBudget ?: strategy.backtrack.nodeBudget,
             cancellation = controls.cancellation.withAccounting(cancellation) or cancellation,
             componentFactory = {
-                listOf(TranscendentalSearchComponent(model.problem, service, condition, params.maximumDepth,
-                    finiteIntegers = finiteIntegers, capture = { finiteSample(capture(it)) }))
+                listOf(component(condition, capture, TranscendentalSplitDepth(params.maximumDepth)))
             },
         )
+    }
+
+    private fun component(
+        condition: TranscendentalCondition,
+        capture: (TranscendentalWitness) -> Sample,
+        depth: TranscendentalSplitDepth,
+    ): TranscendentalSearchComponent = TranscendentalSearchComponent(model.problem, service, condition, depth,
+        finiteIntegers = finiteIntegers, capture = { finiteSample(capture(it)) })
+
+    private fun BacktrackParams.decisionLimit(): Long = minOf(maxDecisions, maxInstructions ?: Long.MAX_VALUE)
+
+    private fun BacktrackParams.pass(
+        decisions: Long,
+        condition: TranscendentalCondition,
+        capture: (TranscendentalWitness) -> Sample,
+        depth: TranscendentalSplitDepth,
+    ): BacktrackParams = copy(maxDecisions = decisions,
+        componentFactory = { listOf(component(condition, capture, depth)) })
+
+    private fun deepening(
+        condition: TranscendentalCondition,
+        controls: BacktrackParams,
+        capture: (TranscendentalWitness) -> Sample,
+        open: (BacktrackParams) -> ResumableSolve,
+    ): ResumableSolve {
+        val depth = TranscendentalSplitDepth(params.maximumDepth)
+        return DeepeningSolve(controls.decisionLimit(), stopped = { controls.cancellation() },
+            deepen = depth::deepen) { open(controls.pass(it, condition, capture, depth)) }
+    }
+
+    private fun solvePasses(controls: BacktrackParams, solve: (BacktrackParams) -> SolveResult): SolveResult {
+        val depth = TranscendentalSplitDepth(params.maximumDepth)
+        return solveDeepening(controls.decisionLimit(), stopped = { controls.cancellation() },
+            deepen = depth::deepen) { solve(controls.pass(it, root, capture, depth)) }.publishSource()
     }
 
     fun completeHandle(
         condition: TranscendentalCondition,
         controls: BacktrackParams,
         capture: (TranscendentalWitness) -> Sample,
-    ): ResumableSolve =
-        exactBacktrack().resumableSolve(backtrackParams(condition, controls, capture)).publishSource()
+    ): ResumableSolve = deepening(condition, backtrackParams(condition, controls, capture), capture) {
+        exactBacktrack().resumableSolve(it)
+    }.publishSource()
 
     private val local by lazy {
         val scoped = strategy.localSearch.withAssumptions(strategy.assumptions)
@@ -159,6 +194,17 @@ internal class FiniteTranscendentalWorker(
             override fun resumableSolve(params: P): ResumableSolve? = session.resumableSolve(params)?.publishSource()
         }
     }
+
+    private fun Session<BacktrackParams>.deepeningSource(): Session<BacktrackParams> {
+        val session = this
+        return object : Session<BacktrackParams> by session {
+            override fun solve(params: BacktrackParams): SolveResult = solvePasses(params, session::solve)
+
+            override fun resumableSolve(params: BacktrackParams): ResumableSolve =
+                deepening(root, params, capture) { requireNotNull(session.resumableSolve(it)) }.publishSource()
+        }
+    }
+
     private val completion = CandidateCompletion { candidate, stop ->
         val checking = cancellation or stop
         when (pointCheck.check(Candidate(candidate, Unit), checking, local.assumptions)) {
@@ -183,7 +229,7 @@ internal class FiniteTranscendentalWorker(
     private val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
-        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().solve(backtrack).publishSource()
+        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> solvePasses(backtrack, exactBacktrack()::solve)
         FiniteEngine.LOCAL_SEARCH -> heuristic(localSearch().solve(local)).publishSource()
         FiniteEngine.ALNS -> alns(cancellation)
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
@@ -191,7 +237,7 @@ internal class FiniteTranscendentalWorker(
 
     fun worker(arm: Int, slot: PortfolioWorkerSlot, identity: ModelIdentity): PortfolioWorker = when (arm) {
         0 -> PortfolioWorker.of(
-            "bt+finite-functions", 0, exactBacktrack().session().publishingSource(), backtrack,
+            "bt+finite-functions", 0, exactBacktrack().session().deepeningSource(), backtrack,
         ).bindEvidence(identity)
         1 -> PortfolioWorker.of("ls+finite-functions", 1, localSearch().session().publishingSource(), local,
             withInstructionBudget = { p, units -> p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units)) })

@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.NonlinearIntegerProblem
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.solver.Sample
@@ -12,6 +11,7 @@ import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.RunStats
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -51,10 +51,10 @@ fun NonlinearIntegerProblem.pipelineRequest(): NonlinearIntegerTheoryRequest = N
 data class NonlinearIntegerTheoryParams(
     /** Polynomial resource controls and call-scoped source assumptions. */
     val polynomial: PolynomialTheoryParams = PolynomialTheoryParams(),
-    /** Whole-source integer candidate attempt cap; zero prevents search entry. */
-    val maximumCandidates: Long = 1024,
-    /** Heuristic neighborhood move cap; zero prevents heuristic entry. */
-    val maximumMoves: Long = 256,
+    /** Whole-source integer candidate attempt cap; zero prevents search entry, the maximum leaves it unlimited. */
+    val maximumCandidates: Long = Long.MAX_VALUE,
+    /** Heuristic neighborhood move cap; zero prevents heuristic entry, the maximum leaves it unlimited. */
+    val maximumMoves: Long = Long.MAX_VALUE,
     /** Containing decision/move allowance, shared across every strategy. */
     val nodeBudget: NodeBudget? = null,
 ) {
@@ -84,10 +84,9 @@ fun OpenTheoryPipeline.execute(
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
     val semantics = request.preparedPlan.sourceSemantics
     if (semantics?.relaxesFeasibility == true) {
-        val result = if (projection != null && semantics.effective.format == SourceFormat.FLATZINC &&
-            !engine.pureLocalSearch
-        ) {
-            executeNumericalNonlinearInteger(projection, params)
+        val numerical = request.numericalProjection
+        val result = if (numerical != null && !engine.pureLocalSearch) {
+            executeNumericalNonlinearInteger(numerical, params)
         } else {
             PolynomialTheoryExecution(OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY),
                 PolynomialTheoryStats())
@@ -106,6 +105,29 @@ fun OpenTheoryPipeline.execute(
         }
         )
         .withSourceSemantics(request.preparedPlan.sourceSemantics)
+}
+
+// Bounds one neighborhood completion, so an undecidable one yields to the next move.
+private const val NEIGHBORHOOD_CANDIDATES = 16L
+
+/** Projection searched over floating-point boxes, or null when the source keeps exact semantics. */
+internal val NonlinearIntegerTheoryRequest.numericalProjection: FactorPolynomialProjection?
+    get() = (preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection?.takeIf {
+        it.original.numericalFlatZinc
+    }
+
+internal fun NonlinearIntegerTheoryRequest.optimizeNumerically(
+    projection: FactorPolynomialProjection,
+    objective: LinearObjective,
+    maximize: Boolean,
+    params: NonlinearIntegerTheoryParams,
+    engine: FiniteEngine,
+    onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+): OpenTheoryExecution = if (engine.pureLocalSearch) {
+    incompleteOpenExecution(objective, TerminationReason.Unsupported)
+        .withSourceSemantics(preparedPlan.sourceSemantics)
+} else {
+    optimizeNumericalNonlinearInteger(projection, params, objective, maximize, onAccepted)
 }
 
 internal class NonlinearIntegerInvocation(
@@ -314,7 +336,7 @@ internal class NonlinearIntegerInvocation(
             intersect(remap(condition.lower), pins.lower, true),
             intersect(remap(condition.upper), pins.upper, false),
         )
-        val checked = query(constrained, minOf(params.maximumCandidates, 16), cancellation)
+        val checked = query(constrained, minOf(params.maximumCandidates, NEIGHBORHOOD_CANDIDATES), cancellation)
         return when (val result = checked) {
             is QfNraResult.Satisfiable -> ExactNeighborhoodResult.Witness(sample(result.assignment))
             is QfNraResult.Unsatisfiable -> ExactNeighborhoodResult.Refuted

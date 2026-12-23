@@ -34,6 +34,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
@@ -49,6 +50,15 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+
+internal val SUMMED_FACTORS = """
+    var int: x;
+    var int: y;
+    var int: o;
+    constraint int_times(x, y, 6);
+    constraint int_lin_eq([1, 1, -1], [x, y, o], 0);
+    solve satisfy;
+""".trimIndent()
 
 class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
@@ -169,48 +179,76 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         assertTrue(budget.exhausted())
     }
 
-    private fun openIntegerProductRequest(
-        tolerance: SourceTolerance?,
-        text: String = """
+    @Test
+    fun `numerical FlatZinc should satisfy an open product shared with a linear row`() {
+        val request = openIntegerProductRequest(null, SUMMED_FACTORS)
+
+        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val (x, y, sum) = List(3) { assignment.intValue(it).toLong() }
+
+        assertEquals(6L, x * y)
+        assertEquals(sum, x + y)
+    }
+
+    @Test
+    fun `numerical FlatZinc should optimize open factors beside a finite relation`() {
+        val request = openIntegerProductRequest(
+            null,
+            """
             var int: x;
             var int: y;
-            var -10..10: a;
-            var -10..10: b;
-            var -10..10: c;
+            var 1..3: a;
+            var 1..3: b;
             constraint int_times(x, y, 6);
-            constraint nvalue(2, [a,b,c]);
-            constraint int_lin_le([1,1,1], [a,b,c], 0);
-            constraint int_lin_le([-1,-1,-1], [a,b,c], -1);
+            constraint int_lin_eq([1, 1], [x, a], 5);
+            constraint nvalue(1, [a, b]);
             solve satisfy;
-        """.trimIndent(),
-        nodeBudget: NodeBudget? = null,
-    ): SourceExecutionRequest {
-        val source = parseFlatZinc(
-            text,
-            semanticOverrides = SemanticOverrides(
-                undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
-                feasibilityTolerance = tolerance,
-            ),
+            """.trimIndent(),
+            objective = LinearObjective(intCoefficients = longArrayOf(0L, 1L, 0L, 0L)),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                source.sourceAttachment(), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-                boundCancellation = ExecutionControl { true },
-            ),
+
+        val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+        val optimum = assertIs<OpenTheoryOptimum.Optimal>(
+            assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
+
+        assertEquals(listOf("3", "2", "2", "2"), List(4) { optimum.assignment.intValue(it) })
+    }
+
+    @Test
+    fun `numerical FlatZinc should keep a solution when an open product objective has no limit`() {
+        val request = openIntegerProductRequest(
+            null,
+            """
+            var int: x;
+            var int: y;
+            var int: z;
+            constraint int_times(x, y, z);
+            solve satisfy;
+            """.trimIndent(),
+            NodeBudget(12),
+            objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L)),
         )
-        val backtrack = BacktrackParams(
-            randomSeed = 17,
-            maxDecisions = 25,
-            lpConfig = LpConfig.AGGRESSIVE,
-            lpPlan = LpPlan(bounding = true),
+
+        val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+        val best = assertIs<OpenTheoryOptimum.Bounded>(
+            assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
+        val (x, y, z) = List(3) { assertNotNull(best.incumbent).intValue(it).toLong() }
+
+        assertEquals(z, x * y)
+    }
+
+    @Test
+    fun `numerical FlatZinc should answer when its deadline passes inside a source check`() {
+        var pollsLeft = 160
+        val request = openIntegerProductRequest(
+            null, SUMMED_FACTORS, objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L)),
+            cancellation = ExecutionControl { pollsLeft-- <= 0 },
         )
-        return SourceExecutionRequest(
-            invocation,
-            NonlinearIntegerTheoryParams(
-                polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = backtrack)),
-                nodeBudget = nodeBudget,
-            ),
-        )
+
+        val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+
+        assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
     }
 
     @Test
@@ -633,4 +671,53 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
         assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
     }
+}
+
+internal fun openIntegerProductRequest(
+    tolerance: SourceTolerance?,
+    text: String = """
+        var int: x;
+        var int: y;
+        var -10..10: a;
+        var -10..10: b;
+        var -10..10: c;
+        constraint int_times(x, y, 6);
+        constraint nvalue(2, [a,b,c]);
+        constraint int_lin_le([1,1,1], [a,b,c], 0);
+        constraint int_lin_le([-1,-1,-1], [a,b,c], -1);
+        solve satisfy;
+    """.trimIndent(),
+    nodeBudget: NodeBudget? = null,
+    objective: LinearObjective? = null,
+    maximize: Boolean = false,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): SourceExecutionRequest {
+    val source = parseFlatZinc(
+        text,
+        semanticOverrides = SemanticOverrides(
+            undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
+            feasibilityTolerance = tolerance,
+        ),
+    )
+    val invocation = SourceSetup.prepare(
+        SourceSetupRequest(
+            source.sourceAttachment(),
+            if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
+            FiniteEngine.BACKTRACK, objective, maximize, boundCancellation = ExecutionControl { true },
+        ),
+    )
+    val backtrack = BacktrackParams(
+        randomSeed = 17,
+        maxDecisions = 25,
+        lpConfig = LpConfig.AGGRESSIVE,
+        lpPlan = LpPlan(bounding = true),
+    )
+    return SourceExecutionRequest(
+        invocation,
+        NonlinearIntegerTheoryParams(
+            polynomial = PolynomialTheoryParams(cancellation = cancellation,
+                strategy = PolynomialStrategyParams(backtrack = backtrack)),
+            nodeBudget = nodeBudget,
+        ),
+    )
 }

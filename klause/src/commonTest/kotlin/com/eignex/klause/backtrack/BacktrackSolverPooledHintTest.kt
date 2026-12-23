@@ -62,7 +62,7 @@ class BacktrackSolverPooledHintTest {
             valueSelector = SolutionGuided(IndomainMin),
             phaseSaving = true,
             solutionPhasing = true,
-            lpPlan = LpPlan(bounding = true, branching = true, rootBudgetMillis = 0L, rootCutHarvest = false),
+            lpPlan = LpPlan(bounding = true, branching = true, rootMaxWork = 1L, rootCutHarvest = false),
             pooledIncumbents = IncumbentSource {
                 if (firstRead == null) firstRead = objectives.size
                 exchange.current()
@@ -83,7 +83,7 @@ class BacktrackSolverPooledHintTest {
             valueSelector = SolutionGuided(IndomainMin),
             phaseSaving = true,
             solutionPhasing = true,
-            lpPlan = LpPlan(bounding = true, branching = true, rootBudgetMillis = 0L, rootCutHarvest = false),
+            lpPlan = LpPlan(bounding = true, branching = true, rootMaxWork = 1L, rootCutHarvest = false),
             pooledIncumbents = IncumbentExchange.minimizing<Sample>().apply {
                 offer(Sample(BooleanArray(8), LongArray(0)), 0.0)
             },

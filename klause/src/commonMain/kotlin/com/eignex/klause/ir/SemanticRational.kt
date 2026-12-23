@@ -1,5 +1,6 @@
 package com.eignex.klause.ir
 
+import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -22,6 +23,12 @@ class SemanticRational private constructor(
     override fun hashCode(): Int = value.hashCode()
 
     internal fun toDouble(): Double = value.toDouble()
+
+    // Fixed per value; concurrent readers build equal pairs, so the last write wins harmlessly.
+    internal val measured: MeasuredReal
+        get() = measuredValue ?: MeasuredReal.of(value).also { measuredValue = it }
+
+    private var measuredValue: MeasuredReal? = null
 
     /** Exact semantic-value construction. */
     companion object {

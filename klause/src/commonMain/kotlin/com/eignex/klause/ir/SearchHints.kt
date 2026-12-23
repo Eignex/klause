@@ -8,7 +8,7 @@ data class SearchHints(
     val fallbackVarSelector: VariableSelection = VariableSelection.SmallestDomain,
     /** Fallback value heuristic when all search-tier vars are assigned. */
     val fallbackValueSelector: ValueSelection = ValueSelection.Minimum,
-    /** `true` when a minimization or maximization objective is active and the value side is wrapped. */
+    /** Whether an engine that may deviate from the annotation tries the last solution's values first. */
     val solutionGuided: Boolean = false,
 )
 

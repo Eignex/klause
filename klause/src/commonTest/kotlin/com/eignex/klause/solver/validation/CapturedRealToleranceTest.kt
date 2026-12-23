@@ -8,6 +8,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
@@ -61,6 +62,34 @@ class CapturedRealToleranceTest {
 
     private fun point(vararg reals: Double, ints: LongArray = longArrayOf(), bools: BooleanArray = booleanArrayOf()) =
         Sample(bools, ints, reals)
+
+    @Test
+    fun `a residual hidden by cancelling large terms should not be accepted`() {
+        val sum = Linear(intArrayOf(), doubleArrayOf(), IntArray(5) { it }, DoubleArray(5) { 1.0 }, LinearOp.EQ, 0.0)
+        val open = Problem.of(0, 0, emptyArray(), arrayOf(sum), numRealVars = 5,
+            realLower = DoubleArray(5) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(5) { Double.POSITIVE_INFINITY },
+            semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
+                feasibilityTolerance = tenth).resolve())
+        val accepts = assertNotNull(capturedRealAcceptance(open, ExecutionControl.Never))
+
+        assertFalse(accepts(point(1e100, 1e50, 1.0, -1e100, -1e50)))
+        assertTrue(accepts(point(1e10, 1e5, 0.05, -1e10, -1e5)))
+    }
+
+    @Test
+    fun `equal decimal sums should violate a real all different`() {
+        fun decimal(numerator: Long) = BigFraction.of(numerator, 10L)
+        fun operand(real: Int, vararg numerators: Long) = AllDifferent.Operand(
+            IntArray(numerators.size) { Term.ofRealVar(real + it) }, numerators.map(::decimal),
+        )
+        val distinct = AllDifferent(listOf(operand(0, 1, 2), operand(2, 3)))
+        val accepts = assertNotNull(capturedRealAcceptance(source(distinct, row(LinearOp.GE, 0.0), reals = 3),
+            ExecutionControl.Never))
+
+        assertFalse(accepts(point(1.0, 1.0, 1.0)))
+        assertTrue(accepts(point(1.0, 1.0, 0.5)))
+    }
 
     @Test
     fun `a binary64 completion within the slack of a linear row should be accepted`() {
@@ -135,11 +164,33 @@ class CapturedRealToleranceTest {
         val accepts = assertNotNull(
             capturedRealAcceptance(source(row(LinearOp.LE, 0.25, strict = true)), ExecutionControl.Never),
         )
-        val points = listOf(0.25, 0.2499995, 0.249998, 0.2)
+        val points = listOf(0.25, 0.2499995, 0.249999, 0.249998, 0.2)
 
         val accepted = points.associateWith { accepts(point(it)) }
 
-        assertEquals(mapOf(0.25 to false, 0.2499995 to false, 0.249998 to true, 0.2 to true), accepted)
+        assertEquals(mapOf(0.25 to false, 0.2499995 to false, 0.249999 to true, 0.249998 to true, 0.2 to true),
+            accepted)
+    }
+
+    @Test
+    fun `a strict row should accept a binary64 margin boundary and scale its margin with row equilibration`() {
+        val defaultTolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000)))
+        val diff = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0),
+            LinearOp.LE, 0.0, strict = true)
+        val scaled = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(10.0, -10.0),
+            LinearOp.LE, 0.0, strict = true)
+        val diffAccepts = assertNotNull(
+            capturedRealAcceptance(source(diff, tolerance = defaultTolerance, reals = 2), ExecutionControl.Never),
+        )
+        val scaledAccepts = assertNotNull(
+            capturedRealAcceptance(source(scaled, tolerance = defaultTolerance, reals = 2), ExecutionControl.Never),
+        )
+
+        assertTrue(diffAccepts(point(0.0, 1e-6)))
+        assertTrue(diffAccepts(point(0.5, 0.5 + 1e-6)))
+        assertFalse(diffAccepts(point(0.5, 0.5)))
+        assertTrue(scaledAccepts(point(0.0, 1.6e-6)))
+        assertFalse(scaledAccepts(point(0.0, 0.0)))
     }
 
     @Test

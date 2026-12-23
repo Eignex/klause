@@ -99,7 +99,8 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `companion and numerical repair limits should stop at the finite source boundary`() {
-        for (numerical in listOf(false, true)) {
+        for ((numerical, format) in listOf(false to SourceFormat.MPS, true to SourceFormat.MPS,
+            true to SourceFormat.LP)) {
             val tolerance = if (numerical) SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)) else SemanticRational.ZERO
             val source = LinearSourceProblem(
                 listOf(
@@ -108,7 +109,7 @@ class SourceExecutionControlsTest {
                 ),
                 emptyList(),
                 LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))),
-                SourceSemantics(SourceFormat.MPS,
+                SourceSemantics(format,
                     feasibilityTolerance = SourceTolerance(absolute = tolerance)).resolve(),
             )
             val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),

@@ -3,6 +3,9 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.GZIPOutputStream
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -815,20 +818,20 @@ class AmplNlModeTest {
     }
 
     @Test
-    fun `a numerical NL exponential objective should retain its symbolic value`() {
+    fun `a numerical NL exponential objective should be reported in decimals`() {
         val output = optimizeUnary(44, "0 0 0", exact = false, argument = "n2")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("c optimizationStatus=gap-optimum" in output.lines(), output)
-        assertTrue("o exp(2)" in output.lines(), output)
+        assertEquals(exp(2.0), reportedObjective(output), 1e-9, output)
     }
 
     @Test
-    fun `a numerical NL logarithm objective should retain its symbolic value`() {
+    fun `a numerical NL logarithm objective should be reported in decimals`() {
         val output = optimizeUnary(43, "0 1 2", exact = false)
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue(output.lines().any { it.startsWith("o log(") }, output)
+        assertEquals(ln(2.0), reportedObjective(output), 1e-6, output)
     }
 
     @Test
@@ -979,7 +982,7 @@ class AmplNlModeTest {
         val output = optimizeUnary(48, "3\n3", exact = false, argument = "v0\nv1")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertEquals("o pi", output.lineSequence().last { it.startsWith("o ") })
+        assertEquals(PI, reportedObjective(output), 1e-9, output)
     }
 
     @Test
@@ -1041,6 +1044,9 @@ class AmplNlModeTest {
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o acos(-1/2)" in output.lines(), output)
     }
+
+    private fun reportedObjective(output: String): Double =
+        output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
 
     private fun optimizeUnary(
         opcode: Int,

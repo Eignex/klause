@@ -138,6 +138,8 @@ internal class CpToLpRelaxation(
     private val omitBoundRows: Boolean = false,
     private val onTemplateWork: (Long) -> Unit = {},
     private val assertedRowsOnly: Boolean = false,
+    // Factors whose variables keep a column even where their rows are omitted, so a node can state them later.
+    private val coveredFactors: IntArray = emptyIntArray(),
 ) {
     private val elementIndexes = elementIndexes?.toSet()
 
@@ -902,6 +904,13 @@ internal class CpToLpRelaxation(
                 attributeRows(factorId)
             }
 
+            for (factorId in if (region == null) coveredFactors else emptyIntArray()) {
+                val variables = problem.factors[factorId].variables
+                checkCancellation()
+                for (id in variables.boolVars) boolColumn(id)
+                for (id in variables.ints) intColumn(id)
+                for (id in variables.reals) realColumn(id)
+            }
             if (booleanRlt && emits(LpEmissionKind.BOOLEAN_RLT)) buildBooleanRlt()
             attributeRows(-1)
 

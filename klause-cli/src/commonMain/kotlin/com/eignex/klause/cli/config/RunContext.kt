@@ -72,6 +72,10 @@ internal class RunContext(
         private set
 
     var sourceSemantics: EffectiveSourceSemantics? = null
+
+    // A positive feasibility tolerance solves numerically unless its exact envelope was requested.
+    val numerical: Boolean get() = sourceSemantics?.effective?.feasibilityTolerance?.isExact == false &&
+        !options.sourceOptions.linearToleranceEnvelope
     var loadElapsedMs: Long? = null
     var frontendRouting: CliRoutingStats? = null
 

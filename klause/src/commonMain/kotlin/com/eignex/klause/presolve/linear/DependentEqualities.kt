@@ -53,10 +53,6 @@ internal object DependentEqualities {
         if (matrix.infeasible) {
             return DependentEqualitiesResult(changed = false, infeasible = true, interrupted = false)
         }
-        if (matrix.columns.semantics.relaxesRows(matrix.numRealVars)) {
-            matrix.syncCursor(cursor)
-            return DependentEqualitiesResult(changed = false, infeasible = false, interrupted = false)
-        }
         if (cursor.hasVisitedSlots) {
             if (!matrix.changeLog.hasPendingSlots(cursor)) {
                 return DependentEqualitiesResult(changed = false, infeasible = false, interrupted = false)
@@ -115,6 +111,9 @@ internal object DependentEqualities {
         val rhs = ArrayList<BigInt>()
         val constantDrops = IntArrayList()
         var entries = 0L
+        // Exact elimination decides integer rows only under a tolerance. Binary64 images of `x = 0.1`, `y = 0.2` and
+        // `x + y = 0.3` contradict each other although the decimals agree.
+        val relaxed = matrix.columns.relaxesRows
 
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
@@ -129,6 +128,7 @@ internal object DependentEqualities {
                     return DependentEqualitiesResult(changed = false, infeasible = false, interrupted = true)
                 }
                 PresolveMatrix.recordRowVisit(scan, 1L)
+                if (relaxed && (mRow.hasReals || mRow is MatrixRow.DoubleRow)) continue
                 val exact = exactMatrixRow(mRow, scan) ?: continue
                 if (scan.poll()) {
                     return DependentEqualitiesResult(changed = false, infeasible = false, interrupted = true)
@@ -160,6 +160,7 @@ internal object DependentEqualities {
                     if (declared.relation != LinearOp.EQ || declared.activator != LinearRow.ALWAYS || declared.strict) {
                         continue
                     }
+                    if (relaxed && !isIntegral(declared)) continue
                     val exact = exactLinearRow(declared, scan) ?: continue
                     if (scan.poll()) {
                         return DependentEqualitiesResult(changed = false, infeasible = false, interrupted = true)
@@ -215,6 +216,9 @@ internal object DependentEqualities {
         matrix.syncCursor(cursor)
         return DependentEqualitiesResult(changed = changed, infeasible = false, interrupted = false)
     }
+
+    private fun isIntegral(row: LinearRow): Boolean =
+        row.constants is IntegralConstants && (0 until row.size).none { Term.isReal(row.ref(it)) }
 
     private fun appendRow(
         terms: Map<Int, BigInt>,

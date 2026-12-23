@@ -2,7 +2,6 @@
 
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.GreedyInit
@@ -112,10 +111,7 @@ internal class LocalSearchEngine(
     internal val discreteFloatFactorIds: IntArray = if (completion != null) {
         emptyIntArray()
     } else {
-        problem.factors.indices.filter { id ->
-            val factor = problem.factors[id]
-            factor is Linear && factor.hasRealStorage && factor.realVars.isEmpty()
-        }.toIntArray()
+        problem.discreteFloatFactorIds()
     }
 
     // Opt-in ratchet for violation-native arms: each feasible incumbent tightens this bound below it, so the
@@ -432,19 +428,17 @@ internal class LocalSearchEngine(
         return guarded(streamImpl(params, eff, warm).filterNotNull().map { it.withSourceSemantics(problem.semantics) })
     }
 
-    fun openSamples(
-        params: LocalSearchParams,
-        warm: WarmState?,
-        transform: (Sequence<Sample>) -> Sequence<Sample> = { it },
-    ): SearchStream<Sample> {
+    fun openSamples(params: LocalSearchParams, warm: WarmState?): SearchStream<Sample> = openSamples {
+        val supported = localSearchSupports(model, completion != null)
+        val effective = if (supported) model.pinsUnder(params.assumptions) else null
+        if (effective == null) emptySequence() else streamImpl(params, effective, warm).filterNotNull()
+    }
+
+    // Holds the solver while the caller draws from source.
+    fun openSamples(source: () -> Sequence<Sample>): SearchStream<Sample> {
         val ownership = acquireSearch()
         return runCatching {
-            val supported = localSearchSupports(model, completion != null)
-            val effective = if (supported) model.pinsUnder(params.assumptions) else null
-            val sequence = if (effective == null) emptySequence()
-            else streamImpl(params, effective, warm).filterNotNull()
-            transform(sequence).map { it.withSourceSemantics(problem.semantics) }
-                .asSearchStream(release = ownership::release)
+            source().map { it.withSourceSemantics(problem.semantics) }.asSearchStream(release = ownership::release)
         }.getOrElse {
             ownership.release()
             throw it
@@ -503,7 +497,7 @@ internal class LocalSearchEngine(
     // Exact linear and weighted-clause objectives have their own move scoring; any other objective is a score.
     private fun scorerOf(objective: Objective): ObjectiveScorer? =
         if (objective is LinearObjective || objective is PreparedWeightedClauseObjective) null
-        else ObjectiveScorer.of(objective)
+        else ObjectiveScorer.of(objective, problem.semantics)
 
     // Whether this engine completes the candidates of a run itself. Only a caller's score grades continuous columns
     // directly; any other run is declined unless its caller supplies a completion.

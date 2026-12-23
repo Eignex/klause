@@ -115,8 +115,8 @@ their own. The new coordinate has a finite range, so branching on it terminates.
 example the range is empty and the contradiction is immediate. Variables that remain
 unbounded are filled in afterwards, using the freedom they have.
 
-The reduction is used where its size is acceptable. Larger cases continue with plain
-splitting, which is sound but may run until the budget ends.
+On a large model the reduction can cost much more than a split, so it may spend only about
+as much work as the search around it. Plain splitting continues until that is enough.
 
 ### Difference constraints
 
@@ -197,8 +197,9 @@ added at the root.
 
 Node bounds and infeasibility follow the engine's tolerances, and a solution must pass the
 check against the source model. Optimality requires that every branch is accounted for, so
-one branch that the engine cannot settle leaves the final answer incomplete. The lattice
-reduction and the exact completion described above belong to exact mode.
+one unsettled branch leaves the final answer incomplete. Rows over integers alone are first
+divided by their common factor and rounded, which already refutes `1 <= 3n - 3m <= 2`. The
+lattice reduction and the exact completion described above belong to exact mode.
 
 ## How theories work together
 

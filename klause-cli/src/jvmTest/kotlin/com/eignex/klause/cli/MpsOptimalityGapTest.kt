@@ -28,10 +28,11 @@ class MpsOptimalityGapTest(private val maximize: Boolean) {
 
     @Test
     fun `an incumbent within the optimality gap should be reported optimal with its proved bound`() {
-        val text = triangleCover("--source-relative-optimality-tolerance", "1/2")
+        // Presolve moves the costs onto Booleans, whose search opens at the optimum and leaves no gap to report.
+        val text = triangleCover("--presolve", "off", "--source-relative-optimality-tolerance", "1/2")
 
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o ${sign}2.100000000000000088817841970012523233890533447265625" in text.lines(), text)
+        assertTrue("o ${sign}2.1" in text.lines(), text)
         assertTrue("c optimizationStatus=gap-optimum" in text.lines(), text)
         assertTrue("c objectiveBoundDirection=${if (maximize) "upper" else "lower"}" in text.lines(), text)
         assertTrue("c objectiveBound=${sign}2" in text.lines(), text)

@@ -1,16 +1,12 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.indices
-import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactMixedTriangularBounds
 import com.eignex.klause.lp.ExactRowForm
 import com.eignex.klause.lp.SourceLp
 import com.eignex.klause.lp.SourceLpBudget
-import com.eignex.klause.lp.admittedSourcePoint
 import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.closeSourceLpOwners
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -35,7 +31,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.negate
 import com.eignex.util.numbers.toLongExact
@@ -62,6 +57,52 @@ internal sealed interface ExactLiraReduction {
     data object Interrupted : ExactLiraReduction
 }
 
+// The Double-Bounded Reduction of a conjunction. When it does not finish, the equalities alone can still refute it.
+internal fun reduceToBounded(
+    rows: List<ExactRationalInequality>,
+    realColumns: Int,
+    integerColumns: Int,
+    funding: LatticeReductionFunding,
+    cancellation: ExecutionControl,
+): ExactLiraReduction {
+    fun reduce(subset: List<ExactRationalInequality>, budget: SourceLpBudget): ExactLiraReduction =
+        reduceRows(subset, realColumns, integerColumns, budget, funding.searchBudget, cancellation)
+
+    return funding.attempt({ budget -> reduce(rows, budget) }) { budget ->
+        val equalities = sourceEqualityRows(rows, realColumns + integerColumns, budget, cancellation)
+        if (equalities.isNullOrEmpty() || equalities.size == rows.size) return@attempt ExactLiraReduction.Interrupted
+        val subset = reduce(equalities, budget)
+        (subset as? ExactLiraReduction.Bounded)?.close()
+        if (subset == ExactLiraReduction.Infeasible && !cancellation()) subset else ExactLiraReduction.Interrupted
+    }
+}
+
+private fun reduceRows(
+    rows: List<ExactRationalInequality>,
+    realColumns: Int,
+    integerColumns: Int,
+    budget: SourceLpBudget,
+    searchBudget: SourceLpBudget,
+    cancellation: ExecutionControl,
+): ExactLiraReduction = budget.run(rows, realColumns + integerColumns, cancellation) { token ->
+    when (val split = sourceDoubleBoundedSplit(rows, realColumns + integerColumns, budget, token)) {
+        ExactDoubleBoundedSplit.Infeasible -> ExactLiraReduction.Infeasible
+
+        ExactDoubleBoundedSplit.Unknown -> ExactLiraReduction.Interrupted
+
+        is ExactDoubleBoundedSplit.Split -> {
+            val system = exactMixedEchelonHermite(split.bounded, realColumns, integerColumns, budget.metered(token))
+                ?: return@run ExactLiraReduction.Interrupted
+            val bounds = exactMixedTriangularBounds(system)
+            if (bounds.inconsistent) {
+                ExactLiraReduction.Infeasible
+            } else {
+                ExactLiraReduction.Bounded(system, bounds, split.unbounded.map(rows::get), rows, searchBudget)
+            }
+        }
+    }
+} ?: ExactLiraReduction.Interrupted
+
 // Reduced-coordinate branches are not part of the key: they search the fixed artefact, while source bounds
 // and Boolean/disjunction choices select it.
 internal class ExactLiraReductionCache(
@@ -72,7 +113,8 @@ internal class ExactLiraReductionCache(
     solveContext: () -> LpSolveContext,
     onWork: (SourceLpWorkStats) -> Unit,
 ) : AutoCloseable {
-    private val budget = SourceLpBudget(solveContext = solveContext, onWork = onWork)
+    private val completionBudget = SourceLpBudget(solveContext = solveContext, onWork = onWork)
+    private val funding = LatticeReductionFunding(solveContext, onWork = onWork)
 
     override fun close() {
         val owners = results.values.filterIsInstance<ExactLiraReduction.Bounded>()
@@ -86,72 +128,15 @@ internal class ExactLiraReductionCache(
         rows: List<ExactRationalInequality>,
         stop: ExecutionControl,
         onStage: (String) -> Unit,
-    ): List<BigFraction>? = completeMixedRealComponents(columns, rows, budget, stop, onStage)
+    ): List<BigFraction>? = completeMixedRealComponents(columns, rows, completionBudget, stop, onStage)
+
+    fun observeSearch(work: Long) = funding.observeSearch(work)
 
     fun reduce(
         bools: IntArray,
         node: SearchNode,
         cancellation: ExecutionControl,
         observer: SmtStatsSink? = null,
-    ): ExactLiraReduction {
-        return budget.run(emptyList(), model.numRealVars + model.numIntVars, cancellation) { token ->
-            if (!admitsSourcePreparation(node)) return@run ExactLiraReduction.Interrupted
-            reduceAdmitted(bools, node, token, observer)
-        } ?: ExactLiraReduction.Interrupted
-    }
-
-    private fun admitsSourcePreparation(node: SearchNode): Boolean {
-        val searched = node.searchedBranches(disjunctionAtoms)
-        if (model.numBoolVars > 512 || model.factors.size > 128 || node.branches.size > 128 ||
-            searched.size > 128 || searched.sumOf { it.terms.size.toLong() } > 512L
-        ) {
-            return false
-        }
-        var terms = 0L
-        var rows = 0L
-        for (factor in model.factors) {
-            if (factor.linearRows.size > 128) return false
-            for (row in factor.linearRows) {
-                rows++
-                terms += row.size
-                if (rows > 128L || terms > 512L) return false
-                val constants = row.constants
-                if (constants is IntegralConstants && (
-                        constants.exactBound.magnitudeBitLength() > 4096 ||
-                            (0 until row.size).any { constants.exactCoeff(it).magnitudeBitLength() > 4096 }
-                        )
-                ) {
-                    return false
-                }
-            }
-        }
-        for (integer in 0 until model.numIntVars) {
-            if (model.intBounds.lowerAsBigInteger(integer)?.magnitudeBitLength()?.let { it > 4096 } == true ||
-                model.intBounds.upperAsBigInteger(integer)?.magnitudeBitLength()?.let { it > 4096 } == true
-            ) {
-                return false
-            }
-        }
-        if (node.branches.any { branch ->
-                branch.variable !in 0 until model.numIntVars ||
-                    branch.lower?.magnitudeBitLength()?.let { it > 4096 } == true ||
-                    branch.upper?.magnitudeBitLength()?.let { it > 4096 } == true
-            }
-        ) {
-            return false
-        }
-        return node.sourceBranches.all { atom ->
-            listOf(
-                atom.threshold,
-            ).admittedSourcePoint() && atom.terms.all { listOf(it.coefficient).admittedSourcePoint() }
-        }
-    }
-
-    private fun reduceAdmitted(
-        bools: IntArray,
-        node: SearchNode,
-        cancellation: ExecutionControl,
-        observer: SmtStatsSink?,
     ): ExactLiraReduction {
         val mark = observer?.beginReduction()
         val key = ExactLiraReductionKey(
@@ -177,65 +162,12 @@ internal class ExactLiraReductionCache(
         val rows = sourceRows(bools, node, cancellation) ?: return ExactLiraReduction.Interrupted.also {
             mark?.let { observer.endReduction(it, cacheHit = false, accepted = false) }
         }
-        var admitted = false
-        var result = reduceRows(rows, cancellation) { admitted = true }
-        if (!admitted) {
-            val equalities = sourceEqualityRows(rows, model.numRealVars + model.numIntVars, budget, cancellation)
-            if (equalities != null && equalities.isNotEmpty() && equalities.size < rows.size) {
-                val subset = reduceRows(equalities, cancellation)
-                if (subset == ExactLiraReduction.Infeasible && !cancellation()) result = subset
-                (subset as? ExactLiraReduction.Bounded)?.close()
-            }
-        }
-        results[key] = result
+        val result = reduceToBounded(rows, model.numRealVars, model.numIntVars, funding, cancellation)
+        val stopped = result == ExactLiraReduction.Interrupted && (funding.exhausted || cancellation())
+        if (!stopped) results[key] = result
         mark?.let { observer.endReduction(it, cacheHit = false, accepted = result != ExactLiraReduction.Interrupted) }
         return result
     }
-
-    private fun reduceRows(
-        rows: List<ExactRationalInequality>,
-        cancellation: ExecutionControl,
-        onAdmitted: () -> Unit = {},
-    ): ExactLiraReduction = budget.run(rows, model.numRealVars + model.numIntVars, cancellation) { token ->
-        onAdmitted()
-        when (
-            val split = sourceDoubleBoundedSplit(
-                rows,
-                model.numRealVars + model.numIntVars,
-                budget,
-                token,
-            )
-        ) {
-            ExactDoubleBoundedSplit.Infeasible -> ExactLiraReduction.Infeasible
-
-            ExactDoubleBoundedSplit.Unknown -> ExactLiraReduction.Interrupted
-
-            is ExactDoubleBoundedSplit.Split -> {
-                val transformed = exactMixedEchelonHermite(
-                    split.bounded,
-                    realColumns = model.numRealVars,
-                    integerColumns = model.numIntVars,
-                    cancellation = token,
-                )
-                if (transformed == null) {
-                    ExactLiraReduction.Interrupted
-                } else {
-                    val bounds = exactMixedTriangularBounds(transformed)
-                    if (bounds.inconsistent) {
-                        ExactLiraReduction.Infeasible
-                    } else {
-                        ExactLiraReduction.Bounded(
-                            transformed,
-                            bounds,
-                            split.unbounded.map(rows::get),
-                            rows,
-                            budget,
-                        )
-                    }
-                }
-            }
-        }
-    } ?: ExactLiraReduction.Interrupted
 
     fun sourceRows(bools: IntArray, node: SearchNode, cancellation: ExecutionControl): List<ExactRationalInequality>? {
         val rows = ArrayList<ExactRationalInequality>()
@@ -371,18 +303,8 @@ internal class ExactReducedLiraSystem(private val reduction: ExactLiraReduction.
         reduction.system.boundedColumn(realColumns + integer) && !values[realColumns + integer].isInteger
     }
 
-    fun solve(node: SearchNode, searched: List<SourceBoundAtom>,
-        cancellation: ExecutionControl): ExactReducedSearchResult {
+    fun solve(node: SearchNode, cancellation: ExecutionControl): ExactReducedSearchResult {
         return reduction.budget.run(reduction.sourceRows, columns, cancellation) { token ->
-            if (searched.size > 128 || searched.sumOf { it.terms.size.toLong() } > 512L ||
-                node.sourceBranches.any { atom ->
-                    !listOf(
-                        atom.threshold,
-                    ).admittedSourcePoint() || atom.terms.any { !listOf(it.coefficient).admittedSourcePoint() }
-                }
-            ) {
-                return@run ExactReducedSearchResult.Interrupted
-            }
             if (!isBounded()) return@run ExactReducedSearchResult.Interrupted
             val rooted = root(node)
             val outcome = owner.solve(

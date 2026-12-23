@@ -133,6 +133,7 @@ private fun executeSolve(options: CliOptions) {
         parseWitness = session::parseWitness,
         enumerate = options.enumerate,
         expectStatistics = context.statistics,
+        numerical = context.numerical,
     )
     val output = structured ?: session.output(context).sourceQualified(context.sourceSemantics, mode.commentPrefix)
     SolveCore.solve(solvable, context, output)

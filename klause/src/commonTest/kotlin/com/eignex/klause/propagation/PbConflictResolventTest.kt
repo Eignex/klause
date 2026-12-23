@@ -234,14 +234,16 @@ class PbConflictResolventTest {
 
     @Test
     fun `a seed atom should not enter Boolean assertion indexing`() {
-        val native = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)), arrayOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
+        val native = PropagationSession(Problem(1, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), arrayOf(
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 6),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
         )), pbLearning = true)
-        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(0, 6))
 
         val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(0, true))
 
-        assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        assertEquals(listOf(Lit.make(0, false)), learned.literals.toList())
     }
 
     @Test

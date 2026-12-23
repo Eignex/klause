@@ -45,9 +45,9 @@ have a smaller limit of its own, never a larger one, and restarting, rebuilding 
 resuming does not refill anything.
 
 Some operations cannot be interrupted halfway and may overshoot. The overshoot is recorded
-as a debt that later turns pay off. With several cores, a work limit is divided between
-the workers up front. This is simple and keeps workers from competing for the last units,
-at the price that a worker which finishes early leaves its share unused.
+as a debt that later turns pay off. With several cores, all workers draw from the same
+work limit. What one worker does not use is left for the others, and a limit means the same
+amount of work on any number of cores.
 
 Presolve has its own share of the budget. It could otherwise spend everything on making
 the problem smaller and leave nothing for solving it. Work that is *required*, such as
@@ -127,8 +127,8 @@ constraints that cut the space into cells of roughly equal size, counts one cell
 completely and scales up. It repeats this many times and takes the median, so the answer
 comes with a stated confidence. A small space is simply counted exactly. **Accurate
 sampling** uses the same cells to draw solutions close to uniformly, which a plain search
-would not do, since it favors whatever its heuristics like. If the sampler finds no usable
-cell it falls back to ordinary sampling, without that guarantee.
+would not do, since it favors whatever its heuristics like. If the sampler cannot
+count the space or finds no usable cell, it stops and reports why.
 
 Both count combinations of the discrete variables only. A real variable can take
 infinitely many values, so it counts as satisfied or not for each discrete combination. A

@@ -626,7 +626,7 @@ private fun executeCapturedSource(
             }
             val params = request.polynomial.boundTo(invocation)
             if (original.resolvedModel().source.semantics.relaxesFeasibility &&
-                invocation.linearSource?.toleranceEnvelope != true
+                invocation.linearSource?.acceptedModelExact != true
             ) {
                 return executeNumericalPolynomial(request, original, params, callbacks)
             }

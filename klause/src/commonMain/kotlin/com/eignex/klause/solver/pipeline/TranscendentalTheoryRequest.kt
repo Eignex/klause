@@ -34,12 +34,12 @@ fun TranscendentalProblem.pipelineRequest(): TranscendentalTheoryRequest = Trans
 
 /** Invocation limits and shared strategy controls; limits preserve the original exact source semantics. */
 data class TranscendentalTheoryParams(
-    /** Cumulative native arithmetic cap across every query and strategy; null disables it. */
-    val maximumWork: Long? = 100000,
+    /** Cumulative native arithmetic cap across every query and strategy; null leaves it to the caller's budget. */
+    val maximumWork: Long? = null,
     /** Conservative rational intermediate bit cap, checked before cross products. */
     val maximumBits: Int = 65536,
-    /** Maximum real/integer split depth; incomplete leaves retain UNKNOWN. */
-    val maximumDepth: Int = 12,
+    /** Maximum real/integer split depth; null deepens the splits until the caller's budget ends. */
+    val maximumDepth: Int? = null,
     /** Dense polynomial relaxation coefficient cap. */
     val maximumDenseCoefficients: Int? = 65536,
     /** Polynomial matrix cell ceiling. Minus one uses automatic admission, and null disables both ceilings. */
@@ -63,7 +63,7 @@ data class TranscendentalTheoryParams(
 ) {
     init {
         require(maximumWork == null || maximumWork >= 0)
-        require(maximumBits > 0 && maximumDepth >= 0)
+        require(maximumBits > 0 && (maximumDepth == null || maximumDepth >= 0))
         require(maximumDenseCoefficients == null || maximumDenseCoefficients > 0)
         require(
             maximumMatrixCells == null || maximumMatrixCells >= 0 ||

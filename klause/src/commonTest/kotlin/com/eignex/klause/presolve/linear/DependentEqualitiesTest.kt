@@ -149,14 +149,32 @@ class DependentEqualitiesTest {
         assertTrue(dropped(problem(factor)).infeasible)
     }
 
-    @Test
-    fun `positive source tolerance should decline nominal row deductions`() {
-        val p = Problem(0, 3, Array(3) { IntDomain(0, 10) }, listOf(
-            eq(intArrayOf(1), intArrayOf(0), 1), eq(intArrayOf(1), intArrayOf(0), 2),
-        ), semantics = SourceSemantics(SourceFormat.IR,
-            feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ofLong(1))).resolve())
+    private fun tolerated(factors: List<Factor>) = realProblem(factors, integers = 3).withSourceSemantics(
+        SourceSemantics(
+            SourceFormat.IR,
+            feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
+        ).resolve(),
+    )
 
-        assertTrue(dropped(p).isEmpty)
+    @Test
+    fun `contradictory integer equalities should be refuted under a positive tolerance`() {
+        val p = tolerated(listOf(eq(intArrayOf(1, 1), intArrayOf(0, 1), 1), eq(intArrayOf(2, 2), intArrayOf(0, 1), 3)))
+
+        assertTrue(dropped(p).infeasible)
+    }
+
+    @Test
+    fun `real equalities that disagree only through decimal rounding should not be refuted under a tolerance`() {
+        fun binary64(value: Double) = checkNotNull(BigFraction.ofDouble(value))
+        val refs = IntArray(2, Term::ofRealVar)
+        val factors = listOf(
+            exact(intArrayOf(refs[0]), listOf(BigFraction.ONE), binary64(0.1)),
+            exact(intArrayOf(refs[1]), listOf(BigFraction.ONE), binary64(0.2)),
+            exact(refs, listOf(BigFraction.ONE, BigFraction.ONE), binary64(0.3)),
+        )
+
+        assertTrue(dropped(realProblem(factors)).infeasible)
+        assertTrue(dropped(tolerated(factors)).isEmpty)
     }
 
     @Test

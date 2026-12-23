@@ -12,6 +12,7 @@ import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -82,6 +83,87 @@ class FloatEvidenceTest {
 
         assertNull(floatFarkasRay(model, doubleArrayOf(1.0, 1.0)))
         assertNull(floatFarkasRay(model, doubleArrayOf(1.0, -1.0)))
+    }
+
+    @Test
+    fun `a float ray should not refute through a term lost between two large ones`() {
+        // x = y = 1 is feasible, and the ray sums column x to 1e16 + 1 - 1e16.
+        val large = 10_000_000_000_000_000L
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 2L)
+            val y = addVar(0L, 2L)
+            addRow(intArrayOf(x, y), longArrayOf(large, -large), Relation.EQ, 0L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.EQ, 1L)
+            addRow(intArrayOf(x, y), longArrayOf(-large, large), Relation.EQ, 0L)
+        }.build(Sense.MINIMIZE)
+
+        assertFalse(floatRayRefutes(model, doubleArrayOf(1.0, 1.0, 1.0)))
+    }
+
+    @Test
+    fun `a float ray should not refute through products that underflow`() {
+        // The three rows agree on x, but half of the smallest double rounds to zero.
+        val tiny = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(Double.MIN_VALUE)))
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val equality = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)))
+        val source = ExactLpModel(
+            listOf(List(3) { ExactLpEntry(it, one) }),
+            List(3) { tiny },
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))) + List(3) { equality },
+            List(3) { ExactLpRow() },
+            ExactLpObjective(List(4) { zero }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+
+        assertFalse(floatRayRefutes(model, doubleArrayOf(0.5, 0.5, -1.0)))
+    }
+
+    @Test
+    fun `a float ray should not refute through an implied bound whose row underflows`() {
+        // a x + a y = 2^-1074 and 2^52 x = 1.5 hold at x = 3 * 2^-53 with y = -2^-53 and a = 2^-1022.
+        fun number(value: Double) = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(value)))
+        fun fixed(value: Double) = number(value).let { ExactLpColumn(ExactLpBounds(ExactLpSide(it), ExactLpSide(it))) }
+        val unit = 1.0 / (1L shl 53)
+        val smallestNormal = 2.2250738585072014e-308
+        val source = ExactLpModel(
+            listOf(
+                listOf(ExactLpEntry(0, number(smallestNormal)), ExactLpEntry(1, number((1L shl 52).toDouble()))),
+                listOf(ExactLpEntry(0, number(smallestNormal))),
+            ),
+            listOf(number(Double.MIN_VALUE), number(1.5)),
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(number(0.0)))), fixed(-unit), fixed(0.0), fixed(0.0)),
+            List(2) { ExactLpRow() },
+            ExactLpObjective(List(4) { number(0.0) }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+
+        assertFalse(floatRayRefutes(model, doubleArrayOf(0.0, 1.0)))
+    }
+
+    @Test
+    fun `a float ray should refute open columns that cancel up to the rounding of its multipliers`() {
+        // x - y = 0 and y - x >= 1, the first scaled by 1e7.
+        val model = LpBuilder().apply {
+            val x = addFreeVar(0L, null)
+            val y = addFreeVar(0L, null)
+            addRow(intArrayOf(x, y), longArrayOf(10_000_000L, -10_000_000L), Relation.EQ, 0L)
+            addRow(intArrayOf(x, y), longArrayOf(-1L, 1L), Relation.GE, 1L)
+        }.build(Sense.MINIMIZE)
+
+        assertTrue(listOf(1.0, -1.0).any { floatRayRefutes(model, doubleArrayOf(1e-7, it)) })
+    }
+
+    @Test
+    fun `a float ray should refute an open column that cancels exactly`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 1L)
+            val z = addOpenAboveVar(0L)
+            addRow(intArrayOf(z, x), longArrayOf(3L, 1L), Relation.EQ, 9L)
+            addRow(intArrayOf(z), longArrayOf(3L), Relation.EQ, 6L)
+        }.build(Sense.MINIMIZE)
+
+        assertTrue(floatRayRefutes(model, doubleArrayOf(1.0, -1.0)))
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.json.ProblemJson
+import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -71,18 +72,20 @@ class FinitePipelineTest {
     }
 
     @Test
-    fun `typed integer optimization should admit symmetry under unused float tolerance`() {
-        val source = Problem(
-            0, 3, Array(3) { IntDomain(0, 3) }, listOf(AllDifferent(intArrayOf(0, 1, 2))),
-            semantics = flatZincSemantics.resolve(),
-        )
+    fun `integer optimization should admit symmetry under a positive tolerance`() {
+        for (semantics in listOf(flatZincSemantics, mpsSemantics)) {
+            val source = Problem(
+                0, 3, Array(3) { IntDomain(0, 3) }, listOf(AllDifferent(intArrayOf(0, 1, 2))),
+                semantics = semantics.resolve(),
+            )
 
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
-            source, FiniteEngine.BACKTRACK, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)),
-        ))
+            val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+                source, FiniteEngine.BACKTRACK, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)),
+            ))
 
-        assertTrue("objective-symmetry" in assertNotNull(prepared.presolve).passes)
-        assertTrue(prepared.problem.factors.any { it is SymmetryHandling })
+            assertTrue("objective-symmetry" in assertNotNull(prepared.presolve).passes)
+            assertTrue(prepared.problem.factors.any { it is SymmetryHandling })
+        }
     }
 
     @Test

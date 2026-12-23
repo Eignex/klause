@@ -21,6 +21,7 @@ import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.solver.validation.checkNonlinearSourceWitness
+import com.eignex.klause.solver.validation.checkNumericalSourceWitness
 import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.solver.validation.predicateValue
 import com.eignex.klause.solver.validation.withinOptimalityGap
@@ -29,7 +30,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 
-/** Conclusion under the captured linear source certification and acceptance policy. */
+/** Conclusion about the original source under its captured tolerance policy. */
 enum class LinearSourceConclusion {
     /** No accepted source conclusion is available. */
     UNKNOWN,
@@ -37,10 +38,10 @@ enum class LinearSourceConclusion {
     /** An original-source point is accepted. */
     SATISFIABLE,
 
-    /** An accepted source point is optimal under the captured certification policy. */
+    /** An accepted source point is optimal, as proved exactly or declared by a numerical solve. */
     OPTIMAL,
 
-    /** The source is infeasible under the captured certification policy. */
+    /** The source is infeasible, as proved exactly or declared by a numerical solve. */
     UNSATISFIABLE,
 
     /** A checked source trajectory improves the original objective without limit. */
@@ -50,7 +51,7 @@ enum class LinearSourceConclusion {
     LIMIT,
 }
 
-/** Immutable original-unit qualification beside the complete retained native result. */
+/** Immutable original-unit result beside the complete retained native result. */
 class LinearSourceOutcome internal constructor(
     /** Affine portion of the original source snapshot. */
     val source: LinearSourceProblem,
@@ -58,16 +59,12 @@ class LinearSourceOutcome internal constructor(
     val incumbent: LinearSourceWitness?,
     /** Native conclusion in its own retained model scope. */
     val nativeConclusion: LinearSourceConclusion,
-    /** Conclusion established under the original source certification and acceptance policy. */
+    /** Conclusion about the original source. */
     val conclusion: LinearSourceConclusion,
     /** Whether the native view retains the nominal rational source exactly. */
     val nominalSourceExact: Boolean,
     /** Whether nominal constraints retain source feasibility independently of objective projection. */
     val nominalConstraintsExact: Boolean,
-    /** Whether nominal constraints and tolerance acceptance have the same feasible points. */
-    val claimsCoverTolerance: Boolean,
-    /** Independently checked global accepted-set objective bound in original units. */
-    val acceptedObjectiveBound: BigFraction?,
     /** Whether the native terminal covers the whole nominal source rather than supplied conditions. */
     val nativeClaimsUnrestricted: Boolean,
     /** Positive multiplier from original objective units to the retained working objective. */
@@ -88,7 +85,7 @@ class LinearSourceOutcome internal constructor(
     /** Captured quadratic source, when the result belongs to one. */
     val quadraticSource: QuadraticSourceProblem? = null,
 ) {
-    /** Whether terminal statuses use numerical tolerance policy rather than exact source certification. */
+    /** Whether terminal statuses rest on numerical deductions rather than exact ones. */
     val numericalClaims: Boolean get() = source.semantics.effective.feasibilityTolerance?.isExact == false
 }
 
@@ -180,6 +177,14 @@ private fun PreparedLinearSource.checkCoordinates(
     values: MutableList<BigFraction>,
     stop: ExecutionControl,
 ): LinearSourceCheck {
+    if (view.source.semantics.relaxesFeasibility && !acceptedModelExact) {
+        // A numerical solve reports binary64 coordinates, so the check reads the point it reports.
+        for (index in values.indices) {
+            if (view.source.variableValues[index].integer) continue
+            values[index] = BigFraction.ofDouble(values[index].toDouble()) ?: return LinearSourceCheck.Declined
+        }
+        return checkNumericalSourceWitness(view.source, values, stop, quadratic)
+    }
     if (quadratic != null && (quadratic.hasSourceRoot || quadratic.hasSourceAnalyticFunction)) {
         return checkNonlinearSourceWitness(quadratic, values, stop)
     }
@@ -534,12 +539,10 @@ internal fun executeLinearSource(
     } else {
         true
     }
-    val equivalent = prepared.view.exact && prepared.claimsCoverTolerance && nativeClaimsUnrestricted
-    val coversNumericalTerminal = numerical &&
-        (!prepared.view.source.hasTypedIntegerRows || prepared.toleranceEnvelope)
-    val acceptedOptimal = incumbent?.objective?.let { value -> value == prepared.acceptedObjectiveBound } == true
+    val equivalent = !numerical && prepared.view.exact && nativeClaimsUnrestricted
     val nativeOptimalAttained = nativeOptimum?.let { point ->
-        if (nativeNonrationalOptimum) point.values == incumbent?.values && !stop()
+        // The incumbent is replaced only by a better point, so it is at least as good as this one.
+        if (nativeNonrationalOptimum) !stop()
         else prepared.matchesNativeObjective(point, nativeOptimalValue, samePoint = true, stop) && incumbent?.let {
             val samePoint = it.values == point.values
             prepared.matchesNativeObjective(it, nativeOptimalValue, samePoint, stop)
@@ -566,15 +569,13 @@ internal fun executeLinearSource(
         }
     } ?: true
     val conclusion = when {
-        acceptedOptimal -> LinearSourceConclusion.OPTIMAL
-
         native == LinearSourceConclusion.UNSATISFIABLE && incumbent == null && nativeClaimsUnrestricted &&
-            (coversNumericalTerminal || (prepared.view.constraintsExact && prepared.claimsCoverTolerance)) -> native
+            (numerical || prepared.view.constraintsExact) -> native
 
         invocation.operation != ExecutionOperation.OPTIMIZE && incumbent != null -> LinearSourceConclusion.SATISFIABLE
 
         native == LinearSourceConclusion.OPTIMAL && nativeClaimsUnrestricted && nativeOptimalAttained && gapClosed &&
-            (coversNumericalTerminal || (equivalent && incumbent?.exact == true)) -> native
+            (numerical || (equivalent && incumbent?.exact == true)) -> native
 
         native == LinearSourceConclusion.LIMIT && equivalent -> native
 
@@ -599,22 +600,21 @@ internal fun executeLinearSource(
     } else when (result) {
         is SourceExecutionResult.Linear -> (result.result as? OpenTheoryExecution.Optimize)?.result?.linearResult?.bound
             ?.let { prepared.qualifyBound(it, nativeClaimsUnrestricted) }
-        is SourceExecutionResult.Finite -> {
-            val nativeBound = result.result.nativeObjectiveBound?.let {
-                prepared.qualifyBound(it.evidence, nativeClaimsUnrestricted, it)
-            }
-            strongestCoveredSourceBound(
-                result.result.acceptedSourceRootBound, nativeBound, prepared.claimsCoverTolerance,
-            )
+        is SourceExecutionResult.Finite -> result.result.nativeObjectiveBound?.let {
+            prepared.qualifyBound(it.evidence, nativeClaimsUnrestricted, it)
         }
         else -> null
     }
     val sourceGapBound = nativeGapBound?.let { if (sourceMaximizes) it.negated() else it }
-    val gapBound = sourceGapBound?.takeIf { conclusion == LinearSourceConclusion.OPTIMAL && !acceptedOptimal }
+    // An accepted point can use slack to reach or pass the bound, which then leaves no gap to report.
+    val gapBound = sourceGapBound?.takeIf { bound ->
+        val value = incumbent?.objective
+        conclusion == LinearSourceConclusion.OPTIMAL &&
+            (value == null || if (sourceMaximizes) value < bound else value > bound)
+    }
     val snapshot = LinearSourceOutcome(
         prepared.quadratic?.affine ?: prepared.view.source, incumbent, native, conclusion,
-        prepared.view.exact, prepared.view.constraintsExact, prepared.claimsCoverTolerance,
-        prepared.acceptedObjectiveBound,
+        prepared.view.exact, prepared.view.constraintsExact,
         nativeClaimsUnrestricted, prepared.view.objectiveScale, bound, gapBound, sourceGapBound, prepared.quadratic,
     )
     return when (result) {
@@ -630,31 +630,37 @@ internal fun executeLinearSource(
     }.also { it.preparationStats = result.preparationStats }
 }
 
-// Whether `point`'s source objective agrees with the native optimal value. An objective over integer columns alone is
-// evaluated exactly on both sides, so it must agree exactly. The native optimal point's own value may differ by the
-// optimality gap, which scales with its objective term magnitudes because evaluation noise does; any other accepted
-// point must agree within the feasibility slack, so the gap never makes a different point optimal.
+// Whether `point` attains the native optimal value in the source objective. A numerical solve reads both values in
+// binary64, where it reports them, and admits any better value, which slack in the accepted point can give. A worse
+// value over integer columns alone never attains it, since only rounding separates equal values there. The native
+// optimal point's own value may be worse by the optimality gap, which scales with its objective term magnitudes because
+// evaluation noise does; any other accepted point may be worse by the feasibility slack only, so the gap never makes a
+// different point optimal.
 private fun PreparedLinearSource.matchesNativeObjective(
     point: LinearSourceWitness,
     nativeValue: BigFraction?,
     samePoint: Boolean,
     stop: ExecutionControl,
 ): Boolean {
-    val value = point.objective ?: return false
-    val native = nativeValue?.let { it * view.objectiveScale.reciprocal() } ?: return false
+    fun reported(value: BigFraction): BigFraction =
+        if (acceptedModelExact || !view.source.semantics.relaxesFeasibility) value
+        else BigFraction.ofDouble(value.toDouble()) ?: value
+    val value = point.objective?.let(::reported) ?: return false
+    val native = nativeValue?.let { reported(it * view.objectiveScale.reciprocal()) } ?: return false
     if (value == native) return !stop()
-    if (point.quadraticSource?.let { it.hasSourceRoot || it.hasSourceAnalyticFunction } == true) return false
     val objective = view.source.objective ?: return false
     val semantics = view.source.semantics.effective
     val feasibility = semantics.feasibilityTolerance
-    if (feasibility == null || feasibility.isExact || view.objective?.realCoefficientValues?.isEmpty() != false) {
-        return false
-    }
+    if (feasibility == null || feasibility.isExact) return false
+    if (if (objective.sense == ObjectiveSense.MAXIMIZE) value > native else value < native) return !stop()
+    if (point.quadraticSource?.let { it.hasSourceRoot || it.hasSourceAnalyticFunction } == true ||
+        view.objective?.realCoefficientValues?.isEmpty() != false
+    ) return false
     var terms = BigFraction.ZERO
     for (term in objective.termValues) {
         stop.charge(1L)
         if (stop()) return false
-        val coordinate = point.evaluatedCoordinate(term.column)
+        val coordinate = point.evaluatedCoordinate(term.column) ?: return false
         terms += (BigFraction.of(term.coefficient.numerator, term.coefficient.denominator) * coordinate).magnitude()
     }
     if (samePoint) return withinOptimalityGap(semantics.optimalityTolerance, value, native, terms) && !stop()

@@ -265,8 +265,7 @@ class MpsModeTest {
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
         assertTrue("o 1" in text.lines(), text)
         assertEquals(1.0, text.lines().single { it.startsWith("v ") }.substringAfter("X=").toDouble())
-        assertTrue("c optimizationStatus=tolerance-optimum" in text.lines(), text)
-        assertFalse("tolerance-accepted optimality unproved" in text, text)
+        assertTrue("c optimizationStatus=attained-optimum" in text.lines(), text)
     }
 
     @Test
@@ -481,6 +480,39 @@ class MpsModeTest {
     }
 
     @Test
+    fun `a ranged MPS row between multiples of its common factor should refute free integers`() {
+        val source = File.createTempFile("mps-open-common-factor", ".mps").apply {
+            writeText(
+                """
+                ROWS
+                 N COST
+                 G R
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 I R 3
+                 J R -3
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS R 1
+                RANGES
+                 RNG R 1
+                BOUNDS
+                 FR B I
+                 FR B J
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val text = captureStdout {
+            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", "--param", "node-limit=20", source.absolutePath)))
+        }
+
+        assertTrue("s UNSATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
     fun `open MPS optimization should report its optimum under the exact policy`() {
         val source = File.createTempFile("mps-open-numerical", ".mps").apply {
             writeText(
@@ -544,7 +576,7 @@ class MpsModeTest {
     }
 
     @Test
-    fun `default bounded decimal optimization should separate exact feasibility from tolerance optimality`() {
+    fun `a numerical optimum should print decimals and its measured violation`() {
         val source = File.createTempFile("mps-finite-tolerance", ".mps").apply {
             writeText(
                 "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -0.1\n" +
@@ -557,9 +589,74 @@ class MpsModeTest {
         val text = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", source.absolutePath))) }
 
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("optimizationStatus=tolerance-optimum" in text, text)
-        assertTrue("numerical original MPS source witness with zero violation" in text, text)
+        assertTrue("optimizationStatus=attained-optimum" in text, text)
+        assertTrue("c MPS source tolerance witness" in text.lines(), text)
         assertFalse("exact original MPS source witness" in text, text)
+    }
+
+    @Test
+    fun `a mixed optimum should be proved on the source rows and printed in decimals`() {
+        val source = File.createTempFile("mps-source-rows", ".mps").apply {
+            writeText(
+                """
+                ROWS
+                 N COST
+                 G R
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 x COST 1 R 1
+                 M1 'MARKER' 'INTEND'
+                 y COST 3 R 0.1
+                RHS
+                 RHS R 2.05
+                BOUNDS
+                 UP B x 10
+                 UP B y 10
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val text = captureStdout { assertEquals(0, runCli(arrayOf("-p", "1", source.absolutePath))) }
+
+        val lines = text.lines()
+        assertTrue("s OPTIMUM FOUND" in lines, text)
+        assertEquals(3.0, lines.last { it.startsWith("o ") }.substringAfter("o ").toDouble(), 1e-9)
+        assertTrue(lines.last { it.startsWith("v ") }.startsWith("v x=3 "), text)
+        assertTrue(lines.filter { it.startsWith("o ") || it.startsWith("v ") }.none { '/' in it }, text)
+    }
+
+    @Test
+    fun `binary64 numerals over integers should keep the points their decimals admit`() {
+        val source = File.createTempFile("mps-integer-decimals", ".mps").apply {
+            writeText(
+                """
+                ROWS
+                 N COST
+                 E R
+                 G S
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 X COST 1 R 0.9
+                 X S 1
+                 Y R -1
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS S 1
+                BOUNDS
+                 UP B X 20
+                 UP B Y 20
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val text = captureStdout { assertEquals(0, runCli(arrayOf("-p", "1", source.absolutePath))) }
+
+        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
+        assertTrue("v X=10 Y=9" in text.lines(), text)
     }
 
     @Test
@@ -571,8 +668,7 @@ class MpsModeTest {
 
         val text = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", source.absolutePath))) }
 
-        val third = java.math.BigDecimal(1.0 / 3.0).toPlainString()
-        assertTrue("v X=$third" in text.lines(), text)
+        assertTrue("v X=${1.0 / 3.0}" in text.lines(), text)
         assertTrue(text.lines().any { it.startsWith("c warning: source violation 5.551115123125783E-7 ") }, text)
         assertFalse("exact original MPS source witness" in text, text)
     }
@@ -649,7 +745,7 @@ class MpsModeTest {
                 )
                 if (exact) assertTrue("v X=1/3" in text.lines(), text)
                 if (engine == "cp" && !exact) {
-                    assertTrue("optimizationStatus=tolerance-optimum" in text, text)
+                    assertTrue("optimizationStatus=attained-optimum" in text, text)
                 }
                 if (engine == "ls") assertFalse("optimizationStatus=" in text, text)
                 assertFalse("exact-neighborhood" in text, text)
@@ -752,8 +848,8 @@ class MpsModeTest {
         }
 
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("optimizationStatus=tolerance-optimum" in text, text)
-        val optimum = "0.1000000000000000055511151231257827021181583404541015625"
+        assertTrue("optimizationStatus=attained-optimum" in text, text)
+        val optimum = "0.1"
         assertTrue("o $optimum" in text.lines(), text)
         assertTrue("v I=0 X=$optimum" in text.lines(), text)
     }
@@ -789,7 +885,7 @@ class MpsModeTest {
         }
 
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o -0.299999999999999988897769753748434595763683319091796875" in text.lines(), text)
+        assertTrue("o -0.3" in text.lines(), text)
     }
 
     @Test

@@ -50,6 +50,9 @@ internal fun forgetWindow(
     references: LearnedReferenceScope? = null,
     retiredPerMille: Int = 0,
 ) {
+    // An idle-share pass ranks every idle row before it retires any; the incremental native index ranks against the cap
+    // alone, so such a pass takes the ranking window on both stores.
+    val indexed = session.usesNativeSat && retiredPerMille == 0
     val retired = session.maintainCapWindow(cap,
         (params.learnedMemoryWork - (session.work - startWork)).coerceAtLeast(0L),
         params.learnedMemoryScratchBytes, cancelled, { index ->
@@ -57,7 +60,7 @@ internal fun forgetWindow(
                 (admittedBefore == Long.MAX_VALUE || session.learnedClauseAdmission(index) < admittedBefore) &&
                 (!params.tieredLearnedDb || (session.learnedClauseTier(index) == ClauseTier.LOCAL &&
                     !session.learnedClauseUsedSinceReduction(index)))
-        }, nativePolicy = if (session.usesNativeSat) NativeCapConfiguration(
+        }, nativePolicy = if (indexed) NativeCapConfiguration(
             params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold,
         ) else null, polling = params.cancellation.stopPolling, references = references,
         retiredPerMille = retiredPerMille) { index ->

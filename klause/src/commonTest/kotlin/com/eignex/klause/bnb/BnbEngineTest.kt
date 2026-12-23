@@ -4,10 +4,13 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.cut.ModelCutSeparator
@@ -25,7 +28,9 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -37,6 +42,7 @@ import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -193,6 +199,182 @@ class BnbEngineTest {
                 }
             }
         }
+    }
+
+    private fun conditional(activatorLit: Int, relation: LinearOp, bound: Long): Linear = Linear.exact(
+        intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), relation, BigFraction.ofLong(bound),
+        reification = if (activatorLit == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED,
+        activatorLit = activatorLit,
+    )
+
+    private fun bnbOptimum(
+        problem: Problem,
+        objective: LinearObjective,
+        numerical: Boolean,
+        accepts: (Sample) -> Boolean,
+    ): MinimizeResult.Optimal {
+        val config = LpConfig(LpEmphasis.DEFAULT)
+        return FiniteBnbSearch(
+            problem = problem.bake(),
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = config,
+                toleranceCheck = if (numerical) FiniteSourceAcceptance(accepts, true) else null),
+            lpConfig = config,
+            solveContext = LpSolveContext.finite(numerical),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+        ).use { search ->
+            assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+                "numerical = $numerical",
+            )
+        }
+    }
+
+    @Test
+    fun `conditional rows of unbounded activity bind on the branch that fixes their Boolean`() {
+        // Maximize 10a + x over x >= 1 with a -> x <= 5 and not a -> x <= 8. The root relaxation is unbounded.
+        val problem = Problem(
+            numBoolVars = 1, numIntVars = 0, intDomains = emptyArray(),
+            factors = arrayOf(
+                conditional(Lit.NONE, LinearOp.GE, 1),
+                conditional(Lit.make(0, true), LinearOp.LE, 5),
+                conditional(Lit.make(0, false), LinearOp.LE, 8),
+            ),
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        )
+        val objective = LinearObjective(boolWeights = longArrayOf(-10L), realCoefficients = doubleArrayOf(-1.0))
+        for (numerical in listOf(true, false)) {
+            val optimum = bnbOptimum(problem, objective, numerical) {
+                it.approximateRealValue(0) <= (if (it.boolValue(0)) 5.0 else 8.0) + 1e-6
+            }
+            assertEquals(-15.0, optimum.objective, 1e-6)
+            assertEquals(5.0, optimum.assignment.approximateRealValue(0), 1e-6)
+        }
+    }
+
+    @Test
+    fun `a disequality splits into its two sides`() {
+        val terms = intArrayOf(0, 1)
+        val problem = Problem(
+            numBoolVars = 1, numIntVars = 2, intDomains = Array(2) { IntDomain(0, 9) },
+            factors = arrayOf(
+                Linear(intArrayOf(1, 1), terms, LinearOp.GE, 3),
+                Linear(intArrayOf(1, 1), terms, LinearOp.NE, 3),
+                Linear.reified(0, intArrayOf(1, 1), terms, LinearOp.EQ, 4),
+            ),
+        )
+        // Reaching the total 4 costs the Boolean, which outweighs the step to 5.
+        val objective = LinearObjective(boolWeights = longArrayOf(3L), intCoefficients = longArrayOf(2L, 2L))
+        for (numerical in listOf(true, false)) {
+            val optimum = bnbOptimum(problem, objective, numerical) {
+                it.ints.sum() >= 4L && it.boolValue(0) == (it.ints.sum() == 4L)
+            }
+            assertEquals(10.0, optimum.objective, 1e-6)
+            assertEquals(5L, optimum.assignment.ints.sum())
+        }
+    }
+
+    @Test
+    fun `a binary64 disequality over integers excludes its value`() {
+        val problem = Problem(
+            numBoolVars = 0, numIntVars = 2, intDomains = Array(2) { IntDomain(0, 9) },
+            factors = arrayOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+                Linear.real(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), intArrayOf(), doubleArrayOf(), LinearOp.NE, 3.0),
+            ),
+        )
+        for (numerical in listOf(true, false)) {
+            val optimum = bnbOptimum(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L)), numerical) {
+                it.ints.sum() >= 4L
+            }
+            assertEquals(4L, optimum.assignment.ints.sum())
+        }
+    }
+
+    @Test
+    fun `a binary64 conditional row over integers holds at the point that fixes its Boolean`() {
+        // Maximize 20a + x + y with a -> 3x + 3y <= 8. The root relaxation takes a with both integers at 9.
+        val problem = Problem(
+            numBoolVars = 1, numIntVars = 2, intDomains = Array(2) { IntDomain(0, 9) },
+            factors = arrayOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+                Linear.real(
+                    intArrayOf(0, 1), doubleArrayOf(3.0, 3.0), intArrayOf(), doubleArrayOf(), LinearOp.LE, 8.0,
+                    reification = Linear.Reification.IMPLIED, activatorLit = Lit.make(0, true),
+                ),
+            ),
+        )
+        val objective = LinearObjective(boolWeights = longArrayOf(-20L), intCoefficients = longArrayOf(-1L, -1L))
+        for (numerical in listOf(true, false)) {
+            val optimum = bnbOptimum(problem, objective, numerical) { !it.boolValue(0) || it.ints.sum() <= 2L }
+            assertEquals(-22.0, optimum.objective, 1e-6)
+        }
+    }
+
+    @Test
+    fun `the engine serves conditional rows and integer disequalities but no open real side`() {
+        fun model(factor: Linear) = Problem(
+            numBoolVars = 1, numIntVars = 1, intDomains = arrayOf(IntDomain(0, 9)), factors = arrayOf(factor),
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(9.0),
+        )
+        val guard = Lit.make(0, true)
+
+        assertTrue(isLinearBnbModel(model(conditional(guard, LinearOp.LE, 5))))
+        assertTrue(isLinearBnbModel(model(Linear.implied(guard, longArrayOf(1), intArrayOf(0), LinearOp.LE, 5))))
+        assertTrue(isLinearBnbModel(model(Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 5))))
+        assertFalse(isLinearBnbModel(model(conditional(guard, LinearOp.NE, 5))))
+        assertFalse(isLinearBnbModel(model(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
+            LinearOp.LE, BigFraction.ofLong(5), reification = Linear.Reification.EQUIVALENT, activatorLit = guard))))
+    }
+
+    @Test
+    fun `an unbounded direction no conditional row blocks ends the search without settling the guards`() {
+        // Real 0 falls without limit, while every guarded row bounds another real.
+        val guards = 20
+        val rows = Array<Factor>(guards) { id ->
+            Linear.exact(intArrayOf(Term.ofRealVar(id + 1)), listOf(BigFraction.ONE), LinearOp.LE,
+                BigFraction.ofLong(5), reification = Linear.Reification.IMPLIED, activatorLit = Lit.make(id, true))
+        }
+        val total = Linear.exact(IntArray(guards) { Term.ofRealVar(it + 1) }, List(guards) { BigFraction.ONE },
+            LinearOp.GE, BigFraction.ONE)
+        val problem = Problem(
+            numBoolVars = guards, numIntVars = 0, intDomains = emptyArray(), factors = arrayOf(total, *rows),
+            numRealVars = guards + 1,
+            realLower = DoubleArray(guards + 1) { if (it == 0) Double.NEGATIVE_INFINITY else 0.0 },
+            realUpper = DoubleArray(guards + 1) { Double.POSITIVE_INFINITY },
+        )
+        val config = LpConfig(LpEmphasis.DEFAULT)
+        FiniteBnbSearch(
+            problem = problem.bake(),
+            objective = LinearObjective(realCoefficients = DoubleArray(guards + 1) { if (it == 0) 1.0 else 0.0 }),
+            params = BacktrackParams(randomSeed = 0L, lpConfig = config),
+            lpConfig = config,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+        ).use { search ->
+            val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 200L) {}
+
+            assertIs<MinimizeResult.Unknown>(result)
+        }
+    }
+
+    @Test
+    fun `a disequality beyond double precision ends in a domain split`() {
+        val target = 1L shl 54
+        val terms = intArrayOf(0, 1)
+        val problem = Problem(
+            numBoolVars = 0, numIntVars = 2, intDomains = arrayOf(IntDomain(target - 4, target), IntDomain(0, 4)),
+            factors = arrayOf(
+                Linear(longArrayOf(1, 1), terms, LinearOp.GE, target),
+                Linear(longArrayOf(1, 1), terms, LinearOp.NE, target),
+            ),
+        )
+
+        val optimum = bnbOptimum(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L)), numerical = true) {
+            it.ints.sum() > target
+        }
+
+        assertTrue(optimum.assignment.ints.sum() > target)
     }
 
     @Test

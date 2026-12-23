@@ -67,9 +67,7 @@ internal fun LpEngine.lbTreeSearch(
     val token = object : ExecutionControl() {
         override fun isCancelled(): Boolean {
             accountPropagation()
-            return stop() || (params.lpPlan.rootBudgetFraction > 0.0 &&
-                workSpentExceeds(params.lpPlan.rootMaxWork, sink.lp.standaloneWork)) ||
-                lpWorkAllowanceSpent(sink.lp.standaloneWork)
+            return stop() || rootWorkSpent() || lpWorkAllowanceSpent(sink.lp.standaloneWork)
         }
         override fun deadline() = stop.deadline()
         override val accounting get() = stop.accounting

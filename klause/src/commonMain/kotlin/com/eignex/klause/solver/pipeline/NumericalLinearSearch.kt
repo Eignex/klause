@@ -539,6 +539,9 @@ internal class NumericalLinearSearch(
         }
         if (checking()) return NumericalRepairStep.Paused
         repairSplit(point, frame.box, diveDirection)?.let { return it }
+        source.openGuard(point, frame.box.lower, frame.box.upper)?.let {
+            return NumericalRepairStep.Branch(source.coordinate(it.integer), BigFraction.ZERO, upperFirst = it.value)
+        }
         val sample = sample(point, condition, frame.box)
             ?: return NumericalRepairStep.Finished(NumericalRepairExit.SAMPLE_DECLINED)
         val value = source.context.linearValue(sample, checking)
@@ -846,6 +849,9 @@ internal class NumericalLinearSearch(
             if (hi != null && hi != declared.upper?.number?.value) {
                 sides += LpBoundAssertion(column, true, ExactLpSide(ExactLpNumber.of(hi)), 2L * id + 1L, 1)
             }
+        }
+        for (column in source.closedSlacks(lower, upper)) {
+            sides += LpBoundAssertion(column, true, ExactLpSide(ExactLpNumber.of(0L)), 2L * lower.size + column, 1)
         }
         return BranchBox(lower, upper, sides)
     }

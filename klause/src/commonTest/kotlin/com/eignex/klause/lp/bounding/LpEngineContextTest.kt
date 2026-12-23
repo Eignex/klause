@@ -72,6 +72,7 @@ class LpEngineContextTest {
             Triple(50_000L, 5_000L, 15_000L),
             Triple(0L, 5_000L, 15_000L),
             Triple(12_000L, 20_000L, 1L),
+            Triple(1_000L, 5_000L, 5_000L),
         )
         ) {
             val plan = LpPlan(bounding = true, rootMaxWork = rootLimit)

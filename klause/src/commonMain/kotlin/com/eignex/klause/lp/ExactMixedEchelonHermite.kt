@@ -1,5 +1,6 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.lp.lattice.LATTICE_WORK_WEIGHT
 import com.eignex.klause.lp.lattice.SparseIntRow
 import com.eignex.klause.lp.lattice.UnimodularTransform
 import com.eignex.klause.lp.lattice.hermiteNormalForm
@@ -13,7 +14,6 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
@@ -38,28 +38,31 @@ internal class ExactMixedEchelonHermite(
     private val transform: ExactMixedTransform,
     private val integerTransform: UnimodularTransform,
 ) {
-    private val integerInverse = integerTransform.inverse()
+    private val bounded = BooleanArray(realColumns + integerColumns).also { bounded ->
+        for (row in rows) for ((column, value) in row.coefficients) if (!value.isZero) bounded[column] = true
+    }
+    private val transformedBySource by lazy(transform::bySource)
+    private val inverseRows by lazy {
+        val entries = Array(integerColumns) { HashMap<Int, BigInt>() }
+        integerTransform.inverse().forEachEntry { row, column, value -> entries[row][column] = value }
+        entries.map(::sparseIntRow)
+    }
 
     fun recover(values: List<BigFraction>): List<BigFraction> = transform.recover(values)
 
     fun transformedIntegerCoefficients(integer: Int): SparseIntRow {
         require(integer in 0 until integerColumns)
-        return sparseIntRow(
-            (0 until integerColumns).mapNotNull { source ->
-                integerInverse[integer, source].takeUnless { it.isZero() }?.let { source to it }
-            }.toMap(),
-        )
+        return inverseRows[integer]
     }
 
-    fun boundedColumn(column: Int): Boolean = rows.any { !(it.coefficients[column] ?: BigFraction.ZERO).isZero }
+    fun boundedColumn(column: Int): Boolean = bounded[column]
 
     fun transform(row: ExactRationalInequality): ExactRationalInequality {
         val coefficients = HashMap<Int, BigFraction>()
         for (entry in row.columns.indices) {
             val source = row.columns[entry]
             val coefficient = row.coefficients[entry]
-            for (transformed in 0 until realColumns + integerColumns) {
-                val value = transform.column(transformed)[source] ?: continue
+            for ((transformed, value) in transformedBySource[source]) {
                 val next = (coefficients[transformed] ?: BigFraction.ZERO) + coefficient * value
                 if (next.isZero) coefficients.remove(transformed) else coefficients[transformed] = next
             }
@@ -143,7 +146,7 @@ internal fun exactMixedEchelonHermite(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): ExactMixedEchelonHermite? {
     val columns = realColumns + integerColumns
-    val rows = source.mapTo(ArrayList(source.size)) { row ->
+    val rows = source.mapIndexedTo(ArrayList(source.size)) { id, row ->
         val inequality = row.inequality
         require(row.lower <= inequality.rhs) { "exact mixed row has crossed bounds" }
         val coefficients = HashMap<Int, BigFraction>(inequality.columns.size)
@@ -151,17 +154,18 @@ internal fun exactMixedEchelonHermite(
             val value = inequality.coefficients[index]
             if (!value.isZero) coefficients[inequality.columns[index]] = value
         }
-        MutableMixedRow(coefficients, row.lower, inequality.rhs, inequality.strict)
+        MutableMixedRow(id, coefficients, row.lower, inequality.rhs, inequality.strict)
     }
     val transform = ExactMixedTransform(columns)
+    val matrix = MixedColumns(rows, columns, transform, cancellation)
     var pivot = 0
     while (pivot < realColumns) {
         if (cancellation()) return null
         var pivotRow = -1
         var pivotColumn = -1
         for (row in pivot until rows.size) {
-            val candidate = (pivot until realColumns).firstOrNull { column -> !rows[row][column].isZero }
-            if (candidate != null) {
+            val candidate = rows[row].firstColumn(pivot, realColumns)
+            if (candidate >= 0) {
                 pivotRow = row
                 pivotColumn = candidate
                 break
@@ -169,13 +173,12 @@ internal fun exactMixedEchelonHermite(
         }
         if (pivotRow < 0) break
         rows.swap(pivot, pivotRow)
-        swapColumns(rows, transform, pivot, pivotColumn)
-        val coefficient = rows[pivot][pivot]
-        scaleColumn(rows, transform, pivot, coefficient.reciprocal())
-        for (column in 0 until columns) {
+        matrix.swap(pivot, pivotColumn)
+        matrix.scale(pivot, rows[pivot][pivot].reciprocal())
+        for (column in rows[pivot].coefficients.keys.sorted()) {
             if (column == pivot) continue
-            val value = rows[pivot][column]
-            if (!value.isZero) addColumnMultiple(rows, transform, column, pivot, value.negated())
+            if (cancellation()) return null
+            matrix.addMultiple(column, pivot, rows[pivot][column].negated())
         }
         pivot++
     }
@@ -195,6 +198,7 @@ internal fun exactMixedEchelonHermite(
 }
 
 private class MutableMixedRow(
+    val id: Int,
     val coefficients: MutableMap<Int, BigFraction>,
     var lower: BigFraction,
     var upper: BigFraction,
@@ -206,10 +210,18 @@ private class MutableMixedRow(
         if (value.isZero) coefficients.remove(column) else coefficients[column] = value
     }
 
+    fun firstColumn(from: Int, until: Int): Int {
+        var first = -1
+        for (column in coefficients.keys) {
+            if (column in from until until && (first < 0 || column < first)) first = column
+        }
+        return first
+    }
+
     fun integerize(realColumns: Int, integerColumns: Int) {
         var denominator = BIG_ONE
-        for (column in realColumns until realColumns + integerColumns) {
-            val value = this[column]
+        for ((column, value) in coefficients) {
+            if (column !in realColumns until realColumns + integerColumns) continue
             denominator = (denominator * value.den) / denominator.gcd(value.den)
         }
         if (denominator == BIG_ONE) return
@@ -221,10 +233,10 @@ private class MutableMixedRow(
 
     fun integerRow(realColumns: Int, integerColumns: Int): SparseIntRow {
         val entries = HashMap<Int, BigInt>()
-        for (column in 0 until integerColumns) {
-            val value = this[realColumns + column]
+        for ((column, value) in coefficients) {
+            if (column !in realColumns until realColumns + integerColumns) continue
             check(value.isInteger) { "integer Hermite tail still has a rational coefficient" }
-            if (!value.isZero) entries[column] = value.num
+            entries[column - realColumns] = value.num
         }
         return sparseIntRow(entries)
     }
@@ -268,19 +280,15 @@ internal class ExactMixedTransform(columns: Int) {
 
     fun column(column: Int): Map<Int, BigFraction> = values[column]
 
+    fun bySource(): List<Map<Int, BigFraction>> {
+        val result = List(values.size) { HashMap<Int, BigFraction>() }
+        for (column in values.indices) for ((source, value) in values[column]) result[source][column] = value
+        return result
+    }
+
     fun replaceColumn(column: Int, value: Map<Int, BigFraction>) {
         values[column] = HashMap(value)
     }
-}
-
-private fun swapColumns(rows: List<MutableMixedRow>, transform: ExactMixedTransform, x: Int, y: Int) {
-    if (x == y) return
-    for (row in rows) {
-        val left = row[x]
-        row[x] = row[y]
-        row[y] = left
-    }
-    transform.swap(x, y)
 }
 
 private fun <T> MutableList<T>.swap(x: Int, y: Int) {
@@ -290,20 +298,50 @@ private fun <T> MutableList<T>.swap(x: Int, y: Int) {
     this[y] = value
 }
 
-private fun scaleColumn(rows: List<MutableMixedRow>, transform: ExactMixedTransform, column: Int, factor: BigFraction) {
-    for (row in rows) row[column] *= factor
-    transform.scale(column, factor)
-}
-
-private fun addColumnMultiple(
+// A column operation visits only the rows its source column meets, so `support` follows every coefficient change.
+private class MixedColumns(
     rows: List<MutableMixedRow>,
-    transform: ExactMixedTransform,
-    target: Int,
-    source: Int,
-    factor: BigFraction,
+    columns: Int,
+    private val transform: ExactMixedTransform,
+    private val cancellation: ExecutionControl,
 ) {
-    for (row in rows) row[target] = row[target] + row[source] * factor
-    transform.addMultiple(target, source, factor)
+    private val byId = rows.toList()
+    private val support = Array(columns) { HashSet<Int>() }
+
+    init {
+        for (row in byId) for (column in row.coefficients.keys) support[column].add(row.id)
+    }
+
+    fun swap(x: Int, y: Int) {
+        if (x == y) return
+        for (id in support[x] union support[y]) {
+            val row = byId[id]
+            val left = row[x]
+            row[x] = row[y]
+            row[y] = left
+        }
+        val left = support[x]
+        support[x] = support[y]
+        support[y] = left
+        transform.swap(x, y)
+    }
+
+    fun scale(column: Int, factor: BigFraction) {
+        cancellation.charge(LATTICE_WORK_WEIGHT * support[column].size)
+        for (id in support[column]) byId[id][column] *= factor
+        transform.scale(column, factor)
+    }
+
+    fun addMultiple(target: Int, source: Int, factor: BigFraction) {
+        cancellation.charge(LATTICE_WORK_WEIGHT * support[source].size)
+        for (id in support[source]) {
+            val row = byId[id]
+            val next = row[target] + row[source] * factor
+            row[target] = next
+            if (next.isZero) support[target].remove(id) else support[target].add(id)
+        }
+        transform.addMultiple(target, source, factor)
+    }
 }
 
 private fun composeIntegerTransform(
@@ -313,17 +351,13 @@ private fun composeIntegerTransform(
     integerColumns: Int,
 ) {
     val old = List(integerColumns) { column -> transform.column(realColumns + column) }
-    for (column in 0 until integerColumns) {
-        val combined = HashMap<Int, BigFraction>()
-        for (source in 0 until integerColumns) {
-            val factor = integer[source, column]
-            if (factor.isZero()) continue
-            val rational = BigFraction.of(factor, BIG_ONE)
-            for ((row, value) in old[source]) {
-                val next = (combined[row] ?: BigFraction.ZERO) + value * rational
-                if (next.isZero) combined.remove(row) else combined[row] = next
-            }
+    val combined = List(integerColumns) { HashMap<Int, BigFraction>() }
+    integer.forEachEntry { source, column, factor ->
+        val rational = BigFraction.of(factor, BIG_ONE)
+        for ((row, value) in old[source]) {
+            val next = (combined[column][row] ?: BigFraction.ZERO) + value * rational
+            if (next.isZero) combined[column].remove(row) else combined[column][row] = next
         }
-        transform.replaceColumn(realColumns + column, combined)
     }
+    for (column in 0 until integerColumns) transform.replaceColumn(realColumns + column, combined[column])
 }

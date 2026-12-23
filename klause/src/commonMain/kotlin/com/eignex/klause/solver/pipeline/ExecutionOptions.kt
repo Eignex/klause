@@ -242,7 +242,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_ARITHMETIC,
             "Polynomial and transcendental real arithmetic work allowance.",
-            "auto",
+            "unlimited",
         )
 
         /** Dense polynomial coefficient capacity; null means unlimited. */
@@ -269,7 +269,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_ARITHMETIC,
             "Nonlinear integer candidate completion attempt cap.",
-            "1024",
+            "unlimited",
         )
 
         /** Nonlinear integer heuristic moves; null means unlimited. */
@@ -278,7 +278,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.ALLOWANCE,
             CAT_ARITHMETIC,
             "Nonlinear integer neighborhood heuristic move cap.",
-            "256",
+            "unlimited",
         )
 
         /** Native heuristic proposal cap. */

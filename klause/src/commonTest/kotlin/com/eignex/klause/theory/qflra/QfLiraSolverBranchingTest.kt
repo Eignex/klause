@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -135,7 +136,27 @@ class QfLiraSolverBranchingTest {
     }
 
     @Test
-    fun `fractional source integers should branch after reduction admission declines`() {
+    fun `a contradiction between unbounded integer rows should be refuted among many unrelated rows`() {
+        val related = 3
+        val unrelated = 140
+        val factors = ArrayList<Factor>()
+        // 5(x + 5y - 6z) - (5x + y - 6z) is a multiple of 24, which no pair of activities in 1..2 allows.
+        for (coefficients in listOf(intArrayOf(1, 5, -6), intArrayOf(5, 1, -6))) {
+            factors += Linear(coefficients, intArrayOf(0, 1, 2), LinearOp.GE, 1)
+            factors += Linear(coefficients, intArrayOf(0, 1, 2), LinearOp.LE, 2)
+        }
+        repeat(unrelated) { factors += Linear(intArrayOf(1, 2), intArrayOf(related + it, 0), LinearOp.LE, it) }
+        val model = Problem(0, openBounds(related + unrelated), factors.toTypedArray())
+        ExactLiraSearchComponent(model).use { component ->
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0), maxChecks = 8)
+            assertIs<ComponentResult.Consistent>(session.initialize())
+
+            assertIs<SearchResult.Exhausted>(session.solve(0))
+        }
+    }
+
+    @Test
+    fun `fractional source integers should branch to an integral witness`() {
         val model = Problem(
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(
@@ -146,9 +167,7 @@ class QfLiraSolverBranchingTest {
             ),
             factors = arrayOf(Linear(intArrayOf(2), intArrayOf(0), LinearOp.GE, 1)),
         )
-        val stats = SmtStatsSink()
         ExactLiraSearchComponent(model).use { component ->
-            component.observeWith(stats)
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
             assertIs<ComponentResult.Consistent>(session.initialize())
 
@@ -156,8 +175,6 @@ class QfLiraSolverBranchingTest {
 
             val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
             assertEquals(BIG_ONE, assignment.ints[0])
-            assertTrue(stats.snapshot().sourceLp.operations > 0L)
-            assertEquals(0L, stats.snapshot().reductionRequests)
         }
     }
 
@@ -264,9 +281,7 @@ class QfLiraSolverBranchingTest {
     }
 
     @Test
-    fun `source branches should refute an integer system with a satisfiable equality subset`() {
-        // Unequal bounds on the padding columns keep the full reduction past its row limit while the
-        // equality subset stays small.
+    fun `an integer system with a satisfiable equality subset should be refuted`() {
         val model = Problem(
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(LongArray(66), LongArray(66) { 1L }, null, null),
@@ -281,16 +296,11 @@ class QfLiraSolverBranchingTest {
                 Linear(intArrayOf(5), intArrayOf(0), LinearOp.LE, 4),
             ),
         )
-        val stats = SmtStatsSink()
         ExactLiraSearchComponent(model).use { component ->
-            component.observeWith(stats)
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
             assertIs<ComponentResult.Consistent>(session.initialize())
 
             assertIs<SearchResult.Exhausted>(session.solve(0))
-
-            assertTrue(stats.snapshot().sourceLp.operations > 0L)
-            assertEquals(0L, stats.snapshot().unexplainedConflicts)
         }
     }
 

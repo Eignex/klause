@@ -28,6 +28,32 @@ class MpsQuadraticModeTest {
     }
 
     @Test
+    fun `a decimal quadratic objective should keep its numerical optimum`() {
+        val output = solveMip(
+            """
+            NAME QP
+            ROWS
+             N OBJ
+             G LOW
+            COLUMNS
+                X OBJ 0.1 LOW 1
+                Y OBJ 0.3 LOW 1
+            RHS
+                RHS LOW 0.7
+            BOUNDS
+             UP B X 4
+             UP B Y 4
+            QUADOBJ
+                X X 0.2
+                Y Y 0.6
+            ENDATA
+            """.trimIndent(),
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
     fun `triangular and symmetric matrices should add to the same objective`() {
         val output = solveMip(combinedObjective)
 

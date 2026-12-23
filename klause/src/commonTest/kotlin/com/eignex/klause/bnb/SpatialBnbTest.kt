@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
@@ -29,6 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SpatialBnbTest {
@@ -209,6 +211,137 @@ class SpatialBnbTest {
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Stopped>(terminal)
             assertTrue(engine.stats.unresolvedLeaves > 0L)
+        }
+    }
+
+    @Test
+    fun `node relaxation of a wide product chain does not refute a box holding a root`() {
+        // (x + 1)(x + 2)...(x + 12) + 2^-23 x^11 is negative at x = -12 and positive at x = -30.
+        val columns = ArrayList<SpatialColumnSpec>()
+        val rows = ArrayList<SpatialLinearRow>()
+        val ops = ArrayList<SpatialOpNode>()
+        fun column(box: RealBox): Int {
+            columns.add(SpatialColumnSpec("c${columns.size}", BnbColumnKind.REAL, box.lower, box.upper))
+            return columns.lastIndex
+        }
+        fun product(left: Int, right: Int): Int {
+            val factors = listOf(columns[left].numericalBox(), columns[right].numericalBox())
+            val result = column(NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Product, factors) {})
+            ops.add(SpatialOpNode(ops.size, NonlinearOperator.Product, intArrayOf(left, right), result))
+            return result
+        }
+        val x = column(RealBox(-30.0, 10.0))
+        val factors = (1..12).map { shift ->
+            column(RealBox(-30.0 + shift, 10.0 + shift)).also { factor ->
+                val offset = -shift.toDouble()
+                rows.add(
+                    SpatialLinearRow(intArrayOf(x, factor), doubleArrayOf(1.0, -1.0), lower = offset, upper = offset),
+                )
+            }
+        }
+        val chain = factors.reduce(::product)
+        val power = List(11) { x }.reduce(::product)
+        val coefficients = doubleArrayOf(1.0, 1.0 / (1 shl 23))
+        rows.add(SpatialLinearRow(intArrayOf(chain, power), coefficients, lower = 0.0, upper = 0.0))
+        val graph = SpatialExpressionGraph(
+            columns = columns,
+            linearRows = rows,
+            ops = ops,
+            objective = SpatialObjective(DoubleArray(columns.size) { if (it == x) 1.0 else 0.0 }),
+        )
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, operatorResidualAbsTol = 1e-6)
+        val rejecting = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
+
+        requireNotNull(SpatialBnbAdapter.open(graph, config, rejecting)).use { adapter ->
+            val terminal = BnbEngine(adapter).runSlice(ExecutionControl.Never, sliceNodes = 2L)
+            assertFalse(terminal is BnbTerminal.Infeasible)
+        }
+    }
+
+    @Test
+    fun `solution of wide products is reached within a few nodes`() {
+        // r + s = 5161 and r^2 + s^2 = 13946281 hold at r = 2020 and s = 3141.
+        val pi = 3.141592653589793
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("r", BnbColumnKind.REAL, 0.0, 1e4),
+                SpatialColumnSpec("s", BnbColumnKind.REAL, 0.0, 1e4),
+                SpatialColumnSpec("rr", BnbColumnKind.REAL, 0.0, pi * 1e8),
+                SpatialColumnSpec("ss", BnbColumnKind.REAL, 0.0, pi * 1e8),
+                SpatialColumnSpec("pr", BnbColumnKind.REAL, 0.0, pi * 1e4),
+                SpatialColumnSpec("ps", BnbColumnKind.REAL, 0.0, pi * 1e4),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), upper = 0.0),
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 5161.0, upper = 5161.0),
+                SpatialLinearRow(
+                    intArrayOf(2, 3), doubleArrayOf(1.0, 1.0), lower = 13946281.0 * pi, upper = 13946281.0 * pi,
+                ),
+                SpatialLinearRow(intArrayOf(0, 4), doubleArrayOf(pi, -1.0), lower = 0.0, upper = 0.0),
+                SpatialLinearRow(intArrayOf(1, 5), doubleArrayOf(pi, -1.0), lower = 0.0, upper = 0.0),
+            ),
+            ops = listOf(
+                SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(4, 0), 2),
+                SpatialOpNode(1, NonlinearOperator.Product, intArrayOf(5, 1), 3),
+            ),
+            objective = null,
+        )
+        val checker = SpatialWitnessChecker { point, _, _ ->
+            if (abs(point[0] + point[1] - 5161.0) <= 1e-6 &&
+                abs(point[2] + point[3] - 13946281.0 * pi) <= 1e-6 &&
+                abs(point[0] * point[0] * pi - point[2]) <= 1e-6 &&
+                abs(point[1] * point[1] * pi - point[3]) <= 1e-6
+            ) {
+                SpatialWitnessOutcome.Accepted(0.0, BigFraction.ZERO, point.copyOf())
+            } else {
+                SpatialWitnessOutcome.Rejected
+            }
+        }
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, satisfactionOnly = true)
+
+        requireNotNull(SpatialBnbAdapter.open(graph, config, checker)).use { adapter ->
+            assertIs<BnbTerminal.Optimal>(BnbEngine(adapter).runSlice(ExecutionControl.Never, sliceNodes = 5L))
+        }
+    }
+
+    @Test
+    fun `box beyond the largest finite double is left unresolved without splitting it`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, Double.MAX_VALUE, Double.POSITIVE_INFINITY),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 1.0),
+                SpatialColumnSpec("z", BnbColumnKind.REAL),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
+            objective = null,
+        )
+        val rejecting = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
+
+        requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(), rejecting)).use { adapter ->
+            assertIs<BnbTerminal.Stopped>(BnbEngine(adapter).runSlice(ExecutionControl.Never, sliceNodes = 3L))
+        }
+    }
+
+    @Test
+    fun `solution at the largest finite double is accepted`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, Double.MAX_VALUE, Double.MAX_VALUE),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 0.0),
+                SpatialColumnSpec("z", BnbColumnKind.REAL, 0.0, 0.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
+            objective = null,
+        )
+        val checker = SpatialWitnessChecker { point, _, _ ->
+            if (point[0] == Double.MAX_VALUE) SpatialWitnessOutcome.Accepted(0.0, BigFraction.ZERO, point.copyOf())
+            else SpatialWitnessOutcome.Rejected
+        }
+
+        requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(satisfactionOnly = true), checker)).use {
+            assertIs<BnbTerminal.Optimal>(BnbEngine(it).runSlice(ExecutionControl.Never, sliceNodes = 3L))
         }
     }
 
@@ -495,5 +628,12 @@ class SpatialBnbTest {
             assertFalse(it.closesGap(inc.toDouble(), inc, bnd.toDouble(), bnd))
             assertTrue(it.closesGap(bnd.toDouble(), bnd, bnd.toDouble(), bnd))
         }
+    }
+
+    @Test
+    fun `an integer box should split only where both children are smaller`() {
+        assertEquals(3L, integerSplit(RealBox(1.0, 6.0), 3.5))
+        assertNull(integerSplit(RealBox(9.3e18, Double.POSITIVE_INFINITY), 1.8e19))
+        assertNull(integerSplit(RealBox(1.0, 6.0), 6.0))
     }
 }

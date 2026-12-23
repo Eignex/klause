@@ -33,7 +33,7 @@ internal fun PreparedLinearSource.leafToleranceModel(
 ): ((ExecutionControl) -> LeafToleranceModel?)? {
     val source = view.source
     val semantics = source.semantics.effective
-    if (quadratic?.isAffineMipSource == false || claimsCoverTolerance || toleranceEnvelope ||
+    if (quadratic?.isAffineMipSource == false || acceptedModelExact ||
         !semantics.format.hasLinearTextTolerance ||
         semantics.feasibilityTolerance?.relative != SemanticRational.ZERO || view.sourceRealCoordinates.isEmpty()
     ) return null
@@ -49,7 +49,9 @@ internal fun PreparedLinearSource.leafToleranceModel(
         val hasObjectiveCoordinate = workingReals == objectiveCoordinate + 1
         if (!view.columns.indices.all { view.columns[it] == widened.columns[it] } ||
             workingReals != view.model.numRealVars || workingReals < objectiveCoordinate ||
-            workingReals > objectiveCoordinate + 1 || view.model.numIntVars != widened.model.numIntVars || stop()
+            workingReals > objectiveCoordinate + 1 || view.model.numIntVars != widened.model.numIntVars ||
+            // The bands state an indicator's declared bounds as rows, so its channel can take Booleans the pose lacks.
+            view.model.numBoolVars != widened.model.numBoolVars || stop()
         ) return@prepare null
         val costs = DoubleArray(widened.model.numRealVars)
         costs[residual] = 1.0
@@ -156,10 +158,17 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
     }
     if (stop()) return null
     // The widened sides already state the accepted set; a second feasibility band would enlarge it again.
-    val interpretation = EffectiveSourceSemantics(semantics.declared,
-        semantics.effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true)
-    return LinearSourceProblem(variables, rows, objective, interpretation, binaryColumns, extensions)
+    return LinearSourceProblem(variables, rows, objective, semantics.withConsumedSlack(), binaryColumns, extensions)
 }
+
+private fun EffectiveSourceSemantics.withConsumedSlack(): EffectiveSourceSemantics = EffectiveSourceSemantics(
+    declared, effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true,
+)
+
+// The rows of an all-integer source after `withAbsoluteToleranceOnIntegers`, whose thresholds already hold the slack.
+internal fun LinearSourceProblem.withConsumedSlack(): LinearSourceProblem = LinearSourceProblem(
+    variableValues, rowValues, objective, semantics.withConsumedSlack(), binaryColumns, extensions,
+)
 
 // Exact integer propagation consumes source slack before rounding to the coefficient lattice.
 internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: ExecutionControl): LinearSourceProblem? {

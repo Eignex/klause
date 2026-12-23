@@ -176,18 +176,19 @@ class FactorPolynomialProjectionTest {
             SourceAttachment(coupledCube()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
         ))
         val params = NonlinearIntegerTheoryParams(
-            maximumCandidates = 1,
             polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
                 backtrack = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax),
             )),
         )
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(SourceExecutionRequest(invocation, params)))
+        for (candidates in listOf(1L, params.maximumCandidates)) {
+            val execution = assertIs<SourceExecutionResult.Polynomial>(
+                SourceSetup.execute(SourceExecutionRequest(invocation, params.copy(maximumCandidates = candidates))))
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
-        assertEquals("1", assignment.intValue(1))
-        assertEquals("1", assignment.intValue(0))
+            val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+            assertEquals("1", assignment.intValue(1))
+            assertEquals("1", assignment.intValue(0))
+        }
     }
 
     @Test

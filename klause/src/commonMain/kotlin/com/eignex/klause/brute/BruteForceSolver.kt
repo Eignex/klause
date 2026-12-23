@@ -1,20 +1,27 @@
 package com.eignex.klause.brute
 
 import com.eignex.klause.ir.values
+import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.checkDiscreteFloatFactors
+import com.eignex.klause.localsearch.discreteFloatFactorIds
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SolverParams
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.withSourceSemantics
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.kpermute.LongPermutation
 import com.eignex.kpermute.longPermutation
+import com.eignex.util.arrays.emptyIntArray
 import kotlin.random.Random
 
 /**
@@ -45,12 +52,16 @@ data class BruteForceParams(
  * permuted order, yielding feasible ones or retaining the minimum objective.
  * Spaces exceeding [Long.MAX_VALUE] are split into chunks whose products fit a `Long`,
  * each with its own [LongPermutation]; chunk combinations are traversed lexicographically.
+ * Only Boolean and integer variables are walked; each feasible discrete assignment yields one completion of the
+ * real variables, and an assignment whose reals stay undecided withholds the proof.
  */
 class BruteForceSolver(override val problem: BakedProblem) :
     Solver<BruteForceParams>,
     Optimizer<BruteForceParams> {
 
     private val chunks: List<Chunk> = buildChunks(problem)
+    private val exactRows =
+        if (problem.semantics.relaxesFeasibility) emptyIntArray() else problem.discreteFloatFactorIds()
 
     override fun describe(params: BruteForceParams): String =
         """
@@ -61,13 +72,15 @@ class BruteForceSolver(override val problem: BakedProblem) :
 
     override fun solve(params: BruteForceParams): SolveResult {
         val budget = StepBudget(params.effectiveStepCap)
-        for (sample in walkWithBudget(params, budget)) {
+        val leaves = realLeaves()
+        for (sample in walkWithBudget(params, budget, leaves)) {
             return SolveResult.Sat(sample)
         }
-        return if (budget.capped) {
-            SolveResult.Unknown(TerminationReason.BudgetExhausted, semantics = problem.semantics)
-        } else {
-            SolveResult.Unsat(semantics = problem.semantics)
+        return when {
+            budget.capped -> SolveResult.Unknown(TerminationReason.BudgetExhausted, semantics = problem.semantics)
+            leaves?.leftOpen == true ->
+                SolveResult.Unknown(TerminationReason.Unsupported, semantics = problem.semantics)
+            else -> SolveResult.Unsat(semantics = problem.semantics)
         }
     }
 
@@ -75,29 +88,46 @@ class BruteForceSolver(override val problem: BakedProblem) :
      * Lowest-scoring assignment [objective] admits within the step cap: the minimum over admitted points when
      * the walk exhausts the space, otherwise the best seen. An exhausted walk whose feasible points are all
      * rejected returns [MinimizeResult.Unknown] with [TerminationReason.SolutionsRejected].
+     *
+     * Real variables take the completion that minimizes a [LinearObjective]. Any other objective scores one feasible
+     * completion of each discrete assignment, so a score that may read a real is never proved optimal.
      */
     override fun minimize(objective: Objective, params: BruteForceParams): MinimizeResult {
-        val scorer = ObjectiveScorer.of(objective)
-        var bestObj = Double.POSITIVE_INFINITY
+        // Linear values order by their coefficients, since sums past 2^53 can tie once rounded.
+        val linear = objective as? LinearObjective
+        val scorer = ObjectiveScorer.of(objective, problem.semantics)
+        var bestScore = ObjectiveScore.NONE
         var best: Sample? = null
         var feasible = false
+        val leaves = realLeaves(linear)
+        // Another completion could score lower when the score reads a real that no engine minimizes.
+        var open = leaves != null && linear == null && scorer.support?.realIds?.isEmpty() != true
         val budget = StepBudget(params.effectiveStepCap)
-        for (s in walkWithBudget(params, budget)) {
+        for (s in walkWithBudget(params, budget, leaves)) {
             feasible = true
-            val obj = scorer.incumbentScore(s) ?: continue
-            if (obj < bestObj) {
-                bestObj = obj
+            leaves?.descent?.let { ray ->
+                return MinimizeResult.Unbounded(s, objective.evaluate(s), ray).withSourceSemantics(problem.semantics)
+            }
+            val score = if (linear != null) ObjectiveScore.exact(linear.evaluateExact(s)) else scorer.incumbentScore(s)
+            // Another completion of a refused point could be admitted.
+            if (score == null && leaves != null && scorer.selects) open = true
+            if (score == null) continue
+            if (score < bestScore) {
+                bestScore = score
                 best = s
             }
         }
-        val exhausted = !budget.capped
+        val settled = !budget.capped && leaves?.leftOpen != true
+        val stop = if (budget.capped) TerminationReason.BudgetExhausted else TerminationReason.Unsupported
+        val reportedExact = bestScore.exact.takeIf { linear == null }
         return when {
-            best != null && exhausted -> MinimizeResult.Optimal(best, bestObj)
-            best != null -> MinimizeResult.BestFound(best, bestObj, TerminationReason.BudgetExhausted)
+            best != null && settled && !open ->
+                MinimizeResult.Optimal(best, bestScore.value, exactObjective = reportedExact)
+            best != null -> MinimizeResult.BestFound(best, bestScore.value, stop, exactObjective = reportedExact)
             // Feasible points exist, so the model is not refuted; none of them may be reported.
-            exhausted && feasible -> MinimizeResult.Unknown(TerminationReason.SolutionsRejected)
-            exhausted -> MinimizeResult.Infeasible()
-            else -> MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
+            feasible && !budget.capped -> MinimizeResult.Unknown(TerminationReason.SolutionsRejected)
+            settled -> MinimizeResult.Infeasible()
+            else -> MinimizeResult.Unknown(stop)
         }.withSourceSemantics(problem.semantics)
     }
 
@@ -126,24 +156,31 @@ class BruteForceSolver(override val problem: BakedProblem) :
     }
 
     private fun walk(params: BruteForceParams): Sequence<Sample> =
-        walkWithBudget(params, StepBudget(params.effectiveStepCap))
+        walkWithBudget(params, StepBudget(params.effectiveStepCap), realLeaves())
 
-    private fun walkWithBudget(params: BruteForceParams, budget: StepBudget): Sequence<Sample> {
+    // Null when a discrete assignment is the whole point.
+    private fun realLeaves(objective: LinearObjective? = null): RealLeaves? =
+        if (problem.numRealVars == 0) null else RealLeaves(problem, objective)
+
+    private fun walkWithBudget(
+        params: BruteForceParams,
+        budget: StepBudget,
+        leaves: RealLeaves?,
+    ): Sequence<Sample> {
         val seed = params.randomSeed ?: 0L
         val state = LocalSearchState(problem, Random(seed))
         if (chunks.isEmpty()) {
-            // No variables: exactly one assignment to test.
+            // No discrete variables: exactly one assignment to test.
             return sequence {
                 if (!budget.consume()) return@sequence
-                state.recompute()
-                if (state.cost == 0L) yield(state.assignment.snapshot().withSourceSemantics(problem.semantics))
+                feasiblePoint(state, leaves)?.let { yield(it) }
             }
         }
         // Distinct sub-seeds keep equal-size chunks from walking in lock-step; overflow is harmless.
         val perms = chunks.mapIndexed { i, c ->
             longPermutation(size = c.totalSize, seed = seed + i * 0x9E3779B97F4A7C15uL.toLong())
         }
-        return walkChunks(perms, depth = 0, state = state, budget = budget)
+        return walkChunks(perms, depth = 0, state = state, budget = budget, leaves = leaves)
     }
 
     // One budget shared across every depth of the recursive `walkChunks`.
@@ -164,22 +201,35 @@ class BruteForceSolver(override val problem: BakedProblem) :
         }
     }
 
+    // The assignment state holds as a feasible point, or null when its discrete part or its reals admit none. The state
+    // sums binary64 rows in floating point, so exact semantics decide those over discrete variables exactly.
+    private fun feasiblePoint(state: LocalSearchState, leaves: RealLeaves?): Sample? {
+        state.recompute()
+        val candidate = if (leaves != null || exactRows.isNotEmpty()) state.completionCandidate() ?: return null
+        else state.assignment.snapshot().takeIf { state.cost == 0L } ?: return null
+        if (checkDiscreteFloatFactors(problem, exactRows, candidate, ExecutionControl.Never) !is Completion.Witness) {
+            return null
+        }
+        val point = if (leaves != null) leaves.complete(candidate) else candidate
+        return point?.withSourceSemantics(problem.semantics)
+    }
+
     private fun walkChunks(
         perms: List<LongPermutation>,
         depth: Int,
         state: LocalSearchState,
         budget: StepBudget,
+        leaves: RealLeaves?,
     ): Sequence<Sample> = sequence {
         if (depth == perms.size) {
             if (!budget.consume()) return@sequence
-            state.recompute()
-            if (state.cost == 0L) yield(state.assignment.snapshot().withSourceSemantics(problem.semantics))
+            feasiblePoint(state, leaves)?.let { yield(it) }
             return@sequence
         }
         for (idx in perms[depth]) {
             if (!budget.hasRemaining()) return@sequence
             applyChunkIndex(chunks[depth], idx, state)
-            yieldAll(walkChunks(perms, depth + 1, state, budget))
+            yieldAll(walkChunks(perms, depth + 1, state, budget, leaves))
         }
     }
 

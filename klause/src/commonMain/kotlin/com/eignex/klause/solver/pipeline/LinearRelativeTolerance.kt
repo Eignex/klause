@@ -93,22 +93,33 @@ private class RelativeIntegerRows(
             rows += row
             return true
         }
-        changed = true
         if (weights.keys.any { !columns[it].integer }) {
+            changed = true
             addContinuousActivity(row, activity.terms())
             return true
         }
         val limits = magnitudeRange(weights) ?: return false
         val grid = denominator(activity.values) ?: return false
-        val weighted = lazy { magnitude(weights) }
-        val terms = activity.terms()
         val lower = row.lower?.fraction()
         val upper = row.upper?.fraction()
+        if (listOfNotNull(lower?.negated(), upper).all { keepsThreshold(it, absolute, limits, grid) }) {
+            rows += row
+            return true
+        }
+        changed = true
+        val weighted = lazy { magnitude(weights) }
+        val terms = activity.terms()
         if (lower != null &&
             !addSide(lower.negated(), absolute, limits, grid, terms.negated(), row.indicator, weighted)
         ) return false
         if (upper != null && !addSide(upper, absolute, limits, grid, terms, row.indicator, weighted)) return false
         return true
+    }
+
+    // Whether the largest attainable slack still rounds `activity <= bound` to its nominal threshold.
+    private fun keepsThreshold(bound: BigFraction, absolute: BigFraction, limits: Range, grid: BigInt): Boolean {
+        val largest = limits.upper?.let { larger(larger(absolute, relative * bound.magnitude()), it) } ?: return false
+        return (bound + largest).floorOnGrid(grid) == bound.floorOnGrid(grid)
     }
 
     private fun addSide(

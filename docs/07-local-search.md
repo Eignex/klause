@@ -201,12 +201,12 @@ Learning from a repair is [discarded when the neighborhood changes](06-learning.
 because it was derived with most of the model fixed. The method also needs a solution to
 start from, so it has no role in pure satisfaction problems.
 
-Related workers apply the same principle to models dominated by arithmetic. For MPS models
-solved numerically on a single core, when they are linear and mix real variables with 0/1
-integers, one releases a group of integers linked through common rows, leaves all real
-variables free and searches that neighborhood with the LP. Where an exact theory decides
-every variable, the repair instead asks the theory for a better point within a window
-around the current one. The window grows when it is empty.
+Related workers apply the same principle to models dominated by arithmetic. For linear MIP
+models solved numerically that mix real variables with integers or Booleans, one releases a
+group of discrete variables linked through common rows, leaves all real variables free and
+searches that neighborhood with the LP. Where an exact theory decides every variable, the
+repair instead asks the theory for a better point within a window around the current one.
+The window grows when it is empty.
 
 ## What local search may claim
 

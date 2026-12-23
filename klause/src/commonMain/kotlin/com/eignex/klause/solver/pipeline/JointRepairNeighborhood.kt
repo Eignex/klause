@@ -301,19 +301,16 @@ internal class JointRepairNeighborhood private constructor(
 
         fun prepare(problem: Problem, cancellation: ExecutionControl): JointRepairNeighborhood? {
             val integers = problem.numIntVars
-            var entries = integers.toLong() + problem.numRealVars
-            if (entries > MAX_INDEX_ENTRIES || cancellation()) return null
-            cancellation.charge(entries)
-            val topology = Topology(entries.toInt())
+            if (cancellation()) return null
+            cancellation.charge(integers.toLong() + problem.numRealVars)
+            val topology = Topology(integers + problem.numRealVars)
             for (factor in problem.factors) {
                 if (cancellation()) return null
                 val form = (if (factor is Linear && factor.isImplied) factor.guardedForm else factor.linearForm)
                     ?: return null
                 for (row in form.rows) {
-                    val work = row.size.toLong() + 1L
-                    entries += work
-                    cancellation.charge(work)
-                    if (entries > MAX_INDEX_ENTRIES || cancellation()) return null
+                    cancellation.charge(row.size.toLong() + 1L)
+                    if (cancellation()) return null
                     val columns = IntArrayList()
                     for (entry in 0 until row.size) {
                         val reference = row.ref(entry)
@@ -324,6 +321,44 @@ internal class JointRepairNeighborhood private constructor(
                     }
                     topology.add(columns)
                 }
+            }
+            return if (cancellation()) null else topology.build(integers, null)
+        }
+
+        // Frees the first `integers` columns; the side choices behind them only connect rows, like the reals.
+        fun prepare(
+            model: BooleanColumnModel,
+            integers: Int,
+            cancellation: ExecutionControl,
+        ): JointRepairNeighborhood? {
+            val reals = model.problem.numRealVars
+            val columnCount = reals + model.problem.numIntVars
+            if (cancellation()) return null
+            cancellation.charge(columnCount.toLong())
+            val topology = Topology(columnCount)
+            fun position(column: Int) = when {
+                column < reals -> integers + column
+                column < reals + integers -> column - reals
+                else -> column
+            }
+            fun add(columns: IntArray, guards: List<BooleanColumnModel.Guard>) {
+                cancellation.charge(columns.size + guards.size + 1L)
+                val connected = IntArrayList()
+                for (column in columns) connected.add(position(column))
+                for (guard in guards) {
+                    val at = position(reals + guard.integer)
+                    if (at !in connected) connected.add(at)
+                }
+                topology.add(connected)
+            }
+            for (row in model.rows) {
+                if (cancellation()) return null
+                add(row.columns, emptyList())
+            }
+            for (guarded in model.guardedRows) {
+                if (cancellation()) return null
+                if (guarded.slack < 0) continue
+                add(guarded.row.columns, guarded.guards)
             }
             return if (cancellation()) null else topology.build(integers, null)
         }

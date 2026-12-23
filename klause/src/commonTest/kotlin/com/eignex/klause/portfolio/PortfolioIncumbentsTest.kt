@@ -5,6 +5,8 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Publication
+import com.eignex.klause.solver.objective.ObjectiveScorer
+import com.eignex.klause.solver.objective.WideScore
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.numbers.BigFraction
@@ -16,6 +18,17 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PortfolioIncumbentsTest {
+    @Test
+    fun `scored sharing should order exact scores with identical floating values`() {
+        val objective = WideScore()
+        val incumbents = PortfolioIncumbents.scored(ObjectiveScorer(objective))
+        val points = listOf(3L, 1L, 2L).map { Sample(BooleanArray(0), longArrayOf(it)) }
+
+        for (point in points) incumbents.exchange.offer(point, objective.evaluateExact(point))
+
+        assertEquals(objective.exact(1L), incumbents.exchange.current()?.objective)
+    }
+
     @Test
     fun `algebraic sharing should order exact rational objectives with identical floating scores`() {
         val arithmetic = AlgebraicArithmetic()

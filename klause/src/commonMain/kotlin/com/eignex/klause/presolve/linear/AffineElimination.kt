@@ -48,8 +48,7 @@ internal object AffineSingletons {
     ): AffineMatrixResult {
         if (matrix.infeasible) return AffineMatrixResult(changed = false, infeasible = true, interrupted = false)
         val columns = matrix.columns
-        // Positive feasibility tolerance relaxing integer rows invalidates exact equality substitution.
-        if (matrix.numIntVars == 0 || columns.semantics.relaxesRows(0)) {
+        if (matrix.numIntVars == 0) {
             matrix.syncCursor(cursor)
             return AffineMatrixResult(changed = false, infeasible = false, interrupted = false)
         }
@@ -68,8 +67,7 @@ internal object AffineSingletons {
         PresolveScan(control).use { scan ->
             if (scan.poll()) return AffineMatrixResult(changed = false, infeasible = false, interrupted = true)
             val activeObjective = options.objective ?: matrix.objective
-            val objectiveRewrite = activeObjective?.takeUnless { columns.semantics.relaxesFeasibility }
-                ?.let { AffineObjective(it, scan) }
+            val objectiveRewrite = activeObjective?.let { AffineObjective(it, scan) }
             if (objectiveRewrite?.interrupted == true || scan.stopped) {
                 return AffineMatrixResult(changed = false, infeasible = false, interrupted = true)
             }

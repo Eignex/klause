@@ -34,7 +34,8 @@ internal fun LinearSourceExtension.pointViolation(
         }
 
         is LinearSourceExtension.OrderedSet -> {
-            val miss = requiredZeroSlack({ values[it].magnitude() }, stopped) ?: return null
+            val miss = requiredZeroSlack(BigFraction.ZERO, BigFraction::compareTo, { values[it].magnitude() }, stopped)
+                ?: return null
             if (miss > absolute) return null
             miss
         }
@@ -89,20 +90,22 @@ private fun withinBound(
 
 // The best one-member window leaves the second-largest magnitude outside. A two-member window leaves the
 // third-largest outside if it can contain the two largest together, and otherwise leaves at least the second.
-private fun LinearSourceExtension.OrderedSet.requiredZeroSlack(
-    magnitudeAt: (Int) -> BigFraction,
+internal fun <T> LinearSourceExtension.OrderedSet.requiredZeroSlack(
+    zero: T,
+    order: Comparator<T>,
+    magnitudeAt: (Int) -> T,
     stopped: () -> Boolean,
-): BigFraction? {
-    var largest = BigFraction.ZERO
-    var second = BigFraction.ZERO
-    var third = BigFraction.ZERO
+): T? {
+    var largest = zero
+    var second = zero
+    var third = zero
     var firstPosition = -1
     var secondPosition = -1
     for ((position, column) in columns.withIndex()) {
         if (stopped()) return null
         val magnitude = magnitudeAt(column)
         when {
-            magnitude > largest -> {
+            order.compare(magnitude, largest) > 0 -> {
                 third = second
                 second = largest
                 secondPosition = firstPosition
@@ -110,13 +113,13 @@ private fun LinearSourceExtension.OrderedSet.requiredZeroSlack(
                 firstPosition = position
             }
 
-            magnitude > second -> {
+            order.compare(magnitude, second) > 0 -> {
                 third = second
                 second = magnitude
                 secondPosition = position
             }
 
-            magnitude > third -> third = magnitude
+            order.compare(magnitude, third) > 0 -> third = magnitude
         }
     }
     val neighboring = firstPosition == secondPosition + 1 || secondPosition == firstPosition + 1
@@ -141,7 +144,7 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
             is LinearSourceExtension.Logical -> extension.holds(base, direction, ::stopped)
 
             is LinearSourceExtension.OrderedSet -> {
-                val miss = extension.requiredZeroSlack({ column ->
+                val miss = extension.requiredZeroSlack(BigFraction.ZERO, BigFraction::compareTo, { column ->
                     if (direction[column].isZero && base[column].magnitude() <= zeroSlack) BigFraction.ZERO
                     else BigFraction.ONE
                 }, ::stopped)

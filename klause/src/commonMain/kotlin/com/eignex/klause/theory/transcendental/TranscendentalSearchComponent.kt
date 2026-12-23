@@ -23,11 +23,35 @@ internal data class TranscendentalSplit(
     val atMost: Boolean,
 ) : SearchTheoryDecision
 
+/**
+ * The split depth at which a traversal leaves a region undecided. A null [maximum] lets [deepen] raise it between
+ * passes; without any limit a depth-first search would refine one region forever and never reach its sibling.
+ */
+internal class TranscendentalSplitDepth(private val maximum: Int? = null) {
+    private var limit = maximum ?: INITIAL_DEPTH
+    private var truncated = false
+    val deepened: Boolean get() = maximum == null && limit > INITIAL_DEPTH
+
+    fun admits(depth: Int): Boolean = (depth < limit).also { if (!it) truncated = true }
+
+    fun deepen(): Boolean {
+        if (maximum != null || !truncated) return false
+        limit += DEPTH_STEP
+        truncated = false
+        return true
+    }
+
+    private companion object {
+        const val INITIAL_DEPTH = 2
+        const val DEPTH_STEP = 2
+    }
+}
+
 internal class TranscendentalSearchComponent(
     private val source: TranscendentalProblem,
     private val service: TranscendentalTheoryService,
     private val root: TranscendentalCondition = TranscendentalCondition(),
-    private val maximumDepth: Int = 12,
+    private val depth: TranscendentalSplitDepth = TranscendentalSplitDepth(),
     rootUnknown: Boolean = false,
     private val finiteIntegers: Map<Int, Int> = emptyMap(),
     private val capture: ((TranscendentalWitness) -> Sample)? = null,
@@ -75,15 +99,15 @@ internal class TranscendentalSearchComponent(
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        if (evaluate(context) is TranscendentalCheckResult.Witness || decisions.size >= maximumDepth ||
-            source.numericCount == 0 || service.exhausted || context.cancelled()
+        if (evaluate(context) is TranscendentalCheckResult.Witness || source.numericCount == 0 ||
+            service.exhausted || context.cancelled()
         ) return null
         val condition = condition(context)
         val candidates = (0 until source.numericCount).filter {
             it !in finiteIntegers.values &&
                 (condition.rational.lower[it] == null || condition.rational.lower[it] != condition.rational.upper[it])
         }
-        if (candidates.isEmpty()) return null
+        if (candidates.isEmpty() || !depth.admits(decisions.size)) return null
         val coordinate = candidates[decisions.size % candidates.size]
         val lower = condition.rational.lower[coordinate]
         val upper = condition.rational.upper[coordinate]

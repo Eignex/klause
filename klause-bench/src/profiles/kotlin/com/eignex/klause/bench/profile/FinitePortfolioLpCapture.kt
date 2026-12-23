@@ -535,8 +535,7 @@ internal object FinitePortfolioLpCapture {
         val resolvedLbTreeSearch: Boolean?,
         val resolvedRootMaxWork: Long?,
         val resolvedBoundMaxDepth: Int?,
-        val resolvedRootBudgetMillis: Long?,
-        val resolvedRootBudgetFraction: Double?,
+        val resolvedRootWorkFraction: Double?,
         val resolvedLpWorkBudgetFraction: Double?,
     ) {
         fun json(): JsonObject = buildJsonObject {
@@ -556,8 +555,7 @@ internal object FinitePortfolioLpCapture {
             put("resolvedLbTreeSearch", resolvedLbTreeSearch)
             put("resolvedRootMaxWork", resolvedRootMaxWork)
             put("resolvedBoundMaxDepth", resolvedBoundMaxDepth)
-            put("resolvedRootBudgetMillis", resolvedRootBudgetMillis)
-            put("resolvedRootBudgetFraction", resolvedRootBudgetFraction)
+            put("resolvedRootWorkFraction", resolvedRootWorkFraction)
             put("resolvedLpWorkBudgetFraction", resolvedLpWorkBudgetFraction)
             put("planScope", "RESOLVED_DECISION")
             put("unevaluatedMeaning", "UNKNOWN")
@@ -567,13 +565,13 @@ internal object FinitePortfolioLpCapture {
             require(schema == 1 && disposition in dispositions && disposition == eventDisposition)
             require(emphasis == null || emphasis in setOf("OFF", "CONSERVATIVE", "DEFAULT", "AGGRESSIVE"))
             require(listOf(estimatedRows, estimatedColumns, estimatedCells).all { it == null || it >= 0L })
-            val fractions = listOf(resolvedRootBudgetFraction, resolvedLpWorkBudgetFraction)
+            val fractions = listOf(resolvedRootWorkFraction, resolvedLpWorkBudgetFraction)
             if (fractions.any { it != null && !it.isFinite() }) throw UnsupportedAdmissionPayload()
             val configuration = listOf(
                 emphasis, estimatedRows, estimatedColumns, estimatedCells, baseCellCap, boundingPermitted,
                 structurallyApplicable, resolvedBounding, resolvedProbe, resolvedBranching,
                 resolvedComponentOwnership, resolvedLbTreeSearch, resolvedRootMaxWork, resolvedBoundMaxDepth,
-                resolvedRootBudgetMillis, resolvedRootBudgetFraction, resolvedLpWorkBudgetFraction,
+                resolvedRootWorkFraction, resolvedLpWorkBudgetFraction,
             )
             if (disposition == "NOT_CONFIGURED") {
                 require(configuration.all { it == null })
@@ -604,8 +602,7 @@ internal object FinitePortfolioLpCapture {
                 "getResolvedLbTreeSearch",
                 "getResolvedRootMaxWork",
                 "getResolvedBoundMaxDepth",
-                "getResolvedRootBudgetMillis",
-                "getResolvedRootBudgetFraction",
+                "getResolvedRootWorkFraction",
                 "getResolvedLpWorkBudgetFraction",
             )
 
@@ -632,8 +629,7 @@ internal object FinitePortfolioLpCapture {
                     resolvedLbTreeSearch = read(value, "getResolvedLbTreeSearch") as Boolean?,
                     resolvedRootMaxWork = read(value, "getResolvedRootMaxWork") as Long?,
                     resolvedBoundMaxDepth = read(value, "getResolvedBoundMaxDepth") as Int?,
-                    resolvedRootBudgetMillis = read(value, "getResolvedRootBudgetMillis") as Long?,
-                    resolvedRootBudgetFraction = read(value, "getResolvedRootBudgetFraction") as Double?,
+                    resolvedRootWorkFraction = read(value, "getResolvedRootWorkFraction") as Double?,
                     resolvedLpWorkBudgetFraction = read(value, "getResolvedLpWorkBudgetFraction") as Double?,
                 )
                 result.validate(eventDisposition, eventAutomatic)

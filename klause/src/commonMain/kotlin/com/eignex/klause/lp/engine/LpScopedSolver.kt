@@ -773,6 +773,15 @@ internal class LpScopedSolver(
         )?.takeIf { currentPoint() }
     }
 
+    // Whether the ray of the last infeasible float solve refutes the current rows and bounds beyond the rounding its
+    // terms carry. The simplex stops under scaled tolerances, which widely ranged coefficients can defeat.
+    fun floatRayRefutes(token: ExecutionControl = cancellation): Boolean {
+        requireAvailable()
+        val ray = solver?.infeasibleRay ?: return false
+        val model = state.ownerWorkingModel() ?: return false
+        return floatRayRefutes(model, ray, token)
+    }
+
     fun solveFloat(
         warm: Basis? = null,
         token: ExecutionControl = cancellation,

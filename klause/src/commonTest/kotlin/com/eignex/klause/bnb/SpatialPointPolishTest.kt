@@ -1,0 +1,48 @@
+package com.eignex.klause.bnb
+
+import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
+import com.eignex.klause.util.ExecutionControl
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SpatialPointPolishTest {
+    private fun column(kind: BnbColumnKind, lower: Double, upper: Double) = SpatialColumnSpec("c", kind, lower, upper)
+
+    // y = x^2 and y = target.
+    private fun squareRoot(target: Double, kind: BnbColumnKind = BnbColumnKind.REAL) = SpatialPointPolish(
+        SpatialExpressionGraph(
+            columns = listOf(column(kind, 0.0, 100.0), column(BnbColumnKind.REAL, -10_000.0, 10_000.0)),
+            linearRows = listOf(SpatialLinearRow(intArrayOf(1), doubleArrayOf(1.0), lower = target, upper = target)),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = null,
+        ),
+        tolerance = 1e-6,
+    )
+
+    @Test
+    fun `moves a nearby point onto its rows and operators together`() {
+        val point = assertNotNull(squareRoot(2.0).polish(doubleArrayOf(1.3, 2.0), ExecutionControl.Never))
+
+        assertTrue(abs(point[0] * point[0] - 2.0) <= 1e-12)
+        assertEquals(2.0, point[1], 1e-12)
+    }
+
+    @Test
+    fun `keeps discrete columns at their values`() {
+        val polish = squareRoot(9.0, BnbColumnKind.INTEGER)
+
+        val point = assertNotNull(polish.polish(doubleArrayOf(3.0, 8.0), ExecutionControl.Never))
+
+        assertEquals(3.0, point[0])
+        assertEquals(9.0, point[1], 1e-12)
+    }
+
+    @Test
+    fun `declines a system without a solution`() {
+        assertNull(squareRoot(-4.0).polish(doubleArrayOf(0.0, -4.0), ExecutionControl.Never))
+    }
+}

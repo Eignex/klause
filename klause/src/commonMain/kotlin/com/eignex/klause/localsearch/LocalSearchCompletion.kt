@@ -100,7 +100,13 @@ private fun LocalSearchEngine.completeCandidate(
     }
 }
 
-private fun checkDiscreteFloatFactors(
+// Rows with binary64 constants over integers and Booleans alone, which propagation leaves to a check of the point.
+internal fun Problem.discreteFloatFactorIds(): IntArray = factors.indices.filter { id ->
+    val factor = factors[id]
+    factor is Linear && factor.hasRealStorage && factor.realVars.isEmpty()
+}.toIntArray()
+
+internal fun checkDiscreteFloatFactors(
     problem: Problem,
     factorIds: IntArray,
     candidate: Sample,
