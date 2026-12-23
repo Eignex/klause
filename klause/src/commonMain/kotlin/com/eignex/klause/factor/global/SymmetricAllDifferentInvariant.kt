@@ -4,6 +4,7 @@ import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 
@@ -45,31 +46,26 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOff
         for (i in 0 until n) {
             if (state.assignment.intValue(xs[i]) == indexRange.first + i) fixed.add(i)
         }
-        var emitted = 0
-        var attempts = 0
-        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
-            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
             if (state.rng.nextBoolean() && fixed.size >= 2) {
                 val i = fixed[state.rng.nextInt(fixed.size)]
                 val j = fixed[state.rng.nextInt(fixed.size)]
-                if (i == j || xs[i] == xs[j]) continue
+                if (i == j || xs[i] == xs[j]) return@attemptMoves false
                 val vi = indexRange.first + j
                 val vj = indexRange.first + i
-                if (vi !in state.rootDomains[xs[i]] || vj !in state.rootDomains[xs[j]]) continue
+                if (vi !in state.rootDomains[xs[i]] || vj !in state.rootDomains[xs[j]]) return@attemptMoves false
                 sink.addCompound(listOf(Move.IntSet(xs[i], vi), Move.IntSet(xs[j], vj)))
-                emitted++
+                true
             } else {
                 val i = state.rng.nextInt(n)
                 val vp = state.assignment.intValue(xs[i])
-                if (vp !in indexRange) continue
+                if (vp !in indexRange) return@attemptMoves false
                 val p = (vp - indexRange.first).toInt()
-                if (xs[i] == xs[p]) continue
+                if (xs[i] == xs[p]) return@attemptMoves false
                 val vi = indexRange.first + i
-                if (vi !in state.rootDomains[xs[i]] || vp !in state.rootDomains[xs[p]]) continue
+                if (vi !in state.rootDomains[xs[i]] || vp !in state.rootDomains[xs[p]]) return@attemptMoves false
                 sink.addCompound(listOf(Move.IntSet(xs[i], vi), Move.IntSet(xs[p], vp)))
-                emitted++
+                true
             }
         }
     }

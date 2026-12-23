@@ -4,6 +4,7 @@ import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.forEachCandidate
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntHashSet
@@ -71,16 +72,11 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
             prefix.add(xs[i])
             prefix.add(ys[i])
         }
-        var emitted = 0
-        var attempts = 0
-        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
-            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
             val arr = if (state.rng.nextBoolean()) xs else ys
-            if (k + 1 >= arr.size) continue
+            if (k + 1 >= arr.size) return@attemptMoves false
             val vId = arr[k + 1 + state.rng.nextInt(arr.size - (k + 1))]
-            if (prefix.contains(vId)) continue
+            if (prefix.contains(vId)) return@attemptMoves false
             val cur = state.assignment.intValue(vId)
             val d = state.rootDomains[vId]
             var pick: Long? = null
@@ -91,8 +87,8 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
                     if (state.rng.nextInt(seen) == 0) pick = w
                 }
             }
-            sink.addChannelingIntSet(state, vId, pick ?: continue)
-            emitted++
+            sink.addChannelingIntSet(state, vId, pick ?: return@attemptMoves false)
+            true
         }
     }
 

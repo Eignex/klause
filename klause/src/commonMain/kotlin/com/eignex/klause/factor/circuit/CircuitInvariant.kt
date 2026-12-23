@@ -2,6 +2,7 @@ package com.eignex.klause.factor.circuit
 
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 
@@ -22,26 +23,21 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
             val s = nextOf[i]
             if (s in 0 until n) predOf[s] = i else return
         }
-        var emitted = 0
-        var attempts = 0
-        while (emitted < CIRCUIT_MAX_SWAP_CANDIDATES &&
-            attempts < CIRCUIT_MAX_SWAP_CANDIDATES * CIRCUIT_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(CIRCUIT_MAX_SWAP_CANDIDATES, CIRCUIT_MOVE_ATTEMPT_STRIDE) {
             val v = state.rng.nextInt(n)
             val p = predOf[v]
-            if (p < 0) continue
+            if (p < 0) return@attemptMoves false
             val a = state.rng.nextInt(n)
-            val relocation = SuccessorRelocation.inCycle(nextOf, v, p, a) ?: continue
+            val relocation = SuccessorRelocation.inCycle(nextOf, v, p, a) ?: return@attemptMoves false
             val parts = ArrayList<Move.IntSet>(3)
             relocation.forEachArc { node, successor ->
                 val variable = succ[node]
                 val value = successor.toLong()
                 if (value in state.rootDomains[variable]) parts.add(Move.IntSet(variable, value))
             }
-            if (parts.size != 3) continue
+            if (parts.size != 3) return@attemptMoves false
             sink.addCompound(parts)
-            emitted++
+            true
         }
     }
 

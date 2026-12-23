@@ -6,6 +6,7 @@ import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -96,29 +97,24 @@ internal class InverseInvariant(
         }
         val n = f.size
         if (n < 2) return
-        var emitted = 0
-        var attempts = 0
-        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
-            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
             val i1 = state.rng.nextInt(n)
             val i2 = state.rng.nextInt(n)
-            if (i1 == i2) continue
+            if (i1 == i2) return@attemptMoves false
             val a = state.assignment.intValue(f[i1])
             val b = state.assignment.intValue(f[i2])
-            if (a == b) continue
+            if (a == b) return@attemptMoves false
             val gIdxA = fValueToGIndex(a)
             val gIdxB = fValueToGIndex(b)
-            if (gIdxA !in g.indices || gIdxB !in g.indices) continue
+            if (gIdxA !in g.indices || gIdxB !in g.indices) return@attemptMoves false
             val gA = g[gIdxA.toInt()]
             val gB = g[gIdxB.toInt()]
             val newGA = i2.toLong() + fOffset
             val newGB = i1.toLong() + fOffset
-            if (b !in state.rootDomains[f[i1]]) continue
-            if (a !in state.rootDomains[f[i2]]) continue
-            if (newGA !in state.rootDomains[gA]) continue
-            if (newGB !in state.rootDomains[gB]) continue
+            if (b !in state.rootDomains[f[i1]]) return@attemptMoves false
+            if (a !in state.rootDomains[f[i2]]) return@attemptMoves false
+            if (newGA !in state.rootDomains[gA]) return@attemptMoves false
+            if (newGB !in state.rootDomains[gB]) return@attemptMoves false
             sink.addCompound(
                 listOf(
                     Move.IntSet(f[i1], b),
@@ -127,7 +123,7 @@ internal class InverseInvariant(
                     Move.IntSet(gB, newGB),
                 ),
             )
-            emitted++
+            true
         }
     }
 
@@ -136,20 +132,15 @@ internal class InverseInvariant(
     private fun proposeInvolutionMoves(state: LocalSearchState, sink: MoveSink) {
         val n = f.size
         if (n < 2) return
-        var emitted = 0
-        var attempts = 0
-        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
-            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
             val a = state.rng.nextInt(n)
             val paLong = state.assignment.intValue(f[a]) - gOffset
             val b = state.rng.nextInt(n)
             val pbLong = state.assignment.intValue(f[b]) - gOffset
-            if (paLong !in 0 until n || pbLong !in 0 until n) continue
+            if (paLong !in 0 until n || pbLong !in 0 until n) return@attemptMoves false
             val pa = paLong.toInt()
             val pb = pbLong.toInt()
-            val ok = when {
+            when {
                 pa == a && pb == b && a != b -> emitInvolution(state, sink, intArrayOf(a, b), intArrayOf(b, a))
 
                 pa != a && pb != b && b != a && b != pa && pb != a && pb != pa ->
@@ -159,7 +150,6 @@ internal class InverseInvariant(
 
                 else -> false
             }
-            if (ok) emitted++
         }
     }
 
