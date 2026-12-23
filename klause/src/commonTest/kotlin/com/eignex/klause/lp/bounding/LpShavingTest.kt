@@ -10,6 +10,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BacktrackWorkerConfig
+import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SharedObjectiveBound
 import com.eignex.klause.portfolio.SharedPools
 import com.eignex.klause.portfolio.SharedVarBounds
@@ -50,18 +51,10 @@ class LpShavingTest {
 
     @Test
     fun `unbound shaving worker should keep its exhausted incumbent without sharing a floor`() {
-        val source = triangleCover()
-        val executable = source.bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val model = ModelIdentity.of(executable, objective)
-        val bounds = SharedObjectiveBound(identity = model)
-        val pools = SharedPools(null, null, bounds = bounds, identity = model)
-        val config = BacktrackWorkerConfig(
-            BacktrackRecipe("shaving") { _, _ ->
-                BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true, objectiveShaving = true))
-            },
-        )
-        val worker = config.materialize(executable, 0, 0, 1L, 1.0, objective, null, null, null, pools)
+        val shaving = ShavingWorkerSetup()
+        val bounds = SharedObjectiveBound(identity = shaving.model)
+        val pools = SharedPools(null, null, bounds = bounds, identity = shaving.model)
+        val worker = shaving.worker(LpPlan(bounding = true, objectiveShaving = true), pools)
 
         val result = worker.use { it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last() }
 
@@ -73,28 +66,10 @@ class LpShavingTest {
 
     @Test
     fun `source bound shaving worker should publish the floor to the shared bound`() {
-        val source = triangleCover()
-        val executable = source.bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val model = ModelIdentity.of(executable, objective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
-        val bounds = SharedObjectiveBound(identity = model)
-        val pools = SharedPools(null, null, bounds = bounds, identity = model)
-        val config = BacktrackWorkerConfig(
-            BacktrackRecipe("shaving") { _, _ ->
-                BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true, objectiveShaving = true))
-            },
-        )
-        val worker = config.materialize(executable, 0, 0, 1L, 1.0, objective, null, null, null, pools)
-            .let {
-                it.bindSource(
-                    SourceWorkerBinding(
-                        invocation,
-                        sharingInvocation = invocation,
-                        provesResults = it.permitsSourceProofs,
-                    ),
-                )
-            }
+        val shaving = ShavingWorkerSetup()
+        val bounds = SharedObjectiveBound(identity = shaving.model)
+        val pools = SharedPools(null, null, bounds = bounds, identity = shaving.model)
+        val worker = shaving.worker(LpPlan(bounding = true, objectiveShaving = true), pools, bindSource = true)
 
         worker.use { it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last() }
 
@@ -148,18 +123,10 @@ class LpShavingTest {
 
     @Test
     fun `unbound shaving worker should keep its exhausted incumbent without sharing bounds`() {
-        val source = triangleCover()
-        val executable = source.bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val model = ModelIdentity.of(executable, objective)
-        val bounds = SharedVarBounds(4, identity = model.forObjective(null))
-        val pools = SharedPools(null, null, varBounds = bounds, identity = model)
-        val config = BacktrackWorkerConfig(
-            BacktrackRecipe("shaving") { _, _ ->
-                BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true, variableShaving = true))
-            },
-        )
-        val worker = config.materialize(executable, 0, 0, 1L, 1.0, objective, null, null, null, pools)
+        val shaving = ShavingWorkerSetup()
+        val bounds = SharedVarBounds(4, identity = shaving.model.forObjective(null))
+        val pools = SharedPools(null, null, varBounds = bounds, identity = shaving.model)
+        val worker = shaving.worker(LpPlan(bounding = true, variableShaving = true), pools)
 
         val result = worker.use { it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last() }
 
@@ -171,28 +138,10 @@ class LpShavingTest {
 
     @Test
     fun `source bound shaving worker should publish to the shared bound pool`() {
-        val source = triangleCover()
-        val executable = source.bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val model = ModelIdentity.of(executable, objective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
-        val bounds = SharedVarBounds(4, identity = model.forObjective(null))
-        val pools = SharedPools(null, null, varBounds = bounds, identity = model)
-        val config = BacktrackWorkerConfig(
-            BacktrackRecipe("shaving") { _, _ ->
-                BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true, variableShaving = true))
-            },
-        )
-        val worker = config.materialize(executable, 0, 0, 1L, 1.0, objective, null, null, null, pools)
-            .let {
-                it.bindSource(
-                    SourceWorkerBinding(
-                        invocation,
-                        sharingInvocation = invocation,
-                        provesResults = it.permitsSourceProofs,
-                    ),
-                )
-            }
+        val shaving = ShavingWorkerSetup()
+        val bounds = SharedVarBounds(4, identity = shaving.model.forObjective(null))
+        val pools = SharedPools(null, null, varBounds = bounds, identity = shaving.model)
+        val worker = shaving.worker(LpPlan(bounding = true, variableShaving = true), pools, bindSource = true)
 
         worker.use { it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last() }
 
@@ -232,5 +181,27 @@ class LpShavingTest {
             ),
         )
         assertTrue(res is MinimizeResult.Optimal && res.objectiveValue == 3.0)
+    }
+
+    private inner class ShavingWorkerSetup {
+        private val source = triangleCover()
+        private val executable = source.bake()
+        private val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
+        val model = ModelIdentity.of(executable, objective)
+
+        fun worker(plan: LpPlan, pools: SharedPools, bindSource: Boolean = false): PortfolioWorker {
+            val recipe = BacktrackRecipe("shaving") { _, _ -> BacktrackParams(randomSeed = 1L, lpPlan = plan) }
+            val worker = BacktrackWorkerConfig(recipe)
+                .materialize(executable, 0, 0, 1L, 1.0, objective, null, null, null, pools)
+            if (!bindSource) return worker
+            val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
+            return worker.bindSource(
+                SourceWorkerBinding(
+                    invocation,
+                    sharingInvocation = invocation,
+                    provesResults = worker.permitsSourceProofs,
+                ),
+            )
+        }
     }
 }
