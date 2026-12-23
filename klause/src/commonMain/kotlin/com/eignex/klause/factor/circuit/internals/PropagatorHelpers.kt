@@ -1,22 +1,8 @@
 package com.eignex.klause.factor.circuit.internals
 
 import com.eignex.klause.ir.values
-import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.collections.IntArrayList
-
-internal fun buildSuccWatches(succ: IntArray): IntArray {
-    val distinct = succ.toHashSet()
-    val out = IntArray(distinct.size * IntEvent.COUNT)
-    var w = 0
-    for (v in distinct) {
-        out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-        out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-        out[w++] = IntEvent.pack(v, IntEvent.VALUE_REMOVED)
-        out[w++] = IntEvent.pack(v, IntEvent.FIXED)
-    }
-    return out
-}
 
 // Strong-connectivity DFS shared by the circuit and subcircuit propagators, forward over live successor
 // domains or reverse over `rev`. A forward arc is followed only when `arcAllowed` holds, and `rev` must be

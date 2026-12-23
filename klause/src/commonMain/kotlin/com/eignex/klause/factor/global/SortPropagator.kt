@@ -21,16 +21,7 @@ internal class SortPropagator(
 ) : Propagator {
 
     // Reads only bounds, so it subscribes to bound events and skips interior `VALUE_REMOVED` wakes.
-    override val initialIntEventWatches: IntArray = run {
-        val distinct = intVars.toHashSet()
-        val out = IntArray(distinct.size * 2)
-        var w = 0
-        for (v in distinct) {
-            out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-            out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-        }
-        out
-    }
+    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         (state.refPayload[factorId] as? SortWork)?.failure

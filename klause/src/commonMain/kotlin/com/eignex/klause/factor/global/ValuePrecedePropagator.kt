@@ -20,18 +20,7 @@ internal class ValuePrecedePropagator(
 
     // Membership-sensitive (the prefix scan tests `s ∈ dom` and forced-`t`), so every event kind is watched.
     // The reversible `α`/`prunedUpTo` state in `VpState` lets the t-pruning advance incrementally.
-    override val initialIntEventWatches: IntArray = run {
-        val distinct = xs.toHashSet()
-        val out = IntArray(distinct.size * IntEvent.COUNT)
-        var w = 0
-        for (v in distinct) {
-            out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-            out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-            out[w++] = IntEvent.pack(v, IntEvent.VALUE_REMOVED)
-            out[w++] = IntEvent.pack(v, IntEvent.FIXED)
-        }
-        out
-    }
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(xs)
 
     override val consumesIntEventDelta: Boolean = true
 

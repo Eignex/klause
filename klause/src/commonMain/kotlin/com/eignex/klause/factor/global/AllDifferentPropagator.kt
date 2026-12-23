@@ -29,14 +29,7 @@ internal class AllDifferentPropagator(
 
     override val initialIntEventWatches: IntArray?
         get() = if (boundsConsistent && presents.isEmpty() && exceptSet.isEmpty()) {
-            val distinctVars = vars.distinct()
-            val out = IntArray(distinctVars.size * 2)
-            var w = 0
-            for (v in distinctVars) {
-                out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-                out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-            }
-            out
+            IntEvent.boundEventWatches(vars)
         } else {
             null
         }

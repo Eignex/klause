@@ -13,16 +13,7 @@ internal class SymmetricAllDifferentPropagator(
 ) : Propagator {
 
     // Reads only bounds, so interior value removals need no wake.
-    override val initialIntEventWatches: IntArray = run {
-        val distinct = intVars.toHashSet()
-        val out = IntArray(distinct.size * 2)
-        var w = 0
-        for (v in distinct) {
-            out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-            out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-        }
-        out
-    }
+    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     // The variables the last failed `propagate` rests on: two fixed to one value, or a fixed one and the mirror
     // it could not pin.
