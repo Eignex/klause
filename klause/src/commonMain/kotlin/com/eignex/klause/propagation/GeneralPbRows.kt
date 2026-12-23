@@ -357,10 +357,10 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         val candidates = PbReductionCandidates(glueThreshold)
         val base = state.baseFactorCount
         val store = state.learned.store
-        for (slot in rows.indices) {
-            state.work++
+        val active = activeRowIds()
+        for (i in 0 until active.size) {
+            val slot = active[i]
             val entry = rows[slot]
-            if (entry.retired) continue
             val learnedIdx = entry.factorId - base
             if (learnedIdx !in 0 until state.learned.size || state.learned.retiredOf(learnedIdx)) continue
             if (store[learnedIdx, GeneralLearnedRows.PERMANENT] == 1) continue

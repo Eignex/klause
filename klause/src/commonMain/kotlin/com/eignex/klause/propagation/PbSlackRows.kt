@@ -31,6 +31,9 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
     private val undoOldValue = LongArrayList()
     private val undoFrameStart = IntArrayList()
 
+    // Every active row id, ascending, plus the ids retired since [activeRowIds] last dropped them.
+    private val activeIds = IntArrayList()
+
     protected var retiredCount = 0
     protected var activePostings = 0L
 
@@ -47,6 +50,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
             list.add(packPosting(rowId, k))
         }
         activePostings += literals.size.toLong()
+        activeIds.add(rowId)
         if (row.baseTrailPos > 0) unsyncedBaseRows.add(rowId)
     }
 
@@ -71,6 +75,19 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         retiredCount++
         activePostings -= literals.size.toLong()
         for (lit in literals) watchHasRetired[lit] = true
+    }
+
+    // Retired slots stay in [rows] until a compaction, which above level 0 may be arbitrarily far off, so a pass over
+    // the active rows reads this index instead: each retired id is visited once and then dropped.
+    protected fun activeRowIds(): IntArrayList {
+        var kept = 0
+        for (i in 0 until activeIds.size) {
+            state.work++
+            val rowId = activeIds[i]
+            if (!rows[rowId].retired) activeIds[kept++] = rowId
+        }
+        activeIds.truncateTo(kept)
+        return activeIds
     }
 
     protected fun dropRetiredPostings(lit: Int, list: LongArrayList) {
@@ -125,6 +142,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         }
         remapIds(unsyncedBaseRows, remap)
         remapIds(pendingChecks, remap)
+        remapIds(activeIds, remap)
         for (i in rows.indices) {
             val target = remap[i]
             if (target >= 0 && target != i) rows[target] = rows[i]
@@ -189,7 +207,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         sample.ownedReferences(watches, watches.size.toLong(), protected)
         sample.owned(watchHasRetired, watchHasRetired.size.toLong(), protected)
         var bytes = OBJECT_BYTES + watchHasRetired.size.toLong()
-        for (column in listOf(unsyncedBaseRows, pendingChecks, undoRowId, undoFrameStart)) {
+        for (column in listOf(unsyncedBaseRows, pendingChecks, activeIds, undoRowId, undoFrameStart)) {
             bytes += sample.ownedArray(column, protected)
         }
         return bytes + sample.ownedArray(undoOldValue, protected)
