@@ -95,7 +95,7 @@ internal class FiniteBnbAdapter(
     val solveContext: LpSolveContext,
     val sink: SolveStatsSink,
     val session: PropagationSession,
-    private val rootCpLevel: Int,
+    rootCpLevel: Int,
     private var relaxation: LpRelaxation,
     val driver: BnbNodeLpDriver,
     private val leafRealSolver: LeafRealSolver?,
@@ -105,8 +105,7 @@ internal class FiniteBnbAdapter(
     private val onDualBound: (Double) -> Unit,
 ) : BnbNodeAdapter, AutoCloseable {
 
-    private val cpSyncedPath = ArrayList<BnbNode>()
-    private val cpNodeLevels = ArrayList<Int>()
+    private val cpTrail = BnbCpTrail(session, rootCpLevel, ::applyCpStep)
 
     // Conditional rows the LP carries for the synced path, with how many of them each path node leaves standing.
     private val bindingRows = IntArrayList()
@@ -189,43 +188,12 @@ internal class FiniteBnbAdapter(
         if (node.depth > 0) leftRoot = true
 
         // 1. Sync finite-domain PropagationSession via LCA.
-        val targetPath = node.pathFromRoot()
-        var lcaIdx = 0
-        val maxCommon = minOf(cpSyncedPath.size, targetPath.size)
-        while (lcaIdx < maxCommon && cpSyncedPath[lcaIdx] === targetPath[lcaIdx]) {
-            lcaIdx++
-        }
-        val targetCpLevel = if (lcaIdx == 0) rootCpLevel else cpNodeLevels[lcaIdx - 1]
-        session.popToLevel(targetCpLevel)
-        while (cpSyncedPath.size > lcaIdx) {
-            cpSyncedPath.removeAt(cpSyncedPath.lastIndex)
-            cpNodeLevels.removeAt(cpNodeLevels.lastIndex)
-        }
-        cpNodeBindingRows.truncateTo(cpSyncedPath.size)
-        val standing = if (lcaIdx == 0) 0 else cpNodeBindingRows[lcaIdx - 1]
-        for (at in standing until bindingRows.size) isBinding[bindingRows[at]] = false
-        bindingRows.truncateTo(standing)
-
-        for (i in lcaIdx until targetPath.size) {
-            if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
-            val step = targetPath[i]
-            when (applyCpStep(step)) {
-                true -> Unit
-                false -> {
-                    // Undo failed step so cpSyncedPath stays consistent with session.
-                    val revertLevel = if (cpNodeLevels.isEmpty()) rootCpLevel else cpNodeLevels[cpNodeLevels.size - 1]
-                    session.popToLevel(revertLevel)
-                    return BnbPropagationOutcome.Infeasible()
-                }
-                null -> {
-                    val revertLevel = if (cpNodeLevels.isEmpty()) rootCpLevel else cpNodeLevels[cpNodeLevels.size - 1]
-                    session.popToLevel(revertLevel)
-                    return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
-                }
-            }
-            cpSyncedPath.add(step)
-            cpNodeLevels.add(session.decisionLevel)
-            cpNodeBindingRows.add(bindingRows.size)
+        val cpSynced = cpTrail.syncTo(node, stop)
+        syncBindingRows()
+        when (cpSynced) {
+            true -> Unit
+            false -> return BnbPropagationOutcome.Infeasible()
+            null -> return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
         }
 
         // 2. Sync LP solver via LCA first so its bounds reflect `node`, not the previous sibling.
@@ -256,6 +224,16 @@ internal class FiniteBnbAdapter(
         return BnbPropagationOutcome.Consistent(extraBounds)
     }
 
+    // Leave the rows of dropped path nodes unbound, and give nodes the path gained the rows that already stand.
+    private fun syncBindingRows() {
+        val shared = cpTrail.sharedNodes
+        cpNodeBindingRows.truncateTo(shared)
+        val standing = if (shared == 0) 0 else cpNodeBindingRows[shared - 1]
+        for (at in standing until bindingRows.size) isBinding[bindingRows[at]] = false
+        bindingRows.truncateTo(standing)
+        while (cpNodeBindingRows.size < cpTrail.path.size) cpNodeBindingRows.add(standing)
+    }
+
     // Whether every change stands without a conflict, or null once an interrupted pin leaves the session partial: its
     // unfinished domain mutation admits no further pin.
     private fun applyCpStep(step: BnbNode): Boolean? {
@@ -264,68 +242,9 @@ internal class FiniteBnbAdapter(
             if (col !in relaxation.colVarId.indices) continue
             val v = relaxation.colVarId[col]
             if (v < 0 || relaxation.colRealId[col] >= 0) continue
-            val boundVal = change.bound.value
-            val res = if (relaxation.colIsBool[col]) {
-                val desired = if (change.upper) {
-                    val zero = BigFraction.ZERO
-                    val one = BigFraction.ONE
-                    when {
-                        boundVal < zero || (change.strict && boundVal == zero) ->
-                            return false
-                        boundVal < one || (change.strict && boundVal == one) -> false
-                        else -> continue
-                    }
-                } else {
-                    val zero = BigFraction.ZERO
-                    val one = BigFraction.ONE
-                    when {
-                        boundVal > one || (change.strict && boundVal == one) ->
-                            return false
-                        boundVal > zero || (change.strict && boundVal == zero) -> true
-                        else -> continue
-                    }
-                }
-                val cur = session.boolValue(v)
-                if (cur != null) {
-                    if (cur == desired) PropagationResult.Implied.EMPTY else PropagationResult.Unsat()
-                } else {
-                    session.pinBool(v, desired)
-                }
-            } else {
-                val dom = session.intDomain(v)
-                if (change.upper) {
-                    val exactFloor = boundVal.floorLongOrNull()
-                    val isExactInt = boundVal.isInteger
-                    val hi = when {
-                        exactFloor != null -> if (change.strict && isExactInt) {
-                            if (exactFloor == Long.MIN_VALUE) return false else exactFloor - 1L
-                        } else exactFloor
-                        boundVal.signum() < 0 -> return false
-                        else -> dom.max
-                    }
-                    when {
-                        hi < dom.min -> PropagationResult.Unsat()
-                        hi >= dom.max -> PropagationResult.Implied.EMPTY
-                        else -> session.pinIntAtMost(v, hi)
-                    }
-                } else {
-                    val exactCeil = boundVal.ceilLongOrNull()
-                    val isExactInt = boundVal.isInteger
-                    val lo = when {
-                        exactCeil != null -> if (change.strict && isExactInt) {
-                            if (exactCeil == Long.MAX_VALUE) return false else exactCeil + 1L
-                        } else exactCeil
-                        boundVal.signum() > 0 -> return false
-                        else -> dom.min
-                    }
-                    when {
-                        lo > dom.max -> PropagationResult.Unsat()
-                        lo <= dom.min -> PropagationResult.Implied.EMPTY
-                        else -> session.pinIntAtLeast(v, lo)
-                    }
-                }
-            }
-            if (res is PropagationResult.Unsat) return false
+            val stands = if (relaxation.colIsBool[col]) session.pinBoolBound(v, change) ?: continue
+            else session.pinIntBound(v, change)
+            if (!stands) return false
             if (session.fixpointCancelled) return null
         }
         // Also handle adapter-specific CP decisions for variables outside the LP (e.g., domain holes).
@@ -722,9 +641,7 @@ internal class FiniteBnbAdapter(
             when (driver.applyNodeEdits(tightened, emptyList(), stop)) {
                 true -> {
                     // Update recorded CP level for the current node so backtracking restores reduced-cost fixes too.
-                    if (!cpNodeLevels.isEmpty()) {
-                        cpNodeLevels[cpNodeLevels.size - 1] = session.decisionLevel
-                    }
+                    cpTrail.retainPins()
                     return BnbPropagationOutcome.Consistent(tightened, dualBoundCap = cutoff)
                 }
                 false -> {
@@ -844,7 +761,7 @@ internal class FiniteBnbAdapter(
                 val column = relaxation.boolColOf[id]
                 val taken = column < 0 || Lit.evaluate(row.guard, primal[column] >= 0.5)
                 if (taken) return boolBranch(id, preferred = Lit.isPositive(row.guard))
-            } else if (row.splits && cpSyncedPath.none { (it.adapterState as? SideSplit)?.row === row }) {
+            } else if (row.splits && cpTrail.path.none { (it.adapterState as? SideSplit)?.row === row }) {
                 val split = SideSplit(row)
                 return BnbBranch(listOf(
                     BnbBranchChild(localRows = listOf(row.below()), adapterState = split, preferred = true),
