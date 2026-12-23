@@ -226,9 +226,7 @@ class SourceStrategy internal constructor(
      *
      * Only the finite route can search by a score: a source with open integers, nonlinear reals or another theory
      * component answers `Unknown` with [TerminationReason.Unsupported]. An incumbent found before a stop is kept. A
-     * [LinearObjective] has its own overload, which reads its coefficients. An
-     * [com.eignex.klause.solver.objective.ExactObjective] decides by its exact scores when the source's semantics are
-     * exact.
+     * [LinearObjective] has its own overload, which reads its coefficients.
      */
     fun optimize(
         objective: Objective,
@@ -270,10 +268,9 @@ class SourceStrategy internal constructor(
         }
         val score = requireNotNull(result.bestScore) { "a scored incumbent carries its score" }
         return if (outcome.verdict == FiniteSolveVerdict.OPTIMAL) {
-            MinimizeResult.Optimal(sample, score.value, stats, gapBound = outcome.gapBound?.toDouble(),
-                exactObjective = score.exact)
+            MinimizeResult.Optimal(sample, score, stats, gapBound = outcome.gapBound?.toDouble())
         } else {
-            MinimizeResult.BestFound(sample, score.value, reason, stats, exactObjective = score.exact)
+            MinimizeResult.BestFound(sample, score, reason, stats)
         }
     }
 

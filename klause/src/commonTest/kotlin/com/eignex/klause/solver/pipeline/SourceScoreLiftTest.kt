@@ -36,7 +36,7 @@ class SourceScoreLiftTest {
 
     @Test
     fun `a score should read rebuilt columns of the source`() {
-        val scorer = sourceScorer({ it.intValue(0) * 10.0 + it.intValue(1) }, source.semantics, chained, null)
+        val scorer = sourceScorer({ it.intValue(0) * 10.0 + it.intValue(1) }, chained, null)
 
         assertEquals(43.0, scorer.evaluate(reduced(1)))
     }
@@ -47,7 +47,7 @@ class SourceScoreLiftTest {
         val scorer = sourceScorer({
             asked++
             0.0
-        }, source.semantics, chained, null)
+        }, chained, null)
 
         assertEquals(Double.POSITIVE_INFINITY, scorer.guideScore(reduced(3)))
         assertEquals(0, asked)
@@ -57,7 +57,7 @@ class SourceScoreLiftTest {
     fun `an uneven division should rank last`() {
         val halved = mapping(RebuildStep.AffineValue(0, 1, intArrayOf(2), longArrayOf(1), 2))
 
-        val scorer = sourceScorer({ 0.0 }, source.semantics, halved, null)
+        val scorer = sourceScorer({ 0.0 }, halved, null)
 
         assertEquals(Double.POSITIVE_INFINITY, scorer.guideScore(reduced(2)))
     }
@@ -72,7 +72,7 @@ class SourceScoreLiftTest {
             }
         }
 
-        val scores = sourceScorer(batched, source.semantics, chained, null)
+        val scores = sourceScorer(batched, chained, null)
             .guideScores(listOf(reduced(3), reduced(1), reduced(2)))
 
         assertContentEquals(doubleArrayOf(Double.POSITIVE_INFINITY, 3.0, 1.0), scores)
@@ -85,8 +85,8 @@ class SourceScoreLiftTest {
             override fun deltaIfApplied(assignment: Assignment, move: Move): Double = 0.0
         }
 
-        assertNull(sourceScorer(incremental, source.semantics, chained, null).incremental)
-        assertNotNull(sourceScorer(incremental, source.semantics, mapping(), null).incremental)
+        assertNull(sourceScorer(incremental, chained, null).incremental)
+        assertNotNull(sourceScorer(incremental, mapping(), null).incremental)
     }
 
     @Test
@@ -96,7 +96,7 @@ class SourceScoreLiftTest {
             override fun evaluate(sample: Sample): Double = 0.0
         }
 
-        val support = assertNotNull(sourceScorer(scoped, source.semantics, chained, null).support)
+        val support = assertNotNull(sourceScorer(scoped, chained, null).support)
 
         assertContentEquals(intArrayOf(2), support.ints)
         assertEquals(0, support.bools.size)
@@ -132,7 +132,7 @@ class SourceScoreLiftTest {
         sourceScorer({
             seen = it.coordinateFrame
             0.0
-        }, source.semantics, null, frame).evaluate(reduced(1))
+        }, null, frame).evaluate(reduced(1))
 
         assertSame(frame, seen)
     }
@@ -161,7 +161,7 @@ class SourceScoreLiftTest {
             read(box)
             return 0.0
         }
-    }, source.semantics, this, null)
+    }, this, null)
 
     private fun ObjectiveScorer.lowerBoundOver(z: LongRange): Double =
         lowerBound(object : ObjectiveBox {

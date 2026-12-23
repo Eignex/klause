@@ -64,7 +64,7 @@ object PortfolioBuilder {
         onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
         profile: ProblemProfile = ProblemProfile.of(problem, scenario.kind == Kind.COP),
     ): List<PortfolioWorker> {
-        val scorer = scorerOf(problem, objective, lsObjective, scenario.kind)
+        val scorer = scorerOf(objective, lsObjective, scenario.kind)
         val binding = runtimeBinding(problem, scorer?.objective ?: objective)
         val factories = factories(
             problem, scenario, objective as? LinearObjective, lsObjective, definitionalSweep, onEvent, profile,
@@ -77,18 +77,13 @@ object PortfolioBuilder {
     }
 
     // The one scorer a pool shares, or null for an objective its arms read as a linear row.
-    private fun scorerOf(
-        problem: BakedProblem,
-        objective: Objective?,
-        lsObjective: IncrementalObjective?,
-        kind: Kind,
-    ): ObjectiveScorer? {
+    private fun scorerOf(objective: Objective?, lsObjective: IncrementalObjective?, kind: Kind): ObjectiveScorer? {
         if (objective == null || objective is LinearObjective) return null
         require(kind == Kind.COP) { "Kind.CSP has no objective to minimize; a caller's score needs Kind.COP" }
         require(lsObjective == null) {
             "lsObjective guides a LinearObjective; an objective known by its score implements IncrementalObjective"
         }
-        return ObjectiveScorer.of(objective, problem.semantics)
+        return ObjectiveScorer.of(objective)
     }
 
     internal fun factories(
@@ -289,7 +284,7 @@ object PortfolioBuilder {
         onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
     ): List<PortfolioWorker> {
         val linear = objective as? LinearObjective
-        val scorer = scorerOf(problem, objective, lsObjective, kind)
+        val scorer = scorerOf(objective, lsObjective, kind)
         val facts = ProblemFacts.assumed(kind, linearObjective = scorer == null)
         val arms = explicitArms(lsLabels, backtrackWorkers, kind, facts)
         return materializeExplicit(problem, arms, scorer?.objective ?: objective) { arm, index ->

@@ -9,8 +9,6 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.ObjectiveScorer
-import com.eignex.klause.solver.objective.nearestFiniteDouble
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BigFraction
@@ -21,8 +19,6 @@ internal class PortfolioIncumbents<V>(
     val approximateValue: (V) -> Double,
     val gain: (V, V) -> Double,
     private val upperBound: (V) -> Double = approximateValue,
-    // The exact value results report beside their double, or null for an objective that reports none.
-    val reportedExact: (V) -> BigFraction? = { null },
 ) {
     val exchange = IncumbentExchange<Sample, V>(improves)
 
@@ -49,17 +45,6 @@ internal class PortfolioIncumbents<V>(
             approximateValue = { it.toDouble() },
             gain = { standing, candidate -> (standing - candidate).toDouble() },
             upperBound = ::roundedUpperBound,
-        )
-
-        // The exact scores of a caller's objective. A point is scored again here, since no coefficients can derive the
-        // claim; one the objective refuses keeps its claim for the verifier to reject.
-        fun scored(scorer: ObjectiveScorer): PortfolioIncumbents<BigFraction> = PortfolioIncumbents(
-            valueOf = { scorer.exactScore(it.sample) },
-            improves = { candidate, standing -> candidate < standing },
-            approximateValue = BigFraction::nearestFiniteDouble,
-            gain = { standing, candidate -> (standing - candidate).nearestFiniteDouble() },
-            upperBound = ::roundedUpperBound,
-            reportedExact = { it },
         )
 
         fun algebraic(

@@ -202,7 +202,7 @@ internal class Alns(
 
     // The score of sample: one it holds is not computed again.
     private fun scoreOf(objective: Objective, sample: Sample): ObjectiveScore =
-        scored?.score(sample) ?: ObjectiveScore.binary64(objective.evaluate(sample))
+        ObjectiveScore.binary64(scored?.score(sample) ?: objective.evaluate(sample))
 
     // Minimizes a linear objective, or the score this ALNS was built for, valuing every point it holds, returns or
     // shares by it.
@@ -451,7 +451,7 @@ internal class Alns(
                         }
                     },
                     weightedObjective = weighted?.objective,
-                    incumbentScore = bestScore.takeIf { scored != null },
+                    incumbentScore = scored?.let { bestObj },
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
                 val repaired = repairOperators[repairIdx].repair(context)
@@ -558,7 +558,6 @@ internal class Alns(
             reason = TerminationReason.BudgetExhausted,
             stats = SolveStats(alns = telemetry.snapshot()),
             semantics = problem.semantics,
-            exactObjective = bestScore.exact.takeIf { scored != null },
         )
 
         override fun close() {

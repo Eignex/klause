@@ -494,7 +494,7 @@ internal class LocalSearchEngine(
     // Exact linear and weighted-clause objectives have their own move scoring; any other objective is a score.
     private fun scorerOf(objective: Objective): ObjectiveScorer? =
         if (objective is LinearObjective || objective is PreparedWeightedClauseObjective) null
-        else ObjectiveScorer.of(objective, problem.semantics)
+        else ObjectiveScorer.of(objective)
 
     // Whether this engine completes the candidates of a run itself. Only a caller's score grades continuous columns
     // directly; any other run is declined unless its caller supplies a completion.

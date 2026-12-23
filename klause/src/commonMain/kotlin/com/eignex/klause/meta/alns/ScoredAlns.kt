@@ -6,7 +6,6 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.result.MinimizeResult
@@ -23,7 +22,7 @@ internal class ScoredAlns(
     problem: BakedProblem,
     sweep: DefinitionalSweep? = null,
 ) {
-    val scorer = ObjectiveScorer.of(objective, problem.semantics)
+    val scorer = ObjectiveScorer.of(objective)
 
     // A score can be costly, so points the engines valued and points the run holds are not scored again. Held by
     // identity; an entry that has aged out is valued again. An objective is stable only within one solve, so each run
@@ -42,25 +41,22 @@ internal class ScoredAlns(
     fun beginRun() = held.fill(null)
 
     // The canonical score, infinite when the objective refuses the sample so that a refused point never leads.
-    fun score(sample: Sample): ObjectiveScore {
+    fun score(sample: Sample): Double {
         for (entry in held) if (entry != null && entry.sample === sample) return entry.score
-        return (scorer.incumbentScore(sample) ?: ObjectiveScore.NONE).also { hold(sample, it) }
+        return (scorer.incumbentScore(sample) ?: Double.POSITIVE_INFINITY).also { hold(sample, it) }
     }
 
     // Keeps the value an engine gave the point it returned.
     fun hold(result: MinimizeResult) {
-        if (result !is MinimizeResult.WithSample) return
-        val exact = result.exactObjective
-        if (exact != null) hold(result.sample, ObjectiveScore.exact(exact))
-        else if (!scorer.exact) hold(result.sample, ObjectiveScore.binary64(result.objective))
+        if (result is MinimizeResult.WithSample) hold(result.sample, result.objective)
     }
 
-    private fun hold(sample: Sample, score: ObjectiveScore) {
+    private fun hold(sample: Sample, score: Double) {
         held[nextHeld] = Valued(sample, score)
         nextHeld = (nextHeld + 1) % held.size
     }
 
-    private class Valued(val sample: Sample, val score: ObjectiveScore)
+    private class Valued(val sample: Sample, val score: Double)
 }
 
 // The variables a score reads with everything their definitions read, as Boolean ids followed by integer ids offset by

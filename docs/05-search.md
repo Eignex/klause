@@ -184,10 +184,7 @@ never claims a tighter one.
 
 An objective known only as a scoring function gives the search nothing to propagate. It
 then enumerates feasible models, scores each and excludes it. If the function can supply
-bounds, those are used to skip branches. Floating-point scores can tie when the true
-values differ: `2^60` and `2^60 + 1` round to the same number. A function can therefore
-supply a rational score as well. In [exact mode](08-numbers.md) that score decides which
-solution is better and what is proved, while the rounded one still guides the search.
+bounds, those are used to skip branches.
 
 The function always reads complete solutions of the original model, although the search
 works on the [reduced one](04-presolve.md#undoing-it). Each candidate is restored before it
