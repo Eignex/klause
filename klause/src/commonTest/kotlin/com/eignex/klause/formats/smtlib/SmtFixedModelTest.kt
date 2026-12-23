@@ -5,9 +5,11 @@ import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class SmtFixedModelTest {
     @Test
@@ -53,6 +55,21 @@ class SmtFixedModelTest {
         val result = model.evaluate(SExpr.Atom("label"))
 
         assertEquals("true", result)
+    }
+
+    @Test
+    fun `a stop at any point of reconstruction should surface as cancellation`() {
+        val parsed = admitSmt("(assert (! true :named label))")
+        val sample = Sample(booleanArrayOf(), longArrayOf())
+
+        val failures = generateSequence(0) { it + 1 }.map { allowed ->
+            var polls = 0
+            runCatching { parsed.reconstructSessionModel(sample, ExecutionControl { polls++ >= allowed }) }
+                .exceptionOrNull()
+        }.takeWhile { it != null }.toList()
+
+        assertTrue(failures.isNotEmpty())
+        assertTrue(failures.all { it is CancellationException }, failures.toString())
     }
 
     @Test
