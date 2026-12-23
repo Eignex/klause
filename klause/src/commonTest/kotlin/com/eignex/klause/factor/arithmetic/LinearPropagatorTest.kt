@@ -2,6 +2,7 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -52,10 +53,7 @@ class LinearPropagatorTest {
             LinearOp.LE to true, LinearOp.EQ to true, LinearOp.GE to false, LinearOp.EQ to false,
         )) {
             val state = PropagationState(
-                Problem(
-                    0, 2, Array(2) { IntDomain(0, 3) },
-                    arrayOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), op, 3L)),
-                ),
+                intProblem(Linear(longArrayOf(1, 1), intArrayOf(0, 1), op, 3L), *Array(2) { IntDomain(0, 3) }),
                 Assumptions.None,
             )
             if (raiseMinimum) assertTrue(state.tightenIntMin(0, 1)) else assertTrue(state.tightenIntMax(0, 2))
@@ -76,10 +74,7 @@ class LinearPropagatorTest {
         )) {
             val (op, endpoint) = comparison
             val state = PropagationState(
-                Problem(
-                    0, 1, arrayOf(domain),
-                    arrayOf(Linear(longArrayOf(coefficient), intArrayOf(0), op, coefficient * endpoint)),
-                ),
+                intProblem(Linear(longArrayOf(coefficient), intArrayOf(0), op, coefficient * endpoint), domain),
                 Assumptions.None,
             )
 
@@ -109,10 +104,7 @@ class LinearPropagatorTest {
     fun `nonbinding linear bounds should retain their coefficient visit charges`() {
         for (op in listOf(LinearOp.LE, LinearOp.GE, LinearOp.EQ)) {
             val state = PropagationState(
-                Problem(
-                    0, 3, Array(3) { IntDomain(0, 3) },
-                    arrayOf(Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), op, 3L)),
-                ),
+                intProblem(Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), op, 3L), *Array(3) { IntDomain(0, 3) }),
                 Assumptions.None,
             )
             val propagator = state.factorAt(0)
@@ -129,11 +121,9 @@ class LinearPropagatorTest {
     fun `signed linear rows should retain implications beside bounds that already hold`() {
         for (op in listOf(LinearOp.LE, LinearOp.EQ)) {
             for (direction in listOf(-1L, 1L)) {
-                val problem = Problem(
-                    0,
-                    2,
-                    arrayOf(IntDomain(0L, 3L), IntDomain(0L, 3L)),
-                    arrayOf(Linear(longArrayOf(direction, -direction), intArrayOf(0, 1), op, 0L)),
+                val problem = intProblem(
+                    Linear(longArrayOf(direction, -direction), intArrayOf(0, 1), op, 0L),
+                    IntDomain(0L, 3L), IntDomain(0L, 3L),
                 )
 
                 PropagationReasonOracle.assertReasonsImply(problem, "$op nonbinding bounds $direction") { state ->
@@ -146,11 +136,9 @@ class LinearPropagatorTest {
     @Test
     fun `linear disequalities should preserve values when the quotient exceeds Long`() {
         val session = PropagationSession(
-            Problem(
-                0,
-                1,
-                arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 1L)),
-                arrayOf(Linear(longArrayOf(-1L), intArrayOf(0), LinearOp.NE, Long.MIN_VALUE)),
+            intProblem(
+                Linear(longArrayOf(-1L), intArrayOf(0), LinearOp.NE, Long.MIN_VALUE),
+                IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 1L),
             ),
         )
 
@@ -165,12 +153,7 @@ class LinearPropagatorTest {
                 Triple("linear", 4L, Linear(intArrayOf(1, -1, 1), intArrayOf(0, 1, 2), op, 1)),
                 Triple("wide-linear", 3L, wide),
             )) {
-                val problem = Problem(
-                    numBoolVars = 0,
-                    numIntVars = 3,
-                    intDomains = Array(3) { IntDomain(0, hi) },
-                    factors = arrayOf<Factor>(row),
-                )
+                val problem = intProblem(row, *Array(3) { IntDomain(0, hi) })
                 val deduction = PropagationReasonOracle.assertReasonsImply(problem, "$label-$op-deduction") { state ->
                     when (op) {
                         LinearOp.LE, LinearOp.EQ ->
@@ -203,12 +186,7 @@ class LinearPropagatorTest {
             Triple("linear", 4L, Linear(intArrayOf(1, -1, 1), intArrayOf(0, 1, 2), LinearOp.NE, 1)),
             Triple("wide-linear", 3L, wide),
         )) {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 3,
-                intDomains = Array(3) { IntDomain(0, hi) },
-                factors = arrayOf<Factor>(row),
-            )
+            val problem = intProblem(row, *Array(3) { IntDomain(0, hi) })
             val deduction = PropagationReasonOracle.assertReasonsImply(problem, "$label-NE-deduction") { state ->
                 state.setInt(0, 2L) && state.setInt(1, 1L) && state.excludeIntValue(2, 2L)
             }
@@ -225,11 +203,9 @@ class LinearPropagatorTest {
     fun `a violated assignment should be rejected when the row sum overflows 64 bits`() {
         val wide = 1L shl 62
         val session = PropagationSession(
-            Problem(
-                0,
-                2,
-                arrayOf(IntDomain(-wide, wide), IntDomain(-wide, wide)),
-                arrayOf<Factor>(Linear(longArrayOf(1L shl 33, 1L shl 33), intArrayOf(0, 1), LinearOp.LE, 10L)),
+            intProblem(
+                Linear(longArrayOf(1L shl 33, 1L shl 33), intArrayOf(0, 1), LinearOp.LE, 10L),
+                IntDomain(-wide, wide), IntDomain(-wide, wide),
             ),
         )
         assertTrue(session.pinInt(0, 1L shl 33) !is PropagationResult.Unsat)
@@ -239,11 +215,9 @@ class LinearPropagatorTest {
     @Test
     fun `a linear bound should cite the weakest bound that still forces it`() {
         // x0 + 2 * x1 <= 10: deciding x0 >= 4 forces x1 <= 3, which x0 >= 3 already does.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 10)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 10),
+            IntDomain(0, 10), IntDomain(0, 10),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -260,13 +234,9 @@ class LinearPropagatorTest {
     fun `a wide linear bound should cite the bounds as they stood when it was deduced`() {
         // x0 + 2 * x1 + x2 + ... + x32 <= 10: a later x0 >= 6 must not change the cited reason.
         val n = 33
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, 10) },
-            factors = arrayOf<Factor>(
-                Linear(IntArray(n) { if (it == 1) 2 else 1 }, IntArray(n) { it }, LinearOp.LE, 10),
-            ),
+        val problem = intProblem(
+            Linear(IntArray(n) { if (it == 1) 2 else 1 }, IntArray(n) { it }, LinearOp.LE, 10),
+            *Array(n) { IntDomain(0, 10) },
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -284,11 +254,9 @@ class LinearPropagatorTest {
     fun `a linear conflict should cite the weakest bound that still forces it`() {
         // x0 + x1 <= 5 with x1 >= 3 at the root: deciding x0 >= 4 overshoots by two, so x0 >= 3 already
         // forces the conflict and the reason cites that rather than the decision's own bound.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(3, 10)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            IntDomain(0, 10), IntDomain(3, 10),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -302,11 +270,9 @@ class LinearPropagatorTest {
         assertEquals(0 to 3L, state.atoms.intVar[atom] to state.atoms.threshold[atom])
     }
 
-    private fun wideProblem(factor: Factor, xHi: Long = 5, yHi: Long = 5) = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, xHi), IntDomain(0, yHi)),
-        factors = arrayOf(factor),
+    private fun wideProblem(factor: Factor, xHi: Long = 5, yHi: Long = 5) = intProblem(
+        factor,
+        IntDomain(0, xHi), IntDomain(0, yHi),
     )
 
     @Test

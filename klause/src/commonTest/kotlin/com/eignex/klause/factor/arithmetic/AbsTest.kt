@@ -2,6 +2,7 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
@@ -16,12 +17,7 @@ import kotlin.test.assertTrue
 class AbsTest {
     @Test
     fun `finite solutions should agree with the source absolute value over domains with holes`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-4, 4).excludeValue(-2), IntDomain(0, 4).excludeValue(3)),
-            arrayOf(Abs(0, 1)),
-        )
+        val source = intProblem(Abs(0, 1), IntDomain(-4, 4).excludeValue(-2), IntDomain(0, 4).excludeValue(3))
 
         val solutions = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { it.ints.toList() }.toSet()
@@ -49,27 +45,14 @@ class AbsTest {
 
     @Test
     fun `minimum signed operand should have no finite absolute value`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE), IntDomain(0L, Long.MAX_VALUE)),
-            arrayOf(Abs(0, 1)),
-        )
+        val source = intProblem(Abs(0, 1), IntDomain(Long.MIN_VALUE, Long.MIN_VALUE), IntDomain(0L, Long.MAX_VALUE))
 
         assertTrue(PropagationSession(source).isUnsatAtRoot)
     }
 
     @Test
     fun `maximum magnitude should remain representable`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(
-                IntDomain(-Long.MAX_VALUE, -Long.MAX_VALUE),
-                IntDomain(0L, Long.MAX_VALUE),
-            ),
-            arrayOf(Abs(0, 1)),
-        )
+        val source = intProblem(Abs(0, 1), IntDomain(-Long.MAX_VALUE, -Long.MAX_VALUE), IntDomain(0L, Long.MAX_VALUE))
         val session = PropagationSession(source)
 
         assertFalse(session.isUnsatAtRoot)

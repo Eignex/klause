@@ -2,7 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -74,17 +74,7 @@ class AllDifferentPropagatorTest {
     @Test
     fun `hall interval should prune the bounds of other vars`() {
         val factor = AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 0, domainSize = 6)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(
-                IntDomain(1, 3),
-                IntDomain(1, 3),
-                IntDomain(1, 3),
-                IntDomain(2, 5),
-            ),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(2, 5))
         val session = PropagationSession(problem)
         val v3Domain = session.intDomain(3)
         assertEquals(4, v3Domain.min, "$v3Domain")
@@ -94,12 +84,7 @@ class AllDifferentPropagatorTest {
     @Test
     fun `hall interval should detect pigeonhole infeasibility`() {
         val factor = AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 0, domainSize = 4)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3))
         val baked = problem.propagate()
         assertTrue(baked is PropagationResult.Unsat, "$baked")
     }
@@ -107,17 +92,7 @@ class AllDifferentPropagatorTest {
     @Test
     fun `hall interval with a spanning intruder should punch every interior value`() {
         val factor = AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 0, domainSize = 8)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(
-                IntDomain(3, 5),
-                IntDomain(3, 5),
-                IntDomain(3, 5),
-                IntDomain(1, 7),
-            ),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(3, 5), IntDomain(3, 5), IntDomain(3, 5), IntDomain(1, 7))
         val session = PropagationSession(problem)
         val d3 = session.intDomain(3)
         assertEquals(1, d3.min)
@@ -129,12 +104,7 @@ class AllDifferentPropagatorTest {
     }
 
     private fun stateWithAD(factor: AllDifferent, domains: Array<IntDomain>): PropagationState {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = domains.size,
-            intDomains = domains,
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, *domains)
         return PropagationState(problem, Assumptions.None)
     }
 
@@ -175,13 +145,6 @@ class AllDifferentPropagatorTest {
         assertEquals(2, d2.max)
     }
 
-    private fun problemOf(factor: Factor, vararg domains: IntDomain) = Problem(
-        numBoolVars = 0,
-        numIntVars = domains.size,
-        intDomains = arrayOf(*domains),
-        factors = arrayOf(factor),
-    )
-
     private fun failPinnedPair(state: PropagationState, a: Int, b: Int, value: Long): Boolean {
         state.undoLogging = true
         state.currentLevel = 1
@@ -193,7 +156,7 @@ class AllDifferentPropagatorTest {
     @Test
     fun `interleaved sessions should keep independent alldifferent conflict reasons`() {
         val factor = AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 10)
-        val problem = problemOf(factor, IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9))
+        val problem = intProblem(factor, IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9))
 
         val control = PropagationState(problem, Assumptions.None)
         assertFalse(failPinnedPair(control, a = 0, b = 1, value = 3))
@@ -230,13 +193,9 @@ class AllDifferentPropagatorTest {
     }
 
     private fun alldiffAfter(boundsConsistent: Boolean): Pair<PropagationState, Problem> {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 5) },
-            factors = arrayOf<Factor>(
-                AllDifferent(IntArray(4) { it }, domainMin = 0, domainSize = 6, boundsConsistent = boundsConsistent),
-            ),
+        val problem = intProblem(
+            AllDifferent(IntArray(4) { it }, domainMin = 0, domainSize = 6, boundsConsistent = boundsConsistent),
+            *Array(4) { IntDomain(0, 5) },
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -262,13 +221,9 @@ class AllDifferentPropagatorTest {
             val rng = Random(seed)
             repeat(2) { iter ->
                 val n = 4
-                val problem = Problem(
-                    numBoolVars = 0,
-                    numIntVars = n,
-                    intDomains = Array(n) { IntDomain(0, 4) },
-                    factors = arrayOf<Factor>(
-                        AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = 5, exceptSet = excepted),
-                    ),
+                val problem = intProblem(
+                    AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = 5, exceptSet = excepted),
+                    *Array(n) { IntDomain(0, 4) },
                 )
                 val hall = (lowest..4L).shuffled(rng).take(2)
                 val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
@@ -287,13 +242,9 @@ class AllDifferentPropagatorTest {
         val rng = Random(0xAD02)
         repeat(2) { iter ->
             val n = 4
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, 4) },
-                factors = arrayOf<Factor>(
-                    AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = 5, boundsConsistent = true),
-                ),
+            val problem = intProblem(
+                AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = 5, boundsConsistent = true),
+                *Array(n) { IntDomain(0, 4) },
             )
             val lo = rng.nextInt(3).toLong()
             val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
@@ -351,11 +302,9 @@ class AllDifferentPropagatorTest {
     @Test
     fun `incremental matching repair should report sound Hall reasons whether or not broken edges can be augmented`() {
         for (conflict in listOf(false, true)) {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 5,
-                intDomains = Array(5) { IntDomain(0, 4) },
-                factors = arrayOf<Factor>(AllDifferent(IntArray(5) { it }, boundsConsistent = false)),
+            val problem = intProblem(
+                AllDifferent(IntArray(5) { it }, boundsConsistent = false),
+                *Array(5) { IntDomain(0, 4) },
             )
             val outcome = PropagationReasonOracle.assertReasonsImply(problem, "repair conflict=$conflict") { state ->
                 check(state.factorAt(0).propagate(state, 0))

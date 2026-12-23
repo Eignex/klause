@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.assertClears
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -98,12 +99,7 @@ class ElementInvariantTest {
     @Test
     fun `matching index scan windows should advance independently in shared projections`() {
         val cells = LongArray(65) { if (it == 1 || it == 40 || it == 64) 1L else 0L }
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 64), IntDomain(1, 1)),
-            arrayOf<Factor>(Element(0, 1, cells, false, 0)),
-        )
+        val problem = intProblem(Element(0, 1, cells, false, 0), IntDomain(0, 64), IntDomain(1, 1))
         val first = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         val second = LocalSearchState(first.model, Random(3), projection = first.projection)
         for (state in listOf(first, second)) {
@@ -366,11 +362,9 @@ class ElementInvariantTest {
     fun `matching cell repair should preserve large and negative offsets`() {
         for (offset in listOf(Int.MAX_VALUE, Int.MIN_VALUE, -2)) {
             val start = offset.toLong()
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(start, start + 1), IntDomain(10, 20)),
-                arrayOf<Factor>(Element(0, 1, longArrayOf(10, 20), false, offset)),
+            val problem = intProblem(
+                Element(0, 1, longArrayOf(10, 20), false, offset),
+                IntDomain(start, start + 1), IntDomain(10, 20),
             )
             val state = LocalSearchState(problem.bake(), Random(0))
             state.assignAndRecompute(start, 20)
@@ -384,11 +378,9 @@ class ElementInvariantTest {
         for (offset in listOf(Int.MAX_VALUE, Int.MIN_VALUE, -2)) {
             val start = offset.toLong()
             for (index in listOf(start - 1, start + 2)) {
-                val problem = Problem(
-                    0,
-                    2,
-                    arrayOf(IntDomain(start - 1, start + 2), IntDomain(0, 30)),
-                    arrayOf<Factor>(Element(0, 1, longArrayOf(10, 20), false, offset)),
+                val problem = intProblem(
+                    Element(0, 1, longArrayOf(10, 20), false, offset),
+                    IntDomain(start - 1, start + 2), IntDomain(0, 30),
                 )
                 val state = LocalSearchState(problem.bake(), Random(0))
                 state.assignAndRecompute(index, 30)
@@ -408,11 +400,9 @@ class ElementInvariantTest {
             } else {
                 IntDomain(start, start + 2)
             }
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(domain, IntDomain(10, 20)),
-                arrayOf<Factor>(Element(0, 1, longArrayOf(10, 20, 10), false, Int.MAX_VALUE)),
+            val problem = intProblem(
+                Element(0, 1, longArrayOf(10, 20, 10), false, Int.MAX_VALUE),
+                domain, IntDomain(10, 20),
             )
             val state = LocalSearchState(problem.bake(), Random(0), pins)
             state.assignAndRecompute(start, 20)

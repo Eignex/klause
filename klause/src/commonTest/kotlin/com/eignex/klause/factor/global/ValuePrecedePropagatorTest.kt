@@ -2,10 +2,9 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
@@ -20,12 +19,7 @@ class ValuePrecedePropagatorTest {
     @Test
     fun `value precede deductions should be implied by their reasons under carved holes`() {
         val n = 5
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(ValuePrecede(1L, 2L, IntArray(n) { it })),
-        )
+        val problem = intProblem(ValuePrecede(1L, 2L, IntArray(n) { it }), *Array(n) { IntDomain(0, 3) })
         assertEquals(
             Outcome.DEDUCTION,
             PropagationReasonOracle.assertReasonsImply(problem, "value-precede-deduction") { state ->
@@ -42,12 +36,7 @@ class ValuePrecedePropagatorTest {
 
     @Test
     fun `a t pruned before any s should cite only the positions that lost s`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(ValuePrecede(s = 1, t = 2, xs = IntArray(4) { it })),
-        )
+        val problem = intProblem(ValuePrecede(s = 1, t = 2, xs = IntArray(4) { it }), *Array(4) { IntDomain(0, 3) })
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
         state.currentLevel = 1

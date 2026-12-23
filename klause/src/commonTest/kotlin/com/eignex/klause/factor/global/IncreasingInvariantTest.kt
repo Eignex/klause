@@ -1,8 +1,7 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
@@ -20,11 +19,9 @@ class IncreasingInvariantTest {
 
     private fun stateWith(strict: Boolean, values: IntArray, lo: Int = 0, hi: Int = 9): LocalSearchState {
         val n = values.size
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(lo.toLong(), hi.toLong()) },
-            factors = arrayOf<Factor>(Increasing(IntArray(n) { it }, strict = strict)),
+        val problem = intProblem(
+            Increasing(IntArray(n) { it }, strict = strict),
+            *Array(n) { IntDomain(lo.toLong(), hi.toLong()) },
         )
         val state = LocalSearchState(problem.bake(), Random(0))
         for (i in 0 until n) state.assignment.setInt(i, values[i].toLong())
@@ -35,11 +32,9 @@ class IncreasingInvariantTest {
     @Test
     fun `strict chains should score equal signed word endpoints as violated`() {
         for (endpoint in listOf(Long.MIN_VALUE, Long.MAX_VALUE)) {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 2,
-                intDomains = Array(2) { IntDomain(endpoint, endpoint) },
-                factors = arrayOf<Factor>(Increasing(intArrayOf(0, 1), strict = true)),
+            val problem = intProblem(
+                Increasing(intArrayOf(0, 1), strict = true),
+                *Array(2) { IntDomain(endpoint, endpoint) },
             )
             val state = LocalSearchState(problem.bake(), Random(0))
             state.assignment.setInt(0, endpoint)
@@ -52,11 +47,9 @@ class IncreasingInvariantTest {
 
     @Test
     fun `strict seeding should refuse a successor beyond the signed word maximum`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(Long.MAX_VALUE, Long.MAX_VALUE), IntDomain(-1, 1)),
-            factors = arrayOf<Factor>(Increasing(intArrayOf(0, 1), strict = true)),
+        val problem = intProblem(
+            Increasing(intArrayOf(0, 1), strict = true),
+            IntDomain(Long.MAX_VALUE, Long.MAX_VALUE), IntDomain(-1, 1),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
 
@@ -76,11 +69,9 @@ class IncreasingInvariantTest {
 
     @Test
     fun `cascade should round a raised value up past a hole`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 9).excludeValue(5), IntDomain(0, 9).excludeValue(5)),
-            factors = arrayOf<Factor>(Increasing(intArrayOf(0, 1, 2), strict = false)),
+        val problem = intProblem(
+            Increasing(intArrayOf(0, 1, 2), strict = false),
+            IntDomain(0, 9), IntDomain(0, 9).excludeValue(5), IntDomain(0, 9).excludeValue(5),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
         state.assignAndRecompute(5, 1, 3)
@@ -97,11 +88,9 @@ class IncreasingInvariantTest {
 
     @Test
     fun `seedFeasible should round a chain value up past a hole`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 9).excludeValue(5)),
-            factors = arrayOf<Factor>(Increasing(intArrayOf(0, 1), strict = true)),
+        val problem = intProblem(
+            Increasing(intArrayOf(0, 1), strict = true),
+            IntDomain(0, 9), IntDomain(0, 9).excludeValue(5),
         )
         val state = LocalSearchState(problem.bake(), Random(0), Assumptions(ints = mapOf(0 to 4L)))
         state.assignment.setInt(0, 4)

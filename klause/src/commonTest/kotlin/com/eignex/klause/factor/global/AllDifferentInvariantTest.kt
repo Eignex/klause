@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -63,11 +63,9 @@ class AllDifferentInvariantTest {
 
     @Test
     fun `matching seed should succeed where first-fit greedy fails on tight domains`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 0), IntDomain(1, 2)),
-            factors = arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+            IntDomain(0, 2), IntDomain(0, 0), IntDomain(1, 2),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
         assertTrue(state.factors[0].seedFeasible(state, 0))
@@ -78,12 +76,7 @@ class AllDifferentInvariantTest {
     @Test
     fun `repair should propose multiple unused targets when the domain has spare values`() {
         val factor = AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 10)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9))
         val state = LocalSearchState(problem.bake(), Random(0))
         state.assignment.setInt(0, 5)
         state.assignment.setInt(1, 5)
@@ -105,12 +98,7 @@ class AllDifferentInvariantTest {
     @Test
     fun `repair should emit value-swap candidates when the domain is saturated`() {
         val factor = AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 0, domainSize = 3)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2))
         val state = LocalSearchState(problem.bake(), Random(0))
         state.assignAndRecompute(0, 1, 2, 0)
         val sink = MoveSink()

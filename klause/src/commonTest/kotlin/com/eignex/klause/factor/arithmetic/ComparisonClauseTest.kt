@@ -4,6 +4,7 @@ import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.assertClears
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -230,12 +231,7 @@ class ComparisonClauseTest {
         for (op in listOf(LinearOp.LE, LinearOp.GE, LinearOp.EQ)) {
             for (hole in listOf(false, true)) {
                 val domain = if (hole) IntDomain(-50, 50).excludeValue(4) else IntDomain(-50, 50)
-                val problem = Problem(
-                    0,
-                    1,
-                    arrayOf(domain),
-                    arrayOf<Factor>(ComparisonClause(intArrayOf(0, 0), arrayOf(op, op), longArrayOf(4, 4))),
-                )
+                val problem = intProblem(ComparisonClause(intArrayOf(0, 0), arrayOf(op, op), longArrayOf(4, 4)), domain)
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
                 state.assignment.setInt(0, if (op == LinearOp.LE) 50L else -50L)
                 state.recompute()
@@ -278,12 +274,7 @@ class ComparisonClauseTest {
             } else {
                 IntDomain(bound - 3, bound).excludeValue(bound - 1)
             }
-            val problem = Problem(
-                0,
-                1,
-                arrayOf(domain),
-                arrayOf<Factor>(ComparisonClause(intArrayOf(0), arrayOf(LinearOp.NE), longArrayOf(bound))),
-            )
+            val problem = intProblem(ComparisonClause(intArrayOf(0), arrayOf(LinearOp.NE), longArrayOf(bound)), domain)
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
             state.assignment.setInt(0, bound)
             state.recompute()
@@ -363,17 +354,13 @@ class ComparisonClauseTest {
     fun `integer move scores should match committed comparison clause cost`() {
         for (op in LinearOp.entries) {
             for ((initial, target) in listOf(-5L to 4L, 4L to 10L, 10L to -10L, -10L to 0L)) {
-                val problem = Problem(
-                    0,
-                    2,
-                    Array(2) { IntDomain(-20, 20) },
-                    arrayOf<Factor>(
-                        ComparisonClause(
-                            intArrayOf(0, 0, 1),
-                            arrayOf(op, LinearOp.LE, LinearOp.EQ),
-                            longArrayOf(4, -8, 0),
-                        ),
+                val problem = intProblem(
+                    ComparisonClause(
+                        intArrayOf(0, 0, 1),
+                        arrayOf(op, LinearOp.LE, LinearOp.EQ),
+                        longArrayOf(4, -8, 0),
                     ),
+                    *Array(2) { IntDomain(-20, 20) },
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
                 state.assignAndRecompute(initial, 20)
@@ -404,17 +391,13 @@ class ComparisonClauseTest {
             val vars = (0 until n).shuffled(rng)
             val ops = Array(n) { LinearOp.entries[rng.nextInt(LinearOp.entries.size)] }
             val consts = LongArray(n) { 1L + rng.nextInt(2) }
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, 3) },
-                factors = arrayOf<Factor>(
-                    ComparisonClause(
-                        vars = vars.toIntArray(),
-                        ops = ops,
-                        consts = consts,
-                    ),
+            val problem = intProblem(
+                ComparisonClause(
+                    vars = vars.toIntArray(),
+                    ops = ops,
+                    consts = consts,
                 ),
+                *Array(n) { IntDomain(0, 3) },
             )
             val outcome = PropagationReasonOracle.assertReasonsImply(problem, "comparison-clause#$iter") { state ->
                 (0 until if (iter % 2 == 0) 2 else 3).all { term ->

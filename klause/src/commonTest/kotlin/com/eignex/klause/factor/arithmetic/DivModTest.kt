@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
@@ -70,16 +70,12 @@ class DivModTest {
 
     @Test
     fun `fixed quotient and remainder should determine a divisor beyond tuple enumeration`() {
-        val source = Problem(
-            0,
-            4,
-            arrayOf(
-                IntDomain(17, 17),
-                IntDomain(1, 1_000_000),
-                IntDomain(3, 3),
-                IntDomain(2, 2),
-            ),
-            arrayOf<Factor>(DivMod(0, 1, 2, 3)),
+        val source = intProblem(
+            DivMod(0, 1, 2, 3),
+            IntDomain(17, 17),
+            IntDomain(1, 1_000_000),
+            IntDomain(3, 3),
+            IntDomain(2, 2),
         )
 
         val session = PropagationSession(source)
@@ -90,12 +86,7 @@ class DivModTest {
 
     @Test
     fun `retracting dividend fixings should restore correlated outputs`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(-7, 7), IntDomain(-3, 3), IntDomain(-2, 2)),
-            arrayOf<Factor>(DivMod(0, bigIntOf(3), 1, 2)),
-        )
+        val problem = intProblem(DivMod(0, bigIntOf(3), 1, 2), IntDomain(-7, 7), IntDomain(-3, 3), IntDomain(-2, 2))
         val session = PropagationSession(problem)
         val quotient = session.intDomain(1)
         val remainder = session.intDomain(2)
@@ -122,16 +113,12 @@ class DivModTest {
 
     @Test
     fun `zero divisor should be removed without forbidding nonzero choices`() {
-        val problem = Problem(
-            0,
-            4,
-            arrayOf(
-                IntDomain(0, 0),
-                IntDomain(-1, 1),
-                IntDomain(0, 0),
-                IntDomain(0, 0),
-            ),
-            arrayOf<Factor>(DivMod(0, 1, 2, 3)),
+        val problem = intProblem(
+            DivMod(0, 1, 2, 3),
+            IntDomain(0, 0),
+            IntDomain(-1, 1),
+            IntDomain(0, 0),
+            IntDomain(0, 0),
         )
         val session = PropagationSession(problem)
 

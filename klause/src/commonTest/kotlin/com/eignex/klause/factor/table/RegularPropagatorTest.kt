@@ -2,7 +2,7 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -42,13 +42,9 @@ class RegularPropagatorTest {
 
     @Test
     fun `regular restricts wide sequence domains to its alphabet`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(-1000000000000L, 1000000000000L)),
-            factors = arrayOf<Factor>(
-                Regular(intArrayOf(0), 1, 2, longArrayOf(1, 1), q0 = 1, accepting = intArrayOf(1)),
-            ),
+        val problem = intProblem(
+            Regular(intArrayOf(0), 1, 2, longArrayOf(1, 1), q0 = 1, accepting = intArrayOf(1)),
+            IntDomain(-1000000000000L, 1000000000000L),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.currentFactor = 0
@@ -77,20 +73,16 @@ class RegularPropagatorTest {
 
     @Test
     fun `a regular prune should cite only the symbols its cut of the automaton crosses`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(1, 2) },
-            factors = arrayOf<Factor>(
-                Regular(
-                    seq = intArrayOf(0, 1, 2, 3),
-                    numStates = 2,
-                    alphabetSize = 2,
-                    transitions = longArrayOf(2, 1, 0, 1),
-                    q0 = 1,
-                    accepting = intArrayOf(1, 2),
-                ),
+        val problem = intProblem(
+            Regular(
+                seq = intArrayOf(0, 1, 2, 3),
+                numStates = 2,
+                alphabetSize = 2,
+                transitions = longArrayOf(2, 1, 0, 1),
+                q0 = 1,
+                accepting = intArrayOf(1, 2),
             ),
+            *Array(4) { IntDomain(1, 2) },
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true

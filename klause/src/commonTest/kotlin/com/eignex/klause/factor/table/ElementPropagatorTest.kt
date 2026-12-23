@@ -7,6 +7,7 @@ import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -64,11 +65,9 @@ class ElementPropagatorTest {
 
     @Test
     fun `variable-array result exclusions should retain their lazy support reasons`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4)),
-            factors = arrayOf<Factor>(Element(0, 1, longArrayOf(2, 3), true, 0)),
+        val problem = intProblem(
+            Element(0, 1, longArrayOf(2, 3), true, 0),
+            IntDomain(0, 1), IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4),
         )
 
         PropagationReasonOracle.assertReasonsImply(problem, "element result holes") { state ->
@@ -79,11 +78,9 @@ class ElementPropagatorTest {
 
     @Test
     fun `result and selected cell should retain separate reasons when both lose values`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 4)),
-            factors = arrayOf<Factor>(Element(0, 1, longArrayOf(2), true, 0)),
+        val problem = intProblem(
+            Element(0, 1, longArrayOf(2), true, 0),
+            IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 4),
         )
 
         val outcome = PropagationReasonOracle.assertReasonsImply(problem, "element mutual exclusions") { state ->
@@ -95,11 +92,9 @@ class ElementPropagatorTest {
 
     @Test
     fun `selected-cell exclusions should retain the index premise when another cell aliases the result`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 4), IntDomain(0, 4)),
-            factors = arrayOf<Factor>(Element(0, 1, longArrayOf(1, 2), true, 0)),
+        val problem = intProblem(
+            Element(0, 1, longArrayOf(1, 2), true, 0),
+            IntDomain(0, 1), IntDomain(0, 4), IntDomain(0, 4),
         )
 
         PropagationReasonOracle.assertReasonsImply(problem, "element selected cell alias") { state ->
@@ -109,11 +104,9 @@ class ElementPropagatorTest {
 
     @Test
     fun `selected-cell holes should retract before a sibling selects an excluded value`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 4)),
-            factors = arrayOf<Factor>(Element(0, 1, longArrayOf(2), true, 0)),
+        val problem = intProblem(
+            Element(0, 1, longArrayOf(2), true, 0),
+            IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 4),
         )
         val state = PropagationState(problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
@@ -136,24 +129,18 @@ class ElementPropagatorTest {
     fun `selection range should extend past the signed integer index offset`() {
         val offset = Int.MAX_VALUE.toLong()
         for (variables in listOf(false, true)) {
-            val source = Problem(
-                0,
-                4,
-                arrayOf(
-                    IntDomain(offset, offset + 1),
-                    IntDomain(9, 9),
-                    IntDomain(4, 4),
-                    IntDomain(9, 9),
+            val source = intProblem(
+                Element(
+                    0,
+                    1,
+                    if (variables) longArrayOf(2, 3) else longArrayOf(4, 9),
+                    variables,
+                    Int.MAX_VALUE,
                 ),
-                arrayOf<Factor>(
-                    Element(
-                        0,
-                        1,
-                        if (variables) longArrayOf(2, 3) else longArrayOf(4, 9),
-                        variables,
-                        Int.MAX_VALUE,
-                    ),
-                ),
+                IntDomain(offset, offset + 1),
+                IntDomain(9, 9),
+                IntDomain(4, 4),
+                IntDomain(9, 9),
             )
             val state = PropagationState(source, Assumptions.None)
 
@@ -167,11 +154,9 @@ class ElementPropagatorTest {
     @Test
     fun `removed constants should exclude their high offset positions`() {
         val offset = Int.MAX_VALUE.toLong()
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(offset, offset + 1), IntDomain(4, 9)),
-            arrayOf<Factor>(Element(0, 1, longArrayOf(4, 9), false, Int.MAX_VALUE)),
+        val source = intProblem(
+            Element(0, 1, longArrayOf(4, 9), false, Int.MAX_VALUE),
+            IntDomain(offset, offset + 1), IntDomain(4, 9),
         )
         val state = PropagationState(source, Assumptions.None)
         val propagator = source.propagators[0]
@@ -219,19 +204,15 @@ class ElementPropagatorTest {
     fun `constant-array element deductions should be implied by their reasons under carved holes`() {
         val rng = Random(0xE1E0)
         repeat(6) { iter ->
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 2,
-                intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 4)),
-                factors = arrayOf<Factor>(
-                    Element(
-                        idx = 0,
-                        result = 1,
-                        arr = LongArray(4) { rng.nextInt(5).toLong() },
-                        arrIsVars = false,
-                        indexOffset = 0,
-                    ),
+            val problem = intProblem(
+                Element(
+                    idx = 0,
+                    result = 1,
+                    arr = LongArray(4) { rng.nextInt(5).toLong() },
+                    arrIsVars = false,
+                    indexOffset = 0,
                 ),
+                IntDomain(0, 3), IntDomain(0, 4),
             )
             PropagationReasonOracle.assertReasonsImply(problem, "element-const#$iter") { state ->
                 (0 until 3).all {
@@ -248,13 +229,9 @@ class ElementPropagatorTest {
 
     @Test
     fun `a constant-array element should prune a result value citing only the positions that held it`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(5, 6)),
-            factors = arrayOf<Factor>(
-                Element(idx = 0, result = 1, arr = longArrayOf(6, 5, 6, 5, 6, 6), arrIsVars = false, indexOffset = 0),
-            ),
+        val problem = intProblem(
+            Element(idx = 0, result = 1, arr = longArrayOf(6, 5, 6, 5, 6, 6), arrIsVars = false, indexOffset = 0),
+            IntDomain(0, 5), IntDomain(5, 6),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -273,13 +250,9 @@ class ElementPropagatorTest {
 
     @Test
     fun `a constant-array result bound should cite the positions below it not the crossed holes`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(1, 4)),
-            factors = arrayOf<Factor>(
-                Element(idx = 0, result = 1, arr = longArrayOf(1, 2, 3, 4), arrIsVars = false, indexOffset = 0),
-            ),
+        val problem = intProblem(
+            Element(idx = 0, result = 1, arr = longArrayOf(1, 2, 3, 4), arrIsVars = false, indexOffset = 0),
+            IntDomain(0, 3), IntDomain(1, 4),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -298,13 +271,9 @@ class ElementPropagatorTest {
 
     @Test
     fun `a variable-array element should drop a position citing only how its cell misses the result`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9)),
-            factors = arrayOf<Factor>(
-                Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4), arrIsVars = true, indexOffset = 0),
-            ),
+        val problem = intProblem(
+            Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4), arrIsVars = true, indexOffset = 0),
+            IntDomain(0, 2), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -326,13 +295,9 @@ class ElementPropagatorTest {
     fun `variable-array element reasons should cover selection and support filtering`() {
         val rng = Random(0xE1E1)
         repeat(4) { iter ->
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 5,
-                intDomains = Array(5) { if (it == 0) IntDomain(0, 2) else IntDomain(0, 3) },
-                factors = arrayOf<Factor>(
-                    Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4), arrIsVars = true, indexOffset = 0),
-                ),
+            val problem = intProblem(
+                Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4), arrIsVars = true, indexOffset = 0),
+                *Array(5) { if (it == 0) IntDomain(0, 2) else IntDomain(0, 3) },
             )
             val selected = rng.nextInt(3)
             val value = rng.nextInt(4).toLong()
@@ -355,18 +320,14 @@ class ElementPropagatorTest {
     @Test
     fun `variable-array lazy result explanation should stay sound under historical bounds and later carves`() {
         val element = Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4, 5), arrIsVars = true, indexOffset = 0)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = arrayOf(
-                IntDomain(0, 3).excludeValue(2),
-                IntDomain(0, 4),
-                IntDomain(0, 4),
-                IntDomain(0, 4),
-                IntDomain(0, 4),
-                IntDomain(0, 4),
-            ),
-            factors = arrayOf<Factor>(element),
+        val problem = intProblem(
+            element,
+            IntDomain(0, 3).excludeValue(2),
+            IntDomain(0, 4),
+            IntDomain(0, 4),
+            IntDomain(0, 4),
+            IntDomain(0, 4),
+            IntDomain(0, 4),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -394,16 +355,12 @@ class ElementPropagatorTest {
     @Test
     fun `variable-array lazy result explanation should stay sound with aliased cells and index interior holes`() {
         val element = Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 2, 3), arrIsVars = true, indexOffset = 0)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(
-                IntDomain(0, 3),
-                IntDomain(0, 4),
-                IntDomain(0, 4).excludeValue(2),
-                IntDomain(0, 4),
-            ),
-            factors = arrayOf<Factor>(element),
+        val problem = intProblem(
+            element,
+            IntDomain(0, 3),
+            IntDomain(0, 4),
+            IntDomain(0, 4).excludeValue(2),
+            IntDomain(0, 4),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
