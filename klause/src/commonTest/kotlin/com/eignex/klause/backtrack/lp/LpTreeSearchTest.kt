@@ -13,13 +13,9 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.generalEngineFactory
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.propagation.Assumptions
@@ -63,19 +59,9 @@ class LpTreeSearchTest {
             deadlines += request.cancellation.deadline()
             request.production()
         }
-        val factory = object : LpEngineFactory by persistent {
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): LpSolver {
-                deadlines += cancellation.deadline()
-                return ProductionLpEngineFactory.newGeneralSolver(
-                    model, cancellation, workLimit, pricing, feasibilityTolerance,
-                )
-            }
+        val factory = generalEngineFactory(persistent) { cancellation, production ->
+            deadlines += cancellation.deadline()
+            production()
         }
         val problem = Problem(
             0,

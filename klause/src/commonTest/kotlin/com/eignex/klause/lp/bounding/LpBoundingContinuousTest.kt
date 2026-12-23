@@ -208,7 +208,7 @@ class LpBoundingContinuousTest {
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.25),
             )
-            val factory = tableauEngineFactory { delegate ->
+            val factory = tableauEngineFactory { delegate, _ ->
                 object : TableauCutSolver by delegate {
                     override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.also {
                         it.duals.fill(dual)
@@ -270,7 +270,7 @@ class LpBoundingContinuousTest {
         val problem = realProblem(realLower = doubleArrayOf(0.25), realUpper = doubleArrayOf(1.25))
         val failure = IllegalStateException("root solve")
         var closes = 0
-        val factory = tableauEngineFactory { delegate ->
+        val factory = tableauEngineFactory { delegate, _ ->
             object : TableauCutSolver by delegate {
                 override fun solve(warm: Basis?): FloatLpResult? = throw failure
                 override fun close() {

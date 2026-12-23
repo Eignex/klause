@@ -15,17 +15,14 @@ import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -404,20 +401,12 @@ class LpPrimalRoundingTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         var stopped = false
         var solves = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newTableauSolver(
-                model: LpModel, cancellation: ExecutionControl, iterationLimit: Int, workLimit: Long,
-                trackDegeneracy: Boolean, pricing: LpPricingOptions, feasibilityTolerance: Double,
-            ): TableauCutSolver {
-                solves++
-                val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
-                )
-                return object : TableauCutSolver by delegate {
-                    override fun close() {
-                        delegate.close()
-                        stopped = true
-                    }
+        val factory = tableauEngineFactory { delegate, _ ->
+            solves++
+            object : TableauCutSolver by delegate {
+                override fun close() {
+                    delegate.close()
+                    stopped = true
                 }
             }
         }
@@ -743,30 +732,17 @@ class LpPrimalRoundingTest {
             val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
             var stopped = false
             var solves = 0
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newTableauSolver(
-                    model: LpModel,
-                    cancellation: ExecutionControl,
-                    iterationLimit: Int,
-                    workLimit: Long,
-                    trackDegeneracy: Boolean,
-                    pricing: LpPricingOptions,
-                    feasibilityTolerance: Double,
-                ): TableauCutSolver {
-                    val first = solves++ == 0
-                    val delegate = ProductionLpEngineFactory.newTableauSolver(
-                        model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
-                    )
-                    return object : TableauCutSolver by delegate {
-                        override val lastTermination get() =
-                            if (first) LpFloatTermination.CANCELLED else delegate.lastTermination
-                        override fun solve(warm: Basis?): FloatLpResult? {
-                            if (!first) return if (warm == null) null else delegate.solve(warm)
-                            val result = delegate.solve(warm) ?: return null
-                            stopped = true
-                            return FloatLpResult(result.basis, result.objective, result.duals, result.primal,
-                                optimal = false)
-                        }
+            val factory = tableauEngineFactory { delegate, _ ->
+                val first = solves++ == 0
+                object : TableauCutSolver by delegate {
+                    override val lastTermination get() =
+                        if (first) LpFloatTermination.CANCELLED else delegate.lastTermination
+                    override fun solve(warm: Basis?): FloatLpResult? {
+                        if (!first) return if (warm == null) null else delegate.solve(warm)
+                        val result = delegate.solve(warm) ?: return null
+                        stopped = true
+                        return FloatLpResult(result.basis, result.objective, result.duals, result.primal,
+                            optimal = false)
                     }
                 }
             }
@@ -961,33 +937,20 @@ class LpPrimalRoundingTest {
         var solves = 0
         val observedLimits = ArrayList<Long>()
         var secondWarm: Basis? = null
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newTableauSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): TableauCutSolver {
-                observedLimits += workLimit
-                val first = solves++ == 0
-                val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
-                )
-                return object : TableauCutSolver by delegate {
-                    override val lastTermination get() =
-                        if (first) LpFloatTermination.WORK else delegate.lastTermination
-                    override fun solve(warm: Basis?): FloatLpResult? {
-                        if (!first) {
-                            secondWarm = warm
-                            return delegate.solve(warm)
-                        }
-                        val result = delegate.solve(warm) ?: return null
-                        return FloatLpResult(result.basis, result.objective, result.duals, result.primal,
-                            optimal = false)
+        val factory = tableauEngineFactory { delegate, workLimit ->
+            observedLimits += workLimit
+            val first = solves++ == 0
+            object : TableauCutSolver by delegate {
+                override val lastTermination get() =
+                    if (first) LpFloatTermination.WORK else delegate.lastTermination
+                override fun solve(warm: Basis?): FloatLpResult? {
+                    if (!first) {
+                        secondWarm = warm
+                        return delegate.solve(warm)
                     }
+                    val result = delegate.solve(warm) ?: return null
+                    return FloatLpResult(result.basis, result.objective, result.duals, result.primal,
+                        optimal = false)
                 }
             }
         }
