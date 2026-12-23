@@ -20,6 +20,7 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.integerTableauCuts
+import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.CutColumnBinding
 import com.eignex.klause.lp.relaxation.CutColumnLayout
@@ -51,11 +52,10 @@ class SourceCutTest {
 
     @Test
     fun `slack expansion should preserve a shifted source inequality with repeated columns`() {
-        val builder = LpBuilder()
-        builder.addVar(-3, 5)
-        builder.addVar(2, 8)
-        builder.addRow(mapOf(0 to 2L, 1 to -1L), Relation.GE, -4)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(2L, -1L), Relation.GE, -4) {
+            addVar(-3, 5)
+            addVar(2, 8)
+        }
         val sourceMap = CutSourceMap(modelToken, 1, listOf(CutColumnSource(x), CutColumnSource(y)))
         val relaxation = LpRelaxation(
             model,

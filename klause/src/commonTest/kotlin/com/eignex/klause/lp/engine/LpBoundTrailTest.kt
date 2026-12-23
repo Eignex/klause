@@ -353,10 +353,7 @@ class LpBoundTrailTest {
     @Test
     fun `cancelled adoption should preserve the continuation target and successful adoption retire it`() {
         val source = assertNotNull(
-            LpBuilder().apply {
-                addVar(0, 10, cost = 1)
-                addRow(intArrayOf(0), longArrayOf(1), Relation.EQ, 1)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
+            singleRowLp(longArrayOf(1), Relation.EQ, 1) { addVar(0, 10, cost = 1) }.authoritativeModel(),
         )
         for (stop in listOf(1, 2)) {
             val initial = LpExactState(source)

@@ -41,6 +41,17 @@ internal fun separateCovers(count: Int, coefficient: Long = 1L, cost: Long = 1L)
     }
 }.build(Sense.MINIMIZE)
 
+// One row over all the columns that `columns` adds, in their order.
+internal fun singleRowLp(
+    coefficients: LongArray,
+    relation: Relation,
+    rhs: Long,
+    columns: LpBuilder.() -> Unit,
+): LpModel = LpBuilder().apply {
+    columns()
+    addRow(IntArray(coefficients.size) { it }, coefficients, relation, rhs)
+}.build(Sense.MINIMIZE)
+
 // One column per cost and one row per neighbouring pair of columns, the last pair wrapping around.
 internal fun pairCovers(vararg costs: Long, upper: Long = 1L, rowScale: Long = 1L): LpModel = LpBuilder().apply {
     for (cost in costs) addVar(0L, upper, cost = cost)
@@ -128,3 +139,16 @@ internal fun generalEngineFactory(
             ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
         }
     }
+
+// Finds no point; a test overrides the evidence it hands to the caller.
+internal open class UnsolvedLp(override val infeasibleRay: DoubleArray? = null) : LpSolver {
+    override fun solve(warm: Basis?): FloatLpResult? = null
+    override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+}
+
+// Ignores every event; a test overrides the ones it records.
+internal open class SilentCertificationObserver : LpCertificationObserver {
+    override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
+    override fun observeExactInput(accepted: Boolean) = Unit
+    override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+}

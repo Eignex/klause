@@ -83,15 +83,11 @@ class LpWorkingModelTest {
         val source = boxedSource()
         var metered = 0L
         var invocations = 0
-        val declared = object : LpCertificationObserver {
+        val declared = object : SilentCertificationObserver() {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                 invocations++
                 if (cost is LpCertifierCost.Metered) metered += cost.work
             }
-
-            override fun observeExactInput(accepted: Boolean) = Unit
-
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
         }
         LpScopedSolver(source).use { owner ->
             owner.withWorkingModel(LpWorkingModel.overrides(source)) { scope -> scope.solve(observer = declared) }

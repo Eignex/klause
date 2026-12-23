@@ -225,10 +225,7 @@ class LpScopedSolverTest {
     @Test
     fun `cancellation after exact conflict certification should withhold the result`() {
         var cancelled = false
-        val observer = object : LpCertificationObserver {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+        val observer = object : SilentCertificationObserver() {
             override fun observePhase(metrics: LpPhaseMetrics) {
                 cancelled = true
             }
@@ -247,12 +244,9 @@ class LpScopedSolverTest {
     @Test
     fun `cancellation during retained proof reporting should withhold the result`() {
         var cancelled = false
-        val observer = object : LpCertificationObserver {
+        val observer = object : SilentCertificationObserver() {
             private var retained = false
 
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
             override fun observePhase(metrics: LpPhaseMetrics) {
                 if (metrics.outcome == "PREFLOAT_EXACT_RETAINED_ACCEPTED") retained = true
                 if (retained && metrics.phase == LpSolvePhase.CLAIM_FEASIBLE_COMPLETION) cancelled = true
@@ -326,10 +320,9 @@ class LpScopedSolverTest {
 
     @Test
     fun `spent construction funding should not repeat declined preparation`() {
-        val builder = LpBuilder()
-        val column = builder.addVar(0L, 5L, cost = 1L)
-        builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(singleRowLp(longArrayOf(2L), Relation.GE, 1L) {
+            addVar(0L, 5L, cost = 1L)
+        }.authoritativeModel())
         val state = LpExactState(source)
         assertNotNull(state.ownerWorkingModel())
         LpScopedSolver(state).use { owner ->
@@ -531,10 +524,7 @@ class LpScopedSolverTest {
 
     @Test
     fun `an invalid bound in a structural batch should preserve the original authority`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 3L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val source = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 3L, cost = 1L) }
         val row = LpScopedRow(
             1L,
             listOf(0 to ExactLpNumber.of(-1L)),

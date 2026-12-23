@@ -87,10 +87,7 @@ class LpSolveTest {
 
         val context = LpSolveContext(engineFactory = displaced, numericalDeductions = true)
         val phases = ArrayList<LpSolvePhase>()
-        val observer = object : LpCertificationObserver {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+        val observer = object : SilentCertificationObserver() {
             override fun observePhase(metrics: LpPhaseMetrics) {
                 phases += metrics.phase
             }
@@ -112,11 +109,7 @@ class LpSolveTest {
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false },
             numericalDeductions = true)
         for ((active, ray) in listOf(model to null, retained to doubleArrayOf(1.0))) {
-            val solver = object : LpSolver {
-                override val infeasibleRay: DoubleArray? = ray
-                override fun solve(warm: Basis?): FloatLpResult? = null
-                override fun solvePrimal(warm: Basis?): FloatLpResult? = null
-            }
+            val solver = UnsolvedLp(ray)
 
             val result = LpCertificationSession(context, LpPricingOptions()).use {
                 it.certify(active, solver, null, ExecutionControl.Never, null, null,
@@ -134,11 +127,7 @@ class LpSolveTest {
             val x = addRealVar(0.0, 1.0)
             addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.GE, 4.0)
         }.build(Sense.MINIMIZE)
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray = doubleArrayOf(0.0)
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
-        }
+        val solver = UnsolvedLp(doubleArrayOf(0.0))
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false },
             numericalDeductions = true)
 
@@ -157,13 +146,11 @@ class LpSolveTest {
             addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.GE, 4.0)
         }.build(Sense.MINIMIZE)
         var cancelled = false
-        val solver = object : LpSolver {
+        val solver = object : UnsolvedLp() {
             override val infeasibleRay: DoubleArray get() {
                 cancelled = true
                 return doubleArrayOf(1.0)
             }
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
         }
 
         val result = LpCertificationSession(LpSolveContext.finite(true), LpPricingOptions()).use {
@@ -219,13 +206,10 @@ class LpSolveTest {
         val leavingBox = FloatLpRecession(iterate, doubleArrayOf(-1.0))
         for ((termination, recession) in listOf(LpFloatTermination.NUMERICAL to null,
             LpFloatTermination.UNBOUNDED_CANDIDATE to leavingBox)) {
-            val solver = object : LpSolver {
-                override val infeasibleRay: DoubleArray? = null
+            val solver = object : UnsolvedLp() {
                 override val lastTermination = termination
                 override val floatRecession = recession
                 override val solvedExactState = retained.exactState
-                override fun solve(warm: Basis?): FloatLpResult? = null
-                override fun solvePrimal(warm: Basis?): FloatLpResult? = null
             }
 
             val result = LpCertificationSession(context, LpPricingOptions()).use {
@@ -264,14 +248,8 @@ class LpSolveTest {
 
     @Test
     fun `structurally declined certification retries should honor current policy and model authority`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 3L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray? = null
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 3L) }
+        val solver = object : UnsolvedLp() {
             override fun continuationBasis(model: LpModel) =
                 Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         }
@@ -348,10 +326,7 @@ class LpSolveTest {
                 ),
             )
             val state = LpExactState(source)
-            val solver = object : LpSolver {
-                override val infeasibleRay: DoubleArray? = null
-                override fun solve(warm: Basis?): FloatLpResult? = null
-                override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+            val solver = object : UnsolvedLp() {
                 override fun continuationBasis(model: LpModel) = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
             }
 
@@ -377,10 +352,7 @@ class LpSolveTest {
                 objective = ExactLpObjective(List(2) { if (it == costColumn) one else zero }),
             )
             val model = assertNotNull(LpExactState(source).toWorkingModel())
-            val solver = object : LpSolver {
-                override val infeasibleRay: DoubleArray? = null
-                override fun solve(warm: Basis?): FloatLpResult? = null
-                override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+            val solver = object : UnsolvedLp() {
                 override fun continuationBasis(model: LpModel) =
                     Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
             }
@@ -525,10 +497,7 @@ class LpSolveTest {
 
     @Test
     fun `a bound on an infeasible relaxation should prove neither a point nor attainment`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 1L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L, cost = 1L) }
         val hint = FloatLpResult(
             Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC)),
             2.0,
@@ -565,10 +534,8 @@ class LpSolveTest {
         val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
         val cache = LpCounterResults()
         val first = solveAndCertify(model, counterResults = cache)
-        val repeated = object : LpSolver {
+        val repeated = object : UnsolvedLp() {
             override val infeasibleRay: DoubleArray? get() = error("an exact point already refutes this claim")
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
         }
 
         val result = certifyLpResult(model, repeated, null, ExecutionControl { true }, counterResults = cache)
@@ -586,11 +553,8 @@ class LpSolveTest {
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, first.verdict)
         assertNotNull(cache.read(model, ProductionLpCertificationPolicy)?.bound)
         val next = model.withRowObjective(intArrayOf(0), longArrayOf(-1L))
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray? = null
+        val solver = object : UnsolvedLp() {
             override val recessionDirection = doubleArrayOf(1.0)
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
             override fun continuationBasis(model: LpModel) = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
         }
 
@@ -605,10 +569,7 @@ class LpSolveTest {
 
     @Test
     fun `sibling bounds should not reuse an exact point from another node`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 3L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 3L) }
         val cache = LpCounterResults()
         assertNotNull(solveAndCertify(model, counterResults = cache).witness)
         val sibling = model.rebind(longArrayOf(0L), longArrayOf(1L))
@@ -626,14 +587,11 @@ class LpSolveTest {
             addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, -1.0), Relation.EQ, 0.0)
         }.build(Sense.MINIMIZE)
         val candidate = doubleArrayOf(1.0, -1.0)
-        val solver = object : LpSolver {
+        val solver = object : UnsolvedLp(candidate) {
             override fun continuationBasis(model: LpModel): Basis = Basis(
                 intArrayOf(2, 3),
                 arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC),
             )
-            override val infeasibleRay = candidate
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
         }
 
         assertNull(certifyLpFarkas(model, candidate))

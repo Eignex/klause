@@ -592,12 +592,10 @@ class ComponentLpSolverTest {
             assertNotNull(it.solve())
             val expected = assertNotNull(it.exactBound()).value
             var checks = 0
-            val observer = object : LpCertificationObserver {
+            val observer = object : SilentCertificationObserver() {
                 override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                     checks++
                 }
-                override fun observeExactInput(accepted: Boolean) = Unit
-                override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
             }
             assertTrue(it.adopt(state))
 

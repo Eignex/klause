@@ -16,10 +16,7 @@ import kotlin.test.assertTrue
 class RevisedSimplexScratchTest {
     @Test
     fun `exact adoption should retire an old ray before the next solve`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L, cost = 1L) }
         val initial = LpExactState(assertNotNull(model.authoritativeModel()))
         RevisedSimplex(assertNotNull(initial.toWorkingModel())).use { solver ->
             assertNull(solver.solve())
@@ -39,10 +36,7 @@ class RevisedSimplexScratchTest {
 
     @Test
     fun `an arbitrary solve failure should preserve cleanup order and clear result artifacts`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 3L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 3L, cost = 1L) }
         val primary = IllegalStateException("solve")
         val cleanup = IllegalStateException("cleanup")
         var fail = false

@@ -128,10 +128,7 @@ class LpScopedRowsTest {
 
     @Test
     fun `surviving logical bounds should prevent suspension of their row`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 2L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 2L)
-        }.build(Sense.MINIMIZE)
+        val source = singleRowLp(longArrayOf(1L), Relation.LE, 2L) { addVar(0L, 2L) }
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         assertTrue(trail.assertBound(1, true, ExactLpSide(ExactLpNumber.of(1L)), 7))
         assertTrue(trail.push())
@@ -149,10 +146,7 @@ class LpScopedRowsTest {
         val one = ExactLpNumber.of(1L)
         val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
         val zero = ExactLpNumber.of(0L)
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 3L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 2L)
-        }.build(Sense.MINIMIZE)
+        val source = singleRowLp(longArrayOf(1L), Relation.LE, 2L) { addVar(0L, 3L, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         assertTrue(trail.assertBound(1, true, ExactLpSide(one), 7))
         assertTrue(trail.push())
@@ -201,10 +195,7 @@ class LpScopedRowsTest {
 
     @Test
     fun `row replacements should restore the enclosing relaxation on nested and sibling pops`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 10L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val source = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 10L) }
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         val negativeOne = ExactLpNumber.of(-1L)
         val logical = exactColumn(0L)

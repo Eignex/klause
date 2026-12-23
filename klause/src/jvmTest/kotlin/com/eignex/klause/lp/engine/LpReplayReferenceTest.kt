@@ -32,15 +32,9 @@ private object LpWave0ReplaySlice {
         )
         val empty = LpBuilder().build(Sense.MINIMIZE)
 
-        val feasible = LpBuilder().apply {
-            val x = addVar(0L, 10L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-        }.build(Sense.MINIMIZE)
+        val feasible = singleRowLp(longArrayOf(1L), Relation.GE, 3L) { addVar(0L, 10L, cost = 1L) }
 
-        val infeasible = LpBuilder().apply {
-            val x = addVar(0L, 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
+        val infeasible = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L) }
 
         val continuous = LpBuilder().apply {
             val x = addRealVar(0.0, 10.0, cost = 1.0)

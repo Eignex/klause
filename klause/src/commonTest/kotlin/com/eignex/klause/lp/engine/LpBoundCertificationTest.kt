@@ -362,14 +362,12 @@ class LpBoundCertificationTest {
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
         val certifiers = ArrayList<LpCertifier>()
         var work = 0L
-        val observer = object : LpCertificationObserver {
+        val observer = object : SilentCertificationObserver() {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                 certifiers += certifier
                 assertTrue(success)
                 work += (cost as LpCertifierCost.Metered).work
             }
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
         }
 
         val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
@@ -487,14 +485,12 @@ class LpBoundCertificationTest {
         val certifiers = ArrayList<LpCertifier>()
         var work = 0L
         var phase: LpPhaseMetrics? = null
-        val observer = object : LpCertificationObserver {
+        val observer = object : SilentCertificationObserver() {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                 certifiers += certifier
                 assertTrue(success)
                 work += (cost as LpCertifierCost.Metered).work
             }
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
             override fun observePhase(metrics: LpPhaseMetrics) {
                 if (metrics.phase == LpSolvePhase.BOUND_CERTIFICATE) phase = metrics
             }
@@ -514,10 +510,7 @@ class LpBoundCertificationTest {
     @Test
     fun `bound input observation should preserve the certificate and containing work`() {
         val phases = ArrayList<LpPhaseMetrics>()
-        val observer = object : LpCertificationObserver {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+        val observer = object : SilentCertificationObserver() {
             override fun observePhase(metrics: LpPhaseMetrics) {
                 phases += metrics
             }
@@ -544,10 +537,7 @@ class LpBoundCertificationTest {
         )
         for ((limits, dual, decline) in cases) {
             val phases = ArrayList<LpPhaseMetrics>()
-            val observer = object : LpCertificationObserver {
-                override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-                override fun observeExactInput(accepted: Boolean) = Unit
-                override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+            val observer = object : SilentCertificationObserver() {
                 override fun observePhase(metrics: LpPhaseMetrics) {
                     phases += metrics
                 }

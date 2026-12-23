@@ -24,10 +24,7 @@ class LpExactContinuationTest {
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         var exports = 0
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray? = null
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+        val solver = object : UnsolvedLp() {
             override fun continuationBasis(model: LpModel): Basis {
                 exports++
                 return Basis(IntArray(rows) { it + 1 },
@@ -134,10 +131,7 @@ class LpExactContinuationTest {
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val cache = LpExactContinuationCache()
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray? = null
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+        val solver = object : UnsolvedLp() {
             override fun continuationBasis(model: LpModel) = Basis(IntArray(rows) { it + 1 },
                 Array(rows + 1) { if (it == 0) VarStatus.FREE else VarStatus.BASIC })
         }
@@ -158,10 +152,7 @@ class LpExactContinuationTest {
             .build(Sense.MINIMIZE).authoritativeModel())
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         var exports = 0
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray? = null
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+        val solver = object : UnsolvedLp() {
             override fun continuationBasis(model: LpModel): Basis {
                 exports++
                 return Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
@@ -184,10 +175,7 @@ class LpExactContinuationTest {
         val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
         val cache = LpExactContinuationCache()
         var cancelled = false
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray? = null
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+        val solver = object : UnsolvedLp() {
             override fun continuationBasis(model: LpModel): Basis {
                 cancelled = true
                 return Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
@@ -206,10 +194,7 @@ class LpExactContinuationTest {
 
     @Test
     fun `replacing an incompatible checkpoint should retain its costs`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 10L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 10L) }
         val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
         val cache = LpExactContinuationCache()
         cache.accountInput(0L, 0L, 1_000_000_000L)
@@ -279,15 +264,9 @@ class LpExactContinuationTest {
 
     @Test
     fun `structural target declines should skip basis export and admit a retry under current limits`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
         var exports = 0
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray? = null
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+        val solver = object : UnsolvedLp() {
             override fun continuationBasis(model: LpModel): Basis {
                 exports++
                 return Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
@@ -318,14 +297,8 @@ class LpExactContinuationTest {
 
     @Test
     fun `cancelled and exhausted structural target attempts should not survive a fresh invocation`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
-        val solver = object : LpSolver {
-            override val infeasibleRay: DoubleArray? = null
-            override fun solve(warm: Basis?): FloatLpResult? = null
-            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
+        val solver = object : UnsolvedLp() {
             override fun continuationBasis(model: LpModel) =
                 Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         }
@@ -466,10 +439,7 @@ class LpExactContinuationTest {
 
     @Test
     fun `mutable source edits should invalidate a retained candidate`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 10L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 10L) }
         val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
         val cache = LpExactContinuationCache()
         val first = continueExactLp(model, basis, cache)
@@ -578,11 +548,10 @@ class LpExactContinuationTest {
 
     @Test
     fun `retracting conflicting bounds should restore a coupled source witness`() {
-        val source = assertNotNull(LpBuilder().apply {
+        val source = assertNotNull(singleRowLp(longArrayOf(1L, 1L), Relation.EQ, 1L) {
             addVar(0L, 10L)
             addVar(0L, 10L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE).authoritativeModel())
+        }.authoritativeModel())
         val trail = LpBoundTrail(source)
         val basis = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC))
         val cache = LpExactContinuationCache()
@@ -624,11 +593,10 @@ class LpExactContinuationTest {
 
     @Test
     fun `a retained tableau should explain an incompatible new bound from the current scope`() {
-        val source = assertNotNull(LpBuilder().apply {
+        val source = assertNotNull(singleRowLp(longArrayOf(1L, 1L), Relation.EQ, 1L) {
             addVar(0L, 10L)
             addVar(0L, 10L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE).authoritativeModel())
+        }.authoritativeModel())
         val trail = LpBoundTrail(source)
         val basis = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC))
         val cache = LpExactContinuationCache()

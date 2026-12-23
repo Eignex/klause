@@ -19,10 +19,7 @@ class LpReplayTest {
     fun `replay should fund admission and charge repeated continuation events once`() {
         val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
         val factory = generalEngineFactory { _, _ ->
-            object : LpSolver {
-                override val infeasibleRay: DoubleArray? = null
-                override fun solve(warm: Basis?): FloatLpResult? = null
-                override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+            object : UnsolvedLp() {
                 override fun continuationBasis(model: LpModel) = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
             }
         }
@@ -242,10 +239,7 @@ class LpReplayTest {
     @Test
     fun `declined replay adoption should withhold earlier artifacts until an explicit replacement`() {
         for (rhs in listOf(0L, 2L)) {
-            val model = LpBuilder().apply {
-                addVar(0L, 1L)
-                addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, rhs)
-            }.build(Sense.MINIMIZE)
+            val model = singleRowLp(longArrayOf(1L), Relation.GE, rhs) { addVar(0L, 1L) }
             var attempts = 0
             var closes = 0
             val factory = persistentEngineFactory { request ->
@@ -330,10 +324,7 @@ class LpReplayTest {
 
     @Test
     fun `warm basis and primal solve should remain discrete portable events`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 5L, cost = 1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 2L)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 5L, cost = 1L) }
         val basis = newLpSolver(model, componentSplit = false).use { assertNotNull(it.solve()).basis }
         val capture = LpCapture.capture(
             model,
@@ -395,10 +386,7 @@ class LpReplayTest {
 
     @Test
     fun `known future events should be persisted but rejected before execution`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 1L)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.LE, 1L) { addVar(0L, 1L) }
         val futureEvents = listOf<LpReplayEvent>(
             LpReplayEvent.BoundWrite(0, true, 1L, false, 2),
             LpReplayEvent.Push(1),

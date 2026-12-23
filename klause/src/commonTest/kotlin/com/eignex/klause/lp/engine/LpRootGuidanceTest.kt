@@ -50,12 +50,10 @@ class LpRootGuidanceTest {
     @Test
     fun `owner cancellation during conflict certification should discard the conflict`() {
         var cancelled = false
-        val observer = object : LpCertificationObserver {
+        val observer = object : SilentCertificationObserver() {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                 cancelled = true
             }
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
         }
         LpScopedSolver(LpExactState(model), ExecutionControl { cancelled }).use { owner ->
             val guide = owner.advanceRootGuidance(100_000L, LpFloatAllowance(100_000L, 100), ReconstructionLimits(),

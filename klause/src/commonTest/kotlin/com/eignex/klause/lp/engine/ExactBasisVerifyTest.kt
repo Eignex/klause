@@ -68,10 +68,7 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `transient entry stops should take precedence over structural rejection and permit retry`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         val cache = ExactBasisCache()
         val cases = listOf(
@@ -217,11 +214,10 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `bound status rhs and cost edits should reuse factors and recompute proofs`() {
-        val model = LpBuilder().apply {
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.EQ, 5L) {
             addVar(0L, 10L, cost = 1L)
             addVar(0L, 2L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.EQ, 5L)
-        }.build(Sense.MINIMIZE)
+        }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_UPPER, VarStatus.FIXED))
         val cache = ExactBasisCache()
         val first = verifyExactBasis(model, basis, cache = cache)
@@ -305,10 +301,7 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `dimension work time and cancellation declines should publish no proof`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         val variants = listOf(
             RationalBasisLimits(dimension = 0) to ExactBasisDecline.DIMENSION,
@@ -330,10 +323,7 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `cancellation at publication should retain work and withhold checked claims`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L, cost = 1L) }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         var polls = 0
         val countPoll = ExecutionControl {
@@ -399,14 +389,8 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `repair requests should reject stale authority and invalidate only matching owner state`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 2L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
-        val foreign = LpBuilder().apply {
-            addVar(0L, 2L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 2L, cost = 1L) }
+        val foreign = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 2L, cost = 1L) }
         RevisedSimplex(model).use { solver ->
             val result = assertNotNull(solver.solve())
             assertEquals(1, verifyExactBasis(model, result.basis, cache = solver.exactBasisCache).metrics.factoryCalls)

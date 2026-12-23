@@ -14,10 +14,7 @@ import kotlin.test.assertSame
 class RevisedSimplexLifecycleTest {
     @Test
     fun `closing a paused solve should retire its basis once`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 3L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 3L, cost = 1L) }
         var closes = 0
         val solver = RevisedSimplex(model, basisSolverFactory = { matrix ->
             val delegate = KotlinBasisSolver(matrix)
@@ -40,10 +37,7 @@ class RevisedSimplexLifecycleTest {
 
     @Test
     fun `a failed basis close should retire the owner once and retain its work`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 3L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 3L, cost = 1L) }
         val cleanup = IllegalStateException("cleanup")
         var closes = 0
         val solver = RevisedSimplex(model, basisSolverFactory = { matrix ->
@@ -69,10 +63,7 @@ class RevisedSimplexLifecycleTest {
 
     @Test
     fun `an unreadable retiring basis ledger should keep incomplete accounting`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 3L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 3L, cost = 1L) }
         var unreadable = false
         var closes = 0
         val solver = RevisedSimplex(model, basisSolverFactory = { matrix ->

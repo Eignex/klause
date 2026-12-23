@@ -32,6 +32,7 @@ import com.eignex.klause.lp.engine.integerCertify
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.mixedRowBounds
 import com.eignex.klause.lp.engine.nodeDualCertificate
+import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
@@ -266,10 +267,7 @@ class LpExplanationTest {
     fun `opaque exact literal identifiers should require a native Boolean interpretation before citation`() {
         for (literal in listOf(-13, Int.MAX_VALUE)) {
             val problem = Problem(1, 1, arrayOf(IntDomain(0, 9)), emptyArray())
-            val source = LpBuilder().apply {
-                val x = addVar(0L, 9L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-            }.build(Sense.MINIMIZE)
+            val source = singleRowLp(longArrayOf(1L), Relation.GE, 3L) { addVar(0L, 9L) }
             val exact = assertNotNull(source.authoritativeModel()).copy(
                 rows = listOf(ExactLpRow(global = false, premises = ExactLpPremises(emptyList(), listOf(literal)))),
             )
@@ -643,8 +641,7 @@ class LpExplanationTest {
         arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
     )
 
-    private fun activatedThresholdModel(): LpModel = LpBuilder().apply {
-        val x = addVar(0L, 9L, cost = 1L)
-        addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-    }.build(Sense.MINIMIZE).also { it.scopeRow(0, backed = true) }
+    private fun activatedThresholdModel(): LpModel = singleRowLp(longArrayOf(1L), Relation.GE, 3L) {
+        addVar(0L, 9L, cost = 1L)
+    }.also { it.scopeRow(0, backed = true) }
 }

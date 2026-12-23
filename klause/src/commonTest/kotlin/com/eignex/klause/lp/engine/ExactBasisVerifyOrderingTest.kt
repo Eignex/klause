@@ -119,10 +119,7 @@ class ExactBasisVerifyOrderingTest {
 
     @Test
     fun `export reservations and cancellation should stop before exact factorization`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 2L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 2L) }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         var exported = false
         val cache = ExactBasisCache { authority ->

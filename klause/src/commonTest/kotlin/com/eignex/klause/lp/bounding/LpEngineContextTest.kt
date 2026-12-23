@@ -8,7 +8,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.OpenIntBounds
-import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.EngineConstruction
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpFloatTermination
@@ -18,6 +17,7 @@ import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
+import com.eignex.klause.lp.engine.UnsolvedLp
 import com.eignex.klause.lp.tightenOpenIntBounds
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -40,13 +40,10 @@ class LpEngineContextTest {
         workOps: Long = 0L,
         termination: LpFloatTermination? = null,
         pivots: Int = 0,
-    ): LpSolver = object : LpSolver {
-        override val infeasibleRay: DoubleArray? = null
+    ): LpSolver = object : UnsolvedLp() {
         override val lastWorkOps: Long = workOps
         override val lastTermination = termination
         override val lastPivots = pivots
-        override fun solve(warm: Basis?) = null
-        override fun solvePrimal(warm: Basis?) = null
     }
 
     private fun budgetedEngine(

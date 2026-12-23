@@ -13,10 +13,9 @@ import kotlin.test.assertNull
 class ReconstructionAuthorityTest {
     @Test
     fun `repeated matrix captures should preserve every admission charge`() {
-        val source = assertNotNull(LpBuilder().apply {
+        val source = assertNotNull(singleRowLp(longArrayOf(3L), Relation.LE, 7L) {
             addVar(0L, 5L)
-            addRow(intArrayOf(0), longArrayOf(3L), Relation.LE, 7L)
-        }.build(Sense.MINIMIZE).authoritativeModel())
+        }.authoritativeModel())
         val sibling = source.copy()
         val firstMeter = ReconstructionMeter()
         val secondMeter = ReconstructionMeter()
@@ -30,10 +29,9 @@ class ReconstructionAuthorityTest {
 
     @Test
     fun `a retained matrix should preserve tighter admission refusals`() {
-        val source = assertNotNull(LpBuilder().apply {
+        val source = assertNotNull(singleRowLp(longArrayOf(1L shl 40), Relation.LE, 7L) {
             addVar(0L, 5L)
-            addRow(intArrayOf(0), longArrayOf(1L shl 40), Relation.LE, 7L)
-        }.build(Sense.MINIMIZE).authoritativeModel())
+        }.authoritativeModel())
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         ReconstructionAuthority(model, ReconstructionMeter())
         val limits = listOf(
@@ -57,10 +55,9 @@ class ReconstructionAuthorityTest {
 
     @Test
     fun `a shared matrix should read current bounds origins and objective`() {
-        val source = assertNotNull(LpBuilder().apply {
+        val source = assertNotNull(singleRowLp(longArrayOf(3L), Relation.LE, 7L) {
             addVar(0L, 5L, cost = 2L)
-            addRow(intArrayOf(0), longArrayOf(3L), Relation.LE, 7L)
-        }.build(Sense.MINIMIZE).authoritativeModel())
+        }.authoritativeModel())
         ReconstructionAuthority(assertNotNull(LpExactState(source).toWorkingModel()), ReconstructionMeter())
         val changed = source.copy(
             columns = listOf(source.column(0).copy(bounds = ExactLpBounds(
