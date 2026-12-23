@@ -188,7 +188,6 @@ class ExactLiraSearchComponent internal constructor(
 
     private val model = preparedSource.model
     private val sourceRealCount = model.encodingSourceRealCount
-    private val hasPrivateReals = sourceRealCount != model.numRealVars
     private var smtStats: SmtStatsSink? = null
     private var primaryLpObserver: LpCertificationObserver? = null
     private val bools = IntArray(model.numBoolVars) { UNASSIGNED }
@@ -522,9 +521,6 @@ class ExactLiraSearchComponent internal constructor(
         return pointHintValues != null && !dirty && current.decisionLevel == pointHintLevel &&
             !current.cancelled() && !pointHintStop() && !parentStop()
     }
-
-    internal fun partialPointHintBool(variable: Int): Boolean? =
-        if (partialPointHintAvailable()) context?.boolValue(variable) else null
 
     internal fun releasePartialPointHints() {
         defaultDisjunctionHints = false
