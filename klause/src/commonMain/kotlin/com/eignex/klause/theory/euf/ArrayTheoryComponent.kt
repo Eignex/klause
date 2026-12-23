@@ -114,14 +114,8 @@ class ArrayTheoryComponent(
 
     private fun emitRowSameLemma(context: SearchContext, store: StoreTerm, read: SelectTerm): ComponentCheck {
         val lits = IntHashSet()
-        if (store.term != read.array) {
-            val proof = cc.explainEquality(store.term, read.array) ?: return ComponentCheck.Indeterminate
-            for (lit in proof) lits.add(lit)
-        }
-        if (store.index != read.index) {
-            val proof = cc.explainEquality(store.index, read.index) ?: return ComponentCheck.Indeterminate
-            for (lit in proof) lits.add(lit)
-        }
+        if (!cc.addEqualityProof(lits, store.term, read.array)) return ComponentCheck.Indeterminate
+        if (!cc.addEqualityProof(lits, store.index, read.index)) return ComponentCheck.Indeterminate
         val eqVal = equalityLiteralProvider(context, read.term, store.value)
             ?: return ComponentCheck.Indeterminate
         lits.add(eqVal)
@@ -135,10 +129,7 @@ class ArrayTheoryComponent(
         baseRead: Int,
     ): ComponentCheck {
         val lits = IntHashSet()
-        if (store.term != read.array) {
-            val proof = cc.explainEquality(store.term, read.array) ?: return ComponentCheck.Indeterminate
-            for (lit in proof) lits.add(lit)
-        }
+        if (!cc.addEqualityProof(lits, store.term, read.array)) return ComponentCheck.Indeterminate
         if (cc.areDisequal(store.index, read.index)) {
             val proof = cc.explainDisequality(store.index, read.index) ?: return ComponentCheck.Indeterminate
             for (lit in proof) lits.add(lit)

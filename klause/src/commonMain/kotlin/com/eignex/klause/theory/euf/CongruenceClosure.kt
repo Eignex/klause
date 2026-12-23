@@ -45,10 +45,12 @@ internal class CongruenceClosure {
 
     val nodeCount: Int get() = rep.size
 
-    fun addConstant(): Int {
+    fun addConstant(): Int = addNode(-1, -1)
+
+    private fun addNode(func: Int, arg: Int): Int {
         val id = rep.size
-        left.add(-1)
-        right.add(-1)
+        left.add(func)
+        right.add(arg)
         rep.add(id)
         classMembers.add(IntArrayList(1).apply { add(id) })
         useList.add(IntArrayList(2))
@@ -64,16 +66,7 @@ internal class CongruenceClosure {
         val key = packPair(func, arg)
         val existing = appIntern.getOrDefault(key, -1)
         if (existing >= 0) return existing
-        val id = rep.size
-        left.add(func)
-        right.add(arg)
-        rep.add(id)
-        classMembers.add(IntArrayList(1).apply { add(id) })
-        useList.add(IntArrayList(2))
-        proofParent.add(-1)
-        proofEdgeLiteral.add(-1)
-        proofEdgeP.add(-1)
-        proofEdgeQ.add(-1)
+        val id = addNode(func, arg)
         appIntern.put(key, id)
         indexAppAtLevel(id, currentLevel)
         if (currentLevel > 0) lateApps.add(LateApp(id, currentLevel))
@@ -90,11 +83,15 @@ internal class CongruenceClosure {
 
     fun enqueueEquality(a: Int, b: Int, literal: Int) {
         if (rep[a] == rep[b]) return
+        enqueueMerge(a, b, literal, -1, -1)
+    }
+
+    private fun enqueueMerge(a: Int, b: Int, literal: Int, p: Int, q: Int) {
         pendingA.add(a)
         pendingB.add(b)
         pendingLit.add(literal)
-        pendingP.add(-1)
-        pendingQ.add(-1)
+        pendingP.add(p)
+        pendingQ.add(q)
     }
 
     fun setLevel(level: Int) {
@@ -163,11 +160,7 @@ internal class CongruenceClosure {
                 val existing = signatureTable.getOrDefault(newSig, -1)
                 if (existing >= 0) {
                     if (rep[app] != rep[existing]) {
-                        pendingA.add(app)
-                        pendingB.add(existing)
-                        pendingLit.add(CONGRUENCE_REASON)
-                        pendingP.add(app)
-                        pendingQ.add(existing)
+                        enqueueMerge(app, existing, CONGRUENCE_REASON, app, existing)
                     }
                 } else {
                     signatureTable.put(newSig, app)
@@ -262,11 +255,7 @@ internal class CongruenceClosure {
         if (existing >= 0) {
             insertedSig = -1L
             if (rep[id] != rep[existing]) {
-                pendingA.add(id)
-                pendingB.add(existing)
-                pendingLit.add(CONGRUENCE_REASON)
-                pendingP.add(id)
-                pendingQ.add(existing)
+                enqueueMerge(id, existing, CONGRUENCE_REASON, id, existing)
             }
         } else {
             signatureTable.put(sig, id)
