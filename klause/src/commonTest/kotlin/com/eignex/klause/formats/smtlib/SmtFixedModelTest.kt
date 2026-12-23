@@ -287,4 +287,21 @@ class SmtFixedModelTest {
 
         assertEquals("true", matched)
     }
+
+    @Test
+    fun `match catch all variable binds quoted underscore symbol`() {
+        val source = SExprReader("(declare-datatype A ((a1) (a2)))").readAll()
+        val values = object : SmtModelValues {
+            override fun checkpoint(units: Long) = Unit
+            override fun boolean(name: String): Boolean = error(name)
+            override fun integer(name: String): String = error(name)
+            override fun real(name: String): String = error(name)
+            override fun value(name: String): SmtValue = error(name)
+        }
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
+
+        val matched = model.evaluate(SExprReader("(let ((|_| a2)) (match a1 ((|_| |_|))))").readAll().single())
+
+        assertEquals("a1", matched)
+    }
 }

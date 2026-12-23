@@ -274,7 +274,7 @@ internal class SmtFixedModel(
                                 frame.locals + names.zip(value.arguments)
                             }
                             pattern is SExpr.Atom && constructor !in scrutineeConstructors ->
-                                if (constructor == "_") frame.locals else frame.locals + (constructor to value)
+                                if (pattern.text == "_") frame.locals else frame.locals + (constructor to value)
                             else -> continue
                         }
                         work += FixedFrame.Evaluate(pair.items[1], locals)

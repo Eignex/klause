@@ -22,7 +22,7 @@ internal fun exposeSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
     else input
 
 private class SmtGroundDatatypeReducer(private val input: SmtReduction, private val cancellation: ExecutionControl) {
-    private data class Term(val sort: SmtSort, val expression: SExpr)
+    private data class Term(val sort: SmtSort, val expression: SExpr, val partial: Boolean = false)
     private data class Function(val parameters: List<SmtSort>, val result: SmtSort)
     private data class OperationApplication(val function: String, val arguments: List<String>)
     private data class Macro(val parameters: List<String>, val sorts: List<SmtSort>, val result: SmtSort,
@@ -253,7 +253,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                             branches[index].expression, result)
                     }
                     val sort = if (branches.any { it.sort == SmtSort.Real }) SmtSort.Real else branches.first().sort
-                    values.addLast(Term(sort, result))
+                    values.addLast(Term(sort, result, branches.any { it.partial }))
                 }
             }
         }
@@ -261,7 +261,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
     }
 
     private fun coerce(term: Term, sort: SmtSort): Term = if (term.sort == SmtSort.Int && sort == SmtSort.Real)
-        Term(SmtSort.Real, form("to_real", term.expression)) else term
+        Term(SmtSort.Real, form("to_real", term.expression), term.partial) else term
 
     private fun combine(frame: Frame.Combine, arguments: List<Term>): Term {
         val operator = registry.resolve(frame.name ?: "", arguments.map { it.sort }, frame.qualification, frame.tester)
@@ -288,14 +288,15 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
             ?: smtUnsupported("unsupported datatype scalar expression")
         val identifier = if (function == null)
             smtBuiltinIdentifierAtRank(frame.identifier, arguments.map { it.sort }, sort) else frame.identifier
-        return Term(sort, form(identifier, *arguments.map { it.expression }.toTypedArray()))
+        val partial = (function == null && frame.name == "log") || arguments.any { it.partial }
+        return Term(sort, form(identifier, *arguments.map { it.expression }.toTypedArray()), partial)
     }
 
     private fun constructor(operator: SmtDatatypeOperator, arguments: List<Term>): Term {
         val values = arguments.mapIndexed { index, argument ->
             val expected = operator.arguments[index]
             capture(if (expected == SmtSort.Real && argument.sort == SmtSort.Int)
-                Term(SmtSort.Real, form("to_real", argument.expression)) else argument)
+                Term(SmtSort.Real, form("to_real", argument.expression), argument.partial) else argument)
         }
         val result = operation(operator.instance, "constructor:${operator.constructor}", values, operator.instance.sort)
         if (result.name() in constructedShapes) return result
@@ -371,6 +372,9 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
     }
 
     private fun capture(term: Term): Term {
+        if (term.partial) {
+            smtUnsupported("datatype capture requires total arguments outside the partial real extension")
+        }
         if (term.expression is SExpr.Atom && !lexicalLiteral(term.expression.text) &&
             polynomialSymbol(term.expression.text) in symbols) return term
         return fresh(term.sort).also { axioms += form("assert", form("=", it.expression, term.expression)) }
