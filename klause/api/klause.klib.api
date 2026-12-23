@@ -3480,31 +3480,19 @@ sealed interface com.eignex.klause.localsearch/CostShaping { // com.eignex.klaus
     abstract val feasibilityGated // com.eignex.klause.localsearch/CostShaping.feasibilityGated|{}feasibilityGated[0]
         abstract fun <get-feasibilityGated>(): kotlin/Boolean // com.eignex.klause.localsearch/CostShaping.feasibilityGated.<get-feasibilityGated>|<get-feasibilityGated>(){}[0]
 
-    abstract fun shape(kotlin/Long, kotlin/Double): kotlin/Double // com.eignex.klause.localsearch/CostShaping.shape|shape(kotlin.Long;kotlin.Double){}[0]
-
     final class Linear : com.eignex.klause.localsearch/CostShaping { // com.eignex.klause.localsearch/CostShaping.Linear|null[0]
-        constructor <init>(kotlin/Double = ..., com.eignex.klause.localsearch/ViolationPenalty = ...) // com.eignex.klause.localsearch/CostShaping.Linear.<init>|<init>(kotlin.Double;com.eignex.klause.localsearch.ViolationPenalty){}[0]
+        constructor <init>(kotlin/Double = ...) // com.eignex.klause.localsearch/CostShaping.Linear.<init>|<init>(kotlin.Double){}[0]
 
         final val feasibilityGated // com.eignex.klause.localsearch/CostShaping.Linear.feasibilityGated|{}feasibilityGated[0]
             final fun <get-feasibilityGated>(): kotlin/Boolean // com.eignex.klause.localsearch/CostShaping.Linear.feasibilityGated.<get-feasibilityGated>|<get-feasibilityGated>(){}[0]
         final val lambda // com.eignex.klause.localsearch/CostShaping.Linear.lambda|{}lambda[0]
             final fun <get-lambda>(): kotlin/Double // com.eignex.klause.localsearch/CostShaping.Linear.lambda.<get-lambda>|<get-lambda>(){}[0]
-        final val violationPenalty // com.eignex.klause.localsearch/CostShaping.Linear.violationPenalty|{}violationPenalty[0]
-            final fun <get-violationPenalty>(): com.eignex.klause.localsearch/ViolationPenalty // com.eignex.klause.localsearch/CostShaping.Linear.violationPenalty.<get-violationPenalty>|<get-violationPenalty>(){}[0]
 
         final fun component1(): kotlin/Double // com.eignex.klause.localsearch/CostShaping.Linear.component1|component1(){}[0]
-        final fun component2(): com.eignex.klause.localsearch/ViolationPenalty // com.eignex.klause.localsearch/CostShaping.Linear.component2|component2(){}[0]
-        final fun copy(kotlin/Double = ..., com.eignex.klause.localsearch/ViolationPenalty = ...): com.eignex.klause.localsearch/CostShaping.Linear // com.eignex.klause.localsearch/CostShaping.Linear.copy|copy(kotlin.Double;com.eignex.klause.localsearch.ViolationPenalty){}[0]
+        final fun copy(kotlin/Double = ...): com.eignex.klause.localsearch/CostShaping.Linear // com.eignex.klause.localsearch/CostShaping.Linear.copy|copy(kotlin.Double){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/CostShaping.Linear.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/CostShaping.Linear.hashCode|hashCode(){}[0]
-        final fun shape(kotlin/Long, kotlin/Double): kotlin/Double // com.eignex.klause.localsearch/CostShaping.Linear.shape|shape(kotlin.Long;kotlin.Double){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch/CostShaping.Linear.toString|toString(){}[0]
-    }
-
-    final object Companion { // com.eignex.klause.localsearch/CostShaping.Companion|null[0]
-        final fun linear(kotlin/Double): com.eignex.klause.localsearch/CostShaping // com.eignex.klause.localsearch/CostShaping.Companion.linear|linear(kotlin.Double){}[0]
-        final fun saturating(kotlin/Double, kotlin/Double): com.eignex.klause.localsearch/CostShaping // com.eignex.klause.localsearch/CostShaping.Companion.saturating|saturating(kotlin.Double;kotlin.Double){}[0]
-        final fun sqrtViolation(kotlin/Double): com.eignex.klause.localsearch/CostShaping // com.eignex.klause.localsearch/CostShaping.Companion.sqrtViolation|sqrtViolation(kotlin.Double){}[0]
     }
 
     final object FeasibilityFirst : com.eignex.klause.localsearch/CostShaping { // com.eignex.klause.localsearch/CostShaping.FeasibilityFirst|null[0]
@@ -3513,7 +3501,6 @@ sealed interface com.eignex.klause.localsearch/CostShaping { // com.eignex.klaus
 
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/CostShaping.FeasibilityFirst.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/CostShaping.FeasibilityFirst.hashCode|hashCode(){}[0]
-        final fun shape(kotlin/Long, kotlin/Double): kotlin/Double // com.eignex.klause.localsearch/CostShaping.FeasibilityFirst.shape|shape(kotlin.Long;kotlin.Double){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch/CostShaping.FeasibilityFirst.toString|toString(){}[0]
     }
 }
@@ -3540,38 +3527,6 @@ sealed interface com.eignex.klause.localsearch/CrossoverBias { // com.eignex.kla
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/CrossoverBias.Uniform.hashCode|hashCode(){}[0]
         final fun probParentA(kotlin/Double, kotlin/Double): kotlin/Double // com.eignex.klause.localsearch/CrossoverBias.Uniform.probParentA|probParentA(kotlin.Double;kotlin.Double){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch/CrossoverBias.Uniform.toString|toString(){}[0]
-    }
-}
-
-sealed interface com.eignex.klause.localsearch/ViolationPenalty { // com.eignex.klause.localsearch/ViolationPenalty|null[0]
-    abstract fun of(kotlin/Long): kotlin/Double // com.eignex.klause.localsearch/ViolationPenalty.of|of(kotlin.Long){}[0]
-
-    final class Saturating : com.eignex.klause.localsearch/ViolationPenalty { // com.eignex.klause.localsearch/ViolationPenalty.Saturating|null[0]
-        constructor <init>(kotlin/Double) // com.eignex.klause.localsearch/ViolationPenalty.Saturating.<init>|<init>(kotlin.Double){}[0]
-
-        final val cap // com.eignex.klause.localsearch/ViolationPenalty.Saturating.cap|{}cap[0]
-            final fun <get-cap>(): kotlin/Double // com.eignex.klause.localsearch/ViolationPenalty.Saturating.cap.<get-cap>|<get-cap>(){}[0]
-
-        final fun component1(): kotlin/Double // com.eignex.klause.localsearch/ViolationPenalty.Saturating.component1|component1(){}[0]
-        final fun copy(kotlin/Double = ...): com.eignex.klause.localsearch/ViolationPenalty.Saturating // com.eignex.klause.localsearch/ViolationPenalty.Saturating.copy|copy(kotlin.Double){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/ViolationPenalty.Saturating.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/ViolationPenalty.Saturating.hashCode|hashCode(){}[0]
-        final fun of(kotlin/Long): kotlin/Double // com.eignex.klause.localsearch/ViolationPenalty.Saturating.of|of(kotlin.Long){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.localsearch/ViolationPenalty.Saturating.toString|toString(){}[0]
-    }
-
-    final object Identity : com.eignex.klause.localsearch/ViolationPenalty { // com.eignex.klause.localsearch/ViolationPenalty.Identity|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/ViolationPenalty.Identity.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/ViolationPenalty.Identity.hashCode|hashCode(){}[0]
-        final fun of(kotlin/Long): kotlin/Double // com.eignex.klause.localsearch/ViolationPenalty.Identity.of|of(kotlin.Long){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.localsearch/ViolationPenalty.Identity.toString|toString(){}[0]
-    }
-
-    final object SquareRoot : com.eignex.klause.localsearch/ViolationPenalty { // com.eignex.klause.localsearch/ViolationPenalty.SquareRoot|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/ViolationPenalty.SquareRoot.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/ViolationPenalty.SquareRoot.hashCode|hashCode(){}[0]
-        final fun of(kotlin/Long): kotlin/Double // com.eignex.klause.localsearch/ViolationPenalty.SquareRoot.of|of(kotlin.Long){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.localsearch/ViolationPenalty.SquareRoot.toString|toString(){}[0]
     }
 }
 

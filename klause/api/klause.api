@@ -5286,15 +5286,7 @@ public final class com/eignex/klause/localsearch/Completion$Witness : com/eignex
 }
 
 public abstract interface class com/eignex/klause/localsearch/CostShaping {
-	public static final field Companion Lcom/eignex/klause/localsearch/CostShaping$Companion;
 	public abstract fun getFeasibilityGated ()Z
-	public abstract fun shape (JD)D
-}
-
-public final class com/eignex/klause/localsearch/CostShaping$Companion {
-	public final fun linear (D)Lcom/eignex/klause/localsearch/CostShaping;
-	public final fun saturating (DD)Lcom/eignex/klause/localsearch/CostShaping;
-	public final fun sqrtViolation (D)Lcom/eignex/klause/localsearch/CostShaping;
 }
 
 public final class com/eignex/klause/localsearch/CostShaping$FeasibilityFirst : com/eignex/klause/localsearch/CostShaping {
@@ -5302,24 +5294,20 @@ public final class com/eignex/klause/localsearch/CostShaping$FeasibilityFirst : 
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getFeasibilityGated ()Z
 	public fun hashCode ()I
-	public fun shape (JD)D
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/eignex/klause/localsearch/CostShaping$Linear : com/eignex/klause/localsearch/CostShaping {
 	public fun <init> ()V
-	public fun <init> (DLcom/eignex/klause/localsearch/ViolationPenalty;)V
-	public synthetic fun <init> (DLcom/eignex/klause/localsearch/ViolationPenalty;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (D)V
+	public synthetic fun <init> (DILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()D
-	public final fun component2 ()Lcom/eignex/klause/localsearch/ViolationPenalty;
-	public final fun copy (DLcom/eignex/klause/localsearch/ViolationPenalty;)Lcom/eignex/klause/localsearch/CostShaping$Linear;
-	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/CostShaping$Linear;DLcom/eignex/klause/localsearch/ViolationPenalty;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/CostShaping$Linear;
+	public final fun copy (D)Lcom/eignex/klause/localsearch/CostShaping$Linear;
+	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/CostShaping$Linear;DILjava/lang/Object;)Lcom/eignex/klause/localsearch/CostShaping$Linear;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getFeasibilityGated ()Z
 	public final fun getLambda ()D
-	public final fun getViolationPenalty ()Lcom/eignex/klause/localsearch/ViolationPenalty;
 	public fun hashCode ()I
-	public fun shape (JD)D
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -5956,38 +5944,6 @@ public final class com/eignex/klause/localsearch/TabuFilter {
 
 public final class com/eignex/klause/localsearch/TabuFilter$Companion {
 	public final fun getDisabled ()Lcom/eignex/klause/localsearch/TabuFilter;
-}
-
-public abstract interface class com/eignex/klause/localsearch/ViolationPenalty {
-	public abstract fun of (J)D
-}
-
-public final class com/eignex/klause/localsearch/ViolationPenalty$Identity : com/eignex/klause/localsearch/ViolationPenalty {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/ViolationPenalty$Identity;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun of (J)D
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/localsearch/ViolationPenalty$Saturating : com/eignex/klause/localsearch/ViolationPenalty {
-	public fun <init> (D)V
-	public final fun component1 ()D
-	public final fun copy (D)Lcom/eignex/klause/localsearch/ViolationPenalty$Saturating;
-	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/ViolationPenalty$Saturating;DILjava/lang/Object;)Lcom/eignex/klause/localsearch/ViolationPenalty$Saturating;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCap ()D
-	public fun hashCode ()I
-	public fun of (J)D
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/localsearch/ViolationPenalty$SquareRoot : com/eignex/klause/localsearch/ViolationPenalty {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/ViolationPenalty$SquareRoot;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun of (J)D
-	public fun toString ()Ljava/lang/String;
 }
 
 public abstract interface class com/eignex/klause/localsearch/acceptance/AcceptanceRule {
