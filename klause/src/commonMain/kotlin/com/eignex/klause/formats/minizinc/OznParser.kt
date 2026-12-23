@@ -104,22 +104,21 @@ internal class OznParser(private val tokens: List<OznToken>) {
 
     private fun parseIf(): OznExpr {
         expectKeyword("if")
-        val branches = ArrayList<Pair<OznExpr, OznExpr>>()
-        val cond = parseExpr()
-        expectKeyword("then")
-        val thenE = parseExpr()
-        branches.add(cond to thenE)
+        val branches = arrayListOf(parseBranch())
         while (peekKeyword("elseif")) {
             advance()
-            val c = parseExpr()
-            expectKeyword("then")
-            val t = parseExpr()
-            branches.add(c to t)
+            branches.add(parseBranch())
         }
         expectKeyword("else")
         val elseE = parseExpr()
         expectKeyword("endif")
         return OznExpr.If(branches, elseE)
+    }
+
+    private fun parseBranch(): Pair<OznExpr, OznExpr> {
+        val condition = parseExpr()
+        expectKeyword("then")
+        return condition to parseExpr()
     }
 
     private fun parseLet(): OznExpr {
@@ -213,12 +212,7 @@ internal class OznParser(private val tokens: List<OznToken>) {
         var atom = parseAtom()
         while (peek().kind == OznTokenKind.PUNCT && peek().text == "[") {
             advance()
-            val idx = ArrayList<OznExpr>()
-            idx.add(parseExpr())
-            while (peekPunct(",")) {
-                advance()
-                idx.add(parseExpr())
-            }
+            val idx = parseCommaSeparated(parseExpr()) { parseExpr() }
             expectPunct("]")
             atom = OznExpr.Subscript(atom, idx)
         }
@@ -291,15 +285,7 @@ internal class OznParser(private val tokens: List<OznToken>) {
             advance()
             val rows = ArrayList<List<OznExpr>>()
             while (true) {
-                val row = ArrayList<OznExpr>()
-                if (!peekPunct("|")) {
-                    row.add(parseExpr())
-                    while (peekPunct(",")) {
-                        advance()
-                        row.add(parseExpr())
-                    }
-                }
-                if (row.isNotEmpty()) rows.add(row)
+                if (!peekPunct("|")) rows.add(parseCommaSeparated(parseExpr()) { parseExpr() })
                 if (peekPunct("|")) {
                     advance()
                     if (peekPunct("]")) {
@@ -325,16 +311,7 @@ internal class OznParser(private val tokens: List<OznToken>) {
                 ),
             )
         }
-        val first = parseExpr()
-        if (peekPunct("|")) {
-            advance()
-            val gens = parseGenerators()
-            expectPunct("]")
-            return OznExpr.Comprehension(first, gens, isSet = false)
-        }
-        val elements = parseCommaSeparated(first) { parseExpr() }
-        expectPunct("]")
-        return OznExpr.ArrayLit(elements)
+        return parseElementsOrComprehension("]", isSet = false)
     }
 
     private fun parseSetOrComprehension(): OznExpr {
@@ -343,16 +320,20 @@ internal class OznParser(private val tokens: List<OznToken>) {
             advance()
             return OznExpr.SetLit(emptyList())
         }
+        return parseElementsOrComprehension("}", isSet = true)
+    }
+
+    private fun parseElementsOrComprehension(close: String, isSet: Boolean): OznExpr {
         val first = parseExpr()
-        if (peekPunct("|")) {
+        val result = if (peekPunct("|")) {
             advance()
-            val gens = parseGenerators()
-            expectPunct("}")
-            return OznExpr.Comprehension(first, gens, isSet = true)
+            OznExpr.Comprehension(first, parseGenerators(), isSet)
+        } else {
+            val elements = parseCommaSeparated(first) { parseExpr() }
+            if (isSet) OznExpr.SetLit(elements) else OznExpr.ArrayLit(elements)
         }
-        val elements = parseCommaSeparated(first) { parseExpr() }
-        expectPunct("}")
-        return OznExpr.SetLit(elements)
+        expectPunct(close)
+        return result
     }
 
     private fun parseGenerators(): List<OznExpr.Generator> = parseCommaSeparated(parseGenerator()) { parseGenerator() }
