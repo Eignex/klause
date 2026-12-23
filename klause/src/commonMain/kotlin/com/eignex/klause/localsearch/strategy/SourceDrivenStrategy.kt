@@ -10,7 +10,6 @@ import com.eignex.klause.localsearch.filterSink
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.Pool
 import com.eignex.klause.localsearch.schedule.NoiseSchedule
-import com.eignex.klause.localsearch.schedule.RoundAccumulator
 import com.eignex.klause.localsearch.schedule.ScheduleBundle
 import com.eignex.klause.localsearch.schedule.StallSchedule
 import com.eignex.klause.localsearch.scoreCandidate
@@ -64,8 +63,7 @@ class SourceDrivenStrategy(
     val acceptance: AcceptanceRule = AcceptanceRule.Greedy,
     /** The schedule axis: the [ScheduleBundle] of tempo policies — temperature, violation weights,
      *  diversification noise, restart cadence. Each member is driven at its native cadence (weights
-     *  per step; temperature per pick + per round; restart by the engine). The default leaves every
-     *  dimension off. */
+     *  per step; temperature per pick; restart by the engine). The default leaves every dimension off. */
     val schedule: ScheduleBundle = ScheduleBundle(),
     /** Tabu filter applied to the combined candidate pool before selection. */
     val tabu: TabuFilter = TabuFilter.Disabled,
@@ -112,16 +110,6 @@ class SourceDrivenStrategy(
         feasibleAcceptance = feasibleAcceptance,
         feasibleResampleCap = feasibleResampleCap,
     ).also { it.prioritizePrimaryRepairs = prioritizePrimaryRepairs }
-
-    /** Whether round feedback retunes the temperature schedule; off when no temperature schedule is present. */
-    val wantsRoundFeedback: Boolean get() = schedule.temperature != null
-
-    /** Feed a completed round of move statistics to the temperature schedule, the round ending at
-     *  engine [step]. A no-op unless [wantsRoundFeedback]. */
-    fun observeRound(acc: RoundAccumulator, step: Long) {
-        val temperature = schedule.temperature ?: return
-        temperature.observe(acc.snapshot(temperature.temperature, step))
-    }
 
     internal var prioritizePrimaryRepairs: Boolean = false
 

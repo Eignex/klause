@@ -30,8 +30,6 @@ abstract class AbstractSchedule(protected val initialTemperature: Double, protec
         temperature = value.coerceAtLeast(minTemperature)
     }
 
-    override fun observe(round: RoundLog) = Unit
-
     override fun reset() {
         temperature = initialTemperature
     }

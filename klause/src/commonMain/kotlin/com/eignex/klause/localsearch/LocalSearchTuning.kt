@@ -23,9 +23,6 @@ internal const val LS_CANCEL_CLOCK_STRIDE: Int = 16
 // Loose enough that a normally tuned window never trips it.
 internal const val LS_CANCEL_OVERRUN_FACTOR: Long = 4
 
-// Large enough for a stable acceptance-ratio estimate, small enough that schedules react often.
-internal const val ROUND_FEEDBACK_STEPS: Int = 1024
-
 // Graph visits of the Boolean repair closure that cost one unit of work.
 internal const val BOOLEAN_REPAIR_VISITS_PER_WORK: Long = 128_000L
 

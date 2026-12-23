@@ -123,7 +123,6 @@ class LocalSearchEngineRestartTest {
     fun `anchoring satisfaction policies should restart from the best infeasible assignment`() {
         val policies = listOf(
             AdaptivePerturbationRestart(maxFlipsBeforeRestart = 2, perturbationStrength = 0),
-            StagnationRestart(maxFlipsBeforeRestart = 2, perturbationStrength = 0),
             IteratedLocalSearchRestart(maxFlipsBeforeRestart = 2, initialPerturbationStrength = 0),
         )
         for (policy in policies) {

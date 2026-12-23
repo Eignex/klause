@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.objective.objectiveSumIsWide
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
-import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
@@ -100,10 +99,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     // Completed points in a row that moved off the walk's point without beating the incumbent. The walk can pick the
     // same move again from each, so they spend the resample allowance too.
     var completionMisses = 0
-    val satisfyStrategy: SourceDrivenStrategy = if (unified) descentStrategy else strategy
-    // Feed round stats to the unwrapped restart policy so an adaptive one is detected even when a
-    // definitional-sweep wrapper stands in for shouldRestart/restart.
-    val roundFeedback = LocalSearchEngine.RoundFeedback.of(satisfyStrategy, configuredRestart)
     var cancelCountdown = 0
     var lastCheckMs = 0L
     var nextMoveCompletion = 0L
@@ -377,7 +372,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                                 else revertMove(state, m, checkNotNull(savedSnap))
                             }
                         }
-                        if (costBefore != 0L) roundFeedback?.record(costBefore, state.cost, totalFlips + 1)
                         flipsSinceRestart++
                         totalFlips++
                         continue
@@ -419,10 +413,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             restartCount++
             flipsSinceRestart = 0
             totalFlips++
-            roundFeedback?.endRound()
             continue
         }
-        val costBefore = state.cost
         val move = timing.inPhase("selection") {
             if (unified) descentStrategy.pickMove(state, params.cancellation)
             else strategy.pickMove(state, params.cancellation)
@@ -439,7 +431,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             restartCount++
             flipsSinceRestart = 0
             totalFlips++
-            roundFeedback?.endRound() // a restart ends the round; don't span it
             continue
         }
         applyMoveSteps(state, move, params, checkpoint, timing) {
@@ -453,7 +444,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         }
         flipsSinceRestart++
         totalFlips++
-        roundFeedback?.record(costBefore, state.cost, totalFlips)
     }
     reportProgress()
     traceEnd(RepairEndpoint.Censored, state)

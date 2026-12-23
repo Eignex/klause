@@ -35,13 +35,9 @@ internal class NoiseController(
     private var bestCostSeen: Double = Double.POSITIVE_INFINITY
     private var stallCount: Int = 0
 
-    override fun observe(cost: Long) = observeCost(cost.toDouble())
-
-    override fun observe(round: RoundLog) = observeCost(round.incumbentCost)
-
-    private fun observeCost(cost: Double) {
-        if (cost < bestCostSeen) {
-            bestCostSeen = cost
+    override fun observe(cost: Long) {
+        if (cost.toDouble() < bestCostSeen) {
+            bestCostSeen = cost.toDouble()
             stallCount = 0
             level = (level - (2.0 / 3.0) * level * phi).coerceIn(minLevel, maxLevel)
         } else {
@@ -88,8 +84,6 @@ internal class BanditNoiseController(
             windowStartCost = cost
         }
     }
-
-    override fun observe(round: RoundLog) = observe(round.incumbentCost.toLong())
 
     // The bandit keeps its arm values: they are session-level, not per-restart.
     override fun reset() {
