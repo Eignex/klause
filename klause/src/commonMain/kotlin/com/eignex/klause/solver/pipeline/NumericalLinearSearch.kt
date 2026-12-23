@@ -317,6 +317,17 @@ internal class NumericalLinearSearch(
         return null
     }
 
+    // A ray starts at an integral point, so a fractional vertex of an unbounded relaxation is split until one appears.
+    fun splitUnboundedForBnb(
+        condition: SourceCondition,
+        result: BnbNodeLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): BnbBranch? {
+        val box = box(condition, stop) ?: return null
+        val step = split(result.primal, box) as? NumericalLinearStep.Split ?: return null
+        return splitToBnbBranch(condition, step)
+    }
+
     private fun booleanObjectiveOffset(condition: SourceCondition): BigFraction =
         source.context.objective.entries.fold(source.constant) { sum, (coordinate, weight) ->
             if (coordinate.kind == SourceCoordinate.Kind.Boolean && condition.bools.getValue(coordinate.id)) {
