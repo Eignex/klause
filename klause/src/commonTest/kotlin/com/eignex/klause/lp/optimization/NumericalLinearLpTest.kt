@@ -58,4 +58,26 @@ class NumericalLinearLpTest {
             assertEquals(1.0, assertIs<NumericalLinearLpResult.Optimal>(resumed).point.single())
         }
     }
+
+    @Test
+    fun `root cuts close the gap of a half integral packing row`() {
+        val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
+        val one = ExactLpSide(ExactLpNumber.of(BigFraction.ONE))
+        val columns = List(2) { ExactLpColumn(ExactLpBounds(zero, one), integral = true) }
+        val rows = listOf(
+            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.ofLong(2L) }, BigFraction.ofLong(3L)),
+        )
+
+        NumericalLinearLp(columns, List(2) { BigFraction.MINUS_ONE }, SourceLpBudget()).use { lp ->
+            val initial = assertIs<NumericalLinearLpResult.Optimal>(
+                lp.solve(rows, emptyList(), ExecutionControl.Never),
+            )
+            val tightened = assertIs<NumericalLinearLpResult.Optimal>(
+                lp.separateRootCuts(rows, initial, ExecutionControl.Never),
+            )
+
+            assertEquals(-1.5, initial.bound, 1e-6)
+            assertEquals(-1.0, tightened.bound, 1e-6)
+        }
+    }
 }
