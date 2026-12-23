@@ -38,12 +38,8 @@ class NumericalJointRepairTest {
             sample.intValue(0) == 1L && sample.intValue(1) == 1L && sample.approximateRealValue(0) == 1.0
         }, external = { null })
 
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val sample = bestFound(repair)
 
-        val sample = assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
         assertEquals(listOf(1L, 1L), sample.ints.toList())
         assertEquals(1.0, sample.approximateRealValue(0))
     }
@@ -159,12 +155,8 @@ class NumericalJointRepairTest {
                 LeafToleranceModel(bands, null, { it }, witnessOnly = false) { _, reals, _ -> reals }
             }, external = { null })
 
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val sample = bestFound(repair)
 
-        val sample = assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
         assertEquals(1.0, sample.approximateRealValue(0))
     }
 
@@ -196,12 +188,8 @@ class NumericalJointRepairTest {
             external = { null },
         )
 
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val sample = bestFound(repair)
 
-        val sample = assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
         assertEquals(List(count) { 1L }, sample.ints.toList())
     }
 
@@ -235,12 +223,8 @@ class NumericalJointRepairTest {
             external = { null },
         )
 
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val sample = bestFound(repair)
 
-        val sample = assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
         assertEquals(1L, sample.intValue(0))
     }
 
