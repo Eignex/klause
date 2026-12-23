@@ -48,6 +48,7 @@ import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -473,22 +474,13 @@ private fun parseMps(source: String, policy: String): Input {
 }
 
 private fun reportShape(model: LpModel, stop: ExecutionControl) {
-    val roots = IntArray(model.n + model.m) { it }
-    val rows = IntArray(roots.size) { if (it >= model.n) 1 else 0 }
+    val sets = IntDisjointSet(model.n + model.m)
     val view = FloatEvidenceModel(model)
     val stride = PollStride()
     val digest = MessageDigest.getInstance("SHA-256")
     val sink = DataOutputStream(DigestOutputStream(OutputStream.nullOutputStream(), digest))
     var openColumns = 0
     var entries = 0L
-    fun root(index: Int): Int {
-        var current = index
-        while (roots[current] != current) {
-            roots[current] = roots[roots[current]]
-            current = roots[current]
-        }
-        return current
-    }
     sink.use { output ->
         output.writeInt(model.n)
         output.writeInt(model.m)
@@ -508,13 +500,7 @@ private fun reportShape(model: LpModel, stop: ExecutionControl) {
                 output.writeDouble(value)
                 if (value != 0.0) {
                     entries++
-                    val a = root(column)
-                    val b = root(model.n + row)
-                    if (a != b) {
-                        roots[b] = a
-                        rows[a] += rows[b]
-                        rows[b] = 0
-                    }
+                    sets.union(column, model.n + row)
                 }
             }
             output.writeInt(-1)
@@ -524,6 +510,6 @@ private fun reportShape(model: LpModel, stop: ExecutionControl) {
     println("c rootRows=${model.m}")
     println("c rootNnz=$entries")
     println("c openStructuralColumns=$openColumns")
-    println("c largestConnectedRows=${rows.maxOrNull() ?: 0}")
+    println("c largestConnectedRows=${sets.groups().maxOfOrNull { group -> group.count { it >= model.n } } ?: 0}")
     println("c workingLayoutSha256=${HexFormat.of().formatHex(digest.digest())}")
 }

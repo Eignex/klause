@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.OWN_ORIGIN
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.SearchStatsSink
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.MutableIntIntMap
 
 // Recovers 2- and 3-literal XOR equations from clauses at a safe root, eliminates each connected
@@ -297,31 +298,18 @@ internal class ParityInprocessingPass : InprocessingPass {
             rowLocal2[r] = if (rows.c2[r] == BINARY_SENTINEL) BINARY_SENTINEL else intern(rows.c2[r])
         }
         val n = activeVars.size
-        val parent = IntArray(n) { it }
-        fun find(x: Int): Int {
-            var cur = x
-            while (parent[cur] != cur) {
-                parent[cur] = parent[parent[cur]]
-                cur = parent[cur]
-            }
-            return cur
-        }
-        fun union(a: Int, b: Int) {
-            val ra = find(a)
-            val rb = find(b)
-            if (ra != rb) parent[rb] = ra
-        }
+        val sets = IntDisjointSet(n)
         for (r in 0 until rows.count) {
             if (!budget.visit(2)) return null
-            union(rowLocal0[r], rowLocal1[r])
-            if (rowLocal2[r] != BINARY_SENTINEL) union(rowLocal1[r], rowLocal2[r])
+            sets.union(rowLocal0[r], rowLocal1[r])
+            if (rowLocal2[r] != BINARY_SENTINEL) sets.union(rowLocal1[r], rowLocal2[r])
         }
         val rootToComp = MutableIntIntMap()
         val compRows = ArrayList<IntArrayList>()
         val compVars = ArrayList<IntArrayList>()
         for (v in 0 until n) {
             if (!budget.visit(1)) return null
-            val root = find(v)
+            val root = sets.find(v)
             var idx = rootToComp.getOrDefault(root, -1)
             if (idx < 0) {
                 idx = compRows.size
@@ -333,7 +321,7 @@ internal class ParityInprocessingPass : InprocessingPass {
         }
         for (r in 0 until rows.count) {
             if (!budget.visit(1)) return null
-            val idx = rootToComp.getOrDefault(find(rowLocal0[r]), -1)
+            val idx = rootToComp.getOrDefault(sets.find(rowLocal0[r]), -1)
             compRows[idx].add(r)
         }
         val result = ArrayList<ParityComponent>(compRows.size)
