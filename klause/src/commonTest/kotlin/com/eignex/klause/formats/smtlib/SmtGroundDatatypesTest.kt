@@ -2,25 +2,8 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
-import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
-import com.eignex.klause.solver.pipeline.FiniteSolveRequest
-import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
-import com.eignex.klause.solver.pipeline.SourceExecutionRequest
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.pipeline.SourceFiniteControls
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.prepareSource
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -30,283 +13,205 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SmtGroundDatatypesTest {
+    private val unseeded = BacktrackParams()
+
     @Test
     fun `quoted equality retains boolean sort inside constructors`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Box ((box (field Bool))))
             (assert (field (box (|=| 1 1))))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `quoted real conversion retains its result sort inside constructors`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Box ((box (field Real))))
             (assert (= (field (box (|to_real| 1))) 1.0))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `datatype constructors named log remain productive with global sort parameters`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
             (declare-datatype N ((z) (log (pred N))))
             (assert (= (log z) (log z)))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `datatype selectors named log remain productive with global sort parameters`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
             (declare-datatype Box ((box (log Int))))
             (assert (= (log (box 7)) 7))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `quoted grammar functions retain their spelling through datatype exposure`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Box ((box (field Int))))
             (declare-fun |let| (Int) Int)
             (assert (= (|let| (field (box 1))) 2))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion keeps nullary constructors distinct from source marker names`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
             (declare-datatype Color ((red) (green)))
             (declare-const |datatype:red| Color)
             (assert (distinct red |datatype:red|))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion keeps constructor names distinct from symbol identity markers`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
             (declare-datatype Choice ((|symbol:0:f| (field Int)) (other)))
             (declare-fun f (Int) Choice)
             (assert (distinct (|symbol:0:f| 1) (f 1)))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion preserves constructor disjointness`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-sort-parameter A)
             (declare-datatype Color ((red) (green)))
             (assert (= red green))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion refutes different tester results on successors`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-sort-parameter A)
             (declare-datatype Nat ((zero) (succ (pred Nat))))
             (assert (let ((x (succ zero)) (y (succ (succ zero))))
                 (and (distinct x y) (not (= ((_ is succ) x) ((_ is succ) y))))))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result, "termination reason: ${(result as? OpenTheoryResult.Unknown)?.reason}")
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion preserves negative constructor testers`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-sort-parameter A)
             (declare-datatype Nat ((zero) (succ (pred Nat))))
             (assert ((_ is succ) zero))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion retains match field bindings`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
             (declare-datatype Option ((none) (some (field Int))))
             (declare-const x Option)
             (assert (= (match x ((none 0) ((some v) v))) 1))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion preserves match constructor guards`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-sort-parameter A)
             (declare-datatype Option ((none) (some (field Int))))
             (assert (= (match none ((none 0) ((some v) v))) 1))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion retains match catch all bindings`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
             (declare-datatype Option ((none) (some (field Int))))
             (declare-const x Option)
             (assert (= x (some 3)))
             (assert (= (let ((v 9)) (match x ((none v) (rest (field rest))))) 3))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion preserves lexical match field shadowing`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
             (declare-datatype Option ((none) (some (field Int))))
             (assert (= (let ((v 9)) (match (some 3) ((none v) ((some v) v)))) 3))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion retains qualified phantom constructor ranks`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
             (declare-datatype Phantom (par (T) ((none) (some (field Int)))))
             (declare-const x (Phantom Bool))
             (assert (distinct x (as none (Phantom Bool))))
             (assert (= x ((as some (Phantom Bool)) 7)))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `polymorphic expansion retains qualified numeric constructor ranks`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
             (declare-datatype Box (par (T) ((box (field T)))))
             (declare-const x (Box Real))
             (assert (= x ((as box (Box Real)) 1)))
             (assert (= (field x) 1.0))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `different enumeration constructors are distinct`() {
         val parsed = admitSmt("(declare-datatype Color ((red) (green))) (assert (= red green))")
 
-        val result = solve(parsed)
+        val result = parsed.solveThroughSetup(unseeded)
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
     fun `enumeration values exhaust a finite sort`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-datatype Color ((red) (green)))
             (declare-const x Color)
             (assert (distinct x red green))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `constructor equality preserves fields`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-datatype Pair ((pair (first Int) (second Bool))))
             (assert (= (pair 1 true) (pair 2 true)))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `recursive values cannot contain themselves`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-datatype List ((nil) (cons (head Int) (tail List))))
             (declare-const x List)
             (assert (= x (cons 7 x)))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `mutually recursive cycles are refuted`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-datatypes ((A 0) (B 0))
                 (((a0) (a (toB B))) ((b0) (b (toA A)))))
             (declare-const x A)
             (declare-const y B)
             (assert (= x (a y)))
             (assert (= y (b x)))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
@@ -318,7 +223,7 @@ class SmtGroundDatatypesTest {
             (assert (distinct x (as none (Option Int))))
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
         val model = parsed.reconstructModel(assignment)
 
         assertEquals("((as some (Option Int)) 7)", model.values.single().second.toSmtLib())
@@ -335,7 +240,7 @@ class SmtGroundDatatypesTest {
             (assert (= (tail x) nil))
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
         val model = parsed.reconstructModel(assignment)
 
         assertEquals("(cons 42 nil)", model.values.single().second.toSmtLib())
@@ -343,17 +248,13 @@ class SmtGroundDatatypesTest {
 
     @Test
     fun `wrong constructor selectors are total and consistent`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-datatype Option ((none) (some (value Int))))
             (declare-const x Option)
             (assert (= x none))
             (assert (= (value none) 19))
             (assert (distinct (value x) 19))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
@@ -364,7 +265,7 @@ class SmtGroundDatatypesTest {
             (assert (= result (let ((x 10)) (match (some 3) ((none x) ((some x) (+ x 1)))))))
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
         val model = parsed.reconstructModel(assignment)
 
         assertEquals("4", model.values.single().second.toSmtLib())
@@ -380,7 +281,7 @@ class SmtGroundDatatypesTest {
             (assert (distinct x y z))
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
         val model = parsed.reconstructModel(assignment)
 
         assertEquals(3, model.values.map { it.second.toSmtLib() }.toSet().size)
@@ -389,7 +290,7 @@ class SmtGroundDatatypesTest {
 
     @Test
     fun `finite record cardinality includes boolean array fields`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-datatype Record ((record (bits (Array Bool Bool)))))
             (declare-const a Record)
             (declare-const b Record)
@@ -397,24 +298,16 @@ class SmtGroundDatatypesTest {
             (declare-const d Record)
             (declare-const e Record)
             (assert (distinct a b c d e))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `one assertion counts every exposed datatype application for cardinality`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Unsat>("""
             (declare-datatype Record ((record (first Bool) (second Bool))))
             (declare-fun f (Int) Record)
             (assert (distinct (f 0) (f 1) (f 2) (f 3) (f 4)))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
@@ -426,7 +319,7 @@ class SmtGroundDatatypesTest {
             (assert (= (select a true) green))
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
         val array = assertIs<SmtValue.Array>(parsed.reconstructModel(assignment).values.single().second)
 
         assertTrue(array.default is SmtValue.Application)
@@ -440,7 +333,7 @@ class SmtGroundDatatypesTest {
             (declare-fun f (Nat) Nat)
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
         val function = assertIs<SmtValue.Function>(parsed.reconstructModel(assignment).values.single().second)
 
         assertIs<SmtValue.Application>(function.default)
@@ -457,7 +350,7 @@ class SmtGroundDatatypesTest {
             (assert (= x (box a)))
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
         val model = parsed.reconstructModel(assignment)
 
         val outer = assertIs<SmtValue.Application>(model.values.single { it.first.name == "x" }.second)
@@ -466,7 +359,7 @@ class SmtGroundDatatypesTest {
 
     @Test
     fun `captured alias sorts are not replaced by datatype parameters`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort U 0)
             (define-sort Captured () U)
             (declare-datatype Box (par (U) ((box (field Captured)))))
@@ -474,11 +367,7 @@ class SmtGroundDatatypesTest {
             (declare-const b (Box Bool))
             (declare-const c (Box Bool))
             (assert (distinct a b c))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
@@ -497,7 +386,7 @@ class SmtGroundDatatypesTest {
             (assert (= x (box true)))
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
 
         assertEquals("((as box (Box Bool)) true)",
             parsed.reconstructModel(assignment).values.single().second.toSmtLib())
@@ -505,16 +394,12 @@ class SmtGroundDatatypesTest {
 
     @Test
     fun `pi declarations retain their lexical meaning in datatype fields`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Box ((box (field Int))))
             (declare-const pi Int)
             (assert (= pi 7))
             (assert (= (field (box pi)) 7))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
@@ -523,7 +408,7 @@ class SmtGroundDatatypesTest {
             (declare-datatype Option ((none) (some (field Int))))
             (assert (= (field none) 19))
         """.trimIndent())
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
 
         val interpretation = retained(parsed, assignment) { values ->
             values.value(smtSelectorInterpretationKey("field", SmtSort.Uninterpreted("Option"), SmtSort.Int))
@@ -543,7 +428,7 @@ class SmtGroundDatatypesTest {
             (assert (= (field (as none (Option Int))) 19))
             (assert (not (field (as none (Option Bool)))))
         """.trimIndent())
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
 
         val tables = retained(parsed, assignment) { values ->
             listOf(SmtSort.Int, SmtSort.Bool).map { sort ->
@@ -557,28 +442,20 @@ class SmtGroundDatatypesTest {
 
     @Test
     fun `wrong constructor selectors may return their own argument`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Nat ((zero) (succ (pred Nat))))
             (assert (= (pred zero) zero))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `large finite field domains do not enumerate their entire cardinality`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Record ((record (field (Array (_ BitVec 129) Bool)))))
             (declare-const x Record)
             (declare-const y Record)
             (assert (distinct x y))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
@@ -588,7 +465,7 @@ class SmtGroundDatatypesTest {
             (declare-const x (Option Bool))
             (assert (= x (as none (Option Bool))))
         """.trimIndent())
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
 
         val interpretation = retained(parsed, assignment) { values ->
             smtUnobservedSelectorInterpretation(requireNotNull(parsed.originalSource?.typed?.datatypes), "field",
@@ -606,7 +483,7 @@ class SmtGroundDatatypesTest {
             (declare-const x Box)
             (assert (field x))
         """.trimIndent())
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
 
         val model = parsed.reconstructSessionModel(assignment)
 
@@ -622,7 +499,7 @@ class SmtGroundDatatypesTest {
             (assert (= x (box (/ 1.0 2.0))))
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup(unseeded)).assignment
         val model = parsed.reconstructModel(assignment)
 
         assertEquals("(box (/ 1.0 2.0))", model.values.single().second.toSmtLib())
@@ -644,28 +521,20 @@ class SmtGroundDatatypesTest {
 
     @Test
     fun `qualified indexed testers retain their datatype rank`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Option ((none) (some (value Int))))
             (assert ((as (_ is some) Bool) (some 7)))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
     fun `numeric literals do not resolve quoted numeric symbols`() {
-        val parsed = admitSmt("""
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Box ((box (field Int))))
             (declare-const |1| Int)
             (assert (= |1| 9))
             (assert (= (field (box 1)) 1))
-        """.trimIndent())
-
-        val result = solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        """.trimIndent(), unseeded)
     }
 
     @Test
@@ -679,7 +548,7 @@ class SmtGroundDatatypesTest {
             false
         }).withSourceWitnessValidation()
 
-        val result = solve(rejected)
+        val result = rejected.solveThroughSetup(unseeded)
 
         assertIs<OpenTheoryResult.Unknown>(result)
         assertTrue(checks > 0)
@@ -726,34 +595,6 @@ class SmtGroundDatatypesTest {
 
         assertFailsWith<UnsupportedSmtException> {
             admitSmt(source)
-        }
-    }
-
-    internal fun solve(parsed: SmtLibProblem): OpenTheoryResult {
-        val invocation = prepareSource(parsed.source)
-        var sample: Sample? = null
-        val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams())) },
-            presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(
-            finite = FiniteSolveCallbacks({ sample = it }, { sample = it.sample })))
-        return when (result) {
-            is SourceExecutionResult.Linear -> assertIs<OpenTheoryExecution.Satisfy>(result.result).result
-            is SourceExecutionResult.Polynomial -> result.result.result
-            is SourceExecutionResult.Transcendental -> result.result.result
-            is SourceExecutionResult.Refuted -> OpenTheoryResult.Unsat(SolveStats.EMPTY)
-            is SourceExecutionResult.Declined -> OpenTheoryResult.Unknown(result.reason, SolveStats.EMPTY)
-            is SourceExecutionResult.Finite -> {
-                val outcome = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
-                when (outcome.verdict) {
-                    FiniteSolveVerdict.SAT -> OpenTheoryResult.Sat(
-                        OpenTheoryAssignment.Sampled(requireNotNull(outcome.bestSample ?: sample)), outcome.stats)
-                    FiniteSolveVerdict.UNSAT -> OpenTheoryResult.Unsat(outcome.stats)
-                    else -> OpenTheoryResult.Unknown(
-                        (result.result.nativeSourceResult as? SolveResult.Unknown)?.reason
-                            ?: TerminationReason.RepresentationDeclined, outcome.stats)
-                }
-            }
-            else -> error("unexpected datatype source result")
         }
     }
 

@@ -7,9 +7,26 @@ import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
+import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
+import com.eignex.klause.solver.pipeline.FiniteSolveRequest
+import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceFiniteControls
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import kotlin.coroutines.cancellation.CancellationException
@@ -62,3 +79,46 @@ internal fun SmtLibProblem.solveSource(): OpenTheoryResult =
 
 internal fun SmtLibProblem.satisfyingAssignment(message: String? = null): OpenTheoryAssignment =
     assertIs<OpenTheoryResult.Sat>(solveSource(), message).assignment
+
+// Solves through the shared source setup without presolve. `params` configure the engine of a finite route.
+internal fun SmtLibProblem.solveThroughSetup(
+    params: BacktrackParams = BacktrackParams(randomSeed = 0L),
+): OpenTheoryResult {
+    var sample: Sample? = null
+    val result = SourceSetup.execute(
+        SourceExecutionRequest(
+            prepareSource(source),
+            finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(params)) },
+            presolveConfig = PresolveConfig.NONE,
+        ),
+        SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ sample = it }, { sample = it.sample })),
+    )
+    return when (result) {
+        is SourceExecutionResult.Linear -> assertIs<OpenTheoryExecution.Satisfy>(result.result).result
+        is SourceExecutionResult.Polynomial -> result.result.result
+        is SourceExecutionResult.Transcendental -> result.result.result
+        is SourceExecutionResult.Refuted -> OpenTheoryResult.Unsat(SolveStats.EMPTY)
+        is SourceExecutionResult.Declined -> OpenTheoryResult.Unknown(result.reason, SolveStats.EMPTY)
+        is SourceExecutionResult.Finite -> {
+            val outcome = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+            when (outcome.verdict) {
+                FiniteSolveVerdict.SAT -> OpenTheoryResult.Sat(
+                    OpenTheoryAssignment.Sampled(requireNotNull(outcome.bestSample ?: sample)), outcome.stats)
+                FiniteSolveVerdict.UNSAT -> OpenTheoryResult.Unsat(outcome.stats)
+                else -> OpenTheoryResult.Unknown(
+                    (result.result.nativeSourceResult as? SolveResult.Unknown)?.reason
+                        ?: TerminationReason.RepresentationDeclined, outcome.stats)
+            }
+        }
+        else -> error("unexpected SMT source result: $result")
+    }
+}
+
+// Asserts how `script` solves, naming the stop reason of an inconclusive solve.
+internal inline fun <reified R : OpenTheoryResult> assertSolves(
+    script: String,
+    params: BacktrackParams = BacktrackParams(randomSeed = 0L),
+) {
+    val result = admitSmt(script).solveThroughSetup(params)
+    assertIs<R>(result, "termination reason: ${(result as? OpenTheoryResult.Unknown)?.reason}")
+}

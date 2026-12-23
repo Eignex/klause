@@ -1,22 +1,10 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
-import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.SourceExecutionRequest
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.pipeline.SourceFiniteControls
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.prepareSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 
 class SmtArithmeticReductionTest {
     private var diagnostic: String? = null
@@ -373,24 +361,9 @@ class SmtArithmeticReductionTest {
     }
 
     private fun solve(input: SmtLibProblem): FiniteSolveVerdict {
-        val invocation = prepareSource(input.source)
-        val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = {
-                FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
-            },
-            presolveConfig = PresolveConfig.NONE))
-        val native = when (result) {
-            is SourceExecutionResult.Finite ->
-                return assertIs<FiniteSolveOutcome.Completed>(result.result.outcome).verdict
-            is SourceExecutionResult.Linear -> assertIs<OpenTheoryExecution.Satisfy>(result.result).result
-            is SourceExecutionResult.Polynomial -> result.result.result
-            is SourceExecutionResult.Transcendental -> result.result.result
-            is SourceExecutionResult.Refuted -> return FiniteSolveVerdict.UNSAT
-            is SourceExecutionResult.Declined -> return FiniteSolveVerdict.UNKNOWN
-            else -> error("unexpected arithmetic execution")
-        }
-        diagnostic = native.toString()
-        return when (native) {
+        val result = input.solveThroughSetup()
+        diagnostic = result.toString()
+        return when (result) {
             is OpenTheoryResult.Sat -> FiniteSolveVerdict.SAT
             is OpenTheoryResult.Unsat -> FiniteSolveVerdict.UNSAT
             is OpenTheoryResult.Unknown -> FiniteSolveVerdict.UNKNOWN
