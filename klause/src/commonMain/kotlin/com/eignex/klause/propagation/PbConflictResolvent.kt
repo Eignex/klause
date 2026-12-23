@@ -226,7 +226,13 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         }
         if (seedNativePbRow >= 0) {
             val pbs = state.nativeEngine?.pbRows
-            if (pbs != null && pbs.loadArithmeticReason(seedNativePbRow, acc, budget)) return true
+            if (pbs != null && pbs.loadArithmeticReason(seedNativePbRow, acc, budget)) {
+                if (state.nativeEngine.objectiveCutoff != null) {
+                    touchedCutoff = true
+                    recordCutoffBaseline(acc, 1L)
+                }
+                return true
+            }
             return !failed && !state.cutoffReasonDeclined && reasonLits != null && acc.loadClause(reasonLits)
         }
         if (seedFactorId >= 0 && loadFactor(seedFactorId, acc, forcedLit = Lit.NONE)) return true
@@ -246,7 +252,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         // A PB/cutoff row carries literals falsified *after* `pivot` was pinned (some already resolved out).
         // They were non-false when `pivot` was forced, so weakening them preserves slack < |coef(pivot)| at pin time
         // and prevents re-introducing already-resolved variables at the conflict level.
-        if (loadedRow == LOAD_PB_ROW) {
+        if (loadedRow == LOAD_PB_ROW || loadedRow == LOAD_CUTOFF_PB_ROW) {
             val pivotPos = state.booleanReasons.positionAt(pivot)
             if (pivotPos > 0) {
                 reason.weakenWhere(pivot) { v, isPos ->
@@ -260,7 +266,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 return
             }
         }
-        val isCutoffRow = loadedRow == LOAD_CUTOFF_ROW
+        val isCutoffRow = loadedRow == LOAD_CUTOFF_ROW || loadedRow == LOAD_CUTOFF_PB_ROW
         if (!acc.isWide && !reason.isWide) {
             val a = acc.compactCoefOf(pivot)
             val b = reason.compactCoefOf(pivot)
@@ -318,7 +324,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val rowId = NativePbRows.rowIdOfFactor(forcingFid)
             val pbs = state.nativeEngine?.pbRows
             if (pbs != null && pbs.loadArithmeticReason(rowId, reason, budget) && reason.isNonZero(pivot)) {
-                return LOAD_PB_ROW
+                return if (state.nativeEngine.objectiveCutoff != null) LOAD_CUTOFF_PB_ROW else LOAD_PB_ROW
             }
             if (failed) return LOAD_FAILED
         } else if (state.nativeEngine != null &&
@@ -657,6 +663,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         val currentLimit = total - degree
         val didLimitShrink = hasCutoffBaseline &&
             (wideCutoffBaseline?.let { bigIntOf(currentLimit) < it } ?: (currentLimit < compactCutoffBaseline))
+        if (didLimitShrink) return
         var maxFalseWeight = 0L
         var minFalseWeight = Long.MAX_VALUE
         acc.forEachCompactTerm { v, c ->
@@ -668,7 +675,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         }
         if (minFalseWeight == Long.MAX_VALUE) minFalseWeight = 0L
         val keepMinDegree = maxOf(maxFalseWeight, protectedWeight)
-        if (!didLimitShrink && keepMinDegree <= deficit) {
+        if (keepMinDegree <= deficit) {
             var changed = false
             acc.forEachCompactTerm { v, c ->
                 if (c == 0L || v == protectedNonFalseVar) return@forEachCompactTerm
@@ -708,21 +715,14 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (pCmp != 0) pCmp else candWeights[a].compareTo(candWeights[b])
             }
         } else null
-        val shrinkFloor = maxOf(falseSum, keepMinDegree)
-        val scaledFloor = mulExactOrNull(keepMinDegree, PB_CUTOFF_NON_FALSE_DEGREE_FACTOR) ?: Long.MAX_VALUE
-        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
+        val excessFloor = maxOf(falseSum, keepMinDegree)
         var changed = false
         for (i in 0 until count) {
             val idx = order?.get(i) ?: i
             val prio = candPrio[idx]
             val w = candWeights[idx]
-            val floorDegree = when {
-                didLimitShrink -> shrinkFloor
-                prio == 0 -> 0L
-                prio <= 2 -> keepMinDegree
-                else -> excessFloor
-            }
-            if (floorDegree == 0L || degree - w >= floorDegree) {
+            val floorDegree = if (prio <= 2) keepMinDegree else excessFloor
+            if (prio == 0 || degree - w >= floorDegree) {
                 degree -= w
                 acc.weakenVar(candVars[idx])
                 changed = true
@@ -843,7 +843,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         if (!touchedCutoff || deficit <= BIG_ZERO) return
         val currentLimit = total - degree
         val baseline = if (hasCutoffBaseline) wideCutoffBaseline ?: bigIntOf(compactCutoffBaseline) else null
-        val didLimitShrink = baseline != null && currentLimit < baseline
+        if (baseline != null && currentLimit < baseline) return
         var maxFalseWeight = BIG_ZERO
         var minFalseWeight: BigInt? = null
         for (i in 0 until n) {
@@ -854,7 +854,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         }
         val minF = minFalseWeight ?: BIG_ZERO
         val keepMinDegree = maxOf(maxFalseWeight, protectedWeight)
-        if (!didLimitShrink && keepMinDegree <= deficit) {
+        if (keepMinDegree <= deficit) {
             for (i in 0 until n) {
                 if (!isFalse[i] && vars[i] != protectedNonFalseVar) acc.weakenVar(vars[i])
             }
@@ -881,20 +881,13 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (pCmp != 0) pCmp else weights[nfIdx[a]].compareTo(weights[nfIdx[b]])
             }
         } else null
-        val shrinkFloor = maxOf(falseSum, keepMinDegree)
-        val scaledFloor = keepMinDegree * bigIntOf(PB_CUTOFF_NON_FALSE_DEGREE_FACTOR)
-        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
+        val excessFloor = maxOf(falseSum, keepMinDegree)
         for (k in 0 until nfIdx.size) {
             val pos = nfOrder?.get(k) ?: k
             val i = nfIdx[pos]
             val w = weights[i]
-            val floorDegree = when {
-                didLimitShrink -> shrinkFloor
-                nfPrio[pos] == 0 -> BIG_ZERO
-                nfPrio[pos] <= 2 -> keepMinDegree
-                else -> excessFloor
-            }
-            if (floorDegree == BIG_ZERO || degree - w >= floorDegree) {
+            val floorDegree = if (nfPrio[pos] <= 2) keepMinDegree else excessFloor
+            if (nfPrio[pos] == 0 || degree - w >= floorDegree) {
                 degree -= w
                 acc.weakenVar(vars[i])
             }
@@ -1028,6 +1021,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         private const val LOAD_CLAUSE = 1
         private const val LOAD_PB_ROW = 2
         private const val LOAD_CUTOFF_ROW = 3
+        private const val LOAD_CUTOFF_PB_ROW = 4
 
         // The row branches of `loadFactor`: a factor it loads with coefficients rather than as a clause. Only such
         // a factor lets cutting-planes resolution derive something a clause resolvent cannot.
