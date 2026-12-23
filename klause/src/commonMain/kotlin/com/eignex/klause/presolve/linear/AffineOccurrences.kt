@@ -397,45 +397,7 @@ private fun foldAffineIntoMatrixRow(row: MatrixRow.LongRow, ix: Int, c: AffineCa
 private fun aliasMatrixRow(row: MatrixRow, x: Int, y: Int): MatrixRow {
     val xRef = Term.ofIntVar(x)
     val yRef = Term.ofIntVar(y)
-    val newRefs = IntArray(row.size) { k -> if (row.refs[k] == xRef) yRef else row.refs[k] }
-    return when (row) {
-        is MatrixRow.LongRow -> MatrixRow.ofLong(
-            refs = newRefs,
-            coeffs = row.coeffs.copyOf(),
-            hasLower = row.hasLower,
-            lower = row.lower,
-            hasUpper = row.hasUpper,
-            upper = row.upper,
-            lowerStrict = row.lowerStrict,
-            upperStrict = row.upperStrict,
-            excluded = row.excluded,
-            activator = row.activator,
-            lowerDivisor = row.lowerDivisor,
-            upperDivisor = row.upperDivisor,
-        )
-        is MatrixRow.WideRow -> MatrixRow.ofWide(
-            refs = newRefs,
-            coeffs = row.coeffs.copyOf(),
-            lower = row.lower,
-            upper = row.upper,
-            lowerStrict = row.lowerStrict,
-            upperStrict = row.upperStrict,
-            excluded = row.excluded,
-            activator = row.activator,
-            lowerDivisor = row.lowerDivisor,
-            upperDivisor = row.upperDivisor,
-        )
-        is MatrixRow.DoubleRow -> MatrixRow.ofDouble(
-            refs = newRefs,
-            coeffs = row.coeffs.copyOf(),
-            lower = row.lower,
-            upper = row.upper,
-            lowerStrict = row.lowerStrict,
-            upperStrict = row.upperStrict,
-            excluded = row.excluded,
-            activator = row.activator,
-        )
-    }
+    return row.withRefs(IntArray(row.size) { k -> if (row.refs[k] == xRef) yRef else row.refs[k] })
 }
 
 private fun domainBoundsOnTerms(columns: MatrixColumns, c: AffineCandidate): List<MatrixRow> {

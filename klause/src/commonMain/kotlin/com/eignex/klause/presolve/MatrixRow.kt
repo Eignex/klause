@@ -172,44 +172,47 @@ internal sealed class MatrixRow(
                 r
             }
         }
-        return when (this) {
-            is LongRow -> ofLong(
-                refs = mappedRefs,
-                coeffs = coeffs,
-                hasLower = hasLower,
-                lower = lower,
-                hasUpper = hasUpper,
-                upper = upper,
-                lowerStrict = lowerStrict,
-                upperStrict = upperStrict,
-                excluded = excluded,
-                activator = nextAct,
-                lowerDivisor = lowerDivisor,
-                upperDivisor = upperDivisor,
-            )
-            is WideRow -> ofWide(
-                refs = mappedRefs,
-                coeffs = coeffs,
-                lower = lower,
-                upper = upper,
-                lowerStrict = lowerStrict,
-                upperStrict = upperStrict,
-                excluded = excluded,
-                activator = nextAct,
-                lowerDivisor = lowerDivisor,
-                upperDivisor = upperDivisor,
-            )
-            is DoubleRow -> ofDouble(
-                refs = mappedRefs,
-                coeffs = coeffs,
-                lower = lower,
-                upper = upper,
-                lowerStrict = lowerStrict,
-                upperStrict = upperStrict,
-                excluded = excluded,
-                activator = nextAct,
-            )
-        }
+        return withRefs(mappedRefs, nextAct)
+    }
+
+    // This row over other terms, in canonical form, with its coefficients and sides unchanged.
+    fun withRefs(newRefs: IntArray, newActivator: Int = activator): MatrixRow = when (this) {
+        is LongRow -> ofLong(
+            refs = newRefs,
+            coeffs = coeffs,
+            hasLower = hasLower,
+            lower = lower,
+            hasUpper = hasUpper,
+            upper = upper,
+            lowerStrict = lowerStrict,
+            upperStrict = upperStrict,
+            excluded = excluded,
+            activator = newActivator,
+            lowerDivisor = lowerDivisor,
+            upperDivisor = upperDivisor,
+        )
+        is WideRow -> ofWide(
+            refs = newRefs,
+            coeffs = coeffs,
+            lower = lower,
+            upper = upper,
+            lowerStrict = lowerStrict,
+            upperStrict = upperStrict,
+            excluded = excluded,
+            activator = newActivator,
+            lowerDivisor = lowerDivisor,
+            upperDivisor = upperDivisor,
+        )
+        is DoubleRow -> ofDouble(
+            refs = newRefs,
+            coeffs = coeffs,
+            lower = lower,
+            upper = upper,
+            lowerStrict = lowerStrict,
+            upperStrict = upperStrict,
+            excluded = excluded,
+            activator = newActivator,
+        )
     }
 
     // Compact 64-bit integral storage (fast path, zero BigInt allocations on common rows).
