@@ -20070,12 +20070,6 @@ final object com.eignex.klause.backtrack.selector/LargestUpperBound : com.eignex
     final fun pick(com.eignex.klause.propagation/PropagationSession, kotlin.random/Random): com.eignex.klause.solver.search/VarRef? // com.eignex.klause.backtrack.selector/LargestUpperBound.pick|pick(com.eignex.klause.propagation.PropagationSession;kotlin.random.Random){}[0]
 }
 
-final object com.eignex.klause.backtrack.selector/ProbingSelectors { // com.eignex.klause.backtrack.selector/ProbingSelectors|null[0]
-    final fun activityBasedSearch(): com.eignex.klause.backtrack.selector/VariableSelector // com.eignex.klause.backtrack.selector/ProbingSelectors.activityBasedSearch|activityBasedSearch(){}[0]
-    final fun domWdeg(): com.eignex.klause.backtrack.selector/VariableSelector // com.eignex.klause.backtrack.selector/ProbingSelectors.domWdeg|domWdeg(){}[0]
-    final fun impact(): com.eignex.klause.backtrack.selector/ValueSelector // com.eignex.klause.backtrack.selector/ProbingSelectors.impact|impact(){}[0]
-}
-
 final object com.eignex.klause.backtrack.selector/RandomVariable : com.eignex.klause.backtrack.selector/VariableSelector { // com.eignex.klause.backtrack.selector/RandomVariable|null[0]
     final fun fresh(): com.eignex.klause.backtrack.selector/RandomVariable // com.eignex.klause.backtrack.selector/RandomVariable.fresh|fresh(){}[0]
     final fun pick(com.eignex.klause.propagation/PropagationSession, kotlin.random/Random): com.eignex.klause.solver.search/VarRef? // com.eignex.klause.backtrack.selector/RandomVariable.pick|pick(com.eignex.klause.propagation.PropagationSession;kotlin.random.Random){}[0]

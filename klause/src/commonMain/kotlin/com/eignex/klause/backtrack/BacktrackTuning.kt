@@ -6,13 +6,6 @@ import kotlin.time.Duration.Companion.milliseconds
 // Every tuning constant of the backtracking search outside its params types, in one place so that each can be read
 // against the others.
 
-// Ceiling on the adaptive cancellation cadence (nodes between deadline polls); slow instances adapt below it.
-internal const val CANCEL_CHECK_INTERVAL: Int = 256
-
-// Target wall-clock gap (ms) between deadline polls, so deadline overshoot stays about this small whatever the
-// per-node cost.
-internal const val CANCEL_CHECK_TARGET_MS: Long = 5
-
 // Converts simplex and node-LP work to approximate CP-node cost for slice accounting.
 internal const val LP_WORK_PER_NODE: Long = 600L
 

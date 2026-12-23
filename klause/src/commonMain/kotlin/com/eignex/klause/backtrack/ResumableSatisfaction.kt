@@ -17,7 +17,6 @@ import com.eignex.klause.util.followStopControl
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
-import com.eignex.util.numbers.saturatedAdd
 
 // Satisfaction driver for a single-threaded portfolio: one CpSatisfactionTraversal advanced a slice at a time.
 // A slice pauses at decision or LP iteration granularity and keeps learned clauses, trail and heuristics.
@@ -98,11 +97,6 @@ internal class ResumableSatisfaction(
     override val work: Long get() = slice.spent()
 
     internal val propagationWork: Long get() = traversal.propagationWork()
-
-    internal val clauseWork: Long get() = saturatedAdd(
-        sink.search.searchWork.coerceAtMost(Long.MAX_VALUE / PROPAGATION_WORK_PER_NODE) * PROPAGATION_WORK_PER_NODE,
-        traversal.propagationWork(),
-    )
 
     override val initialWork: Long = slice.spent()
 
