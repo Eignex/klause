@@ -26,7 +26,7 @@ internal class LpSolveSession(
         counterResults: LpCounterResults? = null,
         floatAccept: ((FloatLpResult) -> Boolean)? = null,
         floatOffset: Double = 0.0,
-        refinementLimits: LpRefinementLimits = context.refinementLimits,
+        refinementLimits: LpRefinementLimits? = null,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility: Boolean = false,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
@@ -68,7 +68,7 @@ internal class LpSolveSession(
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility: Boolean = false,
         counterResults: LpCounterResults? = null,
-        refinementLimits: LpRefinementLimits = context.refinementLimits,
+        refinementLimits: LpRefinementLimits? = null,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
     ): LpSolveCursor<CertifiedLpResult> {
         check(!closed && activeSolve == null) { "LP solve session is closed or suspended" }

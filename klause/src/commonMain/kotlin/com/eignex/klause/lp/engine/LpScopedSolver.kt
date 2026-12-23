@@ -314,7 +314,7 @@ internal class LpScopedSolver(
         continuationLimits: ExactContinuationLimits = this.continuationLimits,
         fullContinuation: Boolean = true,
         observer: LpCertificationObserver? = null,
-        refinementLimits: LpRefinementLimits = context.refinementLimits,
+        refinementLimits: LpRefinementLimits? = null,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         completeUnbounded: Boolean = true,
@@ -385,7 +385,7 @@ internal class LpScopedSolver(
             refinement = LpRefinementRequest(
                 this,
                 refinementCache,
-                refinementLimits,
+                refinementLimits ?: context.refinementLimits(certWork),
                 workLimit,
                 iterationLimit,
                 preparationWork,
@@ -412,7 +412,7 @@ internal class LpScopedSolver(
         continuationLimits: ExactContinuationLimits = this.continuationLimits,
         fullContinuation: Boolean = true,
         observer: LpCertificationObserver? = null,
-        refinementLimits: LpRefinementLimits = context.refinementLimits,
+        refinementLimits: LpRefinementLimits? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -477,7 +477,7 @@ internal class LpScopedSolver(
             refinement = LpRefinementRequest(
                 this,
                 refinementCache,
-                refinementLimits,
+                refinementLimits ?: context.refinementLimits(certWork),
                 workLimit,
                 iterationLimit,
                 preparationWork,

@@ -37,6 +37,27 @@ internal data class LpRefinementLimits(
         require(maxBasisDimension >= 0 && maxBasisFill >= 0)
         require(maxWork >= 0L && maxAllocation >= 0L && maxPivots >= 0 && time >= Duration.ZERO)
     }
+
+    fun fundedFor(
+        work: Long? = null,
+        allocation: Long? = null,
+    ): LpRefinementLimits {
+        val workLimit = work?.coerceAtLeast(0L) ?: Long.MAX_VALUE
+        val allocationLimit = allocation?.coerceAtLeast(0L) ?: fundedAllocation(workLimit)
+        return copy(
+            maxWork = workLimit,
+            maxAllocation = allocationLimit,
+        )
+    }
+
+    private fun fundedAllocation(workLimit: Long): Long {
+        val scaled = if (workLimit >= Long.MAX_VALUE / RECONSTRUCTION_BYTES_PER_WORK) {
+            Long.MAX_VALUE
+        } else {
+            workLimit * RECONSTRUCTION_BYTES_PER_WORK
+        }
+        return maxOf(maxAllocation, scaled)
+    }
 }
 
 internal enum class LpRefinementDecline {
