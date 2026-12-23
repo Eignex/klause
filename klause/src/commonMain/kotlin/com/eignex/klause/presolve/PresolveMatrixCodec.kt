@@ -351,34 +351,26 @@ internal object PresolveMatrixCodec {
 
     internal fun rowFromCardinality(factor: Cardinality): MatrixRow {
         val lits = factor.literals
-        val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
-        val coeffs = LongArray(lits.size) { 1L }
-        return MatrixRow.ofLong(
-            refs = refs,
-            coeffs = coeffs,
-            hasLower = true,
-            lower = factor.min.toLong(),
-            hasUpper = true,
-            upper = factor.max.toLong(),
-            activator = LinearRow.ALWAYS,
-        )
+        return literalCountRow(lits, LongArray(lits.size) { 1L }, factor.min, factor.max, LinearRow.ALWAYS)
     }
 
     internal fun rowFromReifiedCardinality(factor: ReifiedCardinality): MatrixRow {
         val lits = factor.distinctLiterals
         val weights = factor.literalWeights
-        val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
         val coeffs = LongArray(lits.size) { weights.at(it) }
-        return MatrixRow.ofLong(
-            refs = refs,
+        return literalCountRow(lits, coeffs, factor.min, factor.max, factor.auxBoolVar)
+    }
+
+    private fun literalCountRow(lits: IntArray, coeffs: LongArray, min: Int, max: Int, activator: Int): MatrixRow =
+        MatrixRow.ofLong(
+            refs = IntArray(lits.size) { Term.ofLit(lits[it]) },
             coeffs = coeffs,
             hasLower = true,
-            lower = factor.min.toLong(),
+            lower = min.toLong(),
             hasUpper = true,
-            upper = factor.max.toLong(),
-            activator = factor.auxBoolVar,
+            upper = max.toLong(),
+            activator = activator,
         )
-    }
 
     internal fun rowFromLinearRow(row: LinearRow): MatrixRow {
         val refs = IntArray(row.size) { row.ref(it) }
