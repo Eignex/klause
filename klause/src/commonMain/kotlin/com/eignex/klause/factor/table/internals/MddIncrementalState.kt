@@ -240,15 +240,7 @@ internal class MddIncrementalState(
         }
         val minSup = base + firstSet
         val maxSup = base + lastSet
-        val d0 = state.intDomains[v]
-        if (minSup > d0.min && !state.tightenIntMin(v, minSup, reason(state, PRUNE_LOWER, i, ant, minSup))) {
-            return false
-        }
-        if (maxSup < state.intDomains[v].max &&
-            !state.tightenIntMax(v, maxSup, reason(state, PRUNE_UPPER, i, ant, maxSup))
-        ) {
-            return false
-        }
+        if (!tightenTo(state, i, minSup, maxSup, ant)) return false
         val d = state.intDomains[v]
         val span = d.spanOrNull() ?: return true
         val toRemove = LongArrayList()
@@ -296,6 +288,41 @@ internal class MddIncrementalState(
         return true
     }
 
+    // Visits the clipped domain interval of every edge of layer i on a path from the start to an accepting state.
+    // Returns false once `visit` does; the remaining states are then only charged.
+    private inline fun allSupportedIntervals(i: Int, d: IntDomain, visit: (Long, Long) -> Boolean): Boolean {
+        var open = true
+        val numN = numStatesPerLayer[i + 1]
+        val head = fwdHead[i]
+        val ptr = fwdPtr[i]
+        forEachState(fwd, i, numStatesPerLayer[i]) { src ->
+            if (!open) return@forEachState
+            for (k in head[src] until head[src + 1]) {
+                owner.checkFiniteWork()
+                val p = ptr[k]
+                val lo = transitions[p + 1]
+                val hi = recordHi(p)
+                val dst = transitions[p + 2].toInt()
+                if (dst in 0 until numN && testBit(bwd, i + 1, dst) && edgeMatches(d, lo, hi) &&
+                    !visit(maxOf(lo, d.min), minOf(hi, d.max))
+                ) {
+                    open = false
+                    return@forEachState
+                }
+            }
+        }
+        return open
+    }
+
+    private fun tightenTo(state: PropagationState, i: Int, minSup: Long, maxSup: Long, ant: IntArray?): Boolean {
+        val v = seq[i]
+        if (minSup > state.intDomains[v].min &&
+            !state.tightenIntMin(v, minSup, reason(state, PRUNE_LOWER, i, ant, minSup))
+        ) return false
+        return maxSup >= state.intDomains[v].max ||
+            state.tightenIntMax(v, maxSup, reason(state, PRUNE_UPPER, i, ant, maxSup))
+    }
+
     private fun pruneDenseLayer(
         state: PropagationState,
         i: Int,
@@ -304,31 +331,15 @@ internal class MddIncrementalState(
         ant: IntArray?,
     ): Boolean {
         val survives = LongArray((span + 63) ushr 6)
-        val numN = numStatesPerLayer[i + 1]
-        val head = fwdHead[i]
-        val ptr = fwdPtr[i]
-        forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-            var k = head[src]
-            val e = head[src + 1]
-            while (k < e) {
-                owner.checkFiniteWork()
-                val p = ptr[k]
-                val edgeLo = transitions[p + 1]
-                val edgeHi = recordHi(p)
-                val dst = transitions[p + 2].toInt()
-                if (dst in 0 until numN && testBit(bwd, i + 1, dst) && edgeMatches(d, edgeLo, edgeHi)) {
-                    val a = maxOf(edgeLo, d.min)
-                    val b = minOf(edgeHi, d.max)
-                    val first = (a - d.min).toInt()
-                    val last = (b - d.min).toInt()
-                    if (first == last) {
-                        survives[first ushr 6] = survives[first ushr 6] or (1L shl (first and 63))
-                    } else {
-                        setBitRange(survives, first, last)
-                    }
-                }
-                k++
+        allSupportedIntervals(i, d) { lo, hi ->
+            val first = (lo - d.min).toInt()
+            val last = (hi - d.min).toInt()
+            if (first == last) {
+                survives[first ushr 6] = survives[first ushr 6] or (1L shl (first and 63))
+            } else {
+                setBitRange(survives, first, last)
             }
+            true
         }
         return pruneFromBitset(state, i, d.min, survives, ant)
     }
@@ -339,48 +350,19 @@ internal class MddIncrementalState(
         val v = seq[i]
         val rawLo = LongArrayList()
         val rawHi = LongArrayList()
-        val numN = numStatesPerLayer[i + 1]
-        val head = fwdHead[i]
-        val ptr = fwdPtr[i]
-        var coversAll = false
-        forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-            if (coversAll) return@forEachState
-            var k = head[src]
-            val e = head[src + 1]
-            while (k < e) {
-                owner.checkFiniteWork()
-                val p = ptr[k]
-                val edgeLo = transitions[p + 1]
-                val edgeHi = recordHi(p)
-                val dst = transitions[p + 2].toInt()
-                if (dst in 0 until numN && testBit(bwd, i + 1, dst) && edgeMatches(d, edgeLo, edgeHi)) {
-                    val a = maxOf(edgeLo, d.min)
-                    val b = minOf(edgeHi, d.max)
-                    if (a == d.min && b == d.max) {
-                        coversAll = true
-                        return@forEachState
-                    }
-                    rawLo.add(a)
-                    rawHi.add(b)
-                }
-                k++
-            }
+        val partial = allSupportedIntervals(i, d) { lo, hi ->
+            rawLo.add(lo)
+            rawHi.add(hi)
+            lo != d.min || hi != d.max
         }
-        if (coversAll) return true
+        if (!partial) return true
         if (rawLo.size == 0) return false
         val survivors = mergeIntervals(rawLo, rawHi) { owner.checkFiniteWork() }
         val mergedLo = survivors.lo
         val mergedHi = survivors.hi
         val minSup = mergedLo[0]
         val maxSup = mergedHi[mergedHi.size - 1]
-        if (minSup > d.min && !state.tightenIntMin(v, minSup, reason(state, PRUNE_LOWER, i, ant, minSup))) {
-            return false
-        }
-        if (maxSup < state.intDomains[v].max &&
-            !state.tightenIntMax(v, maxSup, reason(state, PRUNE_UPPER, i, ant, maxSup))
-        ) {
-            return false
-        }
+        if (!tightenTo(state, i, minSup, maxSup, ant)) return false
         if (mergedLo.size == 1) return true
         var walkBudget = MDD_MAX_WIDE_GAP_WALK.toLong()
         var skippedGap = false

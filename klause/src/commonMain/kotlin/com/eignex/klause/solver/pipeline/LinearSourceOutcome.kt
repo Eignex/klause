@@ -89,14 +89,9 @@ class LinearSourceOutcome internal constructor(
     val numericalClaims: Boolean get() = source.semantics.effective.feasibilityTolerance?.isExact == false
 }
 
-internal fun PreparedLinearSource.check(sample: Sample, stop: ExecutionControl): LinearSourceCheck {
-    val values = ArrayList<BigFraction>(view.columns.size)
-    val originals = quadratic?.originalColumnCount ?: view.columns.size
-    for (index in 0 until originals) {
-        stop.charge(1L)
-        if (stop()) return LinearSourceCheck.Declined
-        val reference = view.columns[index]
-        val value = when {
+internal fun PreparedLinearSource.check(sample: Sample, stop: ExecutionControl): LinearSourceCheck =
+    checkColumns(stop) { reference ->
+        when {
             Term.isBool(reference) -> {
                 val lit = Term.lit(reference)
                 val id = Lit.variable(lit)
@@ -114,10 +109,7 @@ internal fun PreparedLinearSource.check(sample: Sample, stop: ExecutionControl):
                 sample.linearSourceReal(id) ?: return LinearSourceCheck.Declined
             }
         }
-        values += value
     }
-    return checkCoordinates(values, stop)
-}
 
 internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: ExecutionControl): LinearSourceCheck {
     if (assignment is OpenTheoryAssignment.Sampled) return check(assignment.sample, stop)
@@ -133,13 +125,8 @@ internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: 
         is OpenTheoryAssignment.Difference -> realAssignment.sample
         else -> null
     }
-    val values = ArrayList<BigFraction>(view.columns.size)
-    val originals = quadratic?.originalColumnCount ?: view.columns.size
-    for (index in 0 until originals) {
-        stop.charge(1L)
-        if (stop()) return LinearSourceCheck.Declined
-        val reference = view.columns[index]
-        val value = when {
+    return checkColumns(stop) { reference ->
+        when {
             Term.isBool(reference) -> {
                 val lit = Term.lit(reference)
                 val id = Lit.variable(lit)
@@ -152,13 +139,11 @@ internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: 
                 val id = Term.realVar(reference)
                 if (realSample != null) {
                     if (id >= realSample.numRealVars) return LinearSourceCheck.Rejected
-                    values += realSample.linearSourceReal(id) ?: return LinearSourceCheck.Declined
-                    continue
+                    return@checkColumns realSample.linearSourceReal(id) ?: return LinearSourceCheck.Declined
                 }
                 val algebraic = realAssignment.algebraicRealValue(id)
                 if (algebraic != null) {
-                    values += algebraic.linearRational() ?: return LinearSourceCheck.Declined
-                    continue
+                    return@checkColumns algebraic.linearRational() ?: return LinearSourceCheck.Declined
                 }
                 val text = realAssignment.realValue(id)
                 val parts = text.split('/')
@@ -168,7 +153,18 @@ internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: 
                 BigFraction.of(parseBigInt(parts[0]), if (parts.size == 1) BIG_ONE else parseBigInt(parts[1]))
             }
         }
-        values += value
+    }
+}
+
+private inline fun PreparedLinearSource.checkColumns(
+    stop: ExecutionControl,
+    coordinate: (reference: Int) -> BigFraction,
+): LinearSourceCheck {
+    val values = ArrayList<BigFraction>(view.columns.size)
+    for (index in 0 until (quadratic?.originalColumnCount ?: view.columns.size)) {
+        stop.charge(1L)
+        if (stop()) return LinearSourceCheck.Declined
+        values += coordinate(view.columns[index])
     }
     return checkCoordinates(values, stop)
 }

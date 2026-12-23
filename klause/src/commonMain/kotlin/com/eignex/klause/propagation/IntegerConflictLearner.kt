@@ -542,17 +542,21 @@ internal fun PropagationState.nonArithmeticBoolReason(boolVar: Int): IntegerEndp
     return when {
         isPremiseReason(recorded) -> IntegerEndpointDecline.RelaxationPremise
         factorId < 0 -> if (recorded == null) IntegerEndpointDecline.Decision else IntegerEndpointDecline.ExternalReason
-        factorId >= totalFactorCount -> IntegerEndpointDecline.Other
-        factorId < baseFactorCount -> sourceFactorKind(problem.factors[factorId])
-        incremental -> sourceFactorKind(midlife.factors[factorId - baseFactorCount])
-        nativeEngine != null -> IntegerEndpointDecline.LearnedClause
-        else -> when (factorAt(factorId)) {
-            is ClausePropagator -> IntegerEndpointDecline.LearnedClause
-            is PseudoBooleanPropagator, is LearnedExactPbPropagator -> IntegerEndpointDecline.PseudoBoolean
-            is ObjectiveCutoffPropagator -> IntegerEndpointDecline.CutoffBooleanTerms
-            is LearnedIntegerPropagator -> IntegerEndpointDecline.RetainedIneligible
-            else -> IntegerEndpointDecline.Other
-        }
+        else -> reasonFactorKind(factorId)
+    }
+}
+
+private fun PropagationState.reasonFactorKind(factorId: Int): IntegerEndpointDecline = when {
+    factorId >= totalFactorCount -> IntegerEndpointDecline.Other
+    factorId < baseFactorCount -> sourceFactorKind(problem.factors[factorId])
+    incremental -> sourceFactorKind(midlife.factors[factorId - baseFactorCount])
+    nativeEngine != null -> IntegerEndpointDecline.LearnedClause
+    else -> when (factorAt(factorId)) {
+        is ClausePropagator -> IntegerEndpointDecline.LearnedClause
+        is PseudoBooleanPropagator, is LearnedExactPbPropagator -> IntegerEndpointDecline.PseudoBoolean
+        is ObjectiveCutoffPropagator -> IntegerEndpointDecline.CutoffBooleanTerms
+        is LearnedIntegerPropagator -> IntegerEndpointDecline.RetainedIneligible
+        else -> IntegerEndpointDecline.Other
     }
 }
 
@@ -568,17 +572,7 @@ internal fun PropagationState.nonArithmeticReason(variable: Int, lower: Boolean)
         } else {
             IntegerEndpointDecline.ExternalReason
         }
-        factorId >= totalFactorCount -> IntegerEndpointDecline.Other
-        factorId < baseFactorCount -> sourceFactorKind(problem.factors[factorId])
-        incremental -> sourceFactorKind(midlife.factors[factorId - baseFactorCount])
-        nativeEngine != null -> IntegerEndpointDecline.LearnedClause
-        else -> when (factorAt(factorId)) {
-            is ClausePropagator -> IntegerEndpointDecline.LearnedClause
-            is PseudoBooleanPropagator, is LearnedExactPbPropagator -> IntegerEndpointDecline.PseudoBoolean
-            is ObjectiveCutoffPropagator -> IntegerEndpointDecline.CutoffBooleanTerms
-            is LearnedIntegerPropagator -> IntegerEndpointDecline.RetainedIneligible
-            else -> IntegerEndpointDecline.Other
-        }
+        else -> reasonFactorKind(factorId)
     }
 }
 

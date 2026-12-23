@@ -391,32 +391,18 @@ internal class GuardedIntegerSource(
 
     private fun discoverCardinality(original: Cardinality, factorId: Int): IntegerSourceRow? {
         val literals = original.literals
-        val n = literals.size
-        if (n == 0) return decline("empty-cardinality", factorId)
-        budget.spend(work = n.toLong(), bytes = n.toLong() * 32L + 80L)
-        val variables = IntArray(n)
-        val coefficients = Array(n) { BIG_ONE }
-        var negCount = 0L
-        for (k in 0 until n) {
-            budget.spend()
-            val lit = literals[n - 1 - k]
-            val boolVar = Lit.variable(lit)
-            if (boolVar !in 0 until state.problem.numBoolVars) return decline("non-boolean-cardinality", factorId)
-            variables[k] = boolRowVar(boolVar)
-            if (!Lit.isPositive(lit)) {
-                coefficients[k] = -BIG_ONE
-                negCount++
-            }
-        }
-        val lower = if (original.min > 0) bigIntOf(original.min.toLong() - negCount) else null
-        val upper = if (original.max < n) bigIntOf(original.max.toLong() - negCount) else null
-        if (lower == null && upper == null) return decline("trivial-cardinality", factorId)
-        return IntegerSourceRow(IntegerBoundsRow(original, variables, coefficients, lower, upper))
+        val upper = original.max.takeIf { it < literals.size }
+        return discoverCount("cardinality", original, literals, original.min.takeIf { it > 0 }, upper, factorId)
     }
 
-    private fun discoverClause(identity: Any, literals: IntArray, factorId: Int): IntegerSourceRow? {
+    private fun discoverClause(identity: Any, literals: IntArray, factorId: Int): IntegerSourceRow? =
+        discoverCount("clause", identity, literals, minimum = 1, maximum = null, factorId)
+
+    private fun discoverCount(
+        kind: String, identity: Any, literals: IntArray, minimum: Int?, maximum: Int?, factorId: Int,
+    ): IntegerSourceRow? {
         val n = literals.size
-        if (n == 0) return decline("empty-clause", factorId)
+        if (n == 0) return decline("empty-$kind", factorId)
         budget.spend(work = n.toLong(), bytes = n.toLong() * 32L + 80L)
         val variables = IntArray(n)
         val coefficients = Array(n) { BIG_ONE }
@@ -425,14 +411,17 @@ internal class GuardedIntegerSource(
             budget.spend()
             val lit = literals[n - 1 - k]
             val boolVar = Lit.variable(lit)
-            if (boolVar !in 0 until state.problem.numBoolVars) return decline("non-boolean-clause", factorId)
+            if (boolVar !in 0 until state.problem.numBoolVars) return decline("non-boolean-$kind", factorId)
             variables[k] = boolRowVar(boolVar)
             if (!Lit.isPositive(lit)) {
                 coefficients[k] = -BIG_ONE
                 negCount++
             }
         }
-        return IntegerSourceRow(IntegerBoundsRow(identity, variables, coefficients, bigIntOf(1L - negCount), null))
+        if (minimum == null && maximum == null) return decline("trivial-$kind", factorId)
+        val lower = minimum?.let { bigIntOf(it - negCount) }
+        val upper = maximum?.let { bigIntOf(it - negCount) }
+        return IntegerSourceRow(IntegerBoundsRow(identity, variables, coefficients, lower, upper))
     }
 }
 
