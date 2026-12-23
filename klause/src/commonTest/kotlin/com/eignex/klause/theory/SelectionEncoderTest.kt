@@ -16,6 +16,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PropagationCapability
@@ -47,12 +48,9 @@ import kotlin.test.assertSame
 class SelectionEncoderTest {
     @Test
     fun `real extrema and a polynomial product should require one shared continuous point`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1), ArrayMinMax.real(2, intArrayOf(0, 1), max = false)),
-            numRealVars = 3,
+        val source = realProblem(
+            Product.real(0, 0, 1),
+            ArrayMinMax.real(2, intArrayOf(0, 1), max = false),
             realLower = doubleArrayOf(1.0, 2.0, 2.0),
             realUpper = doubleArrayOf(2.0, 2.0, 2.0),
         )
@@ -65,12 +63,10 @@ class SelectionEncoderTest {
 
     @Test
     fun `real selection and a polynomial product should share one continuous point`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 1)),
-            arrayOf<Factor>(Product.real(0, 0, 1), Element.real(0, 2, intArrayOf(0, 1))),
-            numRealVars = 3,
+        val source = realProblem(
+            Product.real(0, 0, 1),
+            Element.real(0, 2, intArrayOf(0, 1)),
+            intDomains = arrayOf(IntDomain(1, 1)),
             realLower = doubleArrayOf(1.0, 2.0, 2.0),
             realUpper = doubleArrayOf(2.0, 2.0, 2.0),
         )
@@ -84,12 +80,9 @@ class SelectionEncoderTest {
 
     @Test
     fun `interrupted real selection installation should expose no partial relation`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 4)),
-            arrayOf<Factor>(Element.real(0, 0, doubleArrayOf(0.0, 1.0, 2.0, 3.0))),
-            numRealVars = 1,
+        val source = realProblem(
+            Element.real(0, 0, doubleArrayOf(0.0, 1.0, 2.0, 3.0)),
+            intDomains = arrayOf(IntDomain(1, 4)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(3.0),
         )
@@ -296,16 +289,11 @@ class SelectionEncoderTest {
 
     @Test
     fun `variable element and extrema should share one polynomial point`() {
-        val source = Problem(
-            0,
-            4,
-            arrayOf(IntDomain(1, 1), IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 3)),
-            arrayOf<Factor>(
-                Element(0, 3, longArrayOf(1, 2, 1), arrIsVars = true),
-                ArrayMinMax(3, intArrayOf(1, 2, 1), max = true),
-                Product.mixed(3, 0, 1),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Element(0, 3, longArrayOf(1, 2, 1), arrIsVars = true),
+            ArrayMinMax(3, intArrayOf(1, 2, 1), max = true),
+            Product.mixed(3, 0, 1),
+            intDomains = arrayOf(IntDomain(1, 1), IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 3)),
             realLower = doubleArrayOf(1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 3.0),
         )

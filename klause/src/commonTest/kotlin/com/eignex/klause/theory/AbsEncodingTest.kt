@@ -5,16 +5,15 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
 import com.eignex.klause.solver.incumbent.Candidate
@@ -64,15 +63,10 @@ class AbsEncodingTest {
 
     @Test
     fun `polynomial participation should agree with exact native absolute value checks`() {
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(-2, 2) },
-            arrayOf<Factor>(
-                Abs(0, 1),
-                Product.mixed(0, 0, 1),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Abs(0, 1),
+            Product.mixed(0, 0, 1),
+            intDomains = Array(2) { IntDomain(-2, 2) },
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(0.0, 0.0),
         )
@@ -159,16 +153,10 @@ class AbsEncodingTest {
 
     @Test
     fun `polynomial completion should preserve exact algebraic absolute values`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Product.real(0, 0, 2),
-                Abs.real(0, 1),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, -1.0),
-            ),
-            numRealVars = 3,
+        val source = realProblem(
+            Product.real(0, 0, 2),
+            Abs.real(0, 1),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, -1.0),
             realLower = doubleArrayOf(-2.0, 0.0, 2.0),
             realUpper = doubleArrayOf(0.0, 2.0, 2.0),
         )
@@ -307,15 +295,10 @@ class AbsEncodingTest {
     @Test
     fun `wide absolute value polynomial participation should preserve the complete relation`() {
         val scale = parseBigInt("9223372036854775808")
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(-2, 2) },
-            arrayOf<Factor>(
-                Abs(WideAffineInt(mapOf(0 to scale), BIG_ZERO), WideAffineInt(mapOf(1 to scale), BIG_ZERO)),
-                Product.mixed(0, 0, 1),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Abs(WideAffineInt(mapOf(0 to scale), BIG_ZERO), WideAffineInt(mapOf(1 to scale), BIG_ZERO)),
+            Product.mixed(0, 0, 1),
+            intDomains = Array(2) { IntDomain(-2, 2) },
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(0.0, 0.0),
         )

@@ -25,6 +25,9 @@ import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
@@ -77,19 +80,13 @@ class QfLiraSolverLpTest {
             check(!unavailable) { "numerical repair is unavailable" }
             solver.resolveBounds(allowance)
         }
-        val source = Problem(
-            1,
+        val source = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 4.0),
+            numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(4), null, null),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(4.0),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
-                Linear.reified(
-                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.LE, 4.0,
-                ),
-            ),
         )
         ExactLiraSearchComponent(source).use { component ->
             component.solveWith(LpSolveContext(factory))
@@ -107,20 +104,14 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `mixed point reuse should repair changed integer bounds`() {
-        val source = Problem(
-            2,
+        val source = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 4.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            numBoolVars = 2,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(4), null, null),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(4.0),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
-                Linear.reified(
-                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.LE, 4.0,
-                ),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            ),
         )
         ExactLiraSearchComponent(source).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(2))
@@ -164,23 +155,12 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `registered source bounds should receive learned implications after a restart`() {
-        val source = Problem(
+        val source = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 1.0),
             numBoolVars = 3,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            numRealVars = 1,
             realLower = doubleArrayOf(-2.0),
             realUpper = doubleArrayOf(2.0),
-            factors = arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(2.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-            ),
         )
         source.componentPlan().search(source, emptyMap()).use { planned ->
             val session = planned.session
@@ -286,10 +266,8 @@ class QfLiraSolverLpTest {
     @Test
     fun `Boolean substitutions should restore source thresholds and cancelled premises on siblings`() {
         for (coefficients in listOf(doubleArrayOf(1.0), doubleArrayOf(1.0, -1.0))) {
-            val factor = object : Factor by Linear.reified(
+            val factor = object : Factor by reifiedRealRow(
                 Lit.make(0, true),
-                intArrayOf(),
-                doubleArrayOf(),
                 intArrayOf(0),
                 doubleArrayOf(1.0),
                 LinearOp.LE,
@@ -307,13 +285,12 @@ class QfLiraSolverLpTest {
                     ),
                 )
             }
-            val source = Problem(
-                1,
+            val source = realProblem(
+                factor,
+                numBoolVars = 1,
                 intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-                numRealVars = 1,
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(2.0),
-                factors = arrayOf(factor),
             )
             ExactLiraSearchComponent(source).use { component ->
                 val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
@@ -487,22 +464,18 @@ class QfLiraSolverLpTest {
                 if (scenario == "exception") error("injected source solve failure")
                 solver.resolveBounds(allowance)
             }
-            val source = Problem(
-                0,
+            val source = realProblem(
+                Linear(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(2.0),
+                    realVars = intArrayOf(0),
+                    realCoeffs = doubleArrayOf(1.0),
+                    op = LinearOp.GE,
+                    bound = if (scenario == "conflict") 3.0 else 1.0,
+                ),
                 intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-                numRealVars = 1,
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(0.0),
-                factors = arrayOf(
-                    Linear(
-                        intVars = intArrayOf(0),
-                        intCoeffs = doubleArrayOf(2.0),
-                        realVars = intArrayOf(0),
-                        realCoeffs = doubleArrayOf(1.0),
-                        op = LinearOp.GE,
-                        bound = if (scenario == "conflict") 3.0 else 1.0,
-                    ),
-                ),
             )
             source.componentPlan().search(source, emptyMap()).use { planned ->
                 val component = assertIs<ExactLiraSearchComponent>(planned.theory)
@@ -582,15 +555,11 @@ class QfLiraSolverLpTest {
                     factors = arrayOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, 1L)),
                 )
             } else {
-                Problem(
-                    0,
+                realProblem(
+                    realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
                     intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-                    numRealVars = 1,
                     realLower = doubleArrayOf(0.0),
                     realUpper = doubleArrayOf(2.0),
-                    factors = arrayOf(
-                        Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
-                    ),
                 )
             }
             val stats = SmtStatsSink()
@@ -611,15 +580,11 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `shared theory should recover a stopped float owner and record continuation work`() {
-        val source = Problem(
-            0,
+        val source = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(3.0, 5.0), LinearOp.EQ, 1.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(2.0, 2.0),
-            factors = arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(3.0, 5.0), LinearOp.EQ, 1.0),
-            ),
         )
         var injectedFailures = 0
         val factory = persistentEngineFactory { request ->
@@ -837,17 +802,12 @@ class QfLiraSolverLpTest {
             queries++
             solver.resolveBounds(allowance)
         }
-        val source = Problem(
-            0,
+        val source = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 2.0, strict = true),
+            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 1.0), LinearOp.LE, 2.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            numRealVars = 2,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 1.0),
-            factors = arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 2.0,
-                    strict = true),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(2.0, 1.0), LinearOp.LE, 2.0),
-            ),
         )
         ExactLiraSearchComponent(source).use { component ->
             component.solveWith(LpSolveContext(
@@ -948,28 +908,23 @@ class QfLiraSolverLpTest {
     }
 
     // Bool 0 states r0 + r1 - r2 < 1 over r0 + r1 - r2 = x, whose closure keeps x = 1 feasible.
-    private fun residualSource(bound: Linear) = Problem(
-        3,
+    private fun residualSource(bound: Linear) = realProblem(
+        Linear(
+            intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0),
+            LinearOp.EQ, 0.0,
+        ),
+        Linear.reified(
+            Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0),
+            LinearOp.LE, 1.0, strict = true,
+        ),
+        bound,
+        reifiedRealRow(Lit.make(2, true), intArrayOf(3), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+        numBoolVars = 3,
         intBounds = IntBounds.fromModelBounds(
             longArrayOf(0), longArrayOf(0), Bits(1).also { it.set(0) }, Bits(1).also { it.set(0) },
         ),
-        numRealVars = 4,
         realLower = DoubleArray(4) { 0.0 },
         realUpper = DoubleArray(4) { 8.0 },
-        factors = arrayOf(
-            Linear(
-                intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0),
-                LinearOp.EQ, 0.0,
-            ),
-            Linear.reified(
-                Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0),
-                LinearOp.LE, 1.0, strict = true,
-            ),
-            bound,
-            Linear.reified(
-                Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(3), doubleArrayOf(1.0), LinearOp.GE, 1.0,
-            ),
-        ),
     )
 
     // The float optimum survives while every exact reconstruction, refinement and continuation declines.

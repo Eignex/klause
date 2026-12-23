@@ -1,0 +1,63 @@
+package com.eignex.klause
+
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.defaultIrSemantics
+import com.eignex.util.collections.Bits
+
+// A problem with one real column per bound, unbounded on a side left out. Integer columns come from
+// `intDomains`, or from `intBounds` when it is given.
+internal fun realProblem(
+    vararg factors: Factor,
+    numBoolVars: Int = 0,
+    intDomains: Array<IntDomain> = emptyArray(),
+    intBounds: IntBounds? = null,
+    realLower: DoubleArray = doubleArrayOf(Double.NEGATIVE_INFINITY),
+    realUpper: DoubleArray = doubleArrayOf(Double.POSITIVE_INFINITY),
+    semantics: EffectiveSourceSemantics = defaultIrSemantics,
+): Problem = if (intBounds != null) {
+    Problem(
+        numBoolVars = numBoolVars,
+        intBounds = intBounds,
+        factors = arrayOf(*factors),
+        numRealVars = realLower.size,
+        realLower = realLower,
+        realUpper = realUpper,
+        semantics = semantics,
+    )
+} else {
+    Problem(
+        numBoolVars = numBoolVars,
+        numIntVars = intDomains.size,
+        intDomains = intDomains,
+        factors = arrayOf(*factors),
+        numRealVars = realLower.size,
+        realLower = realLower,
+        realUpper = realUpper,
+        semantics = semantics,
+    )
+}
+
+// A row over real columns alone.
+internal fun realRow(vars: IntArray, coeffs: DoubleArray, op: LinearOp, bound: Double, strict: Boolean = false) =
+    Linear(intArrayOf(), doubleArrayOf(), vars, coeffs, op, bound, strict)
+
+internal fun reifiedRealRow(
+    activatorLit: Int,
+    vars: IntArray,
+    coeffs: DoubleArray,
+    op: LinearOp,
+    bound: Double,
+    strict: Boolean = false,
+) = Linear.reified(activatorLit, intArrayOf(), doubleArrayOf(), vars, coeffs, op, bound, strict)
+
+// `size` integer columns unbounded on both sides.
+internal fun openBounds(size: Int = 1): IntBounds {
+    val open = Bits(size).also { bits -> repeat(size, bits::set) }
+    return IntBounds.fromModelBounds(LongArray(size), LongArray(size), open, open.copy())
+}
