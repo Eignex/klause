@@ -219,7 +219,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val cutoff = state.nativeEngine?.objectiveCutoff
             if (cutoff != null && cutoff.loadArithmeticReason(acc, budget, conflictLevel)) {
                 touchedCutoff = true
-                recordCutoffBaseline(acc)
+                recordCutoffBaseline(acc, 1L)
                 return true
             }
             return !failed && !state.cutoffReasonDeclined && reasonLits != null && acc.loadClause(reasonLits)
@@ -273,7 +273,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             if (absB > 1L) reason.divideKeepingCompact(pivot, absB) { lit -> state.litFalse(lit) }
             if (isCutoffRow) {
                 touchedCutoff = true
-                if (absA == 1L) recordCutoffBaseline(reason)
+                recordCutoffBaseline(reason, absA)
             }
             if (!acc.addScaled(reason, mulSelf = 1L, mulOther = absA) || !acc.hasSafeActivity()) {
                 if (!failed) state.pbDeclinesOverflow++
@@ -299,7 +299,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         reason.divideKeeping(pivot, absB) { lit -> state.litFalse(lit) }
         if (isCutoffRow) {
             touchedCutoff = true
-            if (absA == BIG_ONE) recordCutoffBaselineWide(reason)
+            recordCutoffBaselineWide(reason, absA)
         }
         // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| = 1). acc is not scaled.
         if (!acc.addScaled(reason, mulSelf = BIG_ONE, mulOther = absA) || !acc.hasSafeActivity()) {
@@ -389,7 +389,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                         f.loadPbReason(state, target, budget, conflictLevel, pivotVar, pivotPos)
                     if (ok && forcedLit == Lit.NONE) {
                         touchedCutoff = true
-                        recordCutoffBaseline(target)
+                        recordCutoffBaseline(target, 1L)
                     }
                     ok
                 }
@@ -478,45 +478,48 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         )
     }
 
-    private fun recordCutoffBaseline(source: PbAccumulator) {
+    private fun recordCutoffBaseline(source: PbAccumulator, scale: Long) {
         if (!source.isWide) {
             val total = source.totalAbsWeightCompactOrNull()
             val degree = source.positiveDegreeCompactOrNull()
             if (total != null && degree != null) {
                 val lim = subExactOrNull(total, degree)
-                if (lim != null) {
+                val scaled = if (lim != null) mulExactOrNull(lim, scale) else null
+                if (scaled != null) {
                     if (!hasCutoffBaseline) {
                         hasCutoffBaseline = true
-                        compactCutoffBaseline = lim
+                        compactCutoffBaseline = scaled
                     } else if (wideCutoffBaseline != null) {
-                        val b = bigIntOf(lim)
+                        val b = bigIntOf(scaled)
                         if (b < wideCutoffBaseline!!) {
                             wideCutoffBaseline = null
-                            compactCutoffBaseline = lim
+                            compactCutoffBaseline = scaled
                         }
-                    } else if (lim < compactCutoffBaseline) {
-                        compactCutoffBaseline = lim
+                    } else if (scaled < compactCutoffBaseline) {
+                        compactCutoffBaseline = scaled
                     }
                     return
                 }
             }
         }
-        recordCutoffBaselineWide(source)
+        recordCutoffBaselineWide(source, bigIntOf(scale))
     }
 
-    private fun recordCutoffBaselineWide(source: PbAccumulator) {
+    private fun recordCutoffBaselineWide(source: PbAccumulator, scale: BigInt) {
         val total = source.totalAbsWeight()
         val degree = source.positiveDegree()
         budget.scalar(total, degree)
         val lim = total - degree
+        budget.scalar(lim, scale)
+        val scaled = lim * scale
         if (!hasCutoffBaseline) {
             hasCutoffBaseline = true
-            wideCutoffBaseline = lim
+            wideCutoffBaseline = scaled
             return
         }
         val current = wideCutoffBaseline ?: bigIntOf(compactCutoffBaseline)
-        if (lim < current) {
-            wideCutoffBaseline = lim
+        if (scaled < current) {
+            wideCutoffBaseline = scaled
         }
     }
 
@@ -706,15 +709,14 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (pCmp != 0) pCmp else candWeights[a].compareTo(candWeights[b])
             }
         } else null
-        val scaledFloor = mulExactOrNull(keepMinDegree, PB_CUTOFF_NON_FALSE_DEGREE_FACTOR) ?: Long.MAX_VALUE
-        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
+        val excessFloor = maxOf(falseSum, keepMinDegree)
         var changed = false
         for (i in 0 until count) {
             val idx = order?.get(i) ?: i
             val prio = candPrio[idx]
             val w = candWeights[idx]
             val floorDegree = if (prio <= 2) keepMinDegree else excessFloor
-            if (degree - w >= floorDegree) {
+            if (prio == 0 || degree - w >= floorDegree) {
                 degree -= w
                 acc.weakenVar(candVars[idx])
                 changed = true
@@ -873,14 +875,13 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (pCmp != 0) pCmp else weights[nfIdx[a]].compareTo(weights[nfIdx[b]])
             }
         } else null
-        val scaledFloor = keepMinDegree * bigIntOf(PB_CUTOFF_NON_FALSE_DEGREE_FACTOR)
-        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
+        val excessFloor = maxOf(falseSum, keepMinDegree)
         for (k in 0 until nfIdx.size) {
             val pos = nfOrder?.get(k) ?: k
             val i = nfIdx[pos]
             val w = weights[i]
             val floorDegree = if (nfPrio[pos] <= 2) keepMinDegree else excessFloor
-            if (degree - w >= floorDegree) {
+            if (nfPrio[pos] == 0 || degree - w >= floorDegree) {
                 degree -= w
                 acc.weakenVar(vars[i])
             }
