@@ -9,7 +9,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.ViolatedRepairs
-import com.eignex.klause.localsearch.schedule.RoundLog
 import com.eignex.klause.localsearch.schedule.ScheduleBundle
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
@@ -183,32 +182,6 @@ class RestartPolicyTest {
         }
 
         assertEquals(listOf(1, 1, 2, 1, 1, 2, 4, 1, 1, 2, 1, 1, 2, 4, 8), emitted)
-    }
-
-    private fun round(bestCost: Double): RoundLog =
-        RoundLog(proposed = 1, accepted = 1, costMean = 0.0, costVariance = 0.0, bestCost = bestCost, temperature = 1.0)
-
-    @Test
-    fun `stagnation restart should reset its counter on a strict improvement`() {
-        val p = StagnationRestart(patience = 3, maxFlipsBeforeRestart = 1_000_000)
-        p.observe(round(5.0))
-        p.observe(round(5.0)) // flat: 1
-        p.observe(round(4.0)) // improvement resets the counter
-        p.observe(round(4.0)) // flat: 1
-        p.observe(round(4.0)) // flat: 2
-        assertFalse(p.shouldRestart(0), "an improvement must reset the no-progress counter")
-    }
-
-    @Test
-    fun `stagnation restart should honour the hard flip ceiling and clear on restart`() {
-        val p = StagnationRestart(patience = 100, maxFlipsBeforeRestart = 500)
-        assertFalse(p.shouldRestart(499))
-        assertTrue(p.shouldRestart(500), "the ceiling must force a restart even without stagnation")
-        repeat(101) { p.observe(round(5.0)) } // 1 watermark round + 100 flat rounds (patience)
-        assertTrue(p.shouldRestart(0), "stagnation must trigger after patience flat rounds")
-        val state = LocalSearchState(Problem(1, 0, emptyArray(), emptyList()).bake(), Random(0))
-        p.restart(state, bestSoFar = null)
-        assertFalse(p.shouldRestart(0), "restart must clear the pending trigger")
     }
 
     @Test

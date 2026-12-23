@@ -5,8 +5,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.GreedyInit
-import com.eignex.klause.localsearch.schedule.AdaptivePolicy
-import com.eignex.klause.localsearch.schedule.RoundAccumulator
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
@@ -183,8 +181,7 @@ internal class LocalSearchEngine(
     ) {
         // These reset policies start from an unanchored random draw; scoring before the sweep is redundant.
         val randomDraw = configuredRestart is FixedCadenceRestart || configuredRestart is AdaptivePerturbationRestart ||
-            configuredRestart is IteratedLocalSearchRestart || configuredRestart is StagnationRestart ||
-            configuredRestart is LubyRestart
+            configuredRestart is IteratedLocalSearchRestart || configuredRestart is LubyRestart
         if (!randomDraw || (!slicedInitialization(checkpoint) && definitionalSweep == null && !seedImplicitOnRestart)) {
             restarts.restart(state, bestSoFar = null)
             return
@@ -768,41 +765,5 @@ internal class LocalSearchEngine(
             yield(null)
         }
         return true
-    }
-
-    // Created only for strategies that want round feedback, so non-adaptive ones allocate nothing. A restart ends
-    // the current round.
-    internal class RoundFeedback(
-        private val strategy: SourceDrivenStrategy?,
-        private val restartObserver: AdaptivePolicy?,
-    ) {
-        private val acc = RoundAccumulator()
-        private var sinceRound = 0
-
-        // A non-worsening move is the round's acceptance signal.
-        fun record(costBefore: Long, costAfter: Long, step: Long) {
-            acc.record((costAfter - costBefore).toDouble(), costAfter <= costBefore)
-            acc.observeCost(costAfter.toDouble())
-            if (++sinceRound >= ROUND_FEEDBACK_STEPS) {
-                strategy?.observeRound(acc, step)
-                // Temperature-agnostic restart policy keys off the round's cost trend.
-                restartObserver?.observe(acc.snapshot(temperature = 1.0, step = step))
-                acc.clear()
-                sinceRound = 0
-            }
-        }
-
-        fun endRound() {
-            acc.clear()
-            sinceRound = 0
-        }
-
-        companion object {
-            fun of(strategy: SourceDrivenStrategy, restart: RestartPolicy): RoundFeedback? {
-                val s = strategy.takeIf { it.wantsRoundFeedback }
-                val r = restart as? AdaptivePolicy
-                return if (s != null || r != null) RoundFeedback(s, r) else null
-            }
-        }
     }
 }

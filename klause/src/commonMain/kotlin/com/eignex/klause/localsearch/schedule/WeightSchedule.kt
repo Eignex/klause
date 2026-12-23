@@ -53,8 +53,6 @@ class WeightSchedule(
         }
     }
 
-    override fun observe(round: RoundLog) = observeStep(round.step, round.incumbentCost.toLong())
-
     /** Apply an armed bump and its relax pass; [violated] holds the violated factor ids, [base] the seeds. */
     fun applyTo(weights: DoubleArray, base: DoubleArray, violated: IntArray, rng: Random) {
         if (takeBump()) bumpAndRelax(weights, base, violated, rng)
