@@ -164,12 +164,14 @@ Read `klause-bench/README.md` before benchmarking. In short:
   An option default is gathered by its params type. Facts of binary64 live in `util/Binary64.kt`.
 - A new tuning constant goes in its engine's file, never as a private constant or a literal beside its
   use. A package's lone tuning constant may stay beside its use. Existing constants move a package at a
-  time, in a PR that changes no value.
+  time, in a PR that changes no value and carries each constant as it stands: a move neither invents a
+  missing reason nor deletes a constant for lacking one.
 - One constant per meaning within an engine. Reuse it when value and meaning match; a different meaning
   gets its own name even at the same value. Name it for its scope, not `TOL`, `EPS` or `LIMIT`.
 - Every tuning constant carries a comment with its reason: the measurement behind the value, or the
   quantity it follows. A value that must follow another, such as a margin under the solve's tolerance,
-  is computed from it and never restated. A limit or budget with no reason is deleted, not preserved.
+  is computed from it and never restated. A limit or budget whose reason
+  cannot be found is deleted in a change of its own, not preserved.
 - A limit or budget also says what happens when it is exceeded. One that ends the solve or loses a
   deduction for good, whatever budget the solve has, is a defect: fund it from the solve's work.
 - A value change is its own PR with a lab A/B.
