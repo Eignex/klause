@@ -14,6 +14,25 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ComponentLpSolverTest {
+    // [count] columns with their own row `2x >= 1`, so every column is a component.
+    private fun independentRows(count: Int): ExactLpModel {
+        val builder = LpBuilder()
+        repeat(count) {
+            val column = builder.addVar(0L, 5L, cost = 1L)
+            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
+        }
+        return assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+    }
+
+    // [state] with a fourth row joining its first two components.
+    private fun joinedTrail(state: LpExactState): LpBoundTrail {
+        val minus = ExactLpNumber.of(-1L)
+        val slack = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))
+        val next = LpBoundTrail(state)
+        assertTrue(next.append(LpScopedRow(3L, listOf(0 to minus, 1 to minus), ExactLpNumber.of(-3L), slack), false))
+        return next
+    }
+
     @Test
     fun `a stopped component construction should retire its existing children`() {
         val builder = LpBuilder()
@@ -84,12 +103,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `cancellation before publication leaves the scalar owner usable`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = LpExactState(independentRows(3))
         val next = LpBoundTrail(state)
         val zero = ExactLpNumber.of(0L)
         assertTrue(next.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
@@ -121,12 +135,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `cancelling a scalar fork should preserve the unpublished collection`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = LpExactState(independentRows(3))
         var cancelled = false
         var closed = 0
         assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
@@ -166,12 +175,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `a joining row and a separate bound edit should retain the unaffected child`() {
-        val builder = LpBuilder()
-        repeat(4) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = LpExactState(independentRows(4))
         val factory = RecordingLpEngineFactory()
         assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()),
             factory = factory)).use { owner ->
@@ -199,12 +203,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `stored zeros in appended rows should preserve an independent child`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val trail = LpBoundTrail(independentRows(3))
         val zero = ExactLpNumber.of(0L)
         val slack = ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))
         val minus = ExactLpNumber.of(-1L)
@@ -230,19 +229,10 @@ class ComponentLpSolverTest {
 
     @Test
     fun `throwing child construction should retain its staging attempt`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = LpExactState(independentRows(3))
         assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
             assertNotNull(owner.solve())
-            val next = LpBoundTrail(state)
-            val zero = ExactLpNumber.of(0L)
-            val minus = ExactLpNumber.of(-1L)
-            assertTrue(next.append(LpScopedRow(3L, listOf(0 to minus, 1 to minus), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
+            val next = joinedTrail(state)
 
             assertFailsWith<IllegalStateException> {
                 owner.appendLocalRows(next.state, ExecutionControl.Never, 0L) { _, _, _ ->
@@ -258,19 +248,10 @@ class ComponentLpSolverTest {
 
     @Test
     fun `throwing preparation without a construction report should retain its reserved charge`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = LpExactState(independentRows(3))
         assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
             assertNotNull(owner.solve())
-            val next = LpBoundTrail(state)
-            val zero = ExactLpNumber.of(0L)
-            val minus = ExactLpNumber.of(-1L)
-            assertTrue(next.append(LpScopedRow(3L, listOf(0 to minus, 1 to minus), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
+            val next = joinedTrail(state)
 
             assertFailsWith<IllegalStateException> {
                 owner.appendLocalRows(next.state, ExecutionControl.Never, 0L) { model, token, work ->
@@ -288,19 +269,10 @@ class ComponentLpSolverTest {
 
     @Test
     fun `cancelled joining preparation should retain the original collection`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = LpExactState(independentRows(3))
         assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
             assertNotNull(owner.solve())
-            val next = LpBoundTrail(state)
-            val zero = ExactLpNumber.of(0L)
-            val minus = ExactLpNumber.of(-1L)
-            assertTrue(next.append(LpScopedRow(3L, listOf(0 to minus, 1 to minus), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
+            val next = joinedTrail(state)
             var cancelled = false
             var stagedClosed = false
 
@@ -330,19 +302,10 @@ class ComponentLpSolverTest {
 
     @Test
     fun `a joining edit exceeding its grant should retain the original collection`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = LpExactState(independentRows(3))
         assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
             assertNotNull(owner.solve())
-            val next = LpBoundTrail(state)
-            val zero = ExactLpNumber.of(0L)
-            val minus = ExactLpNumber.of(-1L)
-            assertTrue(next.append(LpScopedRow(3L, listOf(0 to minus, 1 to minus), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
+            val next = joinedTrail(state)
             var constructed = 0
 
             val accepted = owner.appendLocalRows(next.state, ExecutionControl.Never, 3L) { model, token, work ->
@@ -363,12 +326,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `later staging exhaustion should close earlier replacements and retain the original collection`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = LpExactState(independentRows(3))
         assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
             assertNotNull(owner.solve())
             val next = LpBoundTrail(state)
@@ -408,12 +366,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `a local row and a bound in another block should retain the unaffected child`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = LpExactState(independentRows(3))
         val factory = RecordingLpEngineFactory()
         assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()),
             factory = factory)).use { owner ->
@@ -508,13 +461,8 @@ class ComponentLpSolverTest {
 
     @Test
     fun `an isolated improving direction withholds complete component points and tableaux`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
         builder.addRealVar(0.0, null, cost = -1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = LpExactState(independentRows(2))
         val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel())))
         owner.use {
             assertNull(it.solve())

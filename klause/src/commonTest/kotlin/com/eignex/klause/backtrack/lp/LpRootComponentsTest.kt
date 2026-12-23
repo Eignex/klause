@@ -28,24 +28,33 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpRootComponentsTest {
-    @Test
-    fun `unfinished component pins supply no restart values`() {
+    // Runs [block] after the first of two independent root components has been picked.
+    private fun withComponentTargets(
+        nodeWorkAllowance: () -> Long = { 1_000_000L },
+        block: (LpEngine, PropagationSession, RecordingLpEngineFactory) -> Unit,
+    ) {
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
             Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
         )).bake()
         val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
         val factory = RecordingLpEngineFactory()
-        val offered = 1_000_000L
         LpEngine(problem, objective,
             LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
                 rootCutHarvest = false)), SolveStatsSink("completed-component-values"),
-            LpSolveContext(factory), nodeWorkAllowance = { offered }).use { engine ->
+            LpSolveContext(factory), nodeWorkAllowance = nodeWorkAllowance).use { engine ->
             assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
             engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
             assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
             val session = PropagationSession(problem)
             engine.pickRootComponent(session, ExecutionControl.Never)
+            block(engine, session, factory)
+        }
+    }
+
+    @Test
+    fun `unfinished component pins supply no restart values`() {
+        withComponentTargets { engine, session, factory ->
             session.pinInt(0, 1)
             val queries = factory.floatAllowances.size
 
@@ -60,22 +69,7 @@ class LpRootComponentsTest {
 
     @Test
     fun `discarding root targets releases completed component preferences`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
-        val factory = RecordingLpEngineFactory()
-        val offered = 1_000_000L
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("completed-component-values"),
-            LpSolveContext(factory), nodeWorkAllowance = { offered }).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-            val session = PropagationSession(problem)
-            engine.pickRootComponent(session, ExecutionControl.Never)
+        withComponentTargets { engine, session, factory ->
             session.pinInt(0, 1)
             session.pinInt(2, 1)
             engine.pickRootComponent(session, ExecutionControl.Never)
@@ -91,22 +85,8 @@ class LpRootComponentsTest {
 
     @Test
     fun `spent component allowance withholds restart values`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
-        val factory = RecordingLpEngineFactory()
         var offered = 1_000_000L
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("completed-component-values"),
-            LpSolveContext(factory), nodeWorkAllowance = { offered }).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-            val session = PropagationSession(problem)
-            engine.pickRootComponent(session, ExecutionControl.Never)
+        withComponentTargets({ offered }) { engine, session, factory ->
             session.pinInt(0, 1)
             session.pinInt(2, 1)
             offered = 0L
@@ -123,22 +103,7 @@ class LpRootComponentsTest {
 
     @Test
     fun `cancelled completed component reads supply no restart values`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
-        val factory = RecordingLpEngineFactory()
-        val offered = 1_000_000L
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("completed-component-values"),
-            LpSolveContext(factory), nodeWorkAllowance = { offered }).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-            val session = PropagationSession(problem)
-            engine.pickRootComponent(session, ExecutionControl.Never)
+        withComponentTargets { engine, session, factory ->
             session.pinInt(0, 1)
             session.pinInt(2, 1)
             val queries = factory.floatAllowances.size
