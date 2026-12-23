@@ -39,7 +39,6 @@ import com.eignex.klause.solver.pipeline.PortfolioPlan
 import com.eignex.klause.solver.pipeline.PortfolioPlanRequest
 import com.eignex.klause.solver.pipeline.planPortfolio
 import com.eignex.klause.solver.pipeline.portfolioExecutor
-import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

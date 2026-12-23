@@ -1,5 +1,6 @@
 package com.eignex.klause.theory
 
+import com.eignex.klause.arithmetic.difference.hasCompleteDifferenceCoverage
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.DivMod
@@ -22,7 +23,6 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
-import com.eignex.klause.solver.hasCompleteDifferenceCoverage
 import com.eignex.klause.theory.qflra.exactTheoryOwnable
 
 /** Built-in encoders for every factor kind, with exact, guarded and finite-conditioned semantics. */

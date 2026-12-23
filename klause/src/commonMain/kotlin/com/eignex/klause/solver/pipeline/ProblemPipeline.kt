@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.portfolio.hasFiniteIntegerRanges
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.SourceRebuilds
@@ -14,7 +15,6 @@ import com.eignex.klause.presolve.linear.withIntegerRealImages
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.hasFiniteIntegerRanges
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.readsToleranceSlack
 import com.eignex.klause.solver.withPreparationStop

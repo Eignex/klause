@@ -1,9 +1,5 @@
-package com.eignex.klause.solver
+package com.eignex.klause.arithmetic.difference
 
-import com.eignex.klause.arithmetic.difference.DifferenceEdge
-import com.eignex.klause.arithmetic.difference.DifferenceFragment
-import com.eignex.klause.arithmetic.difference.appendDifferenceEdges
-import com.eignex.klause.arithmetic.difference.appendNegatedDifferenceEdges
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntegerConstants

@@ -10015,6 +10015,12 @@ public final class com/eignex/klause/portfolio/PortfolioWorker$Companion {
 	public static synthetic fun of$default (Lcom/eignex/klause/portfolio/PortfolioWorker$Companion;Ljava/lang/String;ILcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/SolverParams;Lcom/eignex/klause/solver/objective/Objective;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioWorker;
 }
 
+public final class com/eignex/klause/portfolio/ProblemProfileKt {
+	public static final fun hasFiniteIntegerRanges (Lcom/eignex/klause/ir/Problem;)Z
+	public static final fun problemClassOf (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/stats/ProblemClass;
+	public static final fun problemProfileOf (Lcom/eignex/klause/ir/Problem;Z)Lcom/eignex/klause/stats/ProblemProfile;
+}
+
 public abstract interface class com/eignex/klause/portfolio/WitnessCheck {
 	public abstract fun refute (Lcom/eignex/klause/solution/Sample;Ljava/lang/Double;)Ljava/lang/String;
 }
@@ -11295,12 +11301,6 @@ public final class com/eignex/klause/solver/PreparedFactorProjections {
 	public final fun forProblem (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/PreparedFactorProjections;
 	public final fun getProblem ()Lcom/eignex/klause/ir/Problem;
 	public final fun getProviders ()Lcom/eignex/klause/solver/FactorProjectionProviders;
-}
-
-public final class com/eignex/klause/solver/ProblemProfileKt {
-	public static final fun hasFiniteIntegerRanges (Lcom/eignex/klause/ir/Problem;)Z
-	public static final fun problemClassOf (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/stats/ProblemClass;
-	public static final fun problemProfileOf (Lcom/eignex/klause/ir/Problem;Z)Lcom/eignex/klause/stats/ProblemProfile;
 }
 
 public abstract interface class com/eignex/klause/solver/ResumableOptimizer : com/eignex/klause/solver/Optimizer {
