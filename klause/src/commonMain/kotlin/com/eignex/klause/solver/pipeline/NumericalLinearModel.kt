@@ -11,7 +11,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.complemented
-import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -322,11 +321,4 @@ internal class NumericalLinearModel private constructor(
                 columnModel)
         }
     }
-}
-
-// A strict row keeps its margin, and one over integers alone moves to the neighboring integer.
-internal fun ExactComparison.statedWith(margin: BigFraction): ExactComparison = when {
-    !margin.isZero -> withMargin(margin)
-    strict && !hasReals && (op == LinearOp.LE || op == LinearOp.GE) -> withMargin(BigFraction.ONE)
-    else -> this
 }
