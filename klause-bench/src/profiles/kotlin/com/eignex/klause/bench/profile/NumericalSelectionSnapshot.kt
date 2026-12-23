@@ -98,9 +98,7 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
                         put("owner", field(cut, "owner") as Int)
                         put("family", (field(cut, "family") as Enum<*>?)?.name)
                         put("mixed", field(cut, "mixed") as Boolean)
-                        put("owners", buildJsonArray {
-                            (field(cut, "owners") as Set<Int>).sorted().forEach { add(JsonPrimitive(it)) }
-                        })
+                        put("owners", buildJsonArray { add(JsonPrimitive(field(cut, "owner") as Int)) })
                         put("installed", field(cut, "installed") as Boolean)
                         put("ownerActive", field(cut, "ownerActive") as Boolean)
                         put("checkedAtQuery", field(cut, "checked") as Boolean)

@@ -22,42 +22,17 @@ internal class SourceModelCut(
     val inequality: SourceInequality,
     val derivation: SourceDerivation,
     val mixed: Boolean = false,
-    owners: Set<Int> = setOf(owner),
-    val family: CutFamily = if (mixed) CutFamily.SOURCE_MIXED_ROUNDING else CutFamily.SOURCE_ROUNDING,
 ) {
-    val owners: Set<Int> = owners.toSet()
-
-    init {
-        require(owner in this.owners && this.owners.all { it >= 0 })
-    }
+    val family: CutFamily get() = if (mixed) CutFamily.SOURCE_MIXED_ROUNDING else CutFamily.SOURCE_ROUNDING
 }
 
 // Bounded exact integer rounding and mixed-integer rounding cuts over a `SourceProofContext`,
 // owned by `lp/cut`.
 internal class SourceModelCuts private constructor(
     val rows: List<SourceModelCut>,
-    val work: Long,
     val observations: Map<String, Long>,
 ) {
-    fun withAdditional(
-        additional: List<SourceModelCut>,
-        maximumCandidates: Int = Int.MAX_VALUE,
-    ): SourceModelCuts {
-        require(maximumCandidates >= additional.size)
-        val retained = minOf(rows.size, maximumCandidates - additional.size)
-        if (additional.isEmpty() && retained == rows.size) return this
-        val combined = ArrayList<SourceModelCut>(retained + additional.size)
-        for (index in 0 until retained) combined.add(rows[index])
-        for (cut in additional) combined.add(cut)
-        return SourceModelCuts(combined, work, observations)
-    }
-
     companion object {
-        fun replay(rows: List<SourceModelCut>): SourceModelCuts {
-            require(rows.size <= 64)
-            return SourceModelCuts(rows, 0L, emptyMap())
-        }
-
         fun prepare(
             source: SourceProofContext,
             cancellation: ExecutionControl,
@@ -182,7 +157,7 @@ internal class SourceModelCuts private constructor(
                     val proof = SourceDerivation.IntegerRounding(combination)
                     cuts += SourceModelCut(owner, conclusion, proof)
                 }
-                return SourceModelCuts(cuts, work, observations)
+                return SourceModelCuts(cuts, observations)
             } finally {
                 onWork(work)
             }

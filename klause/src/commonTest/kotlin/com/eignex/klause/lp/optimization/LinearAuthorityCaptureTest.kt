@@ -21,7 +21,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -35,23 +34,29 @@ class LinearAuthorityCaptureTest {
     ), mapOf(x to BigFraction.ONE))
 
     @Test
-    fun `candidate violation should precede insertion and survive owner close`() {
-        val capture = LinearAuthorityCapture(2, 10_000L, 1_000_000L, ExecutionControl.Never)
+    fun `an installed cut should keep its violation after its owner closes`() {
+        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
         LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
             authority.capture = capture
-            authority.advance(source, ExecutionControl.Never, cuts = true, cutMask = emptySet())
             authority.advance(source, ExecutionControl.Never, cuts = true)
         }
 
-        val before = capture.records.first()
-        val after = capture.records.last()
-        assertEquals(BigFraction.ofLong(2).reciprocal(), before.point?.get(x))
-        assertEquals(BigFraction.ONE, after.point?.get(x))
-        assertFalse(before.cuts.single().installed)
-        assertTrue(before.cuts.single().checked)
-        assertEquals(BigFraction.ofLong(2).reciprocal(), before.cuts.single().violation)
-        assertTrue(after.cuts.single().installed)
-        assertEquals(BigFraction.ZERO, after.cuts.single().violation)
+        val record = capture.records.single()
+        assertEquals(BigFraction.ONE, record.point?.get(x))
+        assertTrue(record.cuts.single().installed)
+        assertEquals(BigFraction.ZERO, record.cuts.single().violation)
+    }
+
+    @Test
+    fun `a cut should report how far the recorded point violates it`() {
+        val half = BigFraction.ofLong(2).reciprocal()
+        val template = assertNotNull(LinearAuthorityTemplate.prepare(source, ExecutionControl.Never, cuts = true))
+        val query = assertNotNull(LinearAuthorityQuery.prepare(source, template, ExecutionControl.Never))
+        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
+
+        capture.record(source, query, template, mapOf(x to half), LinearAuthorityResult())
+
+        assertEquals(half, capture.records.single().cuts.single().violation)
     }
 
     @Test
@@ -60,8 +65,8 @@ class LinearAuthorityCaptureTest {
         val capture = LinearAuthorityCapture(2, 10_000L, 1_000_000L, ExecutionControl.Never)
         LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
             authority.capture = capture
-            authority.advance(source, ExecutionControl.Never, cuts = true, cutMask = emptySet())
-            authority.advance(child, ExecutionControl.Never, cuts = true, cutMask = emptySet())
+            authority.advance(source, ExecutionControl.Never, cuts = true)
+            authority.advance(child, ExecutionControl.Never, cuts = true)
         }
 
         val record = capture.records.last()
@@ -70,20 +75,6 @@ class LinearAuthorityCaptureTest {
         assertEquals(child.scope, record.numeric.scope)
         assertEquals(SourceEvidenceCheck.Checked,
             SourceEvidenceVerifier(child.withLinearAuthority()).verify(assertNotNull(record.bound)))
-    }
-
-    @Test
-    fun `retracting a cut mask should remove its stronger retained coordinate side`() {
-        val capture = LinearAuthorityCapture(2, 10_000L, 1_000_000L, ExecutionControl.Never)
-        LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
-            authority.capture = capture
-            authority.advance(source, ExecutionControl.Never, cuts = true)
-            authority.advance(source, ExecutionControl.Never, cuts = true, cutMask = emptySet())
-        }
-
-        val retracted = capture.records.last()
-        assertEquals(BigFraction.ofLong(2).reciprocal(), retracted.point?.get(x))
-        assertFalse(retracted.cuts.single().installed)
     }
 
     @Test
@@ -194,8 +185,7 @@ class LinearAuthorityCaptureTest {
         val template = assertNotNull(LinearAuthorityTemplate.prepare(guarded, ExecutionControl.Never, cuts = true))
         val capture = LinearAuthorityCapture(3, 10_000L, 1_000_000L, ExecutionControl.Never)
         for (current in listOf(enabled, guarded, enabled)) {
-            val query = assertNotNull(LinearAuthorityQuery.prepare(current, template, ExecutionControl.Never,
-                cutMask = emptySet()))
+            val query = assertNotNull(LinearAuthorityQuery.prepare(current, template, ExecutionControl.Never))
             capture.record(current, query, template, mapOf(x to BigFraction.ONE, y to BigFraction.ONE),
                 LinearAuthorityResult())
         }
@@ -206,7 +196,6 @@ class LinearAuthorityCaptureTest {
         val cut = capture.records.first().cuts.single()
         assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(enabled).verify(SourceEvidence(
             enabled.scope, SourceClaim.Consequence(cut.inequality), cut.derivation)))
-        assertEquals(listOf(false, false, false), capture.records.map { it.cuts.single().installed })
     }
 
     @Test
