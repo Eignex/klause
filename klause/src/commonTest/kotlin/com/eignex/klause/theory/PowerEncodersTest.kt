@@ -10,12 +10,12 @@ import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegralConstants
+import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.lowering.powerAsProducts
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
@@ -145,7 +145,9 @@ class PowerEncodersTest {
                         val output = encoding.real((view.result as Power.Coordinate.Real).id)
                         encoding.polynomial(
                             PolynomialRealFormula.Atom(
-                                powerAsProducts(base, view.exponent),
+                                PolynomialExpression.Product(
+                                    listOf(base, PolynomialExpression.Product(listOf(base, base))),
+                                ),
                                 PolynomialRelation.EQ,
                                 output,
                             ),

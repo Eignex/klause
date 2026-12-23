@@ -6539,10 +6539,6 @@ public final class com/eignex/klause/lowering/FloatRepresentation {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/lowering/PowerLoweringKt {
-	public static final fun powerAsProducts (Lcom/eignex/klause/ir/PolynomialExpression;I)Lcom/eignex/klause/ir/PolynomialExpression;
-}
-
 public final class com/eignex/klause/lp/BuiltInRelaxationProjectionProvider : com/eignex/klause/lp/RelaxationProjectionProvider {
 	public static final field INSTANCE Lcom/eignex/klause/lp/BuiltInRelaxationProjectionProvider;
 	public fun select (Lcom/eignex/klause/ir/Factor;)Lcom/eignex/klause/lp/RelaxationProjection;
