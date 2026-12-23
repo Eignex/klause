@@ -1,9 +1,31 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 
 // Solves the parsed formula over all of its declared Booleans and reals.
 internal fun SmtLibPolynomialProblem.solve(
     params: QfNraParams = QfNraParams(),
     condition: PolynomialCondition = PolynomialCondition(),
 ): QfNraResult = solveQfNra(formula, boolCount, realCount, params, condition)
+
+// A witness probe over a normalized formula, whose conjunctive atoms guide the proposal and whose seed is zero outside
+// the fixed coordinates.
+internal class CoupledProbe(
+    source: SmtLibPolynomialProblem,
+    private val fixed: Map<Int, BigFraction> = emptyMap(),
+    work: QfNraWork? = null,
+) {
+    private val arithmetic = PolynomialArithmetic(work ?: ExecutionControl.Never)
+    private val formula = PolynomialFormula.normalize(source.formula, arithmetic, fixed)
+    private val guides = requireNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+    private val seed = List(source.realCount) { fixed[it] ?: BigFraction.ZERO }
+    val probe = WitnessProbe(formula, source.boolCount, arithmetic, AlgebraicArithmetic(arithmetic), work)
+
+    // The dyadic base is tried only when the term counts are given.
+    fun propose(atomTermCounts: List<Int>? = guides.map { it.polynomial.terms.size }): QfNraAssignment? =
+        probe.coupled(guides, seed, fixed, atomTermCounts = atomTermCounts)
+}

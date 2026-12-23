@@ -31,17 +31,8 @@ class QfNraSolverProposalTest {
             (check-sat)
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val probe = WitnessProbe(formula, source.boolCount, arithmetic, AlgebraicArithmetic(arithmetic))
 
-        val assignment = assertIs<QfNraAssignment>(
-            probe.coupled(
-                requireNotNull(formula.conjunctiveAtoms(arithmetic, 128)),
-                List(source.realCount) { BigFraction.ZERO },
-                emptyMap(),
-            ),
-        )
+        val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose(atomTermCounts = null))
 
         assertEquals(1, algebraic.sign(assignment.realValue(0)))
         assertEquals(1, algebraic.sign(assignment.realValue(1)))
@@ -65,18 +56,9 @@ class QfNraSolverProposalTest {
                 (check-sat)
                 """.trimIndent(),
             )
-            val arithmetic = PolynomialArithmetic()
             val fixed = mapOf(1 to BigFraction.ofLong(fixedValue))
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic, fixed)
-            val probe = WitnessProbe(formula, source.boolCount, arithmetic, AlgebraicArithmetic(arithmetic))
 
-            val assignment = assertIs<QfNraAssignment>(
-                probe.coupled(
-                    requireNotNull(formula.conjunctiveAtoms(arithmetic, 128)),
-                    List(source.realCount) { fixed[it] ?: BigFraction.ZERO },
-                    fixed,
-                ),
-            )
+            val assignment = assertIs<QfNraAssignment>(CoupledProbe(source, fixed).propose(atomTermCounts = null))
 
             val x = assignment.realValue(0)
             val y = assignment.realValue(1)
@@ -105,15 +87,8 @@ class QfNraSolverProposalTest {
                 (check-sat)
                 """.trimIndent(),
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-            val probe = WitnessProbe(formula, source.boolCount, arithmetic, AlgebraicArithmetic(arithmetic))
 
-            val assignment = probe.coupled(
-                requireNotNull(formula.conjunctiveAtoms(arithmetic, 128)),
-                List(source.realCount) { BigFraction.ZERO },
-                emptyMap(),
-            )
+            val assignment = CoupledProbe(source).propose(atomTermCounts = null)
 
             if (relation == "<") {
                 assertNull(assignment)
@@ -137,17 +112,8 @@ class QfNraSolverProposalTest {
             (check-sat)
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val probe = WitnessProbe(formula, source.boolCount, arithmetic, AlgebraicArithmetic(arithmetic))
 
-        val assignment = assertIs<QfNraAssignment>(
-            probe.coupled(
-                requireNotNull(formula.conjunctiveAtoms(arithmetic, 128)),
-                listOf(BigFraction.ZERO, BigFraction.ZERO),
-                emptyMap(),
-            ),
-        )
+        val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose(atomTermCounts = null))
 
         val x = assignment.realValue(0)
         val y = assignment.realValue(1)
@@ -190,16 +156,9 @@ class QfNraSolverProposalTest {
             (check-sat)
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
         val fixed = mapOf(0 to BigFraction.ZERO)
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic, fixed)
-        val probe = WitnessProbe(formula, source.boolCount, arithmetic, AlgebraicArithmetic(arithmetic))
 
-        val assignment = probe.coupled(
-            requireNotNull(formula.conjunctiveAtoms(arithmetic, 128)),
-            List(3) { BigFraction.ZERO },
-            fixed,
-        )
+        val assignment = CoupledProbe(source, fixed).propose(atomTermCounts = null)
 
         assertNull(assignment)
     }
@@ -241,18 +200,13 @@ class QfNraSolverProposalTest {
             (check-sat)
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val algebraic = AlgebraicArithmetic(arithmetic)
-        val probe = WitnessProbe(formula, source.boolCount, arithmetic, algebraic)
+        val coupledProbe = CoupledProbe(source)
 
-        val coupled = probe.coupled(
-            requireNotNull(formula.conjunctiveAtoms(arithmetic, 128)),
-            listOf(BigFraction.ZERO, BigFraction.ZERO),
-            emptyMap(),
-        )
+        val coupled = coupledProbe.propose(atomTermCounts = null)
         val value = (BigFraction.of(parseBigInt(coefficient), bigIntOf(1)) + BigFraction.ONE).reciprocal()
-        val fallback = probe.candidate(mapOf(0 to algebraic.rational(value), 1 to algebraic.rational(value)))
+        val fallback = coupledProbe.probe.candidate(
+            mapOf(0 to algebraic.rational(value), 1 to algebraic.rational(value)),
+        )
 
         assertNull(coupled)
         assertIs<QfNraAssignment>(fallback)
