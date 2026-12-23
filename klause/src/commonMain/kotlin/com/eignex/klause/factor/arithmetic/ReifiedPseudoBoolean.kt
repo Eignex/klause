@@ -5,6 +5,8 @@ import com.eignex.klause.factor.bool.internals.ExactBooleanSum
 import com.eignex.klause.factor.bool.internals.PseudoBooleanTerms
 import com.eignex.klause.factor.bool.internals.coalescePbTerms
 import com.eignex.klause.factor.bool.internals.pseudoBooleanKey
+import com.eignex.klause.factor.bool.toLinearOp
+import com.eignex.klause.factor.bool.toPbOp
 import com.eignex.klause.factor.sortedLitVars
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
@@ -75,19 +77,10 @@ class ReifiedPseudoBoolean private constructor(
     override val size: Int get() = literals.size
     override fun ref(k: Int): Int = Term.ofLit(literals[k])
     override val activator: Int get() = auxBoolVar
-    override val relation: LinearOp = when (op) {
-        PbOp.LE -> LinearOp.LE
-        PbOp.GE -> LinearOp.GE
-        PbOp.EQ -> LinearOp.EQ
-    }
+    override val relation: LinearOp = op.toLinearOp()
 
     /** Comparison of the weighted literal sum with its exact right-hand side. */
-    val op: PbOp get() = when (relation) {
-        LinearOp.LE -> PbOp.LE
-        LinearOp.GE -> PbOp.GE
-        LinearOp.EQ -> PbOp.EQ
-        LinearOp.NE -> error("a pseudo-Boolean row has no excluded point")
-    }
+    val op: PbOp get() = relation.toPbOp()
     override val isIntegerOnly: Boolean get() = false
 
     @Volatile
