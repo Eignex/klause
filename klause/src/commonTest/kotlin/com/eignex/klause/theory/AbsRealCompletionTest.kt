@@ -27,6 +27,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -128,10 +129,7 @@ class AbsRealCompletionTest {
         )
         val completion = AbsRealCompletion(source)
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 7L
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 7L }, WorkMeter { charged += it })
 
         val interrupted = completion.complete(Sample(BooleanArray(0), LongArray(0)), stop)
         val sibling = completion.complete(Sample(BooleanArray(0), LongArray(0)), ExecutionControl.Never)

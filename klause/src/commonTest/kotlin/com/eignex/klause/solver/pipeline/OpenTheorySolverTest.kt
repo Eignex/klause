@@ -27,6 +27,7 @@ import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.ExactLraAssignment
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
@@ -416,10 +417,7 @@ class OpenTheorySolverTest {
             cancellation = ExecutionControl { true },
         )
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged > 0L
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged > 0L }, WorkMeter { charged += it })
 
         val result = OpenTheoryPipeline.engineFor(request).solve(TheoryParams(cancellation = stop))
 

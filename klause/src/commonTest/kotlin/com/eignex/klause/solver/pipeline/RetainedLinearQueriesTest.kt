@@ -19,6 +19,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -43,10 +44,7 @@ class RetainedLinearQueriesTest {
         val plan = model.componentPlan()
         var charged = 0L
         var limit = Long.MAX_VALUE
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= limit
-            override val accounting = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= limit }, WorkMeter { charged += it })
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { token, _ ->
             plan.search(model, emptyMap(), cancellation = token)
         }

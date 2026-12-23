@@ -20,6 +20,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -42,10 +43,7 @@ class SingletonInequalityProjectionTest {
                 }
             }
             val problem = BakedProblem(0, 2, Array(2) { IntDomain(0, 10) }, List(4096) { factor }, alreadyFolded = true)
-            val token = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = rows >= 8
-                override val accounting: WorkMeter get() = WorkMeter { work += it }
-            }
+            val token = ExecutionControl(Cancellation { rows >= 8 }, WorkMeter { work += it })
             val config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1)
             rows = 0
 
