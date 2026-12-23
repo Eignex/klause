@@ -66,14 +66,18 @@ internal data class RealBox(
         return RealBox(minOf(p1, p2, p3, p4), maxOf(q1, q2, q3, q4))
     }
 
+    fun nearestMagnitude(): Double = when {
+        lower > 0.0 -> lower
+        upper < 0.0 -> -upper
+        else -> 0.0
+    }
+
+    fun farthestMagnitude(): Double = maxOf(abs(lower), abs(upper))
+
     fun squareOutward(): RealBox {
         if (isEmpty) return EMPTY
-        val near = when {
-            lower > 0.0 -> lower
-            upper < 0.0 -> -upper
-            else -> 0.0
-        }
-        val far = maxOf(abs(lower), abs(upper))
+        val near = nearestMagnitude()
+        val far = farthestMagnitude()
         val lo = if (near == 0.0) 0.0 else productLower(near, near).coerceAtLeast(0.0)
         val hi = productUpper(far, far)
         return RealBox(lo, hi)
@@ -174,6 +178,7 @@ internal data class ExactBox(
     val isEmpty: Boolean get() = empty || (lower != null && upper != null && lower > upper)
     val isBounded: Boolean get() = !isEmpty && lower != null && upper != null
     val isPoint: Boolean get() = isBounded && lower == upper
+    val hasStrictSign: Boolean get() = (lower != null && lower.signum() > 0) || (upper != null && upper.signum() < 0)
 
     operator fun contains(value: BigFraction): Boolean =
         !isEmpty && (lower == null || value >= lower) && (upper == null || value <= upper)
@@ -207,6 +212,19 @@ internal data class ExactBox(
             upper = if (upper == null ||
                 other.upper == null) null else if (upper >= other.upper) upper else other.upper,
         )
+    }
+
+    fun nearestMagnitude(): BigFraction = when {
+        lower != null && lower > BigFraction.ZERO -> lower
+        upper != null && upper < BigFraction.ZERO -> upper.negated()
+        else -> BigFraction.ZERO
+    }
+
+    fun farthestMagnitude(): BigFraction? {
+        if (lower == null || upper == null) return null
+        val a = if (lower.signum() < 0) lower.negated() else lower
+        val b = if (upper.signum() < 0) upper.negated() else upper
+        return if (a >= b) a else b
     }
 
     fun negate(): ExactBox = if (isEmpty) EMPTY else ExactBox(upper?.negated(), lower?.negated())
