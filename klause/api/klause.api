@@ -5590,40 +5590,15 @@ public final class com/eignex/klause/ir/WideConsts : com/eignex/klause/ir/ConstL
 }
 
 public abstract interface class com/eignex/klause/localsearch/AcceptanceCriterion {
-	public abstract fun accept (DDLkotlin/random/Random;)Z
-}
-
-public final class com/eignex/klause/localsearch/AcceptanceCriterion$BetterOrEqual : com/eignex/klause/localsearch/AcceptanceCriterion {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/AcceptanceCriterion$BetterOrEqual;
-	public fun accept (DDLkotlin/random/Random;)Z
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
+	public abstract fun accept (DD)Z
 }
 
 public final class com/eignex/klause/localsearch/AcceptanceCriterion$Improving : com/eignex/klause/localsearch/AcceptanceCriterion {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/AcceptanceCriterion$Improving;
-	public fun accept (DDLkotlin/random/Random;)Z
+	public fun accept (DD)Z
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/localsearch/AcceptanceCriterion$RandomWalk : com/eignex/klause/localsearch/AcceptanceCriterion {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/AcceptanceCriterion$RandomWalk;
-	public fun accept (DDLkotlin/random/Random;)Z
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/localsearch/AcceptanceCriterion$SimulatedAnnealing : com/eignex/klause/localsearch/AcceptanceCriterion {
-	public fun <init> (DDD)V
-	public synthetic fun <init> (DDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/localsearch/schedule/Schedule;)V
-	public fun accept (DDLkotlin/random/Random;)Z
-	public final fun getTemperature ()D
-	public final fun reset ()V
 }
 
 public final class com/eignex/klause/localsearch/AdaptivePerturbationRestart : com/eignex/klause/localsearch/RestartPolicy {

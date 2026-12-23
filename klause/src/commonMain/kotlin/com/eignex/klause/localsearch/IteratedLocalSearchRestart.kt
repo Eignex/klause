@@ -86,12 +86,12 @@ class IteratedLocalSearchRestart(
     }
 
     override fun onLocalOptimum(state: LocalSearchState, sample: Sample, objective: Double) =
-        retainAnchor(state, sample, objective)
+        retainAnchor(sample, objective)
 
     override fun onFeasibleStall(state: LocalSearchState, sample: Sample, objective: Double) =
-        retainAnchor(state, sample, objective)
+        retainAnchor(sample, objective)
 
-    private fun retainAnchor(state: LocalSearchState, sample: Sample, objective: Double) {
+    private fun retainAnchor(sample: Sample, objective: Double) {
         val worstObjective = if (population.size < populationSize) {
             Double.POSITIVE_INFINITY
         } else {
@@ -100,7 +100,7 @@ class IteratedLocalSearchRestart(
         val accept = if (acceptanceBandit != null) {
             banditAccept(acceptanceBandit, objective, worstObjective)
         } else {
-            population.isEmpty() || acceptance.accept(objective, worstObjective, state.rng)
+            population.isEmpty() || acceptance.accept(objective, worstObjective)
         }
         if (accept) {
             insertSortedByObjective(Incumbent(sample, objective))
