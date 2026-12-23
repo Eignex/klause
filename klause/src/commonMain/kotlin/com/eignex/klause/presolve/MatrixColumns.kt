@@ -185,90 +185,41 @@ internal class MatrixColumns private constructor(
         return domain != null && value !in domain
     }
 
-    fun tightenIntLower(v: Int, newLower: Long, journal: MatrixUndoJournal? = null): Boolean {
-        if (!openIntLower[v] && newLower <= intLower[v]) return false
+    private fun recordInt(v: Int, journal: MatrixUndoJournal?) {
         journal?.recordInt(
             v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
             intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
         )
-        if (!openIntUpper[v] && newLower > intUpper[v]) {
-            openIntLower.clear(v)
-            intLower[v] = newLower
-            intDomains[v] = null
-            infeasible = true
-            intColumnsModified = true
-            return true
-        }
+    }
+
+    fun tightenIntLower(v: Int, newLower: Long, journal: MatrixUndoJournal? = null): Boolean {
+        if (!openIntLower[v] && newLower <= intLower[v]) return false
+        recordInt(v, journal)
         val domain = intDomains[v]
-        if (domain != null) {
-            if (newLower > domain.max) {
-                openIntLower.clear(v)
-                intLower[v] = newLower
-                intDomains[v] = null
-                infeasible = true
-                intColumnsModified = true
-                return true
-            }
-            val narrowed = domain.withMinAtLeast(newLower)
-            if (!openIntUpper[v] && narrowed.min > intUpper[v]) {
-                openIntLower.clear(v)
-                intLower[v] = narrowed.min
-                intDomains[v] = null
-                infeasible = true
-                intColumnsModified = true
-                return true
-            }
-            openIntLower.clear(v)
-            intLower[v] = narrowed.min
-            intDomains[v] = if (narrowed.holeCount > 0L) narrowed else null
-        } else {
-            openIntLower.clear(v)
-            intLower[v] = newLower
-        }
+        val outside = (!openIntUpper[v] && newLower > intUpper[v]) || (domain != null && newLower > domain.max)
+        val narrowed = if (outside) null else domain?.withMinAtLeast(newLower)
+        val bound = narrowed?.min ?: newLower
+        val empty = outside || (!openIntUpper[v] && bound > intUpper[v])
+        openIntLower.clear(v)
+        intLower[v] = bound
+        intDomains[v] = narrowed?.takeIf { !empty && it.holeCount > 0L }
+        if (empty) infeasible = true
         intColumnsModified = true
         return true
     }
 
     fun tightenIntUpper(v: Int, newUpper: Long, journal: MatrixUndoJournal? = null): Boolean {
         if (!openIntUpper[v] && newUpper >= intUpper[v]) return false
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-        )
-        if (!openIntLower[v] && newUpper < intLower[v]) {
-            openIntUpper.clear(v)
-            intUpper[v] = newUpper
-            intDomains[v] = null
-            infeasible = true
-            intColumnsModified = true
-            return true
-        }
+        recordInt(v, journal)
         val domain = intDomains[v]
-        if (domain != null) {
-            if (newUpper < domain.min) {
-                openIntUpper.clear(v)
-                intUpper[v] = newUpper
-                intDomains[v] = null
-                infeasible = true
-                intColumnsModified = true
-                return true
-            }
-            val narrowed = domain.withMaxAtMost(newUpper)
-            if (!openIntLower[v] && narrowed.max < intLower[v]) {
-                openIntUpper.clear(v)
-                intUpper[v] = narrowed.max
-                intDomains[v] = null
-                infeasible = true
-                intColumnsModified = true
-                return true
-            }
-            openIntUpper.clear(v)
-            intUpper[v] = narrowed.max
-            intDomains[v] = if (narrowed.holeCount > 0L) narrowed else null
-        } else {
-            openIntUpper.clear(v)
-            intUpper[v] = newUpper
-        }
+        val outside = (!openIntLower[v] && newUpper < intLower[v]) || (domain != null && newUpper < domain.min)
+        val narrowed = if (outside) null else domain?.withMaxAtMost(newUpper)
+        val bound = narrowed?.max ?: newUpper
+        val empty = outside || (!openIntLower[v] && bound < intLower[v])
+        openIntUpper.clear(v)
+        intUpper[v] = bound
+        intDomains[v] = narrowed?.takeIf { !empty && it.holeCount > 0L }
+        if (empty) infeasible = true
         intColumnsModified = true
         return true
     }
@@ -278,10 +229,7 @@ internal class MatrixColumns private constructor(
         if (!openIntUpper[v] && value > intUpper[v]) return IntExcludeResult.ALREADY_EXCLUDED
         if (!openIntLower[v] && value == intLower[v]) {
             if (!openIntUpper[v] && intLower[v] == intUpper[v]) {
-                journal?.recordInt(
-                    v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-                    intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-                )
+                recordInt(v, journal)
                 infeasible = true
                 intColumnsModified = true
                 return IntExcludeResult.INFEASIBLE
@@ -298,10 +246,7 @@ internal class MatrixColumns private constructor(
         if (openIntLower[v] || openIntUpper[v]) return IntExcludeResult.RETAIN_OPEN_INTERIOR
         val domain = intDomains[v] ?: IntDomain(intLower[v], intUpper[v], storageSettings)
         if (value !in domain) return IntExcludeResult.ALREADY_EXCLUDED
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-        )
+        recordInt(v, journal)
         if (domain.isFixed) {
             intDomains[v] = null
             infeasible = true
@@ -322,10 +267,7 @@ internal class MatrixColumns private constructor(
         val domain = intDomains[v] ?: IntDomain(intLower[v], intUpper[v], storageSettings)
         val narrowed = domain.excludeValues(values)
         if (narrowed == null) {
-            journal?.recordInt(
-                v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-                intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-            )
+            recordInt(v, journal)
             intDomains[v] = null
             infeasible = true
             intColumnsModified = true
@@ -336,10 +278,7 @@ internal class MatrixColumns private constructor(
         ) {
             return IntExcludeResult.ALREADY_EXCLUDED
         }
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-        )
+        recordInt(v, journal)
         intLower[v] = narrowed.min
         intUpper[v] = narrowed.max
         intDomains[v] = if (narrowed.holeCount > 0L) narrowed else null
@@ -353,10 +292,7 @@ internal class MatrixColumns private constructor(
             val curHoles = current?.holeCount ?: 0L
             if (curHoles == domain.holeCount && (curHoles == 0L || current == domain)) return false
         }
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-        )
+        recordInt(v, journal)
         openIntLower.clear(v)
         openIntUpper.clear(v)
         intLower[v] = domain.min
@@ -372,10 +308,7 @@ internal class MatrixColumns private constructor(
         ) {
             return false
         }
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-        )
+        recordInt(v, journal)
         openIntLower.clear(v)
         openIntUpper.clear(v)
         intLower[v] = newLower
