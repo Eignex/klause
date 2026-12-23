@@ -33,6 +33,7 @@ class ProblemSetsTest {
             }
 
             val sets = workspace.resolve("klause-bench/sets")
+            assertTrue(expected.getValue("sweep-v6").isNotEmpty())
             assertTrue(expected.getValue("sweep-v5").isNotEmpty())
             assertTrue(expected.getValue("sweep-v4").isNotEmpty())
             assertTrue(expected.getValue("sweep-v3").isNotEmpty())
@@ -145,5 +146,19 @@ class ProblemSetsTest {
             ),
             added.map { it.suite }.toSet(),
         )
+    }
+
+    @Test
+    fun `sweep v6 retains sweep v5 and adds floating point controls`() {
+        val root = File("sets")
+        val v5 = ProblemSets.load(listOf("sweep-v5"), root).toSet()
+        val v6 = ProblemSets.load(listOf("sweep-v6"), root).toSet()
+        val fp = ProblemSets.load(listOf("smt-fp-v1"), root).toSet()
+        val added = v6 - v5
+
+        assertTrue(v6.containsAll(v5))
+        assertEquals(fp, added)
+        assertEquals(8, added.size)
+        assertEquals(setOf("smoke-smtlib"), added.map { it.suite }.toSet())
     }
 }
