@@ -22,6 +22,9 @@ internal fun unaryUpperCut(slope: Double, intercept: Double): NumericalLinearCut
     return NumericalLinearCut(intArrayOf(0), doubleArrayOf(-slope), 1.0, intercept)
 }
 
+// A cut on `-f(x)` read as a cut on `f(x)`.
+private fun NumericalLinearCut.mirrored() = NumericalLinearCut(argIndices, argCoeffs, -resultCoeff, rhs, strict)
+
 internal fun convexSecantUpper(
     lo: Double,
     hi: Double,
@@ -44,17 +47,7 @@ internal fun concaveSecantLower(
     hi: Double,
     fLoLower: Double,
     fHiLower: Double,
-): NumericalLinearCut? {
-    if (!lo.isFinite() || !hi.isFinite() || lo >= hi) return null
-    if (!fLoLower.isFinite() || !fHiLower.isFinite()) return null
-    val slope = (fHiLower - fLoLower) / (hi - lo)
-    if (!slope.isFinite()) return null
-    // g(x) = f(x) - slope*x is concave on [lo, hi], so min_x g(x) = min(g(lo), g(hi)) for any rounded slope.
-    val atLo = (fLoLower - productUpper(slope, lo)).nextDown()
-    val atHi = (fHiLower - productUpper(slope, hi)).nextDown()
-    val intercept = minOf(atLo, atHi)
-    return unaryLowerCut(slope, intercept)
-}
+): NumericalLinearCut? = convexSecantUpper(lo, hi, -fLoLower, -fHiLower)?.mirrored()
 
 internal fun convexTangentLower(
     box: RealBox,
@@ -76,28 +69,6 @@ internal fun convexTangentLower(
     if (!error.isFinite()) return null
     val intercept = ((fAt.lower - productUpper(slope, at)).nextDown() - error).nextDown()
     return unaryLowerCut(slope, intercept)
-}
-
-internal fun concaveTangentUpper(
-    box: RealBox,
-    at: Double,
-    fAt: RealBox,
-    derivAt: RealBox,
-): NumericalLinearCut? {
-    if (!at.isFinite() || !fAt.upper.isFinite() || !derivAt.isBounded) return null
-    val slope = 0.5 * derivAt.lower + 0.5 * derivAt.upper
-    if (!slope.isFinite()) return null
-    val rawErr = maxOf(slope - derivAt.lower, derivAt.upper - slope)
-    val dErr = if (rawErr == 0.0) 0.0 else rawErr.nextUp()
-    val error = if (dErr == 0.0) {
-        0.0
-    } else if (box.isBounded) {
-        val dist = maxOf((at - box.lower).nextUp(), (box.upper - at).nextUp()).coerceAtLeast(0.0)
-        productUpper(dErr, dist)
-    } else return null
-    if (!error.isFinite()) return null
-    val intercept = ((fAt.upper - productLower(slope, at)).nextUp() + error).nextUp()
-    return unaryUpperCut(slope, intercept)
 }
 
 internal fun convexNumericalEstimators(
@@ -138,32 +109,8 @@ internal fun concaveNumericalEstimators(
     anchor: Double?,
     eval: (Double) -> RealBox,
     deriv: (Double) -> RealBox,
-): List<NumericalLinearCut> {
-    if (box.isEmpty || box.isPoint) return emptyList()
-    val cuts = ArrayList<NumericalLinearCut>(4)
-    val fLo = if (box.lower.isFinite()) eval(box.lower) else null
-    val fHi = if (box.upper.isFinite()) eval(box.upper) else null
-    if (box.isBounded && fLo != null && fHi != null) {
-        addFiniteCut(cuts, concaveSecantLower(box.lower, box.upper, fLo.lower, fHi.lower))
-        val mid = 0.5 * box.lower + 0.5 * box.upper
-        addFiniteCut(cuts, concaveTangentUpper(box, box.lower, fLo, deriv(box.lower)))
-        addFiniteCut(cuts, concaveTangentUpper(box, box.upper, fHi, deriv(box.upper)))
-        addFiniteCut(cuts, concaveTangentUpper(box, mid, eval(mid), deriv(mid)))
-    } else {
-        if (fLo != null) addFiniteCut(cuts, concaveTangentUpper(box, box.lower, fLo, deriv(box.lower)))
-        if (fHi != null) addFiniteCut(cuts, concaveTangentUpper(box, box.upper, fHi, deriv(box.upper)))
-        if (0.0 in box && 0.0 != box.lower && 0.0 != box.upper) {
-            addFiniteCut(cuts, concaveTangentUpper(box, 0.0, eval(0.0), deriv(0.0)))
-        }
-        if (1.0 in box && 1.0 != box.lower && 1.0 != box.upper) {
-            addFiniteCut(cuts, concaveTangentUpper(box, 1.0, eval(1.0), deriv(1.0)))
-        }
-    }
-    if (anchor != null && anchor.isFinite() && anchor in box) {
-        addFiniteCut(cuts, concaveTangentUpper(box, anchor, eval(anchor), deriv(anchor)))
-    }
-    return cuts
-}
+): List<NumericalLinearCut> =
+    convexNumericalEstimators(box, anchor, { eval(it).negate() }, { deriv(it).negate() }).map { it.mirrored() }
 
 /**
  * Linear under- and over-estimators for an S-curved function with inflection at [inflection]:
@@ -188,6 +135,8 @@ internal fun sCurveNumericalEstimators(
         else convexNumericalEstimators(box, anchor, eval, deriv)
     }
     if (!box.isBounded) return emptyList()
+    val negEval: (Double) -> RealBox = { x -> eval(x).negate() }
+    val negDeriv: (Double) -> RealBox = { x -> deriv(x).negate() }
     val cuts = ArrayList<NumericalLinearCut>(4)
     val lo = box.lower
     val hi = box.upper
@@ -200,27 +149,24 @@ internal fun sCurveNumericalEstimators(
         // Convex on [lo, inflection], concave on [inflection, hi].
         // Lower bound: find tangent point t in [lo, inflection] aiming at (hi, f(hi)).
         val tLow = findTangentPoint(lo, inflection, hi, fHi.lower, eval, deriv, upperAim = false)
-        addSCurveLowerFromConvexLeft(cuts, lo, inflection, hi, tLow, fInf, fHi, eval, deriv)
-        if (anchor != null && anchor in lo..inflection) {
-            addSCurveLowerFromConvexLeft(cuts, lo, inflection, hi, anchor, fInf, fHi, eval, deriv)
-        }
+        fun addLower(at: Double) =
+            addFiniteCut(cuts, sCurveLower(lo, inflection, inflection, hi, at, fInf, fHi, eval, deriv))
+        addLower(tLow)
+        if (anchor != null && anchor in lo..inflection) addLower(anchor)
         // Upper bound: find tangent point t in [inflection, hi] aiming at (lo, f(lo)).
         val tHigh = findTangentPoint(inflection, hi, lo, fLo.upper, eval, deriv, upperAim = true)
-        addSCurveUpperFromConcaveRight(cuts, lo, inflection, hi, tHigh, fLo, fInf, eval, deriv)
-        if (anchor != null && anchor in inflection..hi) {
-            addSCurveUpperFromConcaveRight(cuts, lo, inflection, hi, anchor, fLo, fInf, eval, deriv)
-        }
+        fun addUpper(at: Double) = addFiniteCut(
+            cuts,
+            sCurveLower(inflection, hi, inflection, lo, at, fInf.negate(), fLo.negate(), negEval, negDeriv)?.mirrored(),
+        )
+        addUpper(tHigh)
+        if (anchor != null && anchor in inflection..hi) addUpper(anchor)
     } else {
         // Concave on [lo, inflection], convex on [inflection, hi].
-        // Mirror via g(x) = -f(x) which is convex on [lo, inflection] and concave on [inflection, hi].
-        val negEval: (Double) -> RealBox = { x -> eval(x).negate() }
-        val negDeriv: (Double) -> RealBox = { x -> deriv(x).negate() }
+        // Mirror via g(x) = -f(x), which is convex on [lo, inflection] and concave on [inflection, hi].
         val mirrored =
             sCurveNumericalEstimators(box, anchor, convexBelowInflection = true, inflection, negEval, negDeriv)
-        for (c in mirrored) {
-            // c: a*x + r*(-y) <= rhs  <=>  a*x + (-r)*y <= rhs
-            addFiniteCut(cuts, NumericalLinearCut(c.argIndices, c.argCoeffs, -c.resultCoeff, c.rhs, c.strict))
-        }
+        for (cut in mirrored) addFiniteCut(cuts, cut.mirrored())
     }
     return cuts
 }
@@ -256,56 +202,31 @@ private fun findTangentPoint(
     return 0.5 * a + 0.5 * b
 }
 
-private fun addSCurveLowerFromConvexLeft(
-    cuts: MutableList<NumericalLinearCut>,
-    lo: Double,
+// The tangent at [at] on the convex segment [from, to], lowered until it also bounds the concave rest of the curve,
+// which runs from the inflection to [far].
+private fun sCurveLower(
+    from: Double,
+    to: Double,
     inflection: Double,
-    hi: Double,
+    far: Double,
     at: Double,
     fInf: RealBox,
-    fHi: RealBox,
+    fFar: RealBox,
     eval: (Double) -> RealBox,
     deriv: (Double) -> RealBox,
-) {
+): NumericalLinearCut? {
     val fAt = eval(at)
     val dAt = deriv(at)
-    if (!fAt.lower.isFinite() || !dAt.isBounded) return
+    if (!fAt.lower.isFinite() || !dAt.isBounded) return null
     val slope = 0.5 * dAt.lower + 0.5 * dAt.upper
-    if (!slope.isFinite()) return
+    if (!slope.isFinite()) return null
     val dErr = maxOf(slope - dAt.lower, dAt.upper - slope).nextUp()
-    val dist = maxOf((at - lo).nextUp(), (inflection - at).nextUp()).coerceAtLeast(0.0)
-    val leftBound = ((fAt.lower - productUpper(slope, at)).nextDown() - productUpper(dErr, dist)).nextDown()
-    // On [inflection, hi], f - slope*x is concave, so its minimum is at inflection or hi.
+    val dist = maxOf((at - from).nextUp(), (to - at).nextUp()).coerceAtLeast(0.0)
+    val onSegment = ((fAt.lower - productUpper(slope, at)).nextDown() - productUpper(dErr, dist)).nextDown()
+    // f - slope*x is concave on the rest, so its minimum is at one of its ends.
     val atInf = (fInf.lower - productUpper(slope, inflection)).nextDown()
-    val atHi = (fHi.lower - productUpper(slope, hi)).nextDown()
-    val intercept = minOf(leftBound, atInf, atHi)
-    addFiniteCut(cuts, unaryLowerCut(slope, intercept))
-}
-
-private fun addSCurveUpperFromConcaveRight(
-    cuts: MutableList<NumericalLinearCut>,
-    lo: Double,
-    inflection: Double,
-    hi: Double,
-    at: Double,
-    fLo: RealBox,
-    fInf: RealBox,
-    eval: (Double) -> RealBox,
-    deriv: (Double) -> RealBox,
-) {
-    val fAt = eval(at)
-    val dAt = deriv(at)
-    if (!fAt.upper.isFinite() || !dAt.isBounded) return
-    val slope = 0.5 * dAt.lower + 0.5 * dAt.upper
-    if (!slope.isFinite()) return
-    val dErr = maxOf(slope - dAt.lower, dAt.upper - slope).nextUp()
-    val dist = maxOf((at - inflection).nextUp(), (hi - at).nextUp()).coerceAtLeast(0.0)
-    val rightBound = ((fAt.upper - productLower(slope, at)).nextUp() + productUpper(dErr, dist)).nextUp()
-    // On [lo, inflection], f - slope*x is convex, so its maximum is at lo or inflection.
-    val atLo = (fLo.upper - productLower(slope, lo)).nextUp()
-    val atInf = (fInf.upper - productLower(slope, inflection)).nextUp()
-    val intercept = maxOf(rightBound, atLo, atInf)
-    addFiniteCut(cuts, unaryUpperCut(slope, intercept))
+    val atFar = (fFar.lower - productUpper(slope, far)).nextDown()
+    return unaryLowerCut(slope, minOf(onSegment, atInf, atFar))
 }
 
 /** Outward mean-value affine strip using derivative enclosure [derivRange] over bounded [box]. */

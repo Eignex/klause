@@ -824,63 +824,40 @@ internal object SpatialBnbGraphBuilder {
             val margin = complementMargin(excludedPoint, complementIsStrict = true)
             val leftRow = makeRow(null, excludedPoint - margin, lStrict = false, uStrict = margin.isZero)
             val rightRow = makeRow(excludedPoint + margin, null, lStrict = margin.isZero, uStrict = false)
+            // An active guard forces one of two indicators: aL + aR >= act, or >= 1 - act for a negative guard.
+            fun guardSides(actCol: Int, actPos: Boolean) {
+                val aL = addAuxBool()
+                val aR = addAuxBool()
+                linearRows.add(
+                    SpatialLinearRow(
+                        intArrayOf(aL, aR, actCol),
+                        doubleArrayOf(1.0, 1.0, if (actPos) -1.0 else 1.0),
+                        listOf(
+                            BigFraction.ONE,
+                            BigFraction.ONE,
+                            if (actPos) BigFraction.MINUS_ONE else BigFraction.ONE,
+                        ),
+                        lower = if (actPos) 0.0 else 1.0,
+                        exactLower = if (actPos) BigFraction.ZERO else BigFraction.ONE,
+                    ),
+                )
+                guardedRows.add(SpatialGuardedRow(aL, activeWhenTrue = true, leftRow))
+                guardedRows.add(SpatialGuardedRow(aR, activeWhenTrue = true, rightRow))
+            }
             when (factor.reification) {
                 Linear.Reification.NONE -> {
                     val sel = addAuxBool()
                     guardedRows.add(SpatialGuardedRow(sel, activeWhenTrue = true, leftRow))
                     guardedRows.add(SpatialGuardedRow(sel, activeWhenTrue = false, rightRow))
                 }
-                Linear.Reification.IMPLIED -> {
-                    val actCol = boolOffset + Lit.variable(factor.activatorLit)
-                    val actPos = Lit.isPositive(factor.activatorLit)
-                    val sel = addAuxBool()
-                    // When act is active: either sel=1 (leftRow) or sel=0 (rightRow).
-                    // Encode two guarded rows? Only enforce when act holds -> introduce two indicators aL, aR:
-                    // aL + aR >= act (if actPos) else aL + aR >= 1 - act.
-                    val aL = sel
-                    val aR = addAuxBool()
-                    val cAct = if (actPos) -1.0 else 1.0
-                    val rhs = if (actPos) 0.0 else 1.0
-                    linearRows.add(
-                        SpatialLinearRow(
-                            intArrayOf(aL, aR, actCol),
-                            doubleArrayOf(1.0, 1.0, cAct),
-                            listOf(
-                                BigFraction.ONE,
-                                BigFraction.ONE,
-                                if (actPos) BigFraction.MINUS_ONE else BigFraction.ONE,
-                            ),
-                            lower = rhs,
-                            exactLower = if (actPos) BigFraction.ZERO else BigFraction.ONE,
-                        ),
-                    )
-                    guardedRows.add(SpatialGuardedRow(aL, activeWhenTrue = true, leftRow))
-                    guardedRows.add(SpatialGuardedRow(aR, activeWhenTrue = true, rightRow))
-                }
+                Linear.Reification.IMPLIED ->
+                    guardSides(boolOffset + Lit.variable(factor.activatorLit), Lit.isPositive(factor.activatorLit))
                 Linear.Reification.EQUIVALENT -> {
                     val actCol = boolOffset + Lit.variable(factor.activatorLit)
                     val actPos = Lit.isPositive(factor.activatorLit)
                     val eqRow = makeRow(excludedPoint, excludedPoint, lStrict = false, uStrict = false)
                     guardedRows.add(SpatialGuardedRow(actCol, activeWhenTrue = !actPos, eqRow))
-                    val aL = addAuxBool()
-                    val aR = addAuxBool()
-                    val cAct = if (actPos) -1.0 else 1.0
-                    val rhs = if (actPos) 0.0 else 1.0
-                    linearRows.add(
-                        SpatialLinearRow(
-                            intArrayOf(aL, aR, actCol),
-                            doubleArrayOf(1.0, 1.0, cAct),
-                            listOf(
-                                BigFraction.ONE,
-                                BigFraction.ONE,
-                                if (actPos) BigFraction.MINUS_ONE else BigFraction.ONE,
-                            ),
-                            lower = rhs,
-                            exactLower = if (actPos) BigFraction.ZERO else BigFraction.ONE,
-                        ),
-                    )
-                    guardedRows.add(SpatialGuardedRow(aL, activeWhenTrue = true, leftRow))
-                    guardedRows.add(SpatialGuardedRow(aR, activeWhenTrue = true, rightRow))
+                    guardSides(actCol, actPos)
                 }
             }
             return true
