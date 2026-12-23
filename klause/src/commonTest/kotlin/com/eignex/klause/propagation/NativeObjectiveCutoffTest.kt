@@ -341,7 +341,7 @@ class NativeObjectiveCutoffTest {
     }
 
     @Test
-    fun `weakening satisfied non-falsified terms should preserve the merged-weight PB degree`() {
+    fun `weakening satisfied non-falsified terms should drop satisfied noise without collapsing active weighted rows`() {
         val session = nativeSession(
             6,
             Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
@@ -356,9 +356,28 @@ class NativeObjectiveCutoffTest {
 
         val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
 
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
         assertEquals(3, learned.backjumpLevel)
-        assertEquals(3, learned.literals.size)
-        assertEquals(2L, learned.compactDegree)
+        assertEquals(2, learned.literals.size)
+    }
+
+    @Test
+    fun `weakening lighter unassigned cutoff terms should preserve the weighted PB degree`() {
+        val session = nativeSession(
+            9,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
+            pbLearning = true,
+        )
+        session.holdObjectiveCutoff(longArrayOf(0, 10, 10, 10, 4, 4, 4, 4, 4), longArrayOf())
+        session.tightenObjectiveCutoff(bigIntOf(25))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertEquals(1, learned.backjumpLevel)
+        assertEquals(6, learned.literals.size)
+        assertEquals(11L, learned.compactDegree)
     }
 }
