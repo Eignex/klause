@@ -99,6 +99,29 @@ internal sealed class MatrixRow(
 
     fun ref(k: Int): Int = refs[k]
 
+    // The row in binary64, with a fresh coefficient array and an open side at infinity.
+    class InDoubles(row: MatrixRow, val coeffs: DoubleArray, val lower: Double, val upper: Double) {
+        val lowerDivisor: Double = row.lowerDivisor.toDouble()
+        val upperDivisor: Double = row.upperDivisor.toDouble()
+    }
+
+    // An excluded row has no sides, and `lower` holds the point it forbids.
+    fun inDoubles(): InDoubles = when (this) {
+        is DoubleRow -> InDoubles(this, coeffs.copyOf(), lower, upper)
+        is LongRow -> InDoubles(
+            this,
+            DoubleArray(size) { coeffs[it].toDouble() },
+            if (hasLower || excluded) lower.toDouble() else Double.NEGATIVE_INFINITY,
+            if (hasUpper) upper.toDouble() else Double.POSITIVE_INFINITY,
+        )
+        is WideRow -> InDoubles(
+            this,
+            DoubleArray(size) { coeffs[it].toDouble() },
+            lower?.toDouble() ?: Double.NEGATIVE_INFINITY,
+            upper?.toDouble() ?: Double.POSITIVE_INFINITY,
+        )
+    }
+
     fun indexOfRef(canonicalRef: Int): Int {
         val targetKey = canonicalOrderKey(canonicalRef)
         var lo = 0
