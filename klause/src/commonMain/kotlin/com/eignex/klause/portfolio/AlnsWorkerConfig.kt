@@ -240,16 +240,12 @@ internal class AlnsWorkerConfig private constructor(
             rng = Random(seed + index),
             scored = scored,
         )
-        return PortfolioWorker.of(
+        return localSearchWorker(
             workerLabel,
             armId,
             alns.session(),
             searchParams(workerLabel, seed + index, lsLambda, null, onEvent),
             scorer,
-            withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
-            withInstructionBudget = { p, limit ->
-                p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
-            },
         ).bindEvidence(ModelIdentity.of(problem, scorer.objective)).also {
             it.family = ArmFamily.Lns
             it.nativeProjection = pools?.nativeProjection
@@ -293,16 +289,12 @@ internal class AlnsWorkerConfig private constructor(
         objective: LinearObjective?,
         lsObjective: IncrementalObjective?,
         onEvent: ((String, SearchEvent) -> Unit)?,
-    ): PortfolioWorker = PortfolioWorker.of(
+    ): PortfolioWorker = localSearchWorker(
         workerLabel,
         armId,
         alns.session(),
         searchParams(workerLabel, seed, lsLambda, lsObjective, onEvent),
-        objective = objective,
-        withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
-        withInstructionBudget = { p, limit ->
-            p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
-        },
+        objective,
     ).also {
         it.family = ArmFamily.Lns
     }

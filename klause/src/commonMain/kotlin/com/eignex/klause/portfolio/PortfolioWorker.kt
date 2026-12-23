@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.SharedPropagationIndexes
@@ -387,5 +388,24 @@ class PortfolioWorker private constructor(
         )
     }
 }
+
+// A worker over local-search parameters, which take a warm start and an instruction budget.
+internal fun localSearchWorker(
+    label: String,
+    armId: Int,
+    session: Session<LocalSearchParams>,
+    params: LocalSearchParams,
+    objective: Objective?,
+): PortfolioWorker = PortfolioWorker.of(
+    label,
+    armId,
+    session,
+    params,
+    objective,
+    withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
+    withInstructionBudget = { p, limit ->
+        p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
+    },
+)
 
 internal enum class CompanionRole { NumericalTraversal, JointRepair }

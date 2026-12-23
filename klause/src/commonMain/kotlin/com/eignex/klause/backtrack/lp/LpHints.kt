@@ -242,13 +242,7 @@ internal class LpHints(
         beginPassiveSelection()
         if (!hasDirectionalScore()) return baseline.also { selected(null) }
         if (baseline == null) return selectVariable(null, null, cancelled)
-        val point = passivePoint
-        val state = passiveState
-        val stamp = solveStamp
-        val current = {
-            !cancelled() && passivePoint === point && passiveState === state &&
-                stamp == solveStamp && passivePointCurrent()
-        }
+        val current = passivePointHeld(cancelled)
         charge(1L)
         val reference = history.estimate(baseline, value(baseline))
         if (!current()) return baseline.also { selected(null) }
@@ -283,13 +277,8 @@ internal class LpHints(
             selected(null)
             return baseline
         }
-        val point = passivePoint
-        val state = passiveState
         val stamp = solveStamp
-        val current = {
-            !cancelled() && passivePoint === point && passiveState === state &&
-                stamp == solveStamp && passivePointCurrent()
-        }
+        val current = passivePointHeld(cancelled)
         val proposed = LpPassiveVariableChoice.Candidate(proposal, value(proposal))
         val reference = if (proposal == baseline) proposed
         else LpPassiveVariableChoice.Candidate(baseline, value(baseline))
@@ -316,6 +305,17 @@ internal class LpHints(
     private fun passivePointCurrent(): Boolean = freshRecord && objectiveRecorded && passiveState != null &&
         passivePoint?.model?.exactState === passiveState
 
+    // Whether the passive point recorded at the call is still the live one.
+    private fun passivePointHeld(cancelled: () -> Boolean): () -> Boolean {
+        val point = passivePoint
+        val state = passiveState
+        val stamp = solveStamp
+        return {
+            !cancelled() && passivePoint === point && passiveState === state &&
+                stamp == solveStamp && passivePointCurrent()
+        }
+    }
+
     private fun clearPassivePoint() {
         val choice = passiveChoice ?: return
         choice.clear()
@@ -339,13 +339,8 @@ internal class LpHints(
         if (!history.hasObservations || (!valueReady && !collectReady) ||
             cancelled() || !passivePointCurrent()
         ) return alternatives
-        val point = passivePoint
-        val state = passiveState
         val stamp = solveStamp
-        val current = {
-            !cancelled() && passivePoint === point && passiveState === state &&
-                stamp == solveStamp && passivePointCurrent()
-        }
+        val current = passivePointHeld { cancelled() }
         if (valueReady) {
             val advised = values.select(variable, value(variable), alternatives, history, stamp,
                 cutoff = cutoff - scopeConstant.toDouble(), fresh = current)
