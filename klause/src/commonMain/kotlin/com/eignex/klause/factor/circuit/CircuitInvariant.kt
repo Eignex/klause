@@ -1,7 +1,5 @@
 package com.eignex.klause.factor.circuit
 
-import com.eignex.klause.ir.randomValue
-import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
@@ -12,23 +10,7 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (state.intPayload[factorId] == 0) return
-        for (i in succ.indices) {
-            val v = succ[i]
-            val cur = state.assignment.intValue(v)
-            val d = state.rootDomains[v]
-            if (d.valueCount <= CIRCUIT_REPAIR_TARGETS) {
-                d.values.forEach { target ->
-                    if (target != cur && target != i.toLong()) sink.addChannelingIntSet(state, v, target)
-                }
-            } else {
-                if (cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
-                if (cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
-                repeat(CIRCUIT_REPAIR_TARGETS) {
-                    val target = d.randomValue(state.rng)
-                    if (target != cur && target != i.toLong()) sink.addChannelingIntSet(state, v, target)
-                }
-            }
-        }
+        for (i in succ.indices) proposeSuccessorTargets(state, succ[i], except = i.toLong(), sink)
         proposeMergeSwaps(state, sink)
     }
 
@@ -110,7 +92,4 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
             }
         }
     }
-
-    // A successor value as a node index, or -1 when it names no node; a wide value must not truncate into one.
-    private fun nodeOf(value: Long): Int = if (value in 0L until n.toLong()) value.toInt() else -1
 }

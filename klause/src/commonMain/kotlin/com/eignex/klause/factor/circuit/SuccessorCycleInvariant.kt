@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.circuit
 
+import com.eignex.klause.ir.randomValue
+import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
@@ -52,6 +54,26 @@ internal open class SuccessorCycleInvariant(
         val newCost = computeCost(state, -1, 0L)
         state.intPayload[factorId] = newCost
         return newCost - oldCost
+    }
+
+    // A successor value as a node index, or -1 when it names no node; a wide value must not truncate into one.
+    protected fun nodeOf(value: Long): Int = if (value in 0L until n.toLong()) value.toInt() else -1
+
+    // Moves of one successor to its other values, sampled when there are many. The whole-domain and random
+    // targets also leave out `except`.
+    protected fun proposeSuccessorTargets(state: LocalSearchState, v: Int, except: Long, sink: MoveSink) {
+        val cur = state.assignment.intValue(v)
+        val d = state.rootDomains[v]
+        fun propose(target: Long) {
+            if (target != cur && target != except) sink.addChannelingIntSet(state, v, target)
+        }
+        if (d.valueCount <= CIRCUIT_REPAIR_TARGETS) {
+            d.values.forEach { propose(it) }
+        } else {
+            if (cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
+            if (cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
+            repeat(CIRCUIT_REPAIR_TARGETS) { propose(d.randomValue(state.rng)) }
+        }
     }
 
     // 2-opt segment reversals over a cycle given in visiting order, each one atomic compound move.
