@@ -5,7 +5,7 @@ import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
-import com.eignex.klause.localsearch.forEachCandidate
+import com.eignex.klause.localsearch.randomCandidate
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.saturatedSub
@@ -78,15 +78,7 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
             val vId = arr[k + 1 + state.rng.nextInt(arr.size - (k + 1))]
             if (prefix.contains(vId)) return@attemptMoves false
             val cur = state.assignment.intValue(vId)
-            val d = state.rootDomains[vId]
-            var pick: Long? = null
-            var seen = 0
-            d.forEachCandidate(state.rng) { w ->
-                if (w != cur) {
-                    seen++
-                    if (state.rng.nextInt(seen) == 0) pick = w
-                }
-            }
+            val pick = state.rootDomains[vId].randomCandidate(state.rng) { it != cur }
             sink.addChannelingIntSet(state, vId, pick ?: return@attemptMoves false)
             true
         }

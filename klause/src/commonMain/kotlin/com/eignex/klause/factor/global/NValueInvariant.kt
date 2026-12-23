@@ -12,6 +12,7 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.forEachCandidate
+import com.eignex.klause.localsearch.randomCandidate
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
@@ -194,17 +195,9 @@ internal class NValueInvariant(
             for (j in xs.indices) if (xs[j] == xs[i] && presentNvInvFn(state, j)) occ++
             val cv = s.counts.getOrDefault(v, 0)
             val vDies = v !in exceptValues && cv - occ == 0
-            val d = state.rootDomains[xs[i]]
-            var pick: Long? = null
-            var seen = 0
-            d.forEachCandidate(state.rng) { w ->
-                if (w != v) {
-                    val wBorn = w !in exceptValues && s.counts.getOrDefault(w, 0) == 0
-                    if (vDies == wBorn && (xs[i] != n || nvDegree(s.distinctCount, w) == 0L)) {
-                        seen++
-                        if (state.rng.nextInt(seen) == 0) pick = w
-                    }
-                }
+            val pick = state.rootDomains[xs[i]].randomCandidate(state.rng) { w ->
+                w != v && vDies == (w !in exceptValues && s.counts.getOrDefault(w, 0) == 0) &&
+                    (xs[i] != n || nvDegree(s.distinctCount, w) == 0L)
             }
             sink.addChannelingIntSet(state, xs[i], pick ?: return@attemptMoves false)
             true
