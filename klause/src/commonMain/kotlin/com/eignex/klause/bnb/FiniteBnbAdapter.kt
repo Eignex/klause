@@ -670,6 +670,8 @@ internal class FiniteBnbAdapter(
         val savedLevel = session.decisionLevel
 
         for (col in 0 until n) {
+            // An interrupted pin leaves an unfinished domain mutation, which admits no further pin.
+            if (session.fixpointCancelled) break
             val v = relaxation.colVarId[col]
             if (v < 0 || relaxation.colRealId[col] >= 0) continue
             val rc = cert.reducedCost(col)
@@ -720,6 +722,10 @@ internal class FiniteBnbAdapter(
                     }
                 }
             }
+        }
+        if (session.fixpointCancelled) {
+            session.popToLevel(savedLevel)
+            return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
         }
         if (tightened.isNotEmpty()) {
             when (driver.applyNodeEdits(tightened, emptyList(), stop)) {
