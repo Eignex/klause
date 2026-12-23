@@ -66,3 +66,31 @@ internal inline fun <N, V> foldTree(
     }
     return values.single()
 }
+
+// Whether two graphs match node by node; sameNode compares everything but the operands. A pair of nodes is
+// visited once, so shared operands do not multiply the work.
+internal inline fun <N : Any> graphsEqual(
+    left: N,
+    right: N,
+    children: (N) -> List<N>,
+    sameNode: (N, N) -> Boolean,
+): Boolean {
+    val work = ArrayDeque<Pair<N, N>>()
+    val seen = HashSet<NodePair>()
+    work.addLast(left to right)
+    while (work.isNotEmpty()) {
+        val (first, second) = work.removeLast()
+        if (first === second || !seen.add(NodePair(first, second))) continue
+        if (!sameNode(first, second)) return false
+        val firstOperands = children(first)
+        val secondOperands = children(second)
+        if (firstOperands.size != secondOperands.size) return false
+        for (index in firstOperands.indices) work.addLast(firstOperands[index] to secondOperands[index])
+    }
+    return true
+}
+
+internal class NodePair(private val first: Any, private val second: Any) {
+    override fun hashCode(): Int = 31 * first.hashCode() + second.hashCode()
+    override fun equals(other: Any?): Boolean = other is NodePair && first === other.first && second === other.second
+}

@@ -1,6 +1,7 @@
 package com.eignex.klause.ir
 
 import com.eignex.klause.util.foldGraph
+import com.eignex.klause.util.graphsEqual
 
 /** Exact comparison of polynomial expressions. */
 enum class PolynomialRelation {
@@ -186,59 +187,22 @@ internal fun PolynomialRealFormula.requireVariableCounts(
     }
 }
 
-private fun polynomialFormulasEqual(left: PolynomialRealFormula, right: PolynomialRealFormula): Boolean {
-    val work = ArrayDeque<Pair<PolynomialRealFormula, PolynomialRealFormula>>()
-    val seen = HashSet<PolynomialNodePair<PolynomialRealFormula>>()
-    work.addLast(left to right)
-    while (work.isNotEmpty()) {
-        val (first, second) = work.removeLast()
-        if (first === second || !seen.add(PolynomialNodePair(first, second))) continue
+private fun polynomialFormulasEqual(left: PolynomialRealFormula, right: PolynomialRealFormula): Boolean =
+    graphsEqual(left, right, { it.children() }) { first, second ->
         when (first) {
-            is PolynomialRealFormula.Constant -> {
-                if (second !is PolynomialRealFormula.Constant || first.value != second.value) return false
-            }
-            is PolynomialRealFormula.BooleanVariable -> {
-                if (second !is PolynomialRealFormula.BooleanVariable || first.id != second.id) return false
-            }
-            is PolynomialRealFormula.Atom -> {
-                if (second !is PolynomialRealFormula.Atom || first.relation != second.relation ||
-                    !polynomialExpressionsEqual(first.left, second.left) ||
-                    !polynomialExpressionsEqual(first.right, second.right)
-                ) return false
-            }
-            is PolynomialDistinct -> {
-                if (second !is PolynomialDistinct || first.operands != second.operands) return false
-            }
-            is PolynomialSelection -> {
-                if (second !is PolynomialSelection || first.result != second.result ||
-                    !polynomialExpressionsEqual(first.whenTrue, second.whenTrue) ||
-                    !polynomialExpressionsEqual(first.whenFalse, second.whenFalse)
-                ) return false
-                work.addLast(first.condition to second.condition)
-            }
-            is PolynomialRealFormula.Not -> {
-                if (second !is PolynomialRealFormula.Not) return false
-                work.addLast(first.operand to second.operand)
-            }
-            is PolynomialRealFormula.And, is PolynomialRealFormula.Or -> {
-                val firstOperands: List<PolynomialRealFormula>
-                val secondOperands: List<PolynomialRealFormula>
-                when (first) {
-                    is PolynomialRealFormula.And -> {
-                        if (second !is PolynomialRealFormula.And) return false
-                        firstOperands = first.operands
-                        secondOperands = second.operands
-                    }
-                    is PolynomialRealFormula.Or -> {
-                        if (second !is PolynomialRealFormula.Or) return false
-                        firstOperands = first.operands
-                        secondOperands = second.operands
-                    }
-                }
-                if (firstOperands.size != secondOperands.size) return false
-                for (index in firstOperands.indices) work.addLast(firstOperands[index] to secondOperands[index])
-            }
+            is PolynomialRealFormula.Constant -> first == second
+            is PolynomialRealFormula.BooleanVariable -> first == second
+            is PolynomialRealFormula.Atom ->
+                second is PolynomialRealFormula.Atom && first.relation == second.relation &&
+                    polynomialExpressionsEqual(first.left, second.left) &&
+                    polynomialExpressionsEqual(first.right, second.right)
+            is PolynomialDistinct -> second is PolynomialDistinct && first.operands == second.operands
+            is PolynomialSelection ->
+                second is PolynomialSelection && first.result == second.result &&
+                    polynomialExpressionsEqual(first.whenTrue, second.whenTrue) &&
+                    polynomialExpressionsEqual(first.whenFalse, second.whenFalse)
+            is PolynomialRealFormula.Not -> second is PolynomialRealFormula.Not
+            is PolynomialRealFormula.And -> second is PolynomialRealFormula.And
+            is PolynomialRealFormula.Or -> second is PolynomialRealFormula.Or
         }
     }
-    return true
-}

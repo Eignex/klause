@@ -1,6 +1,7 @@
 package com.eignex.klause.ir
 
 import com.eignex.klause.util.foldGraph
+import com.eignex.klause.util.graphsEqual
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.div
@@ -102,49 +103,13 @@ internal fun PolynomialExpression.remap(remap: VarRemap): PolynomialExpression =
         }
     }
 
-internal fun polynomialExpressionsEqual(left: PolynomialExpression, right: PolynomialExpression): Boolean {
-    val work = ArrayDeque<Pair<PolynomialExpression, PolynomialExpression>>()
-    val seen = HashSet<PolynomialNodePair<PolynomialExpression>>()
-    work.addLast(left to right)
-    while (work.isNotEmpty()) {
-        val (first, second) = work.removeLast()
-        if (first === second || !seen.add(PolynomialNodePair(first, second))) continue
+internal fun polynomialExpressionsEqual(left: PolynomialExpression, right: PolynomialExpression): Boolean =
+    graphsEqual(left, right, { it.children() }) { first, second ->
         when (first) {
-            is PolynomialExpression.Constant -> {
-                if (second !is PolynomialExpression.Constant || first != second) return false
-            }
-            is PolynomialExpression.Variable -> {
-                if (second !is PolynomialExpression.Variable || first.id != second.id) return false
-            }
-            is PolynomialExpression.Power -> {
-                if (second !is PolynomialExpression.Power || first.exponent != second.exponent) return false
-                work.addLast(first.base to second.base)
-            }
-            is PolynomialExpression.Sum, is PolynomialExpression.Product -> {
-                val firstOperands: List<PolynomialExpression>
-                val secondOperands: List<PolynomialExpression>
-                when (first) {
-                    is PolynomialExpression.Sum -> {
-                        if (second !is PolynomialExpression.Sum) return false
-                        firstOperands = first.operands
-                        secondOperands = second.operands
-                    }
-                    is PolynomialExpression.Product -> {
-                        if (second !is PolynomialExpression.Product) return false
-                        firstOperands = first.operands
-                        secondOperands = second.operands
-                    }
-                }
-                if (firstOperands.size != secondOperands.size) return false
-                for (index in firstOperands.indices) work.addLast(firstOperands[index] to secondOperands[index])
-            }
+            is PolynomialExpression.Constant -> first == second
+            is PolynomialExpression.Variable -> first == second
+            is PolynomialExpression.Power -> second is PolynomialExpression.Power && first.exponent == second.exponent
+            is PolynomialExpression.Sum -> second is PolynomialExpression.Sum
+            is PolynomialExpression.Product -> second is PolynomialExpression.Product
         }
     }
-    return true
-}
-
-internal class PolynomialNodePair<T : Any>(private val first: T, private val second: T) {
-    override fun hashCode(): Int = 31 * first.hashCode() + second.hashCode()
-    override fun equals(other: Any?): Boolean =
-        other is PolynomialNodePair<*> && first === other.first && second === other.second
-}
