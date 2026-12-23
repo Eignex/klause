@@ -26,6 +26,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 import kotlin.random.Random
 
@@ -65,6 +66,9 @@ internal class NonlinearIntegerCursor(
     private var moves = 0L
     private var repairs = 0L
     private val visited = HashSet<List<BigInt>>()
+
+    // In-range tuples left to refute, null while a coordinate is unbounded.
+    private var untried: BigInt? = null
     private var hints = emptyList<BigInt>()
     private var cursor = IntArray(coordinates.size)
     private var radius = BIG_ONE
@@ -112,7 +116,9 @@ internal class NonlinearIntegerCursor(
                     when (val checked = advanceCandidate()) {
                         null -> return null
                         is QfNraResult.Satisfiable, is QfNraResult.Unknown -> terminal = checked
-                        is QfNraResult.Unsatisfiable -> Unit
+                        is QfNraResult.Unsatisfiable -> if (untried == BIG_ZERO) {
+                            terminal = representationDecline ?: checked
+                        }
                     }
                     continue
                 }
@@ -194,6 +200,11 @@ internal class NonlinearIntegerCursor(
             if (!fresh && activeSlice()) return null
             fresh = false
             current = current.mapIndexed(::bounded)
+            untried = coordinates.fold(BIG_ONE as BigInt?) { size, id ->
+                val lower = condition.lower[id]?.ceilInteger()
+                val upper = condition.upper[id]?.floorInteger()
+                if (size == null || lower == null || upper == null) null else size * (upper - lower + BIG_ONE)
+            }
             hints = (sourceIntegerHints(problem.formula, arithmetic) +
                 (condition.lower.values + condition.upper.values).map { it.ceilInteger() }).distinct()
             enumeration = (listOf(BIG_ZERO, BIG_ONE, -BIG_ONE) + hints).distinct()
@@ -267,6 +278,7 @@ internal class NonlinearIntegerCursor(
                 candidates++
                 visited.add(candidate)
                 pendingCandidate = null
+                untried = untried?.minus(BIG_ONE)
                 when (val result = step.result) {
                     is QfNraResult.Satisfiable -> {
                         check(integral(result.assignment)) { "conditioned nonlinear integer witness is fractional" }

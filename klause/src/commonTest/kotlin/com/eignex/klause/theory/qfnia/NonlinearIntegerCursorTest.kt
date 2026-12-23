@@ -50,7 +50,7 @@ class NonlinearIntegerCursorTest {
     }
 
     @Test
-    fun `integer window exhaustion should remain unknown when its real relaxation is satisfiable`() {
+    fun `an open integer window should remain unknown when its real relaxation is satisfiable`() {
         val parsed = SmtLibPolynomial.parse("(declare-const n Int) (assert (= (* n n n) 2))", allowIntegers = true)
         val source = NonlinearIntegerProblem(
             parsed.formula,
@@ -60,10 +60,7 @@ class NonlinearIntegerCursorTest {
             parsed.realVarNames,
             parsed.boolVarNames,
         )
-        val condition = PolynomialCondition(
-            lower = mapOf(0 to BigFraction.ZERO),
-            upper = mapOf(0 to BigFraction.ofLong(3)),
-        )
+        val condition = PolynomialCondition(lower = mapOf(0 to BigFraction.ZERO))
 
         val execution = solveNonlinearIntegers(
             source,
@@ -218,6 +215,29 @@ class NonlinearIntegerCursorTest {
                 assertTrue(sliced.stats.moves > 0)
             }
         }
+    }
+
+    @Test
+    fun `a bounded box should be refuted once every tuple in it fails`() {
+        val parsed = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const y Int) (assert (= (* x y) 13)) " +
+                "(assert (and (>= x 2) (<= x 5) (>= y 2) (<= y 5)))",
+            allowIntegers = true,
+        )
+        val source = NonlinearIntegerProblem(
+            parsed.formula,
+            parsed.realCount,
+            parsed.boolCount,
+            parsed.intVarNames,
+            parsed.realVarNames,
+            parsed.boolVarNames,
+        )
+
+        val execution = solveNonlinearIntegers(source, NonlinearIntegerParams(
+            strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 1000,
+        ))
+
+        assertIs<QfNraResult.Unsatisfiable>(execution.result)
     }
 
     @Test

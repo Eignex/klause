@@ -28,9 +28,10 @@ internal class DeepeningSolve(
     private var finishedStats = SolveStats.EMPTY
     private var finishedWork = 0L
     private var closed = false
+    override val initialWork: Long = pass?.initialWork ?: 0L
 
     override val isDone: Boolean get() = result != null
-    override val stats: SolveStats get() = finishedStats.mergedWith(pass?.stats ?: SolveStats.EMPTY)
+    override val stats: SolveStats get() = finishedStats.followedBy(pass?.stats ?: SolveStats.EMPTY)
     override val work: Long get() = saturatedAdd(finishedWork, pass?.work ?: 0L)
     override val canReseed: Boolean get() = (pass as? ReseedGuard)?.canReseed != false
 
@@ -52,7 +53,7 @@ internal class DeepeningSolve(
             pass = try {
                 open(if (maximumDecisions == Long.MAX_VALUE) maximumDecisions else decisionsLeft)
             } catch (interrupted: SearchInitializationCancelled) {
-                finishedStats = finishedStats.mergedWith(interrupted.stats)
+                finishedStats = finishedStats.followedBy(interrupted.stats)
                 finishedWork = saturatedAdd(finishedWork, interrupted.work)
                 return finish((verdict as SolveResult.Unknown).copy(TerminationReason.Cancelled, finishedStats))
             }
@@ -65,7 +66,7 @@ internal class DeepeningSolve(
         val finished = pass ?: return
         pass = null
         finished.close()
-        finishedStats = finishedStats.mergedWith(finished.stats)
+        finishedStats = finishedStats.followedBy(finished.stats)
         finishedWork = saturatedAdd(finishedWork, finished.work)
     }
 
@@ -96,7 +97,12 @@ internal fun solveDeepening(
 }
 
 private fun SolveResult.after(earlier: SolveStats): SolveResult = when (this) {
-    is SolveResult.Sat -> copy(stats = earlier.mergedWith(stats))
-    is SolveResult.Unsat -> copy(stats = earlier.mergedWith(stats))
-    is SolveResult.Unknown -> copy(stats = earlier.mergedWith(stats))
+    is SolveResult.Sat -> copy(stats = earlier.followedBy(stats))
+    is SolveResult.Unsat -> copy(stats = earlier.followedBy(stats))
+    is SolveResult.Unknown -> copy(stats = earlier.followedBy(stats))
+}
+
+// Passes run one after the other, so their wall times add up.
+private fun SolveStats.followedBy(next: SolveStats): SolveStats = mergedWith(next).let {
+    it.copy(run = it.run.copy(wallMs = run.wallMs + next.run.wallMs))
 }

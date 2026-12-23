@@ -42,7 +42,7 @@ internal class TranscendentalSplitDepth(private val maximum: Int? = null) {
     }
 
     private companion object {
-        const val INITIAL_DEPTH = 12
+        const val INITIAL_DEPTH = 2
         const val DEPTH_STEP = 2
     }
 }

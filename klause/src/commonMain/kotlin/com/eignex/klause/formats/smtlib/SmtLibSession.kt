@@ -729,7 +729,7 @@ class SmtLibSession private constructor(
         ): SmtLibSession = SmtLibSession(
             respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate, null, null, null,
         ) { commands ->
-            solveSmtRecursiveCommands(commands, { solve(SmtSessionSnapshot(it)) }, cancellation)
+            solveSmtRecursiveCommands(commands, solve, cancellation)
         }
 
         /**
@@ -762,7 +762,7 @@ class SmtLibSession private constructor(
             queryControls,
             onIncrementalResult,
         ) { commands ->
-            solveSmtRecursiveCommands(commands, { fallbackSolve(SmtSessionSnapshot(it)) }, cancellation)
+            solveSmtRecursiveCommands(commands, fallbackSolve, cancellation)
         }
 
         private val START_OPTIONS = setOf(":produce-models", ":produce-assertions", ":produce-assignments",
