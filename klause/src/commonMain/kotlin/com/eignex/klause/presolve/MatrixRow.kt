@@ -672,7 +672,6 @@ internal sealed class MatrixRow(
 }
 
 private const val DEKKER_SPLIT = 134217729.0 // 2^27 + 1
-private const val SAFE_INT_DOUBLE_LIMIT = 4.5e15 // Well within 2^53 where binary64 resolves every integer exactly.
 
 private fun isPowerOfTwo(value: Double): Boolean =
     value.isFinite() && value != 0.0 && (value.toRawBits() and 0x000F_FFFF_FFFF_FFFFL) == 0L

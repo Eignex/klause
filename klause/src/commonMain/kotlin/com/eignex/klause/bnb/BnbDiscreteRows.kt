@@ -46,10 +46,6 @@ internal class BnbDiscreteRows(private val problem: Problem) {
     private fun ExactComparison.holdsNearly(values: ExactColumnValues): Boolean {
         if (strict || op == LinearOp.NE) return false
         val excess = (activityAt(values) - bound).toDouble()
-        return abs(excess) <= ROW_TOL * (1.0 + abs(bound.toDouble()))
-    }
-
-    private companion object {
-        const val ROW_TOL = 1e-7
+        return abs(excess) <= BNB_ROW_TOLERANCE * (1.0 + abs(bound.toDouble()))
     }
 }

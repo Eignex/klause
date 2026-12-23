@@ -404,8 +404,6 @@ private fun requireNonoverlap(
     }
 }
 
-private const val MIN_NORMAL = 2.2250738585072014e-308
-
 private inline fun requireShape(condition: Boolean, message: () -> String) {
     if (!condition) throw IllegalArgumentException(message())
 }

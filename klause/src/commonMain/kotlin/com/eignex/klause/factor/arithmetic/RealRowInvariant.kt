@@ -69,10 +69,10 @@ internal class FloatLinearInvariant private constructor(
 
     private val tolerance: Double = when (toleranceMode) {
         ToleranceMode.STRICT_ZERO -> 0.0
-        ToleranceMode.EXACT_ROUNDING -> EXACT_ROUNDING_TOLERANCE * scale
-        ToleranceMode.NUMERICAL -> TOLERANCE_PER_SCALE * scale
+        ToleranceMode.EXACT_ROUNDING -> REAL_EXACT_ROUNDING_TOLERANCE * scale
+        ToleranceMode.NUMERICAL -> REAL_RESIDUAL_TOLERANCE * scale
     }
-    private val unit: Double = UNIT_PER_SCALE * scale
+    private val unit: Double = REAL_RESIDUAL_UNIT * scale
 
     // Compensated double-double accumulator (`CompensatedDoubleSum`) with doublePayload synchronization.
     private class FloatSum {
@@ -633,9 +633,6 @@ internal class FloatLinearInvariant private constructor(
     }
 
     internal companion object {
-        const val EXACT_ROUNDING_TOLERANCE: Double = 1e-14
-        const val TOLERANCE_PER_SCALE: Double = 1e-9
-        const val UNIT_PER_SCALE: Double = 1e-6
         const val REPAIR_SAMPLE_CAP: Int = 256
         const val COUPLED_DISCRETE_CAP: Int = 16
         const val COUPLED_REAL_CAP: Int = 4

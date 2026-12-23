@@ -699,8 +699,6 @@ internal class PrimalSimplexPhases(
         const val BLAND_STALL_BASE: Int = 50
         const val PRIMAL_VALUE_REFRESH_INTERVAL: Int = 8
         const val PRIMAL_DUAL_REFRESH_INTERVAL: Int = 8
-        const val PIVOT_RELATIVE_ERROR: Double = 1e-7
-        const val ROUNDING_MARGIN: Double = 1.0e-14
         const val CANCEL_POLL: Int = 32
     }
 }

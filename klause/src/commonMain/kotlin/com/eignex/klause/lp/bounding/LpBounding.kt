@@ -24,7 +24,6 @@ import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.MixedCertificateMeter
 import com.eignex.klause.lp.engine.TableauCutSolver
-import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
@@ -54,6 +53,7 @@ import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction

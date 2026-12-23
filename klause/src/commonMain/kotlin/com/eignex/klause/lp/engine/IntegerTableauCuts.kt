@@ -17,11 +17,6 @@ import kotlin.math.round
 import kotlin.math.sqrt
 import kotlin.time.TimeSource
 
-// A basic LP value within this of an integer carries no Gomory cut.
-private const val TABLEAU_FRAC_TOL = 1e-6
-
-private const val TABLEAU_MIN_VIOLATION = 1e-4
-
 private const val MAX_DIVISORS = 32
 
 // Per-family caps for one extraction; a zero cap leaves that family out.

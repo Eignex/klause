@@ -281,11 +281,6 @@ private const val PROBE_SOURCE_WORK_WEIGHT = 10L
 // Row visits one fixpoint may spend, per row of the model.
 private const val PROBE_SOURCE_VISITS_PER_ROW = 8L
 
-private const val PROBE_SAFE_INT_DOUBLE = 4.5e15
-private const val PROBE_HIGHAM_U = 1.2e-16
-private const val PROBE_REAL_MIN_ABS = 1e-9
-private const val PROBE_REAL_MIN_REL = 1e-6
-
 // Matrix-backed interval probe covering Bool, Int (open or closed), and Real columns in one trail.
 // Discrete exact rows use Long interval arithmetic; real or tolerance-relaxed rows use pure outward
 // binary64 arithmetic under the matrix's tolerance without ever reverting to exact arithmetic.
@@ -869,7 +864,7 @@ private class MatrixIntervalProbe(
         if (!guardActive && !guardFree) return
 
         val n = fCols.size
-        val gamma = (n + 2).toDouble() * PROBE_HIGHAM_U
+        val gamma = (n + 2).toDouble() * HIGHAM_U
         if (gamma >= 0.01) return
         var minSum = 0.0
         var magSum = 0.0
@@ -952,7 +947,7 @@ private class MatrixIntervalProbe(
                     if (!ok0) setLo(c, 1L) else if (!ok1) setHi(c, 0L)
                 } else {
                     val q = rem / a
-                    if (!q.isFinite() || abs(q) > PROBE_SAFE_INT_DOUBLE) continue
+                    if (!q.isFinite() || abs(q) > SAFE_INT_DOUBLE_LIMIT) continue
                     if (a > 0.0) {
                         setHi(c, floor(q.nextUp()).toLong())
                     } else {

@@ -19,12 +19,12 @@ import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
-import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction

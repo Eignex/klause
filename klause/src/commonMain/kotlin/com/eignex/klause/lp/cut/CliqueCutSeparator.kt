@@ -68,7 +68,7 @@ private class CliqueCutSearch(
         val witnesses = IntHashSet()
         if (seed != SignedConflictGraph.NO_EDGE) witnesses.add(seed)
         val clique = extend(base, candidates, witnesses)
-        if (clique.size == base.size || clique.sumOf(::weight) <= 1.0 + VIOLATION_TOLERANCE ||
+        if (clique.size == base.size || clique.sumOf(::weight) <= 1.0 + CUT_VIOLATION_TOLERANCE ||
             graph.containsClique(clique)
         ) {
             return null
@@ -182,10 +182,6 @@ private class CliqueCutSearch(
         }
         val row = CutPremise.Row(CutExpression(terms), Relation.LE, BigFraction.ofLong(bound))
         return CutProofFact(row, global = true)
-    }
-
-    companion object {
-        private const val VIOLATION_TOLERANCE = 1e-6
     }
 }
 

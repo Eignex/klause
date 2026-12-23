@@ -326,7 +326,7 @@ internal class CutPool(
     fun observe(primal: DoubleArray) {
         for (entry in entries) {
             val cut = entry.cut ?: continue
-            val active = slack(cut, primal) <= ACTIVE_TOLERANCE
+            val active = slack(cut, primal) <= CUT_ACTIVE_TOLERANCE
             observe(cut.family, "AGING", if (active) "TIGHT" else "SLACK")
             entry.activity *= ACTIVITY_DECAY
             if (active) {
@@ -391,7 +391,7 @@ internal class CutPool(
         primal: DoubleArray,
         objective: DoubleArray,
         max: Int,
-        minEfficacy: Double = MIN_EFFICACY,
+        minEfficacy: Double = MIN_CUT_EFFICACY,
         minOrthogonality: Double = MIN_ORTHOGONALITY,
     ): List<Cut> {
         if (max <= 0) return emptyList()
@@ -488,14 +488,10 @@ internal class CutPool(
         const val DEFAULT_MAX_CUTS: Int = 2048
         private const val MAX_PREPARATION_UNITS = 262_144L
 
-        const val MIN_EFFICACY: Double = 1e-4
-
         const val MIN_ORTHOGONALITY: Double = 0.05
 
         const val ACTIVITY_DECAY: Double = 0.8
 
         const val DEFAULT_MAX_CONSECUTIVE_INACTIVE: Int = 100
-
-        const val ACTIVE_TOLERANCE: Double = 1e-6
     }
 }

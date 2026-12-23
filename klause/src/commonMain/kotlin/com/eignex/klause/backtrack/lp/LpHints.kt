@@ -482,7 +482,7 @@ internal class LpHints(
         if (hint.isNaN()) return values
         if (varRef is VarRef.IntVar) {
             val fl = floor(hint)
-            val fractional = hint - fl > INT_TOL && hint - fl < 1.0 - INT_TOL
+            val fractional = hint - fl > LP_INTEGRALITY_TOLERANCE && hint - fl < 1.0 - LP_INTEGRALITY_TOLERANCE
             val target = if (fractional) fl.toLong() else hint.roundToLong()
             return sequence {
                 yield(target)
@@ -499,16 +499,5 @@ internal class LpHints(
         val stamps = if (variable is VarRef.Bool) boolStamp else intStamp
         if (stamps.getOrElse(id) { -1 } != solveStamp) return Double.NaN
         return (if (variable is VarRef.Bool) boolVal else intVal)[id]
-    }
-
-    private companion object {
-        const val RC_TOL = 1e-7
-
-        const val RC_DECAY = 0.9
-
-        // Keeps fractionality ranking variables whose cost is unseen.
-        const val RC_EPS = 1e-6
-
-        const val INT_TOL = 1e-6
     }
 }

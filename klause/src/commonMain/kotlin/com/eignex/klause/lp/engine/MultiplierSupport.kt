@@ -57,7 +57,7 @@ private class SupportSolve(
         meter.storage(ray.size * 24L)
         val largest = ray.maxOfOrNull(::abs) ?: return null
         if (largest == 0.0 || !largest.isFinite()) return null
-        val supported = BooleanArray(ray.size) { abs(ray[it]) > SUPPORT_TOLERANCE * largest }
+        val supported = BooleanArray(ray.size) { abs(ray[it]) > MULTIPLIER_SUPPORT_TOLERANCE * largest }
         if (objective) supported[ray.lastIndex] = true
         // A column with an open side must cancel. Requiring it first keeps an accidental cancellation on a boxed
         // column from displacing it.
@@ -122,7 +122,7 @@ private class SupportSolve(
             sum += product
             magnitude += abs(product)
         }
-        return abs(sum) <= CANCELLATION_TOLERANCE * magnitude
+        return abs(sum) <= MULTIPLIER_CANCELLATION_TOLERANCE * magnitude
     }
 
     // False when a column that must cancel contradicts the float ray.
@@ -204,9 +204,3 @@ private class SupportSolve(
         return result
     }
 }
-
-// Relative to the largest entry; a sparse solve leaves residue near unit roundoff times the basis conditioning.
-private const val SUPPORT_TOLERANCE = 1e-9
-
-// Relative to the summed magnitude of a column's contributions.
-private const val CANCELLATION_TOLERANCE = 1e-7
