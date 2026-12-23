@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.table.internals
 
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
 
@@ -225,5 +227,22 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
             poll()
             return Column(values, starts, rows, masks, words, bytes)
         }
+    }
+}
+
+internal fun setBitRange(state: PropagationState, bits: LongArray, first: Int, last: Int) {
+    val firstWord = first ushr 6
+    val lastWord = last ushr 6
+    val firstMask = -1L shl (first and 63)
+    val lastMask = -1L ushr (63 - (last and 63))
+    if (firstWord == lastWord) {
+        bits[firstWord] = bits[firstWord] or (firstMask and lastMask)
+    } else {
+        bits[firstWord] = bits[firstWord] or firstMask
+        for (word in firstWord + 1 until lastWord) {
+            state.checkFiniteWork()
+            bits[word] = -1L
+        }
+        bits[lastWord] = bits[lastWord] or lastMask
     }
 }
