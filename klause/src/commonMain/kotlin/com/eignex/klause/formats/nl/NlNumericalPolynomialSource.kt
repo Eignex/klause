@@ -270,6 +270,7 @@ internal sealed interface NlUnaryOperation {
 internal sealed interface NlNumericalDefinition {
     val id: Int
     val operands: List<PolynomialExpression>
+    val conditions: List<PolynomialRealFormula> get() = emptyList()
 
     sealed interface Partial : NlNumericalDefinition {
         val activeWhen: NlEvaluationGuard?
@@ -304,6 +305,7 @@ internal sealed interface NlNumericalDefinition {
         val negativeZeroAbscissa: PolynomialRealFormula?,
     ) : NlNumericalDefinition {
         override val operands: List<PolynomialExpression> get() = listOf(ordinate, abscissa)
+        override val conditions get() = listOfNotNull(negativeZeroOrdinate, negativeZeroAbscissa)
     }
 
     data class Domain(
@@ -312,6 +314,7 @@ internal sealed interface NlNumericalDefinition {
         override val activeWhen: NlEvaluationGuard? = null,
     ) : Partial {
         override val operands: List<PolynomialExpression> get() = emptyList()
+        override val conditions get() = listOf(condition)
         override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
     }
 
@@ -328,6 +331,7 @@ internal sealed interface NlNumericalDefinition {
         val whenFalse: PolynomialExpression,
     ) : NlNumericalDefinition {
         override val operands: List<PolynomialExpression> get() = listOf(whenTrue, whenFalse)
+        override val conditions get() = listOf(condition)
     }
 }
 
