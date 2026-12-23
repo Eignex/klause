@@ -21,8 +21,7 @@ import com.eignex.util.collections.LongHashSet
 
 internal fun Factor.propagatorProjection(
     preparation: FactorProjectionPreparation? = null,
-    provider: PropagationProjectionProvider = BuiltInPropagationProjectionProvider,
-): Propagator = checkNotNull(provider.select(this)) {
+): Propagator = checkNotNull(BuiltInPropagationProjectionProvider.select(this)) {
     "unsupported propagation route for ${this::class.simpleName}; select a propagation provider"
 }.create(this, preparation)
 

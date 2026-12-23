@@ -5,35 +5,28 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-// Every structure is empty when no factor opts in. Incremental states reserve
-// slots for mid-life integer consumers.
+// Every structure is empty when no factor opts in.
 internal class IntEventMachinery private constructor(
     projection: PropagationProblem,
-    incremental: Boolean,
     preparedOffsets: IntArray?,
     preparedFlat: IntArray?,
     preparedDirtyVars: ArrayList<IntArrayList?>?,
     preparedDirtyMark: ArrayList<IntHashSet?>?,
 ) {
-    constructor(
-        projection: PropagationProblem,
-        incremental: Boolean,
-    ) : this(projection, incremental, null, null, null, null)
+    constructor(projection: PropagationProblem) : this(projection, null, null, null, null)
     private val problem: Problem = projection.problem
 
-    private val mutableIntEvents = incremental
-    var on: Boolean = projection.usesIntEventWatchers || mutableIntEvents
+    var on: Boolean = projection.usesIntEventWatchers
         private set
 
-    val deltaOn: Boolean = projection.usesIntEventDeltaConsumers || mutableIntEvents
+    val deltaOn: Boolean = projection.usesIntEventDeltaConsumers
 
     // Base subscriptions as a CSR built once: one list per `numIntVars * IntEvent.COUNT` slot would dominate
     // construction on a large model where most slots have no subscriber.
     internal val baseOffsets: IntArray
     internal val baseFlat: IntArray
 
-    // Lazy: mid-life factors rarely subscribe (presolve appends Linear rows, which watch nothing).
-    @Suppress("DoubleMutabilityForCollection") // null until the first mid-life subscription; assigned once, lazily
+    @Suppress("DoubleMutabilityForCollection") // null until the first learned row subscribes
     internal var overflow: IntEventOverflow? = null
 
     init {
@@ -68,9 +61,6 @@ internal class IntEventMachinery private constructor(
     }
 
     // The base CSR is frozen, so later subscriptions go to the sparse `overflow`.
-    fun subscribeMidlife(packed: Int, fid: Int): Long =
-        subscribeOverflow { it.subscribe(packed, fid) }
-
     fun subscribeAdvised(packed: Int, fid: Int, advisor: IntEventAdvisor, term: Int): Long =
         subscribeOverflow { it.subscribe(packed, fid, advisor, term) }
 
@@ -122,7 +112,7 @@ internal class IntEventMachinery private constructor(
     var dirtyKinds: IntArray = if (on) IntArray(problem.numIntVars) else emptyIntArray()
         private set
 
-    // A mid-life subscriber on a projection whose base factors watch no typed events. The base index stays empty, so
+    // A learned row on a projection whose base factors watch no typed events. The base index stays empty, so
     // only overflow subscriptions dispatch.
     fun switchOn() {
         if (on) return
@@ -132,8 +122,7 @@ internal class IntEventMachinery private constructor(
 
     // Per delta-consuming factor, the subscribed variables that fired since it last drained. Never cleared on
     // backtrack, so it is a superset of the real changes: a stale entry is harmless because the consumer diffs
-    // its own reversible baseline, and no real change is missed. Grows with the factor store so a mid-life
-    // consumer stays in bounds.
+    // its own reversible baseline, and no real change is missed.
     val dirtyVars: ArrayList<IntArrayList?> =
         preparedDirtyVars ?: if (deltaOn) {
             ArrayList<IntArrayList?>(problem.numFactors).apply { repeat(problem.numFactors) { add(null) } }
@@ -197,7 +186,7 @@ internal class IntEventMachinery private constructor(
                 dirtyMark.add(null)
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             }
-            yield(IntEventMachinery(projection, false, offsets, flat, dirtyVars, dirtyMark))
+            yield(IntEventMachinery(projection, offsets, flat, dirtyVars, dirtyMark))
         }
     }
 }

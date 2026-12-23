@@ -41,15 +41,11 @@ internal class ClausePropagator(
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray = literals
 }
 
-// Stable factor IDs resolve clauses in the declared Boolean namespace from the baked base
-// or the append-only source tail. Virtual atom clauses use the separate deferred level
-// calculation in the source-bound propagator.
+// Base factor IDs resolve clauses in the declared Boolean namespace. Virtual atom clauses use the separate
+// deferred level calculation in the source-bound propagator.
 internal object IndexedPresolveClausePropagator : Propagator {
-    fun literalsAt(state: PropagationState, factorId: Int): IntArray {
-        val factor = if (factorId < state.baseFactorCount) state.problem.factors[factorId]
-        else state.midlife.factors[factorId - state.baseFactorCount]
-        return (factor as Clause).literals
-    }
+    fun literalsAt(state: PropagationState, factorId: Int): IntArray =
+        (state.problem.factors[factorId] as Clause).literals
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean =
         propagateClause(state, factorId) { literalsAt(state, factorId) }

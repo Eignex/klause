@@ -1,7 +1,7 @@
 package com.eignex.klause.propagation
 
 internal fun PropagationState.sweepRetiredGeneralIntegerRows(budget: ReclamationPreparation) {
-    if (incremental || nativeEngine != null) return
+    if (nativeEngine != null) return
     // The held objective cutoff row subscribes to the same index, so only without it does an empty cache drop it whole.
     if (learned.integerRows.isNullOrEmpty() && objectiveCutoffIndex < 0 && intEvents.overflow != null) {
         budget.visit(16L)

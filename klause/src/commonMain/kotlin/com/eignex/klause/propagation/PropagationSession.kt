@@ -1153,7 +1153,6 @@ class PropagationSession private constructor(
 
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */
     fun enableIntegerRowLearning() {
-        check(!state.incremental)
         state.integerRowLearning = true
         state.integerLearningTrailAtLevel = { level ->
             if (level in 0 until levelTop) levelStates[level]?.undoSize else null
@@ -1414,7 +1413,7 @@ class PropagationSession private constructor(
     internal val learnedCompactionDue: Boolean
         get() {
             val state = retainedState ?: return false
-            if (state.nativeEngine != null || state.incremental) return false
+            if (state.nativeEngine != null) return false
             val live = state.learned.activeCount
             return state.learned.size - live > live && decisionLevel == 0 && !fixpointCancelled &&
                 !inprocessingRootPending && !state.rootFixpointPending && state.pendingFiniteMutation == null &&

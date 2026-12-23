@@ -10,7 +10,6 @@ import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
@@ -43,15 +42,7 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
     }
 }
 
-// Tail ids resolve to the mid-life presolve store in incremental mode, to learned rows otherwise.
 internal fun PropagationState.factorAt(fid: Int): Propagator = when {
-    incremental -> when {
-        !factorAliveAt(fid) -> NoPropagator
-        fid >= baseFactorCount -> midlife.store[fid - baseFactorCount]
-        nativeEngine == null -> baseFactors[fid]
-        else -> problem.factors[fid].propagatorProjection()
-    }
-
     retiredLearnedFactor(fid) -> NoPropagator
 
     fid < baseFactorCount -> if (nativeEngine != null || nativeBaseClauseAt(fid)) {
@@ -215,7 +206,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
 // The cutoff row is the session's bound, not a derivation, so it enters no learned-object lifecycle. Every index up to
 // its own survives compaction, so the lazy reasons that name it keep naming it.
 internal fun PropagationState.addObjectiveCutoff(propagator: ObjectiveCutoffPropagator): Int {
-    check(nativeEngine == null && !incremental && objectiveCutoffIndex < 0)
+    check(nativeEngine == null && objectiveCutoffIndex < 0)
     val factor = totalFactorCount
     addGeneralLearnedRow(propagator, 0, 1, permanent = true, OWN_ORIGIN)
     learned.nonClauseCount++

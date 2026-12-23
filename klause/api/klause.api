@@ -11175,10 +11175,10 @@ public final class com/eignex/klause/propagation/PropagationSession {
 }
 
 public final class com/eignex/klause/propagation/PropagationState {
-	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/propagation/Assumptions;ZZZ)V
-	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/propagation/Assumptions;ZZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/propagation/PropagationProblem;Lcom/eignex/klause/propagation/Assumptions;ZZZ)V
-	public synthetic fun <init> (Lcom/eignex/klause/propagation/PropagationProblem;Lcom/eignex/klause/propagation/Assumptions;ZZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/propagation/Assumptions;ZZ)V
+	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/propagation/Assumptions;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/propagation/PropagationProblem;Lcom/eignex/klause/propagation/Assumptions;ZZ)V
+	public synthetic fun <init> (Lcom/eignex/klause/propagation/PropagationProblem;Lcom/eignex/klause/propagation/Assumptions;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun atomVarEq (IJ)I
 	public final fun atomVarGe (IJ)I
 	public final fun atomVarLe (IJ)I

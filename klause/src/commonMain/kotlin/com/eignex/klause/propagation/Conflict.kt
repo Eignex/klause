@@ -9,7 +9,6 @@ import com.eignex.util.collections.IntHashSet
 
 private fun PropagationState.factorBoolVars(fid: Int): IntArray = when {
     fid < baseFactorCount -> problem.factors[fid].boolVars
-    incremental -> midlife.factors[fid - baseFactorCount].boolVars
     nativeEngine != null -> nativeEngine.literalsOf(fid - baseFactorCount).litVars()
     else -> {
         val prop = learned.store[fid - baseFactorCount]
@@ -18,10 +17,9 @@ private fun PropagationState.factorBoolVars(fid: Int): IntArray = when {
 }
 
 internal fun PropagationState.factorIntVars(fid: Int): IntArray = when {
-    fid < baseFactorCount && !incremental && nativeEngine == null ->
+    fid < baseFactorCount && nativeEngine == null ->
         (baseFactors[fid] as? CrossFactorPropagator)?.premiseIntVars ?: problem.factors[fid].intVars
     fid < baseFactorCount -> problem.factors[fid].intVars
-    incremental -> midlife.factors[fid - baseFactorCount].intVars
     nativeEngine != null -> emptyIntArray()
     else -> {
         val prop = learned.store[fid - baseFactorCount]
@@ -136,15 +134,15 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
         // Conflicts can name a learned clause as their failing factor; tail ids route like `factorBoolVars`.
         val fid = frontier.get(head++)
         val native = nativeEngine
-        if (fid >= baseFactorCount && !incremental && native == null &&
+        if (fid >= baseFactorCount && native == null &&
             learned.store[fid - baseFactorCount] is ObjectiveCutoffPropagator
         ) continue
-        if (fid < baseFactorCount && !incremental && native == null) {
+        if (fid < baseFactorCount && native == null) {
             (baseFactors[fid] as? CrossFactorPropagator)?.premiseFactors?.let { rows ->
                 for (row in rows) scratch.add(row)
             }
         }
-        if (fid >= baseFactorCount && !incremental && native != null) {
+        if (fid >= baseFactorCount && native != null) {
             val index = fid - baseFactorCount
             for (i in 0 until native.literalCountOf(index)) {
                 val r = reasons.factorAt(native.variableOf(index, i))

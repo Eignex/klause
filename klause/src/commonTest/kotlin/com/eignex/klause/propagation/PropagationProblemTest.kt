@@ -187,6 +187,18 @@ class PropagationProblemTest {
         assertNull(second.runToFixpoint(allFactors = true))
         assertContentEquals(reason, propagator.conflictReason(first, 0))
     }
+
+    @Test
+    fun `a published pseudo Boolean propagator should enforce its own row in another problem`() {
+        val row = PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L)
+        val propagator = PropagationProblem(Problem(1, 0, emptyArray(), listOf(row))).propagators.single()
+        val slack = PseudoBoolean(longArrayOf(1L), intArrayOf(Lit.make(0, true)), PbOp.LE, 1L)
+        val state = PropagationState(Problem(1, 0, emptyArray(), listOf(slack)), Assumptions.None)
+
+        assertTrue(propagator.propagate(state, 0))
+
+        assertEquals(true, state.boolValues[0])
+    }
 }
 
 private fun PropagationState.propagateAtLevelOne(pins: List<Pair<Int, Long>>): IntArray? {
