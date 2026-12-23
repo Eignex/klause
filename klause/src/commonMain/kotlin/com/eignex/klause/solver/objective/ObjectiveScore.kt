@@ -12,9 +12,6 @@ internal class ObjectiveScore private constructor(val value: Double, val exact: 
     // doubles may prune against without losing a point below the score.
     val upperValue: Double get() = exact?.ceilingDouble() ?: value
 
-    // Greatest double no higher than this score, which stays a proved bound wherever the score is one.
-    val lowerValue: Double get() = exact?.floorDouble() ?: value
-
     override fun compareTo(other: ObjectiveScore): Int {
         val left = exact
         val right = other.exact

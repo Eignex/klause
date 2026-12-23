@@ -44,7 +44,6 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.WeightedClauseObjective
@@ -141,7 +140,7 @@ internal sealed class FiniteExecutionResult {
         var componentBound: BigFraction? = null
 
         // The engine's value of `bestSample`.
-        var bestScore: ObjectiveScore? = null
+        var bestScore: Double? = null
     }
 
     class DryRun(
@@ -677,7 +676,7 @@ private fun executeFixedOptimize(
     var solutions = 0L
     var stats = SolveStats.EMPTY
     var bestSample: Sample? = null
-    var bestScore: ObjectiveScore? = null
+    var bestScore: Double? = null
     var reason: TerminationReason? = null
     for (step in solver.improvements(objective, params)) {
         stats = step.stats
@@ -686,7 +685,7 @@ private fun executeFixedOptimize(
             is MinimizeResult.WithSample -> {
                 callbacks.onSample(step.sample)
                 bestSample = step.sample
-                bestScore = step.score()
+                bestScore = step.objective
                 solutions++
                 if (step is MinimizeResult.Optimal) {
                     return FiniteExecutionResult.Completed(
@@ -696,7 +695,7 @@ private fun executeFixedOptimize(
                         bestSample = step.sample,
                         elapsedMs = start.elapsedNow().inWholeMilliseconds,
                         gapBound = step.gapBound,
-                    ).also { it.bestScore = step.score() }
+                    ).also { it.bestScore = step.objective }
                 }
                 if (step is MinimizeResult.Unbounded) {
                     return FiniteExecutionResult.Completed(
@@ -974,11 +973,8 @@ private fun executePortfolioOptimize(
         unboundedDirection = (result as? MinimizeResult.Unbounded)?.direction,
         terminationReason = result.incompleteReason(),
         gapBound = (result as? MinimizeResult.Optimal)?.gapBound,
-    ).also { it.bestScore = (result as? MinimizeResult.WithSample)?.score() }
+    ).also { it.bestScore = (result as? MinimizeResult.WithSample)?.objective }
 }
-
-private fun MinimizeResult.WithSample.score(): ObjectiveScore =
-    exactObjective?.let(ObjectiveScore::exact) ?: ObjectiveScore.binary64(objective)
 
 internal fun SolveResult.finitePortfolioVerdict(): FiniteExecutionVerdict = when (this) {
     is SolveResult.Sat -> FiniteExecutionVerdict.SAT

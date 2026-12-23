@@ -6,11 +6,8 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveBox
-import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.ObjectiveScorer
-import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.search.AssembledSearchModel
-import com.eignex.util.numbers.BigFraction
 
 // How a CpSatisfactionTraversal treats its models and nodes while it minimizes a caller-scored objective: it values
 // each completed model, names the columns the model's nogood excludes and prunes by the objective's own bound. Every
@@ -20,7 +17,7 @@ internal class ScoredModelRules(
     objective: Objective,
     private val params: BacktrackParams,
 ) {
-    private val scorer = ObjectiveScorer.of(objective, problem.semantics)
+    private val scorer = ObjectiveScorer.of(objective)
     private val support = scorer.support?.also { named ->
         require(named.boolIds.all { it in 0 until problem.numBoolVars } &&
             named.intIds.all { it in 0 until problem.numIntVars } &&
@@ -38,7 +35,7 @@ internal class ScoredModelRules(
 
     var incumbent: Sample? = null
         private set
-    var incumbentScore = ObjectiveScore.NONE
+    var incumbentScore = Double.POSITIVE_INFINITY
         private set
     var sawModel = false
         private set
@@ -53,29 +50,18 @@ internal class ScoredModelRules(
     var gapFloor = Double.POSITIVE_INFINITY
         private set
 
-    // Least bound a gap prune left unseen, kept exact under exact scores.
-    private var exactGapFloor: BigFraction? = null
-
     // Whether a cutoff from outside may have hidden models the objective admits.
     var readCutoff = false
         private set
 
-    // The score found outside that a model must beat. Exact scores read it from the shared incumbent when the pool
-    // holds one, since the double beside it is rounded up and would keep points and nodes that cannot improve.
-    fun externalCutoff(): ObjectiveScore {
-        val cutoff = params.objectiveBoundSupplier?.invoke() ?: return ObjectiveScore.NONE
+    fun externalCutoff(): Double {
+        val cutoff = params.objectiveBoundSupplier?.invoke() ?: return Double.POSITIVE_INFINITY
         if (cutoff != Double.POSITIVE_INFINITY) readCutoff = true
-        val rounded = if (scorer.exact) BigFraction.ofDouble(cutoff) else null
-        if (rounded == null) return ObjectiveScore.binary64(cutoff)
-        val shared = params.sharedIncumbents?.current()?.objective as? BigFraction
-        return ObjectiveScore.exact(if (shared != null && shared < rounded) shared else rounded)
+        return cutoff
     }
 
     // NaN when the external cutoff is, which then neither admits a model nor prunes a node.
-    private fun cutoff(): ObjectiveScore {
-        val external = externalCutoff()
-        return if (external.value.isNaN() || external < incumbentScore) external else incumbentScore
-    }
+    private fun cutoff(): Double = minOf(incumbentScore, externalCutoff())
 
     // Whether [model], completed as [sample], becomes the new incumbent.
     fun improves(model: AssembledSearchModel, sample: Sample): Boolean {
@@ -111,41 +97,17 @@ internal class ScoredModelRules(
     fun prunes(session: PropagationSession): Boolean {
         if (!scorer.bounds) return false
         val best = cutoff()
-        if (best.value.isNaN() || best.value == Double.POSITIVE_INFINITY) return false
-        if (scorer.exact) return best.exact?.let { prunesExactly(session, it) } == true
+        if (best.isNaN() || best == Double.POSITIVE_INFINITY) return false
         val bound = scorer.lowerBound(SessionBox(session))
         if (bound.isNaN()) return false
         val gap = params.optimalityGap
         val proved = gap?.proved(bound) ?: bound
-        if (proved < (gap?.cutoff(best.value) ?: best.value)) return false
-        if (proved < best.value) {
+        if (proved < (gap?.cutoff(best) ?: best)) return false
+        if (proved < best) {
             appliedOptimalityGap = true
             gapFloor = minOf(gapFloor, proved)
         }
         return true
-    }
-
-    private fun prunesExactly(session: PropagationSession, best: BigFraction): Boolean {
-        val bound = scorer.exactLowerBound(SessionBox(session)) ?: return false
-        val gap = params.optimalityGap
-        val proved = gap?.proved(bound) ?: bound
-        if (proved < (gap?.floor(best) ?: best)) return false
-        if (proved < best) {
-            appliedOptimalityGap = true
-            val floor = exactGapFloor
-            if (floor == null || proved < floor) {
-                exactGapFloor = proved
-                gapFloor = proved.floorDouble()
-            }
-        }
-        return true
-    }
-
-    // Proved bound of an exhausted search whose incumbent has an exact score, or null when no gap prune left a point
-    // below that score unseen.
-    fun exactGapBound(): Double? {
-        val best = incumbentScore.exact ?: return null
-        return exactGapFloor?.takeIf { it < best }?.floorDouble()
     }
 
     // Real columns are completed at leaves, so a node leaves them their declared bounds.

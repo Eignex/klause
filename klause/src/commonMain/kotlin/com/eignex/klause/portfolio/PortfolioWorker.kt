@@ -276,9 +276,7 @@ class PortfolioWorker private constructor(
             withSharedIncumbents: ((P, IncumbentSource<Sample, *>) -> P)? = null,
             withBound: ((P, () -> Double) -> P)? = null,
         ): PortfolioWorker {
-            val scorer = objective?.takeIf { it !is LinearObjective }?.let {
-                it as? ObjectiveScorer ?: ObjectiveScorer(it, session.problem.semantics)
-            }
+            val scorer = objective?.takeIf { it !is LinearObjective }?.let(ObjectiveScorer::of)
             val searched = scorer ?: objective
 
             // withCancellation declares a SolverParams return on the interface but every

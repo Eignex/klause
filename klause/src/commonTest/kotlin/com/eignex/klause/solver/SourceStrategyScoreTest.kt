@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.eq
-import com.eignex.klause.solver.objective.ExactObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.SelectiveObjective
@@ -19,7 +18,6 @@ import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -92,21 +90,6 @@ class SourceStrategyScoreTest {
         }, FiniteEngine.FIXED)
 
         assertEquals(listOf(listOf(0L, 2L), listOf(1L, 1L), listOf(2L, 0L)), seen.sortedBy { it.first() })
-    }
-
-    @Test
-    fun `an exact score should separate source solutions its rounded score ties`() {
-        val tied = object : ExactObjective {
-            override fun evaluate(sample: Sample): Double = 0.0
-            override fun evaluateExact(sample: Sample): BigFraction =
-                BigFraction.ofLong((1L shl 60) - sample.intValue(0))
-        }
-
-        val result = BacktrackSolver.source(source).optimize(tied, FiniteEngine.MIXED)
-
-        val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(3L, optimal.sample.intValue(0))
-        assertEquals(BigFraction.ofLong((1L shl 60) - 3L), optimal.exactObjective)
     }
 
     @Test

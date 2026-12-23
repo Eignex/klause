@@ -17,8 +17,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.incumbent.IncumbentSource
-import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.BoundedObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
@@ -27,21 +25,14 @@ import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
-import com.eignex.klause.solver.objective.WideScore
-import com.eignex.klause.solver.objective.ceilingDouble
-import com.eignex.klause.solver.objective.numericalSemantics
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
@@ -195,98 +186,6 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(3.0, optimal.objective)
         assertEquals(0.0, optimal.gapBound)
-    }
-
-    @Test
-    fun `exact scores that tie in binary64 should be proved to the strictly best point`() {
-        val objective = WideScore { productScore(it).toLong() }
-
-        val result = BacktrackSolver(grid).minimize(objective, inOrder)
-
-        val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(listOf(2L, 3L), optimal.sample.ints.toList())
-        assertEquals(objective.exact(2L), optimal.exactObjective)
-    }
-
-    @Test
-    fun `an exact bound should prove the optimum of a domain the decision limit cannot cover`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1_000_000)), emptyArray()).bake()
-        val objective = object : WideScore() {
-            override fun exactLowerBound(box: ObjectiveBox): BigFraction = exact(box.intLowerBound(0))
-        }
-
-        val result = BacktrackSolver(problem).minimize(objective, inOrder.copy(maxDecisions = 100))
-
-        assertEquals(objective.exact(0L), assertIs<MinimizeResult.Optimal>(result).exactObjective)
-    }
-
-    @Test
-    fun `a binary64 bound should not prune a better exact score`() {
-        val objective = object : WideScore(), BoundedObjective {
-            override fun lowerBound(box: ObjectiveBox): Double = exact(0L).toDouble()
-        }
-
-        val result = BacktrackSolver(grid).minimize(objective, inOrder.copy(valueSelector = IndomainMax))
-
-        assertEquals(objective.exact(0L), assertIs<MinimizeResult.Optimal>(result).exactObjective)
-    }
-
-    @Test
-    fun `an exact bound within the optimality gap should be reported beside a tied objective`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray()).bake()
-        val gap = OptimalityGap(OptimalityTolerance(SemanticRational.of(bigIntOf(5))))
-        val objective = object : WideScore() {
-            override fun exactLowerBound(box: ObjectiveBox): BigFraction = exact(box.intLowerBound(0))
-        }
-
-        val result = BacktrackSolver(problem).minimize(objective,
-            inOrder.copy(valueSelector = IndomainMax, optimalityGap = gap))
-
-        val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(objective.exact(3L), optimal.exactObjective)
-        assertEquals(objective.exact(0L).toDouble(), optimal.gapBound)
-    }
-
-    @Test
-    fun `a gap bound past the finite doubles should stay below the exact objective`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray()).bake()
-        val gap = OptimalityGap(OptimalityTolerance(SemanticRational.of(bigIntOf(5))))
-        val objective = object : WideScore(base = BIG_ONE shl 2_000) {
-            override fun exactLowerBound(box: ObjectiveBox): BigFraction = exact(box.intLowerBound(0))
-        }
-
-        val result = BacktrackSolver(problem).minimize(objective,
-            inOrder.copy(valueSelector = IndomainMax, optimalityGap = gap))
-
-        assertEquals(Double.MAX_VALUE, assertIs<MinimizeResult.Optimal>(result).gapBound)
-    }
-
-    @Test
-    fun `a shared exact incumbent should leave no point that only beats its rounded cutoff`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(1, 3)), emptyArray()).bake()
-        val objective = WideScore()
-        val shared = VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(1)), objective.exact(1L), version = 1L)
-
-        val result = BacktrackSolver(problem).minimize(objective, inOrder.copy(
-            objectiveBoundSupplier = { objective.exact(1L).ceilingDouble() },
-            sharedIncumbents = IncumbentSource { shared },
-        ))
-
-        assertEquals(TerminationReason.SearchExhausted, assertIs<MinimizeResult.Unknown>(result).reason)
-    }
-
-    @Test
-    fun `a model with a feasibility tolerance should be minimized by its binary64 score`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray(), semantics = numericalSemantics).bake()
-        val objective = object : WideScore() {
-            override fun evaluate(sample: Sample): Double = -sample.intValue(0).toDouble()
-        }
-
-        val result = BacktrackSolver(problem).minimize(objective, inOrder)
-
-        val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(-3.0, optimal.objective)
-        assertNull(optimal.exactObjective)
     }
 
     @Test

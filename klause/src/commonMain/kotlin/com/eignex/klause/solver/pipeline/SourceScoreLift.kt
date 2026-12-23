@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -26,16 +25,15 @@ import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.toLongExact
 
 // The scorer engines share over a prepared model. A caller's score reads the points of [mapping]'s source, in
-// [frame] when the caller holds a compiled schema, and is exact where [semantics] are.
+// [frame] when the caller holds a compiled schema.
 internal fun sourceScorer(
     objective: Objective,
-    semantics: EffectiveSourceSemantics,
     mapping: SourceMapping?,
     frame: Any?,
 ): ObjectiveScorer {
     val moved = mapping?.takeUnless { it.keepsColumns() }
     val lift = if (moved == null && frame == null) null else SourceScoreLift(moved, frame)
-    return ObjectiveScorer(objective, semantics, lift)
+    return ObjectiveScorer(objective, lift)
 }
 
 private fun SourceMapping.keepsColumns(): Boolean = stages.all { stage ->

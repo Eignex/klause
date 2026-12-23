@@ -24,7 +24,6 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.PresolveStats
@@ -234,7 +233,7 @@ class FiniteSolveResult(
     internal var componentBound: BigFraction? = null
 
     // The caller's own value of the outcome's best sample.
-    internal var bestScore: ObjectiveScore? = null
+    internal var bestScore: Double? = null
 
     internal constructor(
         preparation: FinitePipelinePreparation,
@@ -505,7 +504,7 @@ internal fun FinitePipeline.solve(
     val scorer = request.shape.callerObjective?.let { score ->
         val mapping = preparation.sourceMapping
         check(mapping == null || mapping.guarantees.coversSource) { "presolve lost source points a score may prefer" }
-        sourceScorer(score, request.shape.problem.semantics, mapping, invocation?.request?.scoreFrame)
+        sourceScorer(score, mapping, invocation?.request?.scoreFrame)
     }
     val execution = executeIndependent(
         // A custom LP policy can depend on the order of whole-model incumbent callbacks.

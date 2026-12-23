@@ -92,7 +92,7 @@ class BruteForceSolver(override val problem: BakedProblem) :
     override fun minimize(objective: Objective, params: BruteForceParams): MinimizeResult {
         // Linear values order by their coefficients, since sums past 2^53 can tie once rounded.
         val linear = objective as? LinearObjective
-        val scorer = ObjectiveScorer.of(objective, problem.semantics)
+        val scorer = ObjectiveScorer.of(objective)
         var bestScore = ObjectiveScore.NONE
         var best: Sample? = null
         var feasible = false
@@ -105,7 +105,8 @@ class BruteForceSolver(override val problem: BakedProblem) :
             leaves?.descent?.let { ray ->
                 return MinimizeResult.Unbounded(s, objective.evaluate(s), ray).withSourceSemantics(problem.semantics)
             }
-            val score = if (linear != null) ObjectiveScore.exact(linear.evaluateExact(s)) else scorer.incumbentScore(s)
+            val score = if (linear != null) ObjectiveScore.exact(linear.evaluateExact(s))
+            else scorer.incumbentScore(s)?.let(ObjectiveScore::binary64)
             // Another completion of a refused point could be admitted.
             if (score == null && leaves != null && scorer.selects) open = true
             if (score == null) continue
@@ -116,11 +117,9 @@ class BruteForceSolver(override val problem: BakedProblem) :
         }
         val settled = !budget.capped && leaves?.leftOpen != true
         val stop = if (budget.capped) TerminationReason.BudgetExhausted else TerminationReason.Unsupported
-        val reportedExact = bestScore.exact.takeIf { linear == null }
         return when {
-            best != null && settled && !open ->
-                MinimizeResult.Optimal(best, bestScore.value, exactObjective = reportedExact)
-            best != null -> MinimizeResult.BestFound(best, bestScore.value, stop, exactObjective = reportedExact)
+            best != null && settled && !open -> MinimizeResult.Optimal(best, bestScore.value)
+            best != null -> MinimizeResult.BestFound(best, bestScore.value, stop)
             // Feasible points exist, so the model is not refuted; none of them may be reported.
             feasible && !budget.capped -> MinimizeResult.Unknown(TerminationReason.SolutionsRejected)
             settled -> MinimizeResult.Infeasible()

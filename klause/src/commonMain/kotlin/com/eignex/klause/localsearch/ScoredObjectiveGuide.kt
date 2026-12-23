@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
-import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.util.ExecutionControl
@@ -66,33 +65,7 @@ internal class ScoredObjectiveGuide(
     private var refusedSample: Sample? = null
 
     // Score a reported point must beat.
-    var incumbentScore: ObjectiveScore = ObjectiveScore.NONE
-        private set
-
-    // What this guide scores the incumbent, the value a graded neighbour is ranked against.
-    var incumbentGuide: Double = Double.POSITIVE_INFINITY
-        private set
-
-    // An exact score need not agree with the binary64 one that guides the walk, so the incumbent is graded by both. An
-    // incumbent the walk stands on ties with itself and needs no second exact score.
-    fun holdIncumbent(sample: Sample, score: ObjectiveScore, committed: Boolean = false) {
-        incumbentScore = score
-        incumbentGuide = if (scorer.exact) scorer.guideScore(sample) else score.value
-        if (scorer.exact && committed) refusedRevision = state.assignmentRevision
-    }
-
-    // Whether the committed assignment, graded as this score, is worth completing as the next incumbent. A guide may
-    // tie or misorder points their exact scores tell apart, so one it ranks no better is asked for its exact score,
-    // before its constraints are checked again.
-    fun mayImprove(score: Double): Boolean {
-        if (isRefused()) return false
-        if (score < incumbentGuide) return true
-        if (!scorer.exact) return false
-        val exact = scorer.incumbentScore(state.assignment.snapshot())
-        if (exact != null && exact < incumbentScore) return true
-        refusedRevision = state.assignmentRevision
-        return false
-    }
+    var incumbentScore: Double = Double.POSITIVE_INFINITY
 
     override fun evaluate(sample: Sample): Double = scorer.guideScore(sample)
 
@@ -188,7 +161,7 @@ internal class ScoredObjectiveGuide(
         if (!scorer.selects) return null
         val current = currentScore()
         val improving = IntArrayList()
-        for (entry in 0 until deltas.size) if (current + deltas[entry] < incumbentGuide) improving.add(entry)
+        for (entry in 0 until deltas.size) if (current + deltas[entry] < incumbentScore) improving.add(entry)
         val order = argsortBy(improving.size) { a, b -> deltas[improving[a]].compareTo(deltas[improving[b]]) }
         for (position in order) {
             val move = deltas.moveAt(improving[position])
@@ -219,7 +192,7 @@ internal class ScoredObjectiveGuide(
     }
 
     // The best refused point when it scores below the incumbent.
-    fun refusedAnchor(): Sample? = refusedSample.takeIf { refusedScore < incumbentGuide }
+    fun refusedAnchor(): Sample? = refusedSample.takeIf { refusedScore < incumbentScore }
 
     private fun difference(neighbour: Double): Double =
         if (neighbour == score) 0.0 else neighbour - score
