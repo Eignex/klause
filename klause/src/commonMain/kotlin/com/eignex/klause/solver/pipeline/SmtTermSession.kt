@@ -1527,23 +1527,10 @@ class SmtTermSession(
     }
 
     private fun findRecursiveCycle(startSortId: Int): List<RecursiveCycleStep>? {
-        val startDecl = datatypeDeclarations[startSortId] ?: return null
         val visited = IntHashSet()
         val parent = HashMap<Int, Pair<Int, RecursiveCycleStep>>()
         val queue = ArrayDeque<Int>()
-        for (c in startDecl.constructors.indices) {
-            val ctor = startDecl.constructors[c]
-            for (f in ctor.fields.indices) {
-                val targetSort = ctor.fields[f].sort as? SmtTermSort.Datatype ?: continue
-                val targetId = sortIds[targetSort] ?: continue
-                val step = RecursiveCycleStep(startSortId, c, f)
-                if (targetId == startSortId) return listOf(step)
-                if (visited.add(targetId)) {
-                    parent[targetId] = startSortId to step
-                    queue.addLast(targetId)
-                }
-            }
-        }
+        queue.addLast(startSortId)
         while (queue.isNotEmpty()) {
             val cur = queue.removeFirst()
             val decl = datatypeDeclarations[cur] ?: continue
