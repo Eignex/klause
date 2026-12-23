@@ -20213,10 +20213,6 @@ final object com.eignex.klause.localsearch.movesource/MoveSourceCatalog { // com
     final fun parse(kotlin/String): kotlin.collections/List<com.eignex.klause.localsearch.movesource/ConfiguredSource> // com.eignex.klause.localsearch.movesource/MoveSourceCatalog.parse|parse(kotlin.String){}[0]
 }
 
-final object com.eignex.klause.localsearch.schedule/StartTemperature { // com.eignex.klause.localsearch.schedule/StartTemperature|null[0]
-    final fun calibrate(kotlin/DoubleArray, kotlin/Double = ..., kotlin/Boolean = ..., kotlin/Double = ..., kotlin/Double = ...): kotlin/Double // com.eignex.klause.localsearch.schedule/StartTemperature.calibrate|calibrate(kotlin.DoubleArray;kotlin.Double;kotlin.Boolean;kotlin.Double;kotlin.Double){}[0]
-}
-
 final object com.eignex.klause.localsearch.strategy/AxisEdits { // com.eignex.klause.localsearch.strategy/AxisEdits|null[0]
     final fun applySources(kotlin.collections/List<com.eignex.klause.localsearch.movesource/ConfiguredSource>, kotlin.collections/List<com.eignex.klause.localsearch.strategy/AxisToken>): kotlin.collections/List<com.eignex.klause.localsearch.movesource/ConfiguredSource> // com.eignex.klause.localsearch.strategy/AxisEdits.applySources|applySources(kotlin.collections.List<com.eignex.klause.localsearch.movesource.ConfiguredSource>;kotlin.collections.List<com.eignex.klause.localsearch.strategy.AxisToken>){}[0]
     final fun tokens(kotlin/String): kotlin.collections/List<com.eignex.klause.localsearch.strategy/AxisToken> // com.eignex.klause.localsearch.strategy/AxisEdits.tokens|tokens(kotlin.String){}[0]

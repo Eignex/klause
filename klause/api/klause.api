@@ -6392,12 +6392,6 @@ public final class com/eignex/klause/localsearch/schedule/SequenceSchedule : com
 	public fun step ()V
 }
 
-public final class com/eignex/klause/localsearch/schedule/StartTemperature {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/schedule/StartTemperature;
-	public final fun calibrate ([DDZDD)D
-	public static synthetic fun calibrate$default (Lcom/eignex/klause/localsearch/schedule/StartTemperature;[DDZDDILjava/lang/Object;)D
-}
-
 public final class com/eignex/klause/localsearch/schedule/WeightSchedule : com/eignex/klause/localsearch/schedule/AdaptivePolicy {
 	public static final field Companion Lcom/eignex/klause/localsearch/schedule/WeightSchedule$Companion;
 	public fun <init> ()V
