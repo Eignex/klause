@@ -103,7 +103,7 @@ internal class LpPropagator(
     // Each bound edit costs the scoped solver a pass over the model's columns; the engine charges it as LP work.
     private val onEdit: (Long) -> Unit = {},
     private val queryWorkAllowance: () -> Long? = { null },
-    private var onPreparation: ((LpSolveMetrics) -> Unit)? = null,
+    private val onPreparation: ((LpSolveMetrics) -> Unit)? = null,
     private val continuationAllowance: () -> Long? = { null },
     private val emptyScopeCharge: (componentOwner: Any?, width: Long) -> Long = { _, width -> width },
     private val onOwnerReleased: () -> Unit = {},
@@ -126,10 +126,6 @@ internal class LpPropagator(
         owner?.numericalDirectionalBounds(
             model, column, split, allowance, null, token, directions, retainDeductions, observe,
         )
-    internal fun accountPreparation(observer: (LpSolveMetrics) -> Unit) {
-        check(owner == null)
-        onPreparation = observer
-    }
 
     private var proofContext: SearchContext? = null
     private var modelKey: Any? = null
