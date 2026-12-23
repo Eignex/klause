@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.util.collections.IntHashSet
 
 internal fun PropagationState.retiredLearnedFactor(factor: Int): Boolean =
@@ -124,6 +125,7 @@ private fun PropagationState.generalCapPolicy(
         val kind = learnedKind(index)
         learned.retire(index, kind)
         if (prop is ClausePropagator) forgetDeferredClause(prop.literals)
+        if (prop is WatchedPseudoBooleanPropagator) generalPbRows?.retireFactor(baseFactorCount + index)
         if (prop is LearnedIntegerPropagator) {
             val rows = checkNotNull(learned.integerRows)
             rows.unlink(prop)

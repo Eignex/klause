@@ -1446,6 +1446,33 @@ class PropagationSession private constructor(
             }
         } ?: 0
 
+    internal fun pbRowsOverCap(cap: Int): Boolean {
+        val s = retainedState ?: return false
+        return s.nativeEngine?.pbOverCap(cap) == true || s.generalPbRows?.overCap(cap) == true
+    }
+
+    internal fun reducePbRows(
+        cap: Int,
+        tiered: Boolean,
+        glueThreshold: Int,
+        midThreshold: Int,
+        retiredPerMille: Int = 0,
+    ): Int {
+        if (retainedState == null || fixpointCancelled || inprocessingRootPending) return 0
+        val retired = state.nativeEngine?.reducePb(cap, tiered, glueThreshold, midThreshold, retiredPerMille)
+            ?: state.generalPbRows?.reduce(cap, tiered, glueThreshold, midThreshold) ?: 0
+        if (retired > 0) learnedClauseRevision++
+        return retired
+    }
+
+    internal fun reduceNativePb(
+        cap: Int,
+        tiered: Boolean,
+        glueThreshold: Int,
+        midThreshold: Int,
+        retiredPerMille: Int = 0,
+    ): Int = reducePbRows(cap, tiered, glueThreshold, midThreshold, retiredPerMille)
+
     internal val learnedRetirementGeneration: Long
         get() = retainedState?.selectedRetirements?.generation ?: -1L
 
@@ -2121,6 +2148,7 @@ class PropagationSession private constructor(
         // assumption against an earlier pin yields only the clause that made the pin, so it teaches nothing.
         val learned: ConflictAnalyzer.AnalysisResult? = run {
             val nativeReason = state.nativeConflictReason
+            val nativePbRow = state.nativeConflictPbRow
             val failingFid = state.currentFactor
             val cutoffDirect = state.nativeCutoffConflict ||
                 (failingFid >= 0 && nativeReason == null &&
@@ -2128,6 +2156,10 @@ class PropagationSession private constructor(
                     failingFid == state.baseFactorCount + state.objectiveCutoffIndex)
             when {
                 state.bindingLearnedFloor >= 0 && cutoffDirect -> null
+
+                nativePbRow >= 0 -> state.conflictAnalyzer.analyzeNativePbConflict(nativePbRow)
+
+                state.nativeCutoffConflict -> state.conflictAnalyzer.analyzeNativeCutoffConflict()
 
                 // Native lane: the conflicting clause's literals are stashed directly (its factor id
                 // does not index the general learned store), so seed 1UIP from them.

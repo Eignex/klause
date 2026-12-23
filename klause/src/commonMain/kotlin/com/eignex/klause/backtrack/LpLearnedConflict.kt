@@ -33,12 +33,12 @@ internal class LpLearnedConflict(
             }
 
             is com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedPb -> {
-                cp.session.addLearnedPb(
-                    learned.weights,
-                    learned.literals,
-                    learned.degree,
-                    learned.lbd,
-                )
+                val compact = learned.compactWeights
+                if (compact != null) {
+                    cp.session.addLearnedPb(compact, learned.literals, learned.compactDegree, learned.lbd)
+                } else {
+                    cp.session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
+                }
             }
 
             is com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> {

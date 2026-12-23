@@ -38,17 +38,15 @@ class PbConflictResolventTest {
     @Test
     fun `an exhausted arithmetic allowance should preserve clause analysis`() {
         for (limits in listOf(ArithmeticLearningLimits(work = 0), ArithmeticLearningLimits(allocationBytes = 0))) {
-            val row = Cardinality(intArrayOf(Lit.make(2, true), Lit.make(3, true)), min = 1, max = 2)
-            val state = PropagationState(Problem(4, 0, emptyArray(), arrayOf(row)), Assumptions.None, pbLearning = true)
+            val row = Cardinality(intArrayOf(Lit.make(0, false), Lit.make(1, false)), min = 1, max = 2)
+            val state = PropagationState(Problem(2, 0, emptyArray(), arrayOf(row)), Assumptions.None, pbLearning = true)
             state.arithmeticLearningLimits = limits
             state.arithmeticLearningTrace = ArithmeticLearningTrace()
             state.currentLevel = 1
             assertTrue(state.pinBool(0, true))
             assertTrue(state.pinBool(1, true))
 
-            val result = state.conflictAnalyzer.analyzeConflictClause(
-                intArrayOf(Lit.make(0, false), Lit.make(1, false)),
-            )
+            val result = state.conflictAnalyzer.analyze(0)
 
             assertIs<ConflictAnalyzer.AnalysisResult.Learned>(result)
             assertTrue(!state.runCancelled)
@@ -284,7 +282,7 @@ class PbConflictResolventTest {
 
     @Test
     fun `cancellation during a PB derivation should withhold the row and keep the session usable`() {
-        val width = 20
+        val width = 64
         val factors = buildList<Factor> {
             add(Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true)) +
                 IntArray(width) { Lit.make(it + 3, true) }, min = 2, max = width + 2))

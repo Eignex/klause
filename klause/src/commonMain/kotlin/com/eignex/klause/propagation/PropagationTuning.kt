@@ -47,6 +47,15 @@ internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 2_048
 internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
 internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
 
+// Learned PB watch-posting budget: clauses take two watch postings per row, so PB rows are capped at twice the
+// learned-clause cap in total postings and reduced to half that ceiling on trigger to amortize retirement passes.
+internal const val PB_POSTING_CAP_PER_CLAUSE: Long = 2L
+internal const val PB_POSTING_REDUCE_DIVISOR: Long = 2L
+
+// When at most 1/PB_HEAVY_SORT_RATIO of a learned PB row's terms exceed its minimum weight (typical of unweighted
+// MaxSAT rows), partition heavy terms ahead of the uniform tail instead of sorting the full array.
+internal const val PB_HEAVY_SORT_RATIO: Int = 4
+
 // Learned row reclamation: the work charged per row, and per unit of a step that cannot be interrupted.
 internal const val CAP_ROW_INSPECTION_WORK: Long = 4L
 internal const val CAP_ROW_POLICY_WORK: Long = 32L - CAP_ROW_INSPECTION_WORK

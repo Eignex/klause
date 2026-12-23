@@ -6,15 +6,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.ir.LongConsts
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.propagation.GeneralPbRows
 import com.eignex.klause.propagation.LearnedPropagator
 import com.eignex.klause.propagation.PbAccumulator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.installLitWatch
-import com.eignex.klause.propagation.removeBoolWatch
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntArrayList
 
 internal open class PseudoBooleanPropagator(
     private val coefficients: LongConstList,
@@ -102,45 +99,34 @@ private fun forcedByGeSide(forcedLit: Int, coefficients: LongConstList, literals
     return (coefficient > 0) == Lit.isPositive(forcedLit)
 }
 
-// Weighted watches (Chai and Kuehlmann, "A fast pseudo-Boolean constraint solver", IEEE TCAD 24(3),
-// 2005, https://doi.org/10.1109/TCAD.2004.842808) cover every possible single-literal deduction
-// while the non-false watched weight is at least bound + maxCoeff.
+// Learned compact pseudo-Boolean row `Σ weights(k)·literals(k) ≥ bound`, stored in descending weight order.
+// General-lane propagation and static postings are owned by [GeneralPbRows] on the session state.
 internal class WatchedPseudoBooleanPropagator(
     override val boolVars: IntArray,
     internal val weights: LongArray,
     literals: IntArray,
-    bound: Long,
-) : PseudoBooleanPropagator(LongConsts(weights), literals, PbOp.GE, bound), LearnedPropagator {
+    internal val boundValue: Long,
+) : PseudoBooleanPropagator(LongConsts(weights), literals, PbOp.GE, boundValue), LearnedPropagator {
 
     override val intVars: IntArray get() = emptyIntArray()
 
-    // Greedy pick order for the smallest covering watch set.
-    internal val byWeightDesc: IntArray = argsortBy(literals.size) { a, b -> weights[b].compareTo(weights[a]) }
-    private val watchTarget: Long = bound + if (byWeightDesc.isEmpty()) 0L else weights[byWeightDesc[0]]
-
-    fun selectWatched(state: PropagationState): IntArray = selectCover(state).first
-
-    private fun selectCover(state: PropagationState): Pair<IntArray, Boolean> {
-        val out = IntArrayList(byWeightDesc.size)
-        var sum = 0L
-        for (idx in byWeightDesc) {
-            val lit = literals[idx]
-            if (state.litFalse(lit)) continue
-            out.add(lit)
-            sum += weights[idx]
-            if (sum >= watchTarget) return out.toIntArray() to true
-        }
-        return out.toIntArray() to false
+    override fun propagate(state: PropagationState, factorId: Int): Boolean {
+        val pbRows = state.generalPbRows ?: return super<PseudoBooleanPropagator>.propagate(state, factorId)
+        return pbRows.checkFactorImmediate(factorId)
     }
 
-    override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        val old = state.refPayload[factorId] as? IntArray ?: emptyIntArray()
-        val (next, covered) = selectCover(state)
-        // Safe to mutate the watcher index: propagate runs after the wakeup walk over the fired literal's list.
-        for (lit in old) if (!next.contains(lit)) state.removeBoolWatch(factorId, lit)
-        for (lit in next) if (!old.contains(lit)) state.installLitWatch(lit, factorId)
-        state.refPayload[factorId] = next
-        // An uncovered set watches every non-false literal so any further change re-fires.
-        return covered || super<PseudoBooleanPropagator>.propagate(state, factorId)
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
+        state.generalPbRows?.conflictClause(factorId) ?: super<PseudoBooleanPropagator>.conflictReason(state, factorId)
+
+    override fun explain(
+        state: PropagationState,
+        factorId: Int,
+        payload: IntArray,
+        atTrail: Int,
+        atLevel: Int,
+    ): IntArray {
+        val excludedTerm = payload[0]
+        val excess = (payload[1].toLong() and 0xFFFFFFFFL) or (payload[2].toLong() shl 32)
+        return GeneralPbRows.explainRow(state, this, excludedTerm, excess, atTrail, atLevel)
     }
 }

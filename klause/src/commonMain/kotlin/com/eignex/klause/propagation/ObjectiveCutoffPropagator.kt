@@ -69,10 +69,17 @@ internal class ObjectiveCutoffPropagator(
 
     internal val booleanOnly: Boolean get() = intVars.isEmpty()
 
+    // Loads an all-Boolean cutoff `Σ weights(k)·vars(k) ≤ bound` into [target].
     internal fun loadPbReason(target: PbAccumulator, budget: ArithmeticLearningBudget): Boolean {
         if (!booleanOnly) return false
         val limit = bound ?: return false
-        return target.loadSignedLe(boolVars, weights, limit)
+        val terms = row.terms
+        val ok = if (limit.fitsLong()) {
+            target.loadCutoffLe(terms.vars, terms.weights, limit.toLongExact())
+        } else {
+            target.loadCutoffLeWide(terms.vars, terms.weights, limit)
+        }
+        return ok && target.hasSafeActivity()
     }
 
     internal fun toIntegerConflictRow(budget: ArithmeticLearningBudget? = null): IntegerConflictRow? {

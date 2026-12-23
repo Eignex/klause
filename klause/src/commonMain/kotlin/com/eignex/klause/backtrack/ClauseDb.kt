@@ -29,6 +29,9 @@ internal fun forgetIfOverCap(
     if (session.reducibleLearnedClauseCount > cap || session.nativeCapWindowPending) {
         forgetWindow(session, params, cap, startWork, cancelled)
     }
+    if (session.pbRowsOverCap(cap)) {
+        session.reducePbRows(cap, params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold)
+    }
     if (session.learnedClauseCount > session.activeLearnedClauseCount) {
         // A due compaction is funded whole: its preflight scales with the slots it frees, and a window-sized grant
         // never covers a store that has outgrown one window, so retired slots would otherwise accumulate for good.
