@@ -137,8 +137,6 @@ internal fun reconstructionDenominator(
 internal fun nextReconstructionRound(round: Int): Int = (round.toLong() * 6L / 5L + 1L)
     .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
-internal val RECONSTRUCTION_FLOOR: BigInt = BIG_ONE shl 24
-
 internal fun reconstructExactVector(
     values: List<BigFraction>,
     denominator: BigInt,

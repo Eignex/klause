@@ -116,7 +116,6 @@ import com.eignex.util.numbers.toLongExact
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 // Paused occurs only in pausable mode.
@@ -125,10 +124,6 @@ internal sealed interface StepEvent {
     data class Terminal(val result: MinimizeResult) : StepEvent
     data object Paused : StepEvent
 }
-
-// Caps admitting a pooled or previous candidate (pin check and real completion), composed with the run's own
-// token: it bounds a run with budget to spare whose completion runs away.
-private val LP_VERIFY_BUDGET = 100.milliseconds
 
 // Every integer of at most this magnitude converts to a double exactly.
 private val EXACT_DOUBLE_INTEGER: BigInt = bigIntOf(1L shl 53)

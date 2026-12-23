@@ -1,5 +1,9 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.shl
+
 // Every tuning constant of the LP engine that is not a float margin, in one place so that each can be read
 // against the others. The float margins are in `FloatLpMargins.kt`.
 
@@ -62,6 +66,9 @@ internal const val RECONSTRUCTION_MAX_DENOMINATOR: Long = 1L shl 40
 
 // Convergent denominators grow at least as fast as the Fibonacci numbers, which pass 2⁴⁰ by the sixtieth.
 internal const val RECONSTRUCTION_MAX_TERMS: Int = 64
+
+// Smallest denominator bound a reconstruction round is given.
+internal val RECONSTRUCTION_FLOOR: BigInt = BIG_ONE shl 24
 
 // Exact points reconstructed from a float primal, and their repair.
 internal const val MAX_POINT_DENOMINATOR: Long = 1L shl 40
