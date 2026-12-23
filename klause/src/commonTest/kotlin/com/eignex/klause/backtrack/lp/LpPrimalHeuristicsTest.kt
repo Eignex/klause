@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory
@@ -52,7 +53,7 @@ class LpPrimalHeuristicsTest {
             val sink = SolveStatsSink(backend = "pump-test")
             var declined: Long? = null
 
-            val sample = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+            val sample = boundingEngine(problem, objective, sink).use { engine ->
                 assertNotNull(
                     engine.lpFeasibilityPump(objective, ExecutionControl.Never) { sample ->
                         if (declined == null) declined = sample.ints.single()
@@ -73,7 +74,7 @@ class LpPrimalHeuristicsTest {
         val proposed = ArrayList<List<Long>>()
         val sink = SolveStatsSink(backend = "pump-test")
 
-        val sample = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        val sample = boundingEngine(problem, objective, sink).use { engine ->
             assertNotNull(
                 engine.lpFeasibilityPump(objective, ExecutionControl.Never, initial = initial) { sample ->
                     proposed += sample.ints.toList()
@@ -120,13 +121,7 @@ class LpPrimalHeuristicsTest {
                 }
             }
 
-            val proposal = LpEngine(
-                problem,
-                objective,
-                LpParams(lpPlan = LpPlan(bounding = true)),
-                sink,
-                LpSolveContext(factory),
-            ).use { engine ->
+            val proposal = boundingEngine(problem, objective, sink, LpSolveContext(factory)).use { engine ->
                 if (pump) {
                     engine.lpFeasibilityPump(objective, ExecutionControl.Never) {
                         offered++
@@ -229,7 +224,7 @@ class LpPrimalHeuristicsTest {
         val sink = SolveStatsSink(backend = "rounding-test")
         val proposed = ArrayList<Long>()
 
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        boundingEngine(problem, objective, sink).use { engine ->
             assertNotNull(
                 engine.lpRoundingProbe(objective, ExecutionControl.Never) { sample ->
                     proposed += sample.ints.single()

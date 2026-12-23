@@ -10,6 +10,7 @@ import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
+import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -697,8 +698,9 @@ class LpPrimalRoundingTest {
         val relaxation = CpToLpRelaxation(problem, objective).build(session)
         armed = true
 
-        val proposal = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "interrupted-cumulative-pinning")).use { engine ->
+        val proposal = boundingEngine(
+            problem, objective, SolveStatsSink(backend = "interrupted-cumulative-pinning"),
+        ).use { engine ->
             engine.pinToward(session, relaxation) { 0.0 }
         }
 
@@ -721,8 +723,9 @@ class LpPrimalRoundingTest {
         val relaxation = CpToLpRelaxation(problem, objective).build(session)
         armed = true
 
-        val proposal = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "interrupted-pinning")).use { engine ->
+        val proposal = boundingEngine(
+            problem, objective, SolveStatsSink(backend = "interrupted-pinning"),
+        ).use { engine ->
             engine.pinToward(session, relaxation) { 129.0 }
         }
 
@@ -769,8 +772,7 @@ class LpPrimalRoundingTest {
             val sink = SolveStatsSink(backend = "resumed-rounding")
             val token = ExecutionControl { stopped }
 
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink,
-                LpSolveContext(factory)).use { engine ->
+            boundingEngine(problem, objective, sink, LpSolveContext(factory)).use { engine ->
                 assertNull(engine.lpRoundingProbe(objective, token))
                 stopped = false
                 val next = if (sameObjective) objective else LinearObjective(intCoefficients = longArrayOf(2, 1))

@@ -100,33 +100,19 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val problem = triangle(3)
         val sink = SolveStatsSink(backend = "cut-point-hints")
         val session = PropagationSession(problem)
-        val points = ArrayList<DoubleArray>()
-        val objectives = ArrayList<Double>()
-        val hints = object : LpHintSink {
-            override fun clear() = Unit
+        val hints = RecordedHints()
 
-            override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
-                points.add(primal.copyOf())
-            }
-
-            override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
-                objectives.add(objective)
-            }
-        }
-
-        LpEngine(problem, sumObjective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        boundingEngine(problem, sumObjective, sink).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
             val base = assertNotNull(engine.nodeRelaxation(relaxer, session))
             val cut = Cut(base.intColOf, longArrayOf(1L, 1L, 1L), Relation.GE, 5L, global = true)
             assertTrue(engine.cutPool.add(cut, base))
 
-            val outcome = engine.sparseSafePrune(
-                relaxer, session, 100.0, sink, ExecutionControl.Never, -1, true, hints = hints,
-            )
+            val outcome = engine.safePrune(session, 100.0, sink, hints = hints)
 
             assertFalse(outcome.prune)
-            assertEquals(5.0, base.intColOf.sumOf { points.single()[it] }, 1e-8)
-            assertEquals(5.0, objectives.single(), 1e-8)
+            assertEquals(5.0, base.intColOf.sumOf { hints.points.single()[it] }, 1e-8)
+            assertEquals(5.0, hints.objectives.single(), 1e-8)
         }
     }
 
@@ -138,34 +124,19 @@ class LpBoundingTest : RuntimeInitializedTest() {
             val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) },
                 List(128) { Linear(intArrayOf(1), intArrayOf(it % 2), LinearOp.GE, 1) })
             val sink = SolveStatsSink("component-point-hints")
-            var points = 0
-            var valuePoints = 0
-            var objectives = 0
-            val hints = object : LpHintSink {
-                override fun clear() = Unit
-                override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {
-                    valuePoints++
-                }
-                override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
-                    points++
-                }
-                override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
-                    objectives++
-                }
-            }
+            val hints = RecordedHints()
             LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1, 1)),
                 LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false,
                     componentReuse = reuse, componentOwnership = ownership)), sink).use { engine ->
                 if (hasIncumbent) assertFalse(engine.componentGuidanceEvidence.permitsPoint(false, true) { _, _, _ -> })
                 engine.hasComponentHintIncumbent = { hasIncumbent }
-                val outcome = engine.sparseSafePrune(assertNotNull(engine.lpRelaxer), PropagationSession(problem),
-                    1000.0, sink, ExecutionControl.Never, -1, true, hints = hints)
+                val outcome = engine.safePrune(PropagationSession(problem), 1000.0, sink, hints = hints)
 
                 assertFalse(outcome.prune)
                 assertNotNull(outcome.basis)
-                assertEquals(expected, points)
-                assertEquals(expected, objectives)
-                assertEquals(if (reuse && !ownership && hasIncumbent) 1 else 0, valuePoints)
+                assertEquals(expected, hints.points.size)
+                assertEquals(expected, hints.objectives.size)
+                assertEquals(if (reuse && !ownership && hasIncumbent) 1 else 0, hints.componentPoints)
                 if (reuse) assertTrue(checkNotNull(sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"])
                     .outcomes.getValue("SOLVED") > 0L)
             }
@@ -189,35 +160,20 @@ class LpBoundingTest : RuntimeInitializedTest() {
                 }
             }
         }
-        val points = ArrayList<DoubleArray>()
-        val objectives = ArrayList<Double>()
-        val hints = object : LpHintSink {
-            override fun clear() = Unit
-
-            override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
-                points.add(primal.copyOf())
-            }
-
-            override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
-                objectives.add(objective)
-            }
-        }
-        LpEngine(problem, sumObjective, LpParams(lpPlan = LpPlan(bounding = true)), sink,
-            LpSolveContext(factory)).use { engine ->
+        val hints = RecordedHints()
+        boundingEngine(problem, sumObjective, sink, LpSolveContext(factory)).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
             val base = assertNotNull(engine.nodeRelaxation(relaxer, session))
             assertTrue(engine.cutPool.add(
                 Cut(base.intColOf, longArrayOf(1L, 1L, 1L), Relation.GE, 5L, global = true), base,
             ))
 
-            val outcome = engine.sparseSafePrune(
-                relaxer, session, 100.0, sink, ExecutionControl.Never, -1, true, hints = hints,
-            )
+            val outcome = engine.safePrune(session, 100.0, sink, hints = hints)
 
             assertFalse(outcome.prune)
             assertEquals(2, queries)
-            assertEquals(5.0, base.intColOf.sumOf { points.single()[it] }, 1e-8)
-            assertTrue(objectives.isEmpty())
+            assertEquals(5.0, base.intColOf.sumOf { hints.points.single()[it] }, 1e-8)
+            assertTrue(hints.objectives.isEmpty())
         }
     }
 
@@ -234,35 +190,20 @@ class LpBoundingTest : RuntimeInitializedTest() {
                     if (++queries == 2) null else delegate.resolveBounds(allowance)
             }
         }
-        val points = ArrayList<DoubleArray>()
-        val objectives = ArrayList<Double>()
-        val hints = object : LpHintSink {
-            override fun clear() = Unit
-
-            override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
-                points.add(primal.copyOf())
-            }
-
-            override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
-                objectives.add(objective)
-            }
-        }
-        LpEngine(problem, sumObjective, LpParams(lpPlan = LpPlan(bounding = true)), sink,
-            LpSolveContext(factory)).use { engine ->
+        val hints = RecordedHints()
+        boundingEngine(problem, sumObjective, sink, LpSolveContext(factory)).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
             val base = assertNotNull(engine.nodeRelaxation(relaxer, session))
             assertTrue(engine.cutPool.add(
                 Cut(base.intColOf, longArrayOf(1L, 1L, 1L), Relation.GE, 5L, global = true), base,
             ))
 
-            val outcome = engine.sparseSafePrune(
-                relaxer, session, 100.0, sink, ExecutionControl.Never, -1, true, hints = hints,
-            )
+            val outcome = engine.safePrune(session, 100.0, sink, hints = hints)
 
             assertFalse(outcome.prune)
             assertEquals(2, queries)
-            assertEquals(4.5, base.intColOf.sumOf { points.single()[it] }, 1e-8)
-            assertEquals(4.5, objectives.single(), 1e-8)
+            assertEquals(4.5, base.intColOf.sumOf { hints.points.single()[it] }, 1e-8)
+            assertEquals(4.5, hints.objectives.single(), 1e-8)
         }
     }
 
@@ -281,19 +222,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
                     delegate.resolveBounds(allowance).also { if (++queries == 2) cutCancelled = true }
             }
         }
-        val points = ArrayList<DoubleArray>()
-        val objectives = ArrayList<Double>()
-        val hints = object : LpHintSink {
-            override fun clear() = Unit
-
-            override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
-                points.add(primal.copyOf())
-            }
-
-            override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
-                objectives.add(objective)
-            }
-        }
+        val hints = RecordedHints()
         LpEngine(problem, sumObjective, LpParams(lpPlan = LpPlan(bounding = true), cancellation = token), sink,
             LpSolveContext(factory)).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
@@ -302,14 +231,12 @@ class LpBoundingTest : RuntimeInitializedTest() {
                 Cut(base.intColOf, longArrayOf(1L, 1L, 1L), Relation.GE, 5L, global = true), base,
             ))
 
-            val outcome = engine.sparseSafePrune(
-                relaxer, session, 100.0, sink, token, -1, true, hints = hints,
-            )
+            val outcome = engine.safePrune(session, 100.0, sink, hints = hints, cancellation = token)
 
             assertFalse(outcome.prune)
             assertEquals(2, queries)
-            assertTrue(points.isEmpty())
-            assertTrue(objectives.isEmpty())
+            assertTrue(hints.points.isEmpty())
+            assertTrue(hints.objectives.isEmpty())
         }
     }
 
@@ -321,37 +248,18 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val sink = SolveStatsSink(backend = "infeasible-cut-hints")
         val session = PropagationSession(problem)
-        var points = 0
-        var objectives = 0
-        var infeasible = 0
-        val hints = object : LpHintSink {
-            override fun clear() = Unit
-
-            override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
-                points++
-            }
-
-            override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
-                objectives++
-            }
-
-            override fun recordInfeasible() {
-                infeasible++
-            }
-        }
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        val hints = RecordedHints()
+        boundingEngine(problem, objective, sink).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
             val base = assertNotNull(engine.nodeRelaxation(relaxer, session))
             assertTrue(engine.cutPool.add(Cut(intArrayOf(), longArrayOf(), Relation.GE, 1L, global = true), base))
 
-            val outcome = engine.sparseSafePrune(
-                relaxer, session, 100.0, sink, ExecutionControl.Never, -1, true, hints = hints,
-            )
+            val outcome = engine.safePrune(session, 100.0, sink, hints = hints)
 
             assertTrue(outcome.prune)
-            assertEquals(1, infeasible)
-            assertEquals(0, points)
-            assertEquals(0, objectives)
+            assertEquals(1, hints.infeasible)
+            assertTrue(hints.points.isEmpty())
+            assertTrue(hints.objectives.isEmpty())
         }
     }
 
@@ -404,11 +312,10 @@ class LpBoundingTest : RuntimeInitializedTest() {
             val sink = SolveStatsSink(backend = "source-bound")
             val session = PropagationSession(problem)
             val cutoff = (constant + 1L).toDouble()
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+            boundingEngine(problem, objective, sink).use { engine ->
                 val relaxer = assertNotNull(engine.lpRelaxer)
 
-                assertFalse(engine.sparseSafePrune(relaxer, session, cutoff, sink, ExecutionControl.Never, -1,
-                    true).prune)
+                assertFalse(engine.safePrune(session, cutoff, sink).prune)
                 assertFalse(engine.sparseCertifiedPrune(relaxer, session, cutoff, sink, ExecutionControl.Never).prune)
                 val root = engine.rootLpRelaxationBound(relaxer, emptyList())
 
@@ -426,14 +333,14 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val objective = LinearObjective(intCoefficients = longArrayOf(-1L), constant = constant)
         val sink = SolveStatsSink(backend = "source-cancellation")
         val session = PropagationSession(problem)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        boundingEngine(problem, objective, sink).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
 
             val root = engine.rootLpRelaxationBound(relaxer, emptyList())
 
             assertEquals(BigFraction.ONE, BigFraction.ofLong(constant) - BigFraction.ofLong(lower + 1L))
             assertEquals(1.0, root)
-            assertFalse(engine.sparseSafePrune(relaxer, session, 2.0, sink, ExecutionControl.Never, -1, true).prune)
+            assertFalse(engine.safePrune(session, 2.0, sink).prune)
             assertFalse(engine.sparseCertifiedPrune(relaxer, session, 2.0, sink, ExecutionControl.Never).prune)
         }
     }
@@ -445,7 +352,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
             val problem = Problem(0, 1, arrayOf(IntDomain(Long.MAX_VALUE - 1L, Long.MAX_VALUE)), emptyArray())
             val objective = LinearObjective(intCoefficients = longArrayOf(coefficient), constant = constant)
             val sink = SolveStatsSink(backend = "source-endpoint")
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+            boundingEngine(problem, objective, sink).use { engine ->
                 val relaxer = assertNotNull(engine.lpRelaxer)
 
                 val root = assertNotNull(BigFraction.ofDouble(engine.rootLpRelaxationBound(relaxer, emptyList())))
@@ -467,7 +374,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
             val objective = LinearObjective(intCoefficients = longArrayOf(coefficient), constant = constant)
             val sink = SolveStatsSink(backend = "source-overflow")
             val session = PropagationSession(problem)
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+            boundingEngine(problem, objective, sink).use { engine ->
                 val relaxer = assertNotNull(engine.lpRelaxer)
 
                 assertFalse(engine.sparseSafePrune(relaxer, session, 0.0, sink, ExecutionControl.Never, 0, true).prune)
@@ -485,10 +392,10 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val objective = LinearObjective(intCoefficients = longArrayOf(1L), constant = 7L)
         val sink = SolveStatsSink(backend = "source-ordinary")
         val session = PropagationSession(problem)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        boundingEngine(problem, objective, sink).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
 
-            assertTrue(engine.sparseSafePrune(relaxer, session, 7.0, sink, ExecutionControl.Never, -1, true).prune)
+            assertTrue(engine.safePrune(session, 7.0, sink).prune)
             assertTrue(engine.sparseCertifiedPrune(relaxer, session, 7.0, sink, ExecutionControl.Never).prune)
             assertEquals(7.0, engine.rootLpRelaxationBound(relaxer, emptyList()))
         }
@@ -511,7 +418,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
             val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 2), constant = 5L)
             val sink = SolveStatsSink(backend = "source-propagation")
             val session = PropagationSession(problem)
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+            boundingEngine(problem, objective, sink).use { engine ->
                 val relaxer = assertNotNull(engine.lpRelaxer)
                 assertEquals(0L, session.intDomain(3).min)
 
@@ -656,12 +563,12 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 0L))
         val sink = SolveStatsSink(backend = "numerical-fractional-integral-prune")
         val context = LpSolveContext(numericalDeductions = true)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context).use { engine ->
+        boundingEngine(problem, objective, sink, context).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
             val session = PropagationSession(problem)
 
-            assertTrue(engine.sparseSafePrune(relaxer, session, 3.0, sink, ExecutionControl.Never, -1, true).prune)
-            assertFalse(engine.sparseSafePrune(relaxer, session, 4.0, sink, ExecutionControl.Never, -1, true).prune)
+            assertTrue(engine.safePrune(session, 3.0, sink).prune)
+            assertFalse(engine.safePrune(session, 4.0, sink).prune)
             assertEquals(3.0, engine.rootLpRelaxationBound(relaxer, emptyList()))
         }
     }
@@ -685,12 +592,11 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val sink = SolveStatsSink(backend = "numerical-nonintegral-prune")
         val context = LpSolveContext(numericalDeductions = true)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context).use { engine ->
-            val relaxer = assertNotNull(engine.lpRelaxer)
+        boundingEngine(problem, objective, sink, context).use { engine ->
             val session = PropagationSession(problem)
 
-            assertFalse(engine.sparseSafePrune(relaxer, session, 2.0, sink, ExecutionControl.Never, -1, true).prune)
-            assertTrue(engine.sparseSafePrune(relaxer, session, 1.4, sink, ExecutionControl.Never, -1, true).prune)
+            assertFalse(engine.safePrune(session, 2.0, sink).prune)
+            assertTrue(engine.safePrune(session, 1.4, sink).prune)
         }
     }
 
@@ -776,6 +682,31 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
             assertEquals(!cancelled, learned?.isContradiction == true)
             assertEquals(cancelled, session.fixpointCancelled)
+        }
+    }
+
+    private class RecordedHints : LpHintSink {
+        val points = ArrayList<DoubleArray>()
+        val objectives = ArrayList<Double>()
+        var componentPoints = 0
+        var infeasible = 0
+
+        override fun clear() = Unit
+
+        override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {
+            componentPoints++
+        }
+
+        override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
+            points.add(primal.copyOf())
+        }
+
+        override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
+            objectives.add(objective)
+        }
+
+        override fun recordInfeasible() {
+            infeasible++
         }
     }
 }

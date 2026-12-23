@@ -642,8 +642,7 @@ class LpEngineTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyList())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val session = PropagationSession(problem)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink("deferred-simplex-objective-bound")).use { engine ->
+        boundingEngine(problem, objective, SolveStatsSink("deferred-simplex-objective-bound")).use { engine ->
 
             val pruned = engine.pruneNode(session, 1.0, -1, true, deferSimplex = true)
 
@@ -656,8 +655,7 @@ class LpEngineTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyList())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val session = PropagationSession(problem)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink("held-cutoff-row")).use { engine ->
+        boundingEngine(problem, objective, SolveStatsSink("held-cutoff-row")).use { engine ->
             engine.heldObjectiveCutoff = 1.0
 
             val pruned = engine.pruneNode(session, 1.0, -1, true, deferSimplex = true)
@@ -1004,8 +1002,11 @@ class LpEngineTest {
     @Test
     fun `size budget should scale linearly in nonzeros without overflowing on large sparse dimensions`() {
         val problem = boundedLpEngineProblem()
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
-            LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink("nnz-size-budget")).use { engine ->
+        boundingEngine(
+            problem,
+            LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
+            SolveStatsSink("nnz-size-budget"),
+        ).use { engine ->
             val sparse = engine.sizeBudget(columns = 50_000, rows = 50_000, nonzeros = 150_000L)
             val denser = engine.sizeBudget(columns = 50_000, rows = 50_000, nonzeros = 400_000L)
             val extreme = engine.sizeBudget(columns = Int.MAX_VALUE, rows = Int.MAX_VALUE, nonzeros = Long.MAX_VALUE)

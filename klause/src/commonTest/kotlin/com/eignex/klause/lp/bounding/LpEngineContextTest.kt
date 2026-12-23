@@ -395,12 +395,7 @@ class LpEngineContextTest {
             SolveStatsSink(backend = "rejecting"),
             LpSolveContext(factory, decline),
         )
-        val production = LpEngine(
-            problem,
-            objective,
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "production"),
-        )
+        val production = boundingEngine(problem, objective, SolveStatsSink(backend = "production"))
 
         assertFalse(rejecting.rootLpInfeasibleNoBake(ExecutionControl.Never))
         assertTrue(production.rootLpInfeasibleNoBake(ExecutionControl.Never))

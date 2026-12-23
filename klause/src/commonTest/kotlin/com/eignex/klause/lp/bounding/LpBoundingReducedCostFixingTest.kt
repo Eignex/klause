@@ -133,7 +133,7 @@ class LpBoundingReducedCostFixingTest {
         val model = assertNotNull(trail.state.toWorkingModel())
         val relaxation = LpRelaxation(model, intArrayOf(0), booleanArrayOf(false), 0L, intArrayOf(0), intArrayOf())
         val sink = SolveStatsSink(backend = "retained-rollback")
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        boundingEngine(problem, objective, sink).use { engine ->
 
             engine.applySparseReducedCostFixing(relaxation, certificate, session, 8.0, sink)
 
@@ -274,11 +274,8 @@ class LpBoundingReducedCostFixingTest {
         )
         val certificate = assertNotNull(FloatDeductionCertificate.of(model, doubleArrayOf()))
         val sink = SolveStatsSink(backend = "held-row-fixing")
-        LpEngine(
-            problem,
-            LinearObjective(boolWeights = longArrayOf(3L), intCoefficients = longArrayOf(1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            sink,
+        boundingEngine(
+            problem, LinearObjective(boolWeights = longArrayOf(3L), intCoefficients = longArrayOf(1L)), sink,
         ).use { engine ->
             engine.heldObjectiveCutoff = 5.0
 
@@ -321,7 +318,7 @@ class LpBoundingReducedCostFixingTest {
         learn: Boolean = false,
     ) {
         val sink = SolveStatsSink(backend = "fixing")
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use {
+        boundingEngine(problem, objective, sink).use {
             it.applySparseReducedCostFixing(
                 relaxation,
                 cert,
