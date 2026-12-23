@@ -484,8 +484,24 @@ class MpsModeTest {
     fun `a ranged MPS row between multiples of its common factor should refute free integers`() {
         val source = File.createTempFile("mps-open-common-factor", ".mps").apply {
             writeText(
-                "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 3\n J R -3\n M1 'MARKER' 'INTEND'\n" +
-                    "RHS\n RHS R 1\nRANGES\n RNG R 1\nBOUNDS\n FR B I\n FR B J\nENDATA\n",
+                """
+                ROWS
+                 N COST
+                 G R
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 I R 3
+                 J R -3
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS R 1
+                RANGES
+                 RNG R 1
+                BOUNDS
+                 FR B I
+                 FR B J
+                ENDATA
+                """.trimIndent(),
             )
             deleteOnExit()
         }
