@@ -401,4 +401,61 @@ class SourceDrivenStrategyTest {
 
         assertEquals(Move.IntSet(0, 3), move)
     }
+
+    // The objective grades setting variable 0, 1, 2 or 3 to one at 2, 1, -1 and 0.
+    private fun feasiblePicks(rule: AcceptanceRule, vararg sources: MoveSource): List<Move?> {
+        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, arrayOf<Factor>())
+        val state = LocalSearchState(problem.bake(), Random(7))
+        state.shaping.objective = LinearObjective(intCoefficients = longArrayOf(2, 1, -1, 0))
+        state.assignAndRecompute(0, 0, 0, 0)
+        val strategy = SourceDrivenStrategy(
+            sources = sources.map { ConfiguredSource(it) },
+            feasibleDescent = FeasibleDescent.SelfOwned,
+            feasibleAcceptance = rule,
+        )
+        return List(8) { strategy.pickMove(state) }
+    }
+
+    private fun source(eligibility: Pool, emit: MoveSink.() -> Unit): MoveSource = object : MoveSource {
+        override val id = MoveSourceId("test:$eligibility")
+        override val phase = Phase.Any
+        override val pool = eligibility
+        override fun generate(state: LocalSearchState, sink: MoveSink) = sink.emit()
+    }
+
+    private val stochasticRules =
+        listOf(AcceptanceRule.WalkSatNoise(1.0), AcceptanceRule.ProbSat(), AcceptanceRule.Metropolis)
+    private val pair = Move.Compound(listOf(Move.IntSet(2, 1), Move.IntSet(3, 1)))
+
+    @Test
+    fun `stochastic rules should draw only noise eligible moves`() {
+        val single = source(Pool.NoiseEligible) {
+            addIntSet(0, 1)
+            addIntSet(1, 1)
+        }
+        val coordinated = source(Pool.ScoreOnly) { addCompound(pair.parts) }
+        for (rule in stochasticRules) {
+            val picks = feasiblePicks(rule, single, coordinated)
+
+            assertTrue(picks.all { it == Move.IntSet(0, 1) || it == Move.IntSet(1, 1) }, "$rule picked $picks")
+        }
+    }
+
+    @Test
+    fun `stochastic rules should take the best score only move without noise eligible ones`() {
+        val coordinated = source(Pool.ScoreOnly) {
+            addIntSet(3, 1)
+            addCompound(pair.parts)
+        }
+        for (rule in stochasticRules) {
+            assertEquals(List<Move?>(8) { pair }, feasiblePicks(rule, coordinated), "$rule")
+        }
+    }
+
+    @Test
+    fun `every rule should decline without candidates`() {
+        for (rule in stochasticRules + AcceptanceRule.Greedy + AcceptanceRule.GreedyDescent) {
+            assertTrue(feasiblePicks(rule).all { it == null }, "$rule")
+        }
+    }
 }

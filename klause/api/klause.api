@@ -6536,12 +6536,7 @@ public final class com/eignex/klause/localsearch/ViolationPenalty$SquareRoot : c
 }
 
 public abstract interface class com/eignex/klause/localsearch/acceptance/AcceptanceRule {
-	public static final field Companion Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule$Companion;
-	public abstract fun choose (Lkotlin/random/Random;Ljava/util/List;Ljava/util/List;DLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solution/Move;
 	public fun steered (D)Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule;
-}
-
-public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$Companion {
 }
 
 public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$DefaultImpls {
@@ -6550,7 +6545,6 @@ public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$Defau
 
 public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$Greedy : com/eignex/klause/localsearch/acceptance/AcceptanceRule {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule$Greedy;
-	public fun choose (Lkotlin/random/Random;Ljava/util/List;Ljava/util/List;DLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solution/Move;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun steered (D)Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule;
@@ -6559,7 +6553,6 @@ public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$Greed
 
 public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$GreedyDescent : com/eignex/klause/localsearch/acceptance/AcceptanceRule {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule$GreedyDescent;
-	public fun choose (Lkotlin/random/Random;Ljava/util/List;Ljava/util/List;DLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solution/Move;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun steered (D)Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule;
@@ -6568,7 +6561,6 @@ public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$Greed
 
 public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$Metropolis : com/eignex/klause/localsearch/acceptance/AcceptanceRule {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule$Metropolis;
-	public fun choose (Lkotlin/random/Random;Ljava/util/List;Ljava/util/List;DLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solution/Move;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun steered (D)Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule;
@@ -6579,7 +6571,6 @@ public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$ProbS
 	public fun <init> ()V
 	public fun <init> (DD)V
 	public synthetic fun <init> (DDILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun choose (Lkotlin/random/Random;Ljava/util/List;Ljava/util/List;DLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solution/Move;
 	public final fun component1 ()D
 	public final fun component2 ()D
 	public final fun copy (DD)Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule$ProbSat;
@@ -6594,7 +6585,6 @@ public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$ProbS
 
 public final class com/eignex/klause/localsearch/acceptance/AcceptanceRule$WalkSatNoise : com/eignex/klause/localsearch/acceptance/AcceptanceRule {
 	public fun <init> (D)V
-	public fun choose (Lkotlin/random/Random;Ljava/util/List;Ljava/util/List;DLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solution/Move;
 	public final fun component1 ()D
 	public final fun copy (D)Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule$WalkSatNoise;
 	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule$WalkSatNoise;DILjava/lang/Object;)Lcom/eignex/klause/localsearch/acceptance/AcceptanceRule$WalkSatNoise;

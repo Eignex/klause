@@ -3681,7 +3681,6 @@ sealed interface com.eignex.klause.ir/VarList { // com.eignex.klause.ir/VarList|
 }
 
 sealed interface com.eignex.klause.localsearch.acceptance/AcceptanceRule { // com.eignex.klause.localsearch.acceptance/AcceptanceRule|null[0]
-    abstract fun choose(kotlin.random/Random, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin/Double, kotlin/Function1<com.eignex.klause.solution/Move, kotlin/Double>): com.eignex.klause.solution/Move? // com.eignex.klause.localsearch.acceptance/AcceptanceRule.choose|choose(kotlin.random.Random;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.Double;kotlin.Function1<com.eignex.klause.solution.Move,kotlin.Double>){}[0]
     open fun steered(kotlin/Double): com.eignex.klause.localsearch.acceptance/AcceptanceRule // com.eignex.klause.localsearch.acceptance/AcceptanceRule.steered|steered(kotlin.Double){}[0]
 
     final class ProbSat : com.eignex.klause.localsearch.acceptance/AcceptanceRule { // com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat|null[0]
@@ -3692,7 +3691,6 @@ sealed interface com.eignex.klause.localsearch.acceptance/AcceptanceRule { // co
         final val eps // com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat.eps|{}eps[0]
             final fun <get-eps>(): kotlin/Double // com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat.eps.<get-eps>|<get-eps>(){}[0]
 
-        final fun choose(kotlin.random/Random, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin/Double, kotlin/Function1<com.eignex.klause.solution/Move, kotlin/Double>): com.eignex.klause.solution/Move? // com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat.choose|choose(kotlin.random.Random;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.Double;kotlin.Function1<com.eignex.klause.solution.Move,kotlin.Double>){}[0]
         final fun component1(): kotlin/Double // com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat.component1|component1(){}[0]
         final fun component2(): kotlin/Double // com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat.component2|component2(){}[0]
         final fun copy(kotlin/Double = ..., kotlin/Double = ...): com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat // com.eignex.klause.localsearch.acceptance/AcceptanceRule.ProbSat.copy|copy(kotlin.Double;kotlin.Double){}[0]
@@ -3708,7 +3706,6 @@ sealed interface com.eignex.klause.localsearch.acceptance/AcceptanceRule { // co
         final val noise // com.eignex.klause.localsearch.acceptance/AcceptanceRule.WalkSatNoise.noise|{}noise[0]
             final fun <get-noise>(): kotlin/Double // com.eignex.klause.localsearch.acceptance/AcceptanceRule.WalkSatNoise.noise.<get-noise>|<get-noise>(){}[0]
 
-        final fun choose(kotlin.random/Random, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin/Double, kotlin/Function1<com.eignex.klause.solution/Move, kotlin/Double>): com.eignex.klause.solution/Move? // com.eignex.klause.localsearch.acceptance/AcceptanceRule.WalkSatNoise.choose|choose(kotlin.random.Random;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.Double;kotlin.Function1<com.eignex.klause.solution.Move,kotlin.Double>){}[0]
         final fun component1(): kotlin/Double // com.eignex.klause.localsearch.acceptance/AcceptanceRule.WalkSatNoise.component1|component1(){}[0]
         final fun copy(kotlin/Double = ...): com.eignex.klause.localsearch.acceptance/AcceptanceRule.WalkSatNoise // com.eignex.klause.localsearch.acceptance/AcceptanceRule.WalkSatNoise.copy|copy(kotlin.Double){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch.acceptance/AcceptanceRule.WalkSatNoise.equals|equals(kotlin.Any?){}[0]
@@ -3717,24 +3714,19 @@ sealed interface com.eignex.klause.localsearch.acceptance/AcceptanceRule { // co
         final fun toString(): kotlin/String // com.eignex.klause.localsearch.acceptance/AcceptanceRule.WalkSatNoise.toString|toString(){}[0]
     }
 
-    final object Companion // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Companion|null[0]
-
     final object Greedy : com.eignex.klause.localsearch.acceptance/AcceptanceRule { // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Greedy|null[0]
-        final fun choose(kotlin.random/Random, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin/Double, kotlin/Function1<com.eignex.klause.solution/Move, kotlin/Double>): com.eignex.klause.solution/Move? // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Greedy.choose|choose(kotlin.random.Random;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.Double;kotlin.Function1<com.eignex.klause.solution.Move,kotlin.Double>){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Greedy.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Greedy.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Greedy.toString|toString(){}[0]
     }
 
     final object GreedyDescent : com.eignex.klause.localsearch.acceptance/AcceptanceRule { // com.eignex.klause.localsearch.acceptance/AcceptanceRule.GreedyDescent|null[0]
-        final fun choose(kotlin.random/Random, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin/Double, kotlin/Function1<com.eignex.klause.solution/Move, kotlin/Double>): com.eignex.klause.solution/Move? // com.eignex.klause.localsearch.acceptance/AcceptanceRule.GreedyDescent.choose|choose(kotlin.random.Random;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.Double;kotlin.Function1<com.eignex.klause.solution.Move,kotlin.Double>){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch.acceptance/AcceptanceRule.GreedyDescent.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch.acceptance/AcceptanceRule.GreedyDescent.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch.acceptance/AcceptanceRule.GreedyDescent.toString|toString(){}[0]
     }
 
     final object Metropolis : com.eignex.klause.localsearch.acceptance/AcceptanceRule { // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Metropolis|null[0]
-        final fun choose(kotlin.random/Random, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin.collections/List<com.eignex.klause.solution/Move>, kotlin/Double, kotlin/Function1<com.eignex.klause.solution/Move, kotlin/Double>): com.eignex.klause.solution/Move? // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Metropolis.choose|choose(kotlin.random.Random;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.collections.List<com.eignex.klause.solution.Move>;kotlin.Double;kotlin.Function1<com.eignex.klause.solution.Move,kotlin.Double>){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Metropolis.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Metropolis.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Metropolis.toString|toString(){}[0]
