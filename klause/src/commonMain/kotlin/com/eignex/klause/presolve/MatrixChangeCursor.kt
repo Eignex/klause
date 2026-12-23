@@ -13,9 +13,6 @@ internal class MatrixChangeCursor internal constructor(
     internal var realColPos: Int = -1,
 ) {
     val hasVisitedSlots: Boolean get() = slotPos >= 0
-    val hasVisitedBoolCols: Boolean get() = boolColPos >= 0
-    val hasVisitedIntCols: Boolean get() = intColPos >= 0
-    val hasVisitedRealCols: Boolean get() = realColPos >= 0
 
     fun reset() {
         slotPos = -1

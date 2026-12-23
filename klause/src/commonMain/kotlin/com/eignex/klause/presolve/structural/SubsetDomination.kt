@@ -94,9 +94,8 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
                 matrix.syncCursor(cursor)
                 return@observe false
             }
-            val hasSlotChanges = !cursor.hasVisitedSlots || matrix.changeLog.hasPendingSlots(cursor)
-            val hasIntChanges = !cursor.hasVisitedIntCols || matrix.changeLog.hasPendingIntCols(cursor)
-            if (!hasSlotChanges && !hasIntChanges && pendingNormalize.isEmpty() && allMatrixComplete) {
+            val unchanged = matrix.changeLog.unchangedSince(cursor, ints = true)
+            if (unchanged && pendingNormalize.isEmpty() && allMatrixComplete) {
                 return@observe false
             }
             try {
