@@ -242,14 +242,12 @@ class LpWorkingModelTest {
         }
     }
 
-    private fun boxedSource(): LpExactState {
-        return LpExactState(
-            exactModel(
-                List(2) { exactColumn(0L, 3L) },
-                matrix = listOf(exactEntries(1L)),
-                rhs = longArrayOf(3L),
-                costs = longArrayOf(1L, 0L),
-            ),
-        )
-    }
+    private fun boxedSource() = LpExactState(
+        exactModel(
+            List(2) { exactColumn(0L, 3L) },
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(3L),
+            costs = longArrayOf(1L, 0L),
+        ),
+    )
 }

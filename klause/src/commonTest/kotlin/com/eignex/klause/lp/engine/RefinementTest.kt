@@ -242,16 +242,14 @@ class RefinementTest {
         }
     }
 
-    private fun oneThirdState(): LpExactState {
-        return LpExactState(
-            exactModel(
-                List(2) { exactColumn(0L, 1L, integral = false) },
-                matrix = listOf(exactEntries(3L)),
-                rhs = longArrayOf(1L),
-                costs = longArrayOf(0L, 1L),
-            ),
-        )
-    }
+    private fun oneThirdState() = LpExactState(
+        exactModel(
+            List(2) { exactColumn(0L, 1L, integral = false) },
+            matrix = listOf(exactEntries(3L)),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(0L, 1L),
+        ),
+    )
 
     private fun persistentDecorator(wrap: (PersistentLpSolver) -> PersistentLpSolver) =
         persistentEngineFactory { wrap(it.production()) }
