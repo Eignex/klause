@@ -471,9 +471,6 @@ internal object FloatingPointMath {
         }
     }
 
-    fun roundRationalToNearestEvenInt(exact: BigFraction): BigInt =
-        roundRationalToInt(RoundingModeValue.RNE, exact)
-
     fun roundRational(
         format: FloatingPointFormat,
         rm: RoundingModeValue,

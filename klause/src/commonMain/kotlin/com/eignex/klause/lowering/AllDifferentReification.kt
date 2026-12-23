@@ -42,24 +42,3 @@ internal fun allDifferentWindowSize(min: Long, max: Long): Int? {
     if (span > Int.MAX_VALUE - 1L) return null
     return (span + 1L).toInt()
 }
-
-internal class AllDifferentWindow(
-    val min: Long,
-    val size: Int,
-)
-
-// Null when any side is open, the window exceeds an `Int`, or there are fewer than two members; callers
-// then use pairwise inequalities.
-internal fun allDifferentWindow(vars: IntArray, lower: (Int) -> Long?, upper: (Int) -> Long?): AllDifferentWindow? {
-    if (vars.size < 2) return null
-    var min = Long.MAX_VALUE
-    var max = Long.MIN_VALUE
-    for (v in vars) {
-        val lo = lower(v) ?: return null
-        val hi = upper(v) ?: return null
-        if (lo < min) min = lo
-        if (hi > max) max = hi
-    }
-    val size = allDifferentWindowSize(min, max) ?: return null
-    return AllDifferentWindow(min, size)
-}
