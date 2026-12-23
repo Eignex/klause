@@ -4,12 +4,11 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
-import com.eignex.util.collections.toSortedIntArray
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.sortedKeys
 import com.eignex.util.collections.toSortedLongArray
 
 /**
@@ -109,33 +108,12 @@ class DeducedRestrictions internal constructor(
         val minIdx = intMinKeys.binarySearchInt(id)
         val maxIdx = intMaxKeys.binarySearchInt(id)
         if (minIdx < 0 && maxIdx < 0) return this
-        val newMinK: IntArray
-        val newMinV: LongArray
-        if (minIdx >= 0) {
-            newMinK = IntArray(intMinKeys.size - 1)
-            newMinV = LongArray(intMinKeys.size - 1)
-            intMinKeys.copyInto(newMinK, 0, 0, minIdx)
-            intMinValues.copyInto(newMinV, 0, 0, minIdx)
-            intMinKeys.copyInto(newMinK, minIdx, minIdx + 1)
-            intMinValues.copyInto(newMinV, minIdx, minIdx + 1)
-        } else {
-            newMinK = intMinKeys
-            newMinV = intMinValues
-        }
-        val newMaxK: IntArray
-        val newMaxV: LongArray
-        if (maxIdx >= 0) {
-            newMaxK = IntArray(intMaxKeys.size - 1)
-            newMaxV = LongArray(intMaxKeys.size - 1)
-            intMaxKeys.copyInto(newMaxK, 0, 0, maxIdx)
-            intMaxValues.copyInto(newMaxV, 0, 0, maxIdx)
-            intMaxKeys.copyInto(newMaxK, maxIdx, maxIdx + 1)
-            intMaxValues.copyInto(newMaxV, maxIdx, maxIdx + 1)
-        } else {
-            newMaxK = intMaxKeys
-            newMaxV = intMaxValues
-        }
-        return copy(intMinKeys = newMinK, intMinValues = newMinV, intMaxKeys = newMaxK, intMaxValues = newMaxV)
+        return copy(
+            intMinKeys = if (minIdx >= 0) intMinKeys.removedAt(minIdx) else intMinKeys,
+            intMinValues = if (minIdx >= 0) intMinValues.removedAt(minIdx) else intMinValues,
+            intMaxKeys = if (maxIdx >= 0) intMaxKeys.removedAt(maxIdx) else intMaxKeys,
+            intMaxValues = if (maxIdx >= 0) intMaxValues.removedAt(maxIdx) else intMaxValues,
+        )
     }
 
     /** Drop all set-restrictions, keeping bound tightenings and holes; sound because it only loosens the seed. */
@@ -148,43 +126,17 @@ class DeducedRestrictions internal constructor(
     /** Lower bound on [id] raised to at least [value]. */
     fun withTightenedMin(id: Int, value: Long): DeducedRestrictions {
         val idx = intMinKeys.binarySearchInt(id)
-        return if (idx >= 0) {
-            val nv = intMinValues.copyOf()
-            nv[idx] = maxOf(nv[idx], value)
-            copy(intMinValues = nv)
-        } else {
-            val insert = -(idx + 1)
-            val nk = IntArray(intMinKeys.size + 1)
-            val nv = LongArray(intMinKeys.size + 1)
-            intMinKeys.copyInto(nk, 0, 0, insert)
-            intMinValues.copyInto(nv, 0, 0, insert)
-            nk[insert] = id
-            nv[insert] = value
-            intMinKeys.copyInto(nk, insert + 1, insert)
-            intMinValues.copyInto(nv, insert + 1, insert)
-            copy(intMinKeys = nk, intMinValues = nv)
-        }
+        if (idx >= 0) return copy(intMinValues = intMinValues.copyOf().also { it[idx] = maxOf(it[idx], value) })
+        val insert = -(idx + 1)
+        return copy(intMinKeys = intMinKeys.inserted(insert, id), intMinValues = intMinValues.inserted(insert, value))
     }
 
     /** Upper bound on [id] tightened to at most [value]. */
     fun withTightenedMax(id: Int, value: Long): DeducedRestrictions {
         val idx = intMaxKeys.binarySearchInt(id)
-        return if (idx >= 0) {
-            val nv = intMaxValues.copyOf()
-            nv[idx] = minOf(nv[idx], value)
-            copy(intMaxValues = nv)
-        } else {
-            val insert = -(idx + 1)
-            val nk = IntArray(intMaxKeys.size + 1)
-            val nv = LongArray(intMaxKeys.size + 1)
-            intMaxKeys.copyInto(nk, 0, 0, insert)
-            intMaxValues.copyInto(nv, 0, 0, insert)
-            nk[insert] = id
-            nv[insert] = value
-            intMaxKeys.copyInto(nk, insert + 1, insert)
-            intMaxValues.copyInto(nv, insert + 1, insert)
-            copy(intMaxKeys = nk, intMaxValues = nv)
-        }
+        if (idx >= 0) return copy(intMaxValues = intMaxValues.copyOf().also { it[idx] = minOf(it[idx], value) })
+        val insert = -(idx + 1)
+        return copy(intMaxKeys = intMaxKeys.inserted(insert, id), intMaxValues = intMaxValues.inserted(insert, value))
     }
 
     /** `id ≠ value` punched in as an interior hole. Idempotent if already present. */
@@ -192,15 +144,10 @@ class DeducedRestrictions internal constructor(
         val index = holeIndex(id, value)
         if (index >= 0) return this
         val insert = -(index + 1)
-        val nk = IntArray(intHoleVarIds.size + 1)
-        val nv = LongArray(intHoleValues.size + 1)
-        intHoleVarIds.copyInto(nk, 0, 0, insert)
-        intHoleValues.copyInto(nv, 0, 0, insert)
-        nk[insert] = id
-        nv[insert] = value
-        intHoleVarIds.copyInto(nk, insert + 1, insert)
-        intHoleValues.copyInto(nv, insert + 1, insert)
-        return copy(intHoleVarIds = nk, intHoleValues = nv)
+        return copy(
+            intHoleVarIds = intHoleVarIds.inserted(insert, id),
+            intHoleValues = intHoleValues.inserted(insert, value),
+        )
     }
 
     private fun holeIndex(id: Int, value: Long): Int {
@@ -233,49 +180,13 @@ class DeducedRestrictions internal constructor(
         other.forEachIntMax { k, v ->
             if (k !in pinned) maxMap.put(k, minOf(maxMap.getOrDefault(k, Long.MAX_VALUE), v))
         }
-        val minKList = IntArrayList(minMap.size)
-        minMap.forEach { k, _ -> minKList.add(k) }
-        val minK = minKList.toSortedIntArray()
-        val maxKList = IntArrayList(maxMap.size)
-        maxMap.forEach { k, _ -> maxKList.add(k) }
-        val maxK = maxKList.toSortedIntArray()
-        // Holes: union of (varId, value) pairs, dropping pinned vars; dedupe per var, flatten sorted.
-        val holeMap = LinkedHashMap<Int, LongHashSet>()
+        val holeMap = MutableIntObjectMap<LongHashSet>()
         forEachIntHole { id, v -> if (id !in pinned) holeMap.getOrPut(id) { LongHashSet() }.add(v) }
         other.forEachIntHole { id, v -> if (id !in pinned) holeMap.getOrPut(id) { LongHashSet() }.add(v) }
-        val holeCount = holeMap.values.sumOf { it.size }
-        val holeIds = IntArray(holeCount)
-        val holeVals = LongArray(holeCount)
-        var holePos = 0
-        for (id in holeMap.keys.toIntArray().also { it.sort() }) {
-            for (v in holeMap.getValue(id).toSortedLongArray()) {
-                holeIds[holePos] = id
-                holeVals[holePos] = v
-                holePos++
-            }
-        }
-        // Set-restrictions: per-var survivor sets, `other` winning on overlap, dropping pinned vars.
-        val setMap = LinkedHashMap<Int, LongArray>()
-        forEachIntSet { id, sv -> if (id !in pinned) setMap[id] = sv }
-        other.forEachIntSet { id, sv -> if (id !in pinned) setMap[id] = sv }
-        val setK = setMap.keys.toIntArray().also { it.sort() }
-        val setOffsets = IntArray(setK.size + 1)
-        val setVals = LongArrayList(setK.size)
-        for (i in setK.indices) {
-            for (x in setMap.getValue(setK[i])) setVals.add(x)
-            setOffsets[i + 1] = setVals.size
-        }
-        return DeducedRestrictions(
-            intMinKeys = minK,
-            intMinValues = LongArray(minK.size) { minMap.getOrDefault(minK[it], 0L) },
-            intMaxKeys = maxK,
-            intMaxValues = LongArray(maxK.size) { maxMap.getOrDefault(maxK[it], 0L) },
-            intHoleVarIds = holeIds,
-            intHoleValues = holeVals,
-            intSetKeys = setK,
-            intSetOffsets = if (setK.isEmpty()) emptyIntArray() else setOffsets,
-            intSetValues = setVals.toLongArray(),
-        )
+        val setMap = MutableIntObjectMap<LongArray>()
+        forEachIntSet { id, sv -> if (id !in pinned) setMap.put(id, sv) }
+        other.forEachIntSet { id, sv -> if (id !in pinned) setMap.put(id, sv) }
+        return build(minMap, maxMap, holeMap, setMap)
     }
 
     override fun equals(other: Any?): Boolean {
@@ -308,5 +219,45 @@ class DeducedRestrictions internal constructor(
     companion object {
         /** No bound tightenings, holes, or set-restrictions. */
         val None: DeducedRestrictions = DeducedRestrictions()
+
+        // [sets] holds ascending survivors.
+        internal fun build(
+            mins: MutableIntLongMap,
+            maxes: MutableIntLongMap,
+            holes: MutableIntObjectMap<LongHashSet>,
+            sets: MutableIntObjectMap<LongArray>,
+        ): DeducedRestrictions {
+            val minK = mins.sortedKeys()
+            val maxK = maxes.sortedKeys()
+            val holeK = holes.sortedKeys()
+            val setK = sets.sortedKeys()
+            if (minK.isEmpty() && maxK.isEmpty() && holeK.isEmpty() && setK.isEmpty()) return None
+            val holeCount = holeK.sumOf { holes.getValue(it).size }
+            val holeIds = IntArray(holeCount)
+            val holeVals = LongArray(holeCount)
+            var hw = 0
+            for (id in holeK) {
+                for (v in holes.getValue(id).toSortedLongArray()) {
+                    holeIds[hw] = id
+                    holeVals[hw] = v
+                    hw++
+                }
+            }
+            val setOffsets = IntArray(setK.size + 1)
+            for (i in setK.indices) setOffsets[i + 1] = setOffsets[i] + sets.getValue(setK[i]).size
+            val setVals = LongArray(setOffsets[setK.size])
+            for (i in setK.indices) sets.getValue(setK[i]).copyInto(setVals, setOffsets[i])
+            return DeducedRestrictions(
+                intMinKeys = minK,
+                intMinValues = LongArray(minK.size) { mins.getOrDefault(minK[it], 0L) },
+                intMaxKeys = maxK,
+                intMaxValues = LongArray(maxK.size) { maxes.getOrDefault(maxK[it], 0L) },
+                intHoleVarIds = holeIds,
+                intHoleValues = holeVals,
+                intSetKeys = setK,
+                intSetOffsets = if (setK.isEmpty()) emptyIntArray() else setOffsets,
+                intSetValues = setVals,
+            )
+        }
     }
 }
