@@ -11,7 +11,6 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.equalityIsIndivisible
 import com.eignex.util.collections.MutableIntObjectMap
@@ -2078,36 +2077,14 @@ internal class MatrixParallelRows {
         private const val BOOL_VAR_MARK = 1L shl 40
         private const val REAL_VAR_MARK = 1L shl 41
 
-        private fun isPowerOfTwo(value: Double): Boolean =
-            value.isFinite() && value != 0.0 && (value.toRawBits() and 0x000F_FFFF_FFFF_FFFFL) == 0L
-
-        private fun isExactDiv(b: Double, a: Double, q: Double): Boolean {
-            if (b == 0.0) return q == 0.0
-            if (!q.isFinite() || !a.isFinite() || !b.isFinite()) return false
-            if (isPowerOfTwo(a)) return q * a == b
-            val absQ = abs(q)
-            val absA = abs(a)
-            if (absQ < 1e-140 || absQ > 1e140 || absA < 1e-140 || absA > 1e140) return false
-            val p = q * a
-            if (p != b) return false
-            val cq = VELTKAMP_SPLIT * q
-            val qHi = cq - (cq - q)
-            val qLo = q - qHi
-            val ca = VELTKAMP_SPLIT * a
-            val aHi = ca - (ca - a)
-            val aLo = a - aHi
-            val err = ((qHi * aHi - p) + qHi * aLo + qLo * aHi) + qLo * aLo
-            return err == 0.0
-        }
-
         private fun divUp(num: Double, den: Double): Double {
             val q = MatrixColumns.normalizeZero(num / den)
-            return if (isExactDiv(num, den, q)) q else q.nextUp()
+            return if (isExactDoubleDivision(num, den, q)) q else q.nextUp()
         }
 
         private fun divDown(num: Double, den: Double): Double {
             val q = MatrixColumns.normalizeZero(num / den)
-            return if (isExactDiv(num, den, q)) q else q.nextDown()
+            return if (isExactDoubleDivision(num, den, q)) q else q.nextDown()
         }
 
         private fun exactDoubleOf(frac: BigFraction): Double? {
