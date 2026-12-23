@@ -376,7 +376,6 @@ class RootInprocessingSearchTest {
         error("small root inprocessing fixture did not finish")
     }
 
-    // Imports (0 or 2) when the search starts, which the root fact 0 of `retiringSource` later retires.
     private class RetiringImport(val native: Boolean) : ClauseExchange {
         lateinit var session: PropagationSession
             private set

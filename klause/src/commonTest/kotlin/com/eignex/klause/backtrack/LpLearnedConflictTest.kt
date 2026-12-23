@@ -299,7 +299,6 @@ class LpLearnedConflictTest {
         assertEquals(SearchRunEvent.Exhausted, run.next())
     }
 
-    // Learns one conflict at the first node where `ready` holds and expands every other node.
     private class LearnOnce(
         private val cp: CpSearchComponent,
         private val conflict: (CpSearchComponent) -> LpLearnedConflict = ::binaryConflict,
