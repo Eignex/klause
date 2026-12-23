@@ -14,6 +14,12 @@ internal object ComparisonProvenance {
         val libraryFingerprint: String get() = fingerprint(libraries)
         val retained: Map<String, String> get() = harness.mapKeys { "classes/${it.key}" } +
             libraries.mapKeys { "classpath/${it.key}" }
+
+        fun controls(build: BuildProvenance): Map<String, String> = mapOf(
+            "runtimeFingerprint" to runtimeFingerprint(build),
+            "harnessFingerprint" to harnessFingerprint,
+            "libraryFingerprint" to libraryFingerprint,
+        )
     }
 
     val current: Identities by lazy {
