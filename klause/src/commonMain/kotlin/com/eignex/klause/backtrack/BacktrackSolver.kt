@@ -557,17 +557,3 @@ class BacktrackSolver internal constructor(
             }
         }
 }
-
-// Ceiling on the adaptive cancellation cadence (nodes between deadline polls); slow instances adapt below it.
-internal const val CANCEL_CHECK_INTERVAL: Int = 256
-
-// Target wall-clock gap (ms) between deadline polls, so deadline overshoot stays about this small whatever the
-// per-node cost.
-internal const val CANCEL_CHECK_TARGET_MS: Long = 5
-
-// Defensive cap on cascading backjumps within one search step; a well-formed analyzer terminates well before it.
-internal const val MAX_CASCADING_BACKJUMPS: Int = 64
-
-// After this many identical re-derivations of one clause, its conflicts are handled chronologically: the
-// backjump-and-assert cycle is not progressing. Healthy re-learning after forgetting or restarts never trips it.
-internal const val RELEARN_FALLBACK_THRESHOLD: Int = 8

@@ -53,14 +53,14 @@ internal class RootLearnedRetirement {
         budget: InprocessingBudget,
     ): LearnedRetirementStatus {
         check(captured == null)
-        if (budget.stopped() || budget.remaining < CAPTURE_OWNER_WORK) return LearnedRetirementStatus.Deferred
+        if (budget.stopped() || budget.remaining < RETIREMENT_CAPTURE_WORK) return LearnedRetirementStatus.Deferred
         val retained = minOf(params.learnedMemoryScratchBytes, params.learnedMemoryBytes ?: Long.MAX_VALUE)
         val before = session.work
         val result = session.queueLearnedRetirement(index, generation,
-            budget.remaining - CAPTURE_OWNER_WORK, params.learnedMemoryScratchBytes,
+            budget.remaining - RETIREMENT_CAPTURE_WORK, params.learnedMemoryScratchBytes,
             (retained - CALLER_BYTES).coerceAtLeast(0L), { budget.stopped() })
         if (result.status == LearnedRetirementStatus.Captured) {
-            budget.charge(CAPTURE_OWNER_WORK.toInt())
+            budget.charge(RETIREMENT_CAPTURE_WORK.toInt())
             captured = checkNotNull(result.handle)
             selected = false
             published = false
@@ -69,7 +69,7 @@ internal class RootLearnedRetirement {
             parkedAt = -1L
             parkAfterSlice = false
         } else if (result.status == LearnedRetirementStatus.Deferred &&
-            (result.minimumWork + CAPTURE_OWNER_WORK > budget.limit ||
+            (result.minimumWork + RETIREMENT_CAPTURE_WORK > budget.limit ||
                 result.minimumScratchBytes > params.learnedMemoryScratchBytes ||
                 result.minimumRetainedBytes > (retained - CALLER_BYTES).coerceAtLeast(0L))) {
             budget.note("RetirementUnfundableCapture")
@@ -168,7 +168,6 @@ internal class RootLearnedRetirement {
     }
 
     private companion object {
-        const val CAPTURE_OWNER_WORK = 2L
         const val CALLER_BYTES = 36L
     }
 }

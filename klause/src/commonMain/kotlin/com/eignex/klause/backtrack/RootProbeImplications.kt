@@ -21,13 +21,13 @@ internal class RootProbeImplications {
     val hasContinuation: Boolean get() = pending != 0L
 
     fun reserve(params: BacktrackParams, budget: InprocessingBudget): Boolean {
-        if (!params.rootProbeImplications || admissions >= ADMISSION_LIMIT) return false
+        if (!params.rootProbeImplications || admissions >= PROBE_IMPLICATION_LIMIT) return false
         if (!fundable(params)) {
             budget.note("ImplicationUnfundable")
             return false
         }
         // Rollback destroys the speculative trail, including after an atomic propagation overspend.
-        return budget.remaining > CAPTURE_WORK && budget.visit(CAPTURE_WORK)
+        return budget.remaining > PROBE_IMPLICATION_CAPTURE_WORK && budget.visit(PROBE_IMPLICATION_CAPTURE_WORK)
     }
 
     fun capture(session: PropagationSession, literal: Int, priorPins: Int, budget: InprocessingBudget) {
@@ -70,14 +70,14 @@ internal class RootProbeImplications {
             clearPending()
             return true
         }
-        if (!fundable(params) || admissions >= ADMISSION_LIMIT) {
+        if (!fundable(params) || admissions >= PROBE_IMPLICATION_LIMIT) {
             if (!budget.visit()) return false
             budget.note("ImplicationUnfundable")
             clearPending()
             return true
         }
         if (!reasonChecked) {
-            if (budget.remaining < REASON_WORK || !budget.visit()) return false
+            if (budget.remaining < PROBE_IMPLICATION_REASON_WORK || !budget.visit()) return false
             val currentReason = reason < session.problem.numFactors ||
                 reasonGeneration == session.learnedRetirementGeneration
             val literals = if (reason >= 0 && currentReason) {
@@ -93,8 +93,8 @@ internal class RootProbeImplications {
         }
         var keys = history
         if (keys == null) {
-            if (budget.remaining < ADMISSION_LIMIT || !budget.visit(ADMISSION_LIMIT)) return false
-            keys = LongArray(ADMISSION_LIMIT)
+            if (budget.remaining < PROBE_IMPLICATION_LIMIT || !budget.visit(PROBE_IMPLICATION_LIMIT)) return false
+            keys = LongArray(PROBE_IMPLICATION_LIMIT)
             history = keys
         }
         while (lookup < historySize) {
@@ -104,7 +104,9 @@ internal class RootProbeImplications {
                 return discardCandidate(session, params, budget)
             }
         }
-        if (budget.remaining < ADMISSION_WORK || !budget.visit(ADMISSION_WORK)) return false
+        if (budget.remaining < PROBE_IMPLICATION_ADMISSION_WORK ||
+            !budget.visit(PROBE_IMPLICATION_ADMISSION_WORK)
+        ) return false
         val pair = pending
         keys[historySize++] = pair
         admissions++
@@ -112,7 +114,7 @@ internal class RootProbeImplications {
         val before = session.work
         session.addRootDerivedClause(Clause(intArrayOf((pair ushr Int.SIZE_BITS).toInt(), pair.toInt())),
             2, OWN_ORIGIN, false, ownedLiterals = true)
-        budget.note("AttachmentWork", session.work - before + ADMISSION_WORK)
+        budget.note("AttachmentWork", session.work - before + PROBE_IMPLICATION_ADMISSION_WORK)
         budget.note("Binaries")
         return true
     }
@@ -169,7 +171,7 @@ internal class RootProbeImplications {
 
     private fun fundable(params: BacktrackParams): Boolean =
         minOf(params.inprocessingWork, params.inprocessingProbeWork) >=
-            ADMISSION_LIMIT + REASON_WORK + ADMISSION_WORK &&
+            PROBE_IMPLICATION_LIMIT + PROBE_IMPLICATION_REASON_WORK + PROBE_IMPLICATION_ADMISSION_WORK &&
             minOf(params.learnedMemoryScratchBytes, params.learnedMemoryBytes ?: Long.MAX_VALUE) >=
             HISTORY_BYTES + 2L * Int.SIZE_BYTES + ALTERNATIVE_BYTES
 
@@ -177,11 +179,7 @@ internal class RootProbeImplications {
         (minOf(a, b).toLong() shl Int.SIZE_BITS) or maxOf(a, b).toLong()
 
     companion object {
-        private const val ADMISSION_LIMIT = 64
-        private const val CAPTURE_WORK = 16
-        private const val REASON_WORK = 5
-        private const val ADMISSION_WORK = 8
-        private const val HISTORY_BYTES = ADMISSION_LIMIT * Long.SIZE_BYTES * 1L
+        private const val HISTORY_BYTES = PROBE_IMPLICATION_LIMIT * Long.SIZE_BYTES * 1L
         private const val ALTERNATIVE_BYTES = Long.SIZE_BYTES + Int.SIZE_BYTES
         private const val BOOKKEEPING_BYTES = 3L * Long.SIZE_BYTES + 5L * Int.SIZE_BYTES + 1L
     }

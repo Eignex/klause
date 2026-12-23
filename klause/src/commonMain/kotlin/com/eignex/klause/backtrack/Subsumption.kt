@@ -66,7 +66,7 @@ internal fun subsume(
 private class SubsumptionSlice(session: PropagationSession, start: Int, batch: Int) {
     val revision = session.learnedClauseRevision
     private val count = session.learnedClauseCount
-    private val size = minOf(count, batch.coerceAtLeast(1), INDEX_CLAUSES)
+    private val size = minOf(count, batch.coerceAtLeast(1), SUBSUMPTION_INDEX_CLAUSES)
     var nextCursor = start.takeIf { it in 0 until count } ?: 0
         private set
     private val ids = IntArray(size)
@@ -211,7 +211,6 @@ private class SubsumptionSlice(session: PropagationSession, start: Int, batch: I
     }
 }
 
-private const val INDEX_CLAUSES = 1024
 private const val NO_FLIP = -1
 
 private fun subsetWithOneFlip(d: IntArray, c: IntArray): Int? {

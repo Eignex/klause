@@ -1,0 +1,67 @@
+package com.eignex.klause.propagation
+
+// Every tuning constant of propagation, in one place so that each can be read against the others.
+
+// Cancellation polls. Each mask is a power of two minus one so the poll gate is a single `and`.
+internal const val PROPAGATION_CANCEL_POLL_MASK: Int = 1023
+
+// Fires a runToFixpoint must exceed before its cancellation poll engages, so only a runaway fixpoint (an O(span)
+// bound crawl) pays for it. A multiple of PROPAGATION_CANCEL_POLL_MASK + 1 so the aligned poll lands on it. A floor
+// counts fires while a deadline is spent in work, so atom-allocating fires can overrun it; BacktrackParams has a
+// per-run override.
+internal const val PROPAGATION_CANCEL_FLOOR: Int = 1 shl 20
+
+// Poll the deadline every 4096 propagated literals.
+internal const val NATIVE_CANCEL_POLL_MASK: Int = 0xFFF
+
+// The same gate over the terms of the native lane's objective cutoff.
+internal const val NATIVE_CUTOFF_CANCEL_POLL_MASK: Int = 0xFFF
+
+// Steps between two token reads of a learned-row cleanup, once it has run that many steps.
+internal const val CLEANUP_CANCEL_POLL_INTERVAL: Int = 64
+
+// Visits between two yields while the propagation indexes are prepared.
+internal const val PROPAGATION_PREPARATION_BATCH_SIZE: Int = 256
+
+// Propagation schedule: the queue prefix a selection inspects, the head cost up to which it inspects none, and the
+// selections that may pass over the oldest factor in a row.
+internal const val PROPAGATION_SCHEDULE_LOOKAHEAD: Int = 8
+internal const val PROPAGATION_SCHEDULE_MAX_SELECTION_WORK: Int = 2 * PROPAGATION_SCHEDULE_LOOKAHEAD - 1
+internal const val PROPAGATION_SCHEDULE_MAX_BYPASSES: Int = 8
+
+// Atom postings up to this size are scanned for a factor instead of looked up.
+internal const val SCANNED_ATOM_POSTING: Int = 16
+
+// Atom keys staged before a merge into the main run. Below this the array shift is cheaper than the bookkeeping.
+internal const val ATOM_MIN_PENDING: Int = 8
+
+// Native watch lists. Admission charges extra retained capacity. Shrink can withdraw credit without funding a new copy.
+internal const val NATIVE_MIN_TAIL_POSTINGS: Int = 16
+internal const val NATIVE_CONTIGUOUS_BYTE_BUDGET: Long = 16L * NATIVE_POSTING_SIZE * Long.SIZE_BYTES
+internal const val NATIVE_CONTIGUOUS_COPY_LIMIT: Long = NATIVE_CONTIGUOUS_BYTE_BUDGET * 4L
+
+// Native base watch positions.
+internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 2_048
+
+// Learned row storage.
+internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
+internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
+
+// Learned row reclamation: the work charged per row, and per unit of a step that cannot be interrupted.
+internal const val CAP_ROW_INSPECTION_WORK: Long = 4L
+internal const val CAP_ROW_POLICY_WORK: Long = 32L - CAP_ROW_INSPECTION_WORK
+internal const val RECLAMATION_ATOMIC_PRICE: Long = 32L
+
+// Reasons and explanations. A wider block of crossed holes takes the decision-cut reason.
+internal const val MAX_HOLE_CITATIONS: Int = 4096
+internal const val INTEGER_ENDPOINT_WALK: Int = 64
+internal const val SHARED_PREMISE_VISIT_LIMIT: Int = 4096
+
+// Bound each retained explanation workspace by its number of source terms.
+internal const val RETAINED_REASON_TERMS: Int = 4096
+
+// Arithmetic learning trace.
+internal const val DECLINE_CENSUS_KINDS: Int = 64
+internal const val DECLINE_CENSUS_NAME_LENGTH: Int = 96
+internal const val TRACE_ATTACHMENT_COORDINATE_LIMIT: Int = 1024
+internal const val TRACE_ATTACHMENT_JOURNAL_LIMIT: Int = 4096

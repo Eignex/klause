@@ -203,11 +203,11 @@ internal class LpDirectionalHistory(
     }
 
     private fun index(history: Gains) {
-        if (history.indexed || candidateCount >= MAX_CANDIDATES) return
+        if (history.indexed || candidateCount >= DIRECTIONAL_HISTORY_MAX_CANDIDATES) return
         val version = generation
         var entries = candidates
         if (entries == null || candidateCount == entries.size) {
-            val capacity = minOf(MAX_CANDIDATES, maxOf(16, candidateCount * 2))
+            val capacity = minOf(DIRECTIONAL_HISTORY_MAX_CANDIDATES, maxOf(16, candidateCount * 2))
             charge(capacity.toLong() + candidateCount)
             if (generation != version) return
             val replacement = arrayOfNulls<VarRef>(capacity)
@@ -235,12 +235,12 @@ internal class LpDirectionalHistory(
     fun branch(variable: VarRef, value: Double) {
         charge(8L)
         trimParents(depth)
-        if (depth !in 0 until MAX_DEPTH || !objective.isFinite() || !value.isFinite()) return
+        if (depth !in 0 until DIRECTIONAL_HISTORY_MAX_DEPTH || !objective.isFinite() || !value.isFinite()) return
         val fraction = value - floor(value)
         if (fraction <= LP_INTEGRALITY_TOLERANCE || fraction >= 1.0 - LP_INTEGRALITY_TOLERANCE) return
         val records = parents ?: run {
-            charge(MAX_DEPTH.toLong())
-            arrayOfNulls<Parent>(MAX_DEPTH).also { parents = it }
+            charge(DIRECTIONAL_HISTORY_MAX_DEPTH.toLong())
+            arrayOfNulls<Parent>(DIRECTIONAL_HISTORY_MAX_DEPTH).also { parents = it }
         }
         records[depth] = Parent(objective, variable, value, pointScope)
         parentCount++
@@ -379,8 +379,6 @@ internal class LpDirectionalHistory(
     }
 
     private companion object {
-        const val MAX_DEPTH = 128
-        const val MAX_CANDIDATES = 8192
         const val RELIABILITY = 2
     }
 }

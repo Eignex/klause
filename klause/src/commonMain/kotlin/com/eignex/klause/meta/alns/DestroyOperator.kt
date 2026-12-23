@@ -62,7 +62,6 @@ internal fun interface DestroyOperator {
     }
 }
 
-private const val SHAW_EXPONENT: Double = 3.0
 private const val RINS_AGREEMENT_TOLERANCE: Double = 1e-6
 private const val FINITE_BOUND_MIN: Long = Long.MIN_VALUE / 2L
 private const val FINITE_BOUND_MAX: Long = Long.MAX_VALUE / 2L

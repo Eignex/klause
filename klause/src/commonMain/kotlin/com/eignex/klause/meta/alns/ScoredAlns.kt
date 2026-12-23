@@ -28,7 +28,7 @@ internal class ScoredAlns(
     // A score can be costly, so points the engines valued and points the run holds are not scored again. Held by
     // identity; an entry that has aged out is valued again. An objective is stable only within one solve, so each run
     // starts empty.
-    private val held = arrayOfNulls<Valued>(HELD_POINTS)
+    private val held = arrayOfNulls<Valued>(SCORED_ALNS_HELD_POINTS)
     private var nextHeld = 0
 
     // Without a support naming discrete variables, the support neighbourhoods would repeat the blind ones.
@@ -61,10 +61,6 @@ internal class ScoredAlns(
     }
 
     private class Valued(val sample: Sample, val score: ObjectiveScore)
-
-    companion object {
-        private const val HELD_POINTS = 4
-    }
 }
 
 // The variables a score reads with everything their definitions read, as Boolean ids followed by integer ids offset by

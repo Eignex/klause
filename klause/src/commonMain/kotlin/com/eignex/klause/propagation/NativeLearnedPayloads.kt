@@ -53,8 +53,8 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
     private val directory = MutableIntObjectIndex<Page>()
     private var directoryIdentity = Any()
     private var primary: Page? = null
-    private val cachedIndices = IntArray(CACHE_SIZE)
-    private val cachedPages = arrayOfNulls<Page>(CACHE_SIZE)
+    private val cachedIndices = IntArray(NATIVE_PAYLOAD_CACHE_SIZE)
+    private val cachedPages = arrayOfNulls<Page>(NATIVE_PAYLOAD_CACHE_SIZE)
     private var emptyHead: Page? = null
     private var emptyTail: Page? = null
     private var budget: ReclamationPreparation? = null
@@ -289,8 +289,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
     }
 
     private companion object {
-        const val CACHE_SIZE = 2048
-        const val CACHE_MASK = CACHE_SIZE - 1
+        const val CACHE_MASK = NATIVE_PAYLOAD_CACHE_SIZE - 1
         const val PAGE_SHIFT = 6
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1

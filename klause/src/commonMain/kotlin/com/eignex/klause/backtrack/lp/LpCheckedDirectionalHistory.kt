@@ -168,7 +168,7 @@ internal class LpCheckedDirectionalHistory(
             return null
         }
         val scan = 8L * current.colVarId.size
-        if (probeAllowance(engine) - scan < MIN_WORK + TARGET_WORK) {
+        if (probeAllowance(engine) - scan < CHECKED_HISTORY_MIN_WORK + CHECKED_HISTORY_TARGET_WORK) {
             report("VARIABLE_INIT_BUDGET")
             return null
         }
@@ -279,13 +279,13 @@ internal class LpCheckedDirectionalHistory(
         val state = current.model.exactState ?: return
         val anchor = state.boundSnapshotIdentity
         if (initializedParent === anchor || engine.params.cancellation()) return
-        val allowance = probeAllowance(engine) - TARGET_WORK
-        if (allowance < MIN_WORK) {
+        val allowance = probeAllowance(engine) - CHECKED_HISTORY_TARGET_WORK
+        if (allowance < CHECKED_HISTORY_MIN_WORK) {
             report("PROBE_BUDGET")
             return
         }
-        charge(TARGET_WORK)
-        probeWork += TARGET_WORK
+        charge(CHECKED_HISTORY_TARGET_WORK)
+        probeWork += CHECKED_HISTORY_TARGET_WORK
         if (variable is VarRef.Bool && value !in 0.0..1.0) return
         val fraction = value - floor(value)
         if (minOf(fraction, 1.0 - fraction) <= 1e-6) return
@@ -351,18 +351,18 @@ internal class LpCheckedDirectionalHistory(
         previous: ExactLpModel, model: ExactLpModel, allowance: Long, cancellation: ExecutionControl,
     ): Boolean {
         if (previous === model) return true
-        if (previous.numVars != model.numVars || BOUND_CHECK_WORK * model.numVars > allowance) return false
+        if (previous.numVars != model.numVars || CHECKED_HISTORY_BOUND_WORK * model.numVars > allowance) return false
         var work = 0L
         val equal = (0 until model.numVars).all { index ->
             if (index % 128 == 0 && cancellation()) return@all false
             val before = previous.column(index)
             val after = model.column(index)
-            work += BOUND_CHECK_WORK
+            work += CHECKED_HISTORY_BOUND_WORK
             if (before === after) return@all true
             val comparing = compareWork(before.origin, after.origin) +
                 compareWork(before.bounds.lower?.number, after.bounds.lower?.number) +
                 compareWork(before.bounds.upper?.number, after.bounds.upper?.number)
-            val reserved = BOUND_CHECK_WORK * (model.numVars - 1 - index)
+            val reserved = CHECKED_HISTORY_BOUND_WORK * (model.numVars - 1 - index)
             if (comparing + reserved > allowance - work) return@all false
             work += comparing
             before.origin == after.origin &&
@@ -387,8 +387,8 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun probeAllowance(engine: LpEngine): Long {
-        val earned = ((engine.totalSolveWork() - probeWork) / WORK_SHARE - probeWork).coerceAtLeast(0L)
-        return minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK)
+        val earned = ((engine.totalSolveWork() - probeWork) / CHECKED_HISTORY_WORK_SHARE - probeWork).coerceAtLeast(0L)
+        return minOf(earned, engine.numericalBranchProbeAllowance(), CHECKED_HISTORY_MAX_WORK)
     }
 
     fun finishNode() = history.finishNode()
@@ -417,10 +417,5 @@ internal class LpCheckedDirectionalHistory(
 
     private companion object {
         const val APPLY_VARIABLE = true
-        const val WORK_SHARE = 32L
-        const val TARGET_WORK = 8L
-        const val BOUND_CHECK_WORK = 4L
-        const val MIN_WORK = 16_384L
-        const val MAX_WORK = 125_000L
     }
 }

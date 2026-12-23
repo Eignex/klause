@@ -55,12 +55,12 @@ internal class ParityInprocessingPass : InprocessingPass {
         params: BacktrackParams,
         budget: InprocessingBudget,
     ) {
-        val scratchLimit = minOf(params.learnedMemoryScratchBytes, MAX_SCRATCH_BYTES)
+        val scratchLimit = minOf(params.learnedMemoryScratchBytes, PARITY_MAX_SCRATCH_BYTES)
         val maxSlots = highestPowerOfTwo((scratchLimit / CUBE_SLOT_BYTES).toInt().coerceAtLeast(0))
-        if (maxSlots < INITIAL_TABLE_CAPACITY) return
+        if (maxSlots < PARITY_INITIAL_TABLE_CAPACITY) return
 
         val beforePins = session.explanationState.boolPinOrder.size
-        val table = ParityCubeTable(INITIAL_TABLE_CAPACITY, maxSlots)
+        val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)
         if (!collectClauses(session, table, budget)) return
 
         val extracted = extractRows(table, budget) ?: return
@@ -73,7 +73,7 @@ internal class ParityInprocessingPass : InprocessingPass {
 
         val derivedPins = IntArrayList()
         val attached = ArrayList<GaussianXor>()
-        val attachByteCap = minOf(params.learnedMemoryScratchBytes, MAX_ATTACH_BYTES)
+        val attachByteCap = minOf(params.learnedMemoryScratchBytes, PARITY_MAX_ATTACH_BYTES)
         var attachedBytes = 0L
         val components = partitionComponents(extracted, budget) ?: return
         for (component in components) {
@@ -139,7 +139,7 @@ internal class ParityInprocessingPass : InprocessingPass {
         }
         val learnedCount = session.learnedClauseCount
         if (learnedCount > 0) {
-            val scanLimit = minOf(learnedCount, MAX_LEARNED_BINARY_SCAN)
+            val scanLimit = minOf(learnedCount, PARITY_MAX_LEARNED_BINARY_SCAN)
             var checked = 0
             for (index in learnedCount - 1 downTo 0) {
                 if (checked >= scanLimit) break
@@ -721,12 +721,7 @@ internal class ParityInprocessingPass : InprocessingPass {
     )
 
     companion object {
-        internal const val DEFAULT_WORK_CAP = 4_194_304L
-        private const val MAX_SCRATCH_BYTES = 4L * 1024L * 1024L
-        private const val MAX_ATTACH_BYTES = 4L * 1024L * 1024L
         private const val CUBE_SLOT_BYTES = 13L
-        private const val INITIAL_TABLE_CAPACITY = 256
-        private const val MAX_LEARNED_BINARY_SCAN = 256
         private const val EMPTY_COL = -1
         private const val BINARY_SENTINEL = -2
         private const val BINARY_EVEN_MASK = 0x9

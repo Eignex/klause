@@ -625,8 +625,3 @@ internal class RootProbingPass : InprocessingPass {
         }
     }
 }
-
-private const val PROBE_NEIGHBORHOOD_CLAUSES = 16
-private const val PROBE_NEIGHBORHOOD_LITERALS = 8
-
-internal const val ROOT_LITERAL_LIMIT = 8192
