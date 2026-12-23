@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.solver.Solver
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyBooleanArray
 import com.eignex.util.arrays.emptyIntArray
@@ -10,7 +9,7 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 
 /**
- * Call-scoped pins of variables to values, accepted by the entry points on [Solver] and
+ * Call-scoped pins of variables to values, accepted by the entry points on [com.eignex.klause.solver.Solver] and
  * [com.eignex.klause.solver.Optimizer]. The `Problem` is untouched; operations that cannot enforce non-empty
  * assumptions reject them, and session counting uses an isolated conditioned model.
  *

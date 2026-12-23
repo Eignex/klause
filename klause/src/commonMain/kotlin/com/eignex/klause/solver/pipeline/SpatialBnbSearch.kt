@@ -7,7 +7,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbConfig
@@ -68,6 +67,7 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnra.QfNraAssignment
+import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE

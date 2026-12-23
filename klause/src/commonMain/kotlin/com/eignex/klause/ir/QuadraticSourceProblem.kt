@@ -1,6 +1,6 @@
 package com.eignex.klause.ir
 
-import com.eignex.klause.arithmetic.transcendental.CircularFunction
+import com.eignex.klause.util.CircularFunction
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 

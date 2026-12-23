@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.nl
 
-import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
@@ -28,6 +27,7 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.sum
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.constantRationalPower
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.foldGraph
 import com.eignex.klause.util.foldTree

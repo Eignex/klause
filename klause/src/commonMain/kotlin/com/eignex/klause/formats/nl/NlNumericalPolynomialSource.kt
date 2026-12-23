@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.nl
 
-import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourcePredicate
@@ -22,6 +21,7 @@ import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.liftLogicalSource
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.withLinearDistinct
+import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

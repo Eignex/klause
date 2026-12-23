@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
@@ -16,7 +17,6 @@ import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.propagation.rootConstructionEntries
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.isClausal
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpHarvestReport
 import com.eignex.klause.stats.LpRoute
