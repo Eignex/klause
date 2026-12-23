@@ -72,8 +72,7 @@ class SmtLibBitVectorTest {
             "(assert (= (bvshl x (bvnot y)) y)) (assert (= (bvlshr x (bvnot y)) y)) " +
             "(assert (= (bvashr x (bvnot y)) #b1111))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(listOf(SmtValue.BitVector("1000"), SmtValue.BitVector("0000")),
             parsed.reconstructModel(assignment).values.map { it.second })
@@ -86,8 +85,7 @@ class SmtLibBitVectorTest {
             "(assert (= (sbv_to_int word) (- 1))) (assert (= ((_ int_to_bv 4) 255) word))",
             unboundedIntLo = 0, unboundedIntHi = 2)
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(SmtValue.BitVector("1111"), parsed.reconstructModel(assignment).values.single().second)
         assertTrue(parsed.intVarNames.isEmpty())
@@ -124,8 +122,7 @@ class SmtLibBitVectorTest {
         for (source in sources) {
             val parsed = admitSmt("(declare-const b (_ BitVec 1)) $source")
 
-            assertIs<OpenTheoryResult.Unsat>(BacktrackSolver.source(parsed.model)
-                .solve(BacktrackParams(randomSeed = 0L)), source)
+            assertIs<OpenTheoryResult.Unsat>(parsed.solveSource(), source)
         }
     }
 
@@ -135,8 +132,7 @@ class SmtLibBitVectorTest {
             "(assert (= ((as bvadd (_ BitVec 2)) #b01 #b01) b)) " +
             "(assert (= ((as (_ extract 0 0) (_ BitVec 1)) b) #b0))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(SmtValue.BitVector("10"), parsed.reconstructModel(assignment).values.single().second)
         assertFailsWith<UnsupportedSmtException> {
@@ -156,8 +152,7 @@ class SmtLibBitVectorTest {
             "(assert (= ((_ |repeat| 2) b) #b0101)) " +
             "(assert (= ((_ |int_to_bv| 2) 1) b))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(SmtValue.BitVector("01"), parsed.reconstructModel(assignment).values.single().second)
     }
@@ -211,9 +206,7 @@ class SmtLibBitVectorTest {
         val parsed = admitSmt("(assert (= (ubv_to_int $word) 340282366920938463463374607431768211456)) " +
             "(assert (= (sbv_to_int $word) (- 340282366920938463463374607431768211456)))")
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
     }
 
     @Test

@@ -45,7 +45,7 @@ class SmtLibPowersTest {
                 "(assert (= (^ x 2) 10000000000000000000000000000000000000000))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
+        val result = source.solveSource()
 
         assertEquals("100000000000000000000", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
     }
@@ -57,7 +57,7 @@ class SmtLibPowersTest {
                 "(assert (= y 3037000499)) (assert (= x (+ y 1))) (assert (> (^ x 2) 0))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
+        val result = source.solveSource()
 
         assertEquals("3037000500", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(0))
     }

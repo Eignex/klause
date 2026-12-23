@@ -95,9 +95,7 @@ class SmtLibProductsTest {
     fun `an unrestricted square should reconstruct its signed root`() {
         val source = admitSmt("(declare-const x Int) (assert (= (* x x) 4))")
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val x = assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(source.intVarNames.getValue("x"))
+        val x = source.satisfyingAssignment().intValue(source.intVarNames.getValue("x"))
         assertTrue(x == "2" || x == "-2")
     }
 
