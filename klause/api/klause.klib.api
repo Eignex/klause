@@ -2730,6 +2730,22 @@ sealed interface com.eignex.klause.formats.smtlib/SmtSort { // com.eignex.klause
 sealed interface com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klause.formats.smtlib/SmtValue|null[0]
     open fun semanticEquals(com.eignex.klause.formats.smtlib/SmtValue, com.eignex.klause.formats.smtlib/SmtModelValues): kotlin/Boolean? // com.eignex.klause.formats.smtlib/SmtValue.semanticEquals|semanticEquals(com.eignex.klause.formats.smtlib.SmtValue;com.eignex.klause.formats.smtlib.SmtModelValues){}[0]
 
+    final class Application : com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klause.formats.smtlib/SmtValue.Application|null[0]
+        constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtValue>) // com.eignex.klause.formats.smtlib/SmtValue.Application.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.smtlib.SmtValue>){}[0]
+
+        final val arguments // com.eignex.klause.formats.smtlib/SmtValue.Application.arguments|{}arguments[0]
+            final fun <get-arguments>(): kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtValue> // com.eignex.klause.formats.smtlib/SmtValue.Application.arguments.<get-arguments>|<get-arguments>(){}[0]
+        final val constructor // com.eignex.klause.formats.smtlib/SmtValue.Application.constructor|{}constructor[0]
+            final fun <get-constructor>(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.Application.constructor.<get-constructor>|<get-constructor>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.Application.component1|component1(){}[0]
+        final fun component2(): kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtValue> // com.eignex.klause.formats.smtlib/SmtValue.Application.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin.collections/List<com.eignex.klause.formats.smtlib/SmtValue> = ...): com.eignex.klause.formats.smtlib/SmtValue.Application // com.eignex.klause.formats.smtlib/SmtValue.Application.copy|copy(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.smtlib.SmtValue>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtValue.Application.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.smtlib/SmtValue.Application.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.smtlib/SmtValue.Application.toString|toString(){}[0]
+    }
+
     final class Array : com.eignex.klause.formats.smtlib/SmtValue { // com.eignex.klause.formats.smtlib/SmtValue.Array|null[0]
         constructor <init>(com.eignex.klause.formats.smtlib/SmtSort.Array, com.eignex.klause.formats.smtlib/SmtValue, kotlin.collections/List<kotlin/Pair<com.eignex.klause.formats.smtlib/SmtValue, com.eignex.klause.formats.smtlib/SmtValue>>) // com.eignex.klause.formats.smtlib/SmtValue.Array.<init>|<init>(com.eignex.klause.formats.smtlib.SmtSort.Array;com.eignex.klause.formats.smtlib.SmtValue;kotlin.collections.List<kotlin.Pair<com.eignex.klause.formats.smtlib.SmtValue,com.eignex.klause.formats.smtlib.SmtValue>>){}[0]
 
@@ -4950,6 +4966,22 @@ sealed interface com.eignex.klause.solver.pipeline/SmtTermSort { // com.eignex.k
         final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermSort.Array.toString|toString(){}[0]
     }
 
+    final class Datatype : com.eignex.klause.solver.pipeline/SmtTermSort { // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype|null[0]
+        constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTermSort> = ...) // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtTermSort>){}[0]
+
+        final val arguments // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.arguments|{}arguments[0]
+            final fun <get-arguments>(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTermSort> // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.arguments.<get-arguments>|<get-arguments>(){}[0]
+        final val name // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.name.<get-name>|<get-name>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.component1|component1(){}[0]
+        final fun component2(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTermSort> // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTermSort> = ...): com.eignex.klause.solver.pipeline/SmtTermSort.Datatype // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.copy|copy(kotlin.String;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtTermSort>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermSort.Datatype.toString|toString(){}[0]
+    }
+
     final class Uninterpreted : com.eignex.klause.solver.pipeline/SmtTermSort { // com.eignex.klause.solver.pipeline/SmtTermSort.Uninterpreted|null[0]
         constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTermSort> = ...) // com.eignex.klause.solver.pipeline/SmtTermSort.Uninterpreted.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtTermSort>){}[0]
 
@@ -4982,6 +5014,98 @@ sealed interface com.eignex.klause.solver.pipeline/SmtTermSort { // com.eignex.k
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermSort.Real.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermSort.Real.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermSort.Real.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.eignex.klause.solver.pipeline/SmtTermValue { // com.eignex.klause.solver.pipeline/SmtTermValue|null[0]
+    final class Array : com.eignex.klause.solver.pipeline/SmtTermValue { // com.eignex.klause.solver.pipeline/SmtTermValue.Array|null[0]
+        constructor <init>(com.eignex.klause.solver.pipeline/SmtTermSort.Array, kotlin/Int) // com.eignex.klause.solver.pipeline/SmtTermValue.Array.<init>|<init>(com.eignex.klause.solver.pipeline.SmtTermSort.Array;kotlin.Int){}[0]
+
+        final val representative // com.eignex.klause.solver.pipeline/SmtTermValue.Array.representative|{}representative[0]
+            final fun <get-representative>(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermValue.Array.representative.<get-representative>|<get-representative>(){}[0]
+        final val sort // com.eignex.klause.solver.pipeline/SmtTermValue.Array.sort|{}sort[0]
+            final fun <get-sort>(): com.eignex.klause.solver.pipeline/SmtTermSort.Array // com.eignex.klause.solver.pipeline/SmtTermValue.Array.sort.<get-sort>|<get-sort>(){}[0]
+
+        final fun component1(): com.eignex.klause.solver.pipeline/SmtTermSort.Array // com.eignex.klause.solver.pipeline/SmtTermValue.Array.component1|component1(){}[0]
+        final fun component2(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermValue.Array.component2|component2(){}[0]
+        final fun copy(com.eignex.klause.solver.pipeline/SmtTermSort.Array = ..., kotlin/Int = ...): com.eignex.klause.solver.pipeline/SmtTermValue.Array // com.eignex.klause.solver.pipeline/SmtTermValue.Array.copy|copy(com.eignex.klause.solver.pipeline.SmtTermSort.Array;kotlin.Int){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermValue.Array.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermValue.Array.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermValue.Array.toString|toString(){}[0]
+    }
+
+    final class Bool : com.eignex.klause.solver.pipeline/SmtTermValue { // com.eignex.klause.solver.pipeline/SmtTermValue.Bool|null[0]
+        constructor <init>(kotlin/Boolean) // com.eignex.klause.solver.pipeline/SmtTermValue.Bool.<init>|<init>(kotlin.Boolean){}[0]
+
+        final val value // com.eignex.klause.solver.pipeline/SmtTermValue.Bool.value|{}value[0]
+            final fun <get-value>(): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermValue.Bool.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermValue.Bool.component1|component1(){}[0]
+        final fun copy(kotlin/Boolean = ...): com.eignex.klause.solver.pipeline/SmtTermValue.Bool // com.eignex.klause.solver.pipeline/SmtTermValue.Bool.copy|copy(kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermValue.Bool.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermValue.Bool.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermValue.Bool.toString|toString(){}[0]
+    }
+
+    final class Datatype : com.eignex.klause.solver.pipeline/SmtTermValue { // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype|null[0]
+        constructor <init>(com.eignex.klause.solver.pipeline/SmtTermSort.Datatype, kotlin/String, kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTermValue>) // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.<init>|<init>(com.eignex.klause.solver.pipeline.SmtTermSort.Datatype;kotlin.String;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtTermValue>){}[0]
+
+        final val arguments // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.arguments|{}arguments[0]
+            final fun <get-arguments>(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTermValue> // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.arguments.<get-arguments>|<get-arguments>(){}[0]
+        final val constructor // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.constructor|{}constructor[0]
+            final fun <get-constructor>(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.constructor.<get-constructor>|<get-constructor>(){}[0]
+        final val sort // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.sort|{}sort[0]
+            final fun <get-sort>(): com.eignex.klause.solver.pipeline/SmtTermSort.Datatype // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.sort.<get-sort>|<get-sort>(){}[0]
+
+        final fun component1(): com.eignex.klause.solver.pipeline/SmtTermSort.Datatype // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.component1|component1(){}[0]
+        final fun component2(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.component2|component2(){}[0]
+        final fun component3(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTermValue> // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.component3|component3(){}[0]
+        final fun copy(com.eignex.klause.solver.pipeline/SmtTermSort.Datatype = ..., kotlin/String = ..., kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTermValue> = ...): com.eignex.klause.solver.pipeline/SmtTermValue.Datatype // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.copy|copy(com.eignex.klause.solver.pipeline.SmtTermSort.Datatype;kotlin.String;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtTermValue>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermValue.Datatype.toString|toString(){}[0]
+    }
+
+    final class Int : com.eignex.klause.solver.pipeline/SmtTermValue { // com.eignex.klause.solver.pipeline/SmtTermValue.Int|null[0]
+        constructor <init>(com.eignex.util.numbers/BigInt) // com.eignex.klause.solver.pipeline/SmtTermValue.Int.<init>|<init>(com.eignex.util.numbers.BigInt){}[0]
+
+        final val value // com.eignex.klause.solver.pipeline/SmtTermValue.Int.value|{}value[0]
+            final fun <get-value>(): com.eignex.util.numbers/BigInt // com.eignex.klause.solver.pipeline/SmtTermValue.Int.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): com.eignex.util.numbers/BigInt // com.eignex.klause.solver.pipeline/SmtTermValue.Int.component1|component1(){}[0]
+        final fun copy(com.eignex.util.numbers/BigInt = ...): com.eignex.klause.solver.pipeline/SmtTermValue.Int // com.eignex.klause.solver.pipeline/SmtTermValue.Int.copy|copy(com.eignex.util.numbers.BigInt){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermValue.Int.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermValue.Int.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermValue.Int.toString|toString(){}[0]
+    }
+
+    final class Real : com.eignex.klause.solver.pipeline/SmtTermValue { // com.eignex.klause.solver.pipeline/SmtTermValue.Real|null[0]
+        constructor <init>(com.eignex.util.numbers/BigFraction) // com.eignex.klause.solver.pipeline/SmtTermValue.Real.<init>|<init>(com.eignex.util.numbers.BigFraction){}[0]
+
+        final val value // com.eignex.klause.solver.pipeline/SmtTermValue.Real.value|{}value[0]
+            final fun <get-value>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.pipeline/SmtTermValue.Real.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.pipeline/SmtTermValue.Real.component1|component1(){}[0]
+        final fun copy(com.eignex.util.numbers/BigFraction = ...): com.eignex.klause.solver.pipeline/SmtTermValue.Real // com.eignex.klause.solver.pipeline/SmtTermValue.Real.copy|copy(com.eignex.util.numbers.BigFraction){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermValue.Real.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermValue.Real.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermValue.Real.toString|toString(){}[0]
+    }
+
+    final class Uninterpreted : com.eignex.klause.solver.pipeline/SmtTermValue { // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted|null[0]
+        constructor <init>(com.eignex.klause.solver.pipeline/SmtTermSort.Uninterpreted, kotlin/Int) // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.<init>|<init>(com.eignex.klause.solver.pipeline.SmtTermSort.Uninterpreted;kotlin.Int){}[0]
+
+        final val representative // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.representative|{}representative[0]
+            final fun <get-representative>(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.representative.<get-representative>|<get-representative>(){}[0]
+        final val sort // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.sort|{}sort[0]
+            final fun <get-sort>(): com.eignex.klause.solver.pipeline/SmtTermSort.Uninterpreted // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.sort.<get-sort>|<get-sort>(){}[0]
+
+        final fun component1(): com.eignex.klause.solver.pipeline/SmtTermSort.Uninterpreted // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.component1|component1(){}[0]
+        final fun component2(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.component2|component2(){}[0]
+        final fun copy(com.eignex.klause.solver.pipeline/SmtTermSort.Uninterpreted = ..., kotlin/Int = ...): com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.copy|copy(com.eignex.klause.solver.pipeline.SmtTermSort.Uninterpreted;kotlin.Int){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtTermValue.Uninterpreted.toString|toString(){}[0]
     }
 }
 
@@ -16053,6 +16177,82 @@ final class com.eignex.klause.solver.pipeline/SmtArrayStoreEntry { // com.eignex
     final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtArrayStoreEntry.toString|toString(){}[0]
 }
 
+final class com.eignex.klause.solver.pipeline/SmtDatatypeConstructor { // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor|null[0]
+    constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtDatatypeField> = ...) // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtDatatypeField>){}[0]
+
+    final val fields // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.fields|{}fields[0]
+        final fun <get-fields>(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtDatatypeField> // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.fields.<get-fields>|<get-fields>(){}[0]
+    final val name // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.name|{}name[0]
+        final fun <get-name>(): kotlin/String // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.name.<get-name>|<get-name>(){}[0]
+
+    final fun component1(): kotlin/String // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtDatatypeField> // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.component2|component2(){}[0]
+    final fun copy(kotlin/String = ..., kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtDatatypeField> = ...): com.eignex.klause.solver.pipeline/SmtDatatypeConstructor // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.copy|copy(kotlin.String;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtDatatypeField>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtDatatypeConstructor.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration { // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration|null[0]
+    constructor <init>(com.eignex.klause.solver.pipeline/SmtTermSort.Datatype, kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtDatatypeConstructor>) // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.<init>|<init>(com.eignex.klause.solver.pipeline.SmtTermSort.Datatype;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtDatatypeConstructor>){}[0]
+
+    final val constructors // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.constructors|{}constructors[0]
+        final fun <get-constructors>(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtDatatypeConstructor> // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.constructors.<get-constructors>|<get-constructors>(){}[0]
+    final val sort // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.sort|{}sort[0]
+        final fun <get-sort>(): com.eignex.klause.solver.pipeline/SmtTermSort.Datatype // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.sort.<get-sort>|<get-sort>(){}[0]
+
+    final fun component1(): com.eignex.klause.solver.pipeline/SmtTermSort.Datatype // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtDatatypeConstructor> // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.component2|component2(){}[0]
+    final fun copy(com.eignex.klause.solver.pipeline/SmtTermSort.Datatype = ..., kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtDatatypeConstructor> = ...): com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.copy|copy(com.eignex.klause.solver.pipeline.SmtTermSort.Datatype;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtDatatypeConstructor>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.solver.pipeline/SmtDatatypeField { // com.eignex.klause.solver.pipeline/SmtDatatypeField|null[0]
+    constructor <init>(kotlin/String, com.eignex.klause.solver.pipeline/SmtTermSort) // com.eignex.klause.solver.pipeline/SmtDatatypeField.<init>|<init>(kotlin.String;com.eignex.klause.solver.pipeline.SmtTermSort){}[0]
+
+    final val name // com.eignex.klause.solver.pipeline/SmtDatatypeField.name|{}name[0]
+        final fun <get-name>(): kotlin/String // com.eignex.klause.solver.pipeline/SmtDatatypeField.name.<get-name>|<get-name>(){}[0]
+    final val sort // com.eignex.klause.solver.pipeline/SmtDatatypeField.sort|{}sort[0]
+        final fun <get-sort>(): com.eignex.klause.solver.pipeline/SmtTermSort // com.eignex.klause.solver.pipeline/SmtDatatypeField.sort.<get-sort>|<get-sort>(){}[0]
+
+    final fun component1(): kotlin/String // com.eignex.klause.solver.pipeline/SmtDatatypeField.component1|component1(){}[0]
+    final fun component2(): com.eignex.klause.solver.pipeline/SmtTermSort // com.eignex.klause.solver.pipeline/SmtDatatypeField.component2|component2(){}[0]
+    final fun copy(kotlin/String = ..., com.eignex.klause.solver.pipeline/SmtTermSort = ...): com.eignex.klause.solver.pipeline/SmtDatatypeField // com.eignex.klause.solver.pipeline/SmtDatatypeField.copy|copy(kotlin.String;com.eignex.klause.solver.pipeline.SmtTermSort){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtDatatypeField.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtDatatypeField.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtDatatypeField.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry { // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry|null[0]
+    constructor <init>(com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTermSort.Datatype, kotlin/Int, kotlin/Int, kotlin/String, com.eignex.klause.solver.pipeline/SmtTerm) // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.<init>|<init>(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTermSort.Datatype;kotlin.Int;kotlin.Int;kotlin.String;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
+
+    final val argument // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.argument|{}argument[0]
+        final fun <get-argument>(): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.argument.<get-argument>|<get-argument>(){}[0]
+    final val constructorIndex // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.constructorIndex|{}constructorIndex[0]
+        final fun <get-constructorIndex>(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.constructorIndex.<get-constructorIndex>|<get-constructorIndex>(){}[0]
+    final val datatypeSort // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.datatypeSort|{}datatypeSort[0]
+        final fun <get-datatypeSort>(): com.eignex.klause.solver.pipeline/SmtTermSort.Datatype // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.datatypeSort.<get-datatypeSort>|<get-datatypeSort>(){}[0]
+    final val fieldIndex // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.fieldIndex|{}fieldIndex[0]
+        final fun <get-fieldIndex>(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.fieldIndex.<get-fieldIndex>|<get-fieldIndex>(){}[0]
+    final val result // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.result|{}result[0]
+        final fun <get-result>(): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.result.<get-result>|<get-result>(){}[0]
+    final val selectorName // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.selectorName|{}selectorName[0]
+        final fun <get-selectorName>(): kotlin/String // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.selectorName.<get-selectorName>|<get-selectorName>(){}[0]
+
+    final fun component1(): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.component1|component1(){}[0]
+    final fun component2(): com.eignex.klause.solver.pipeline/SmtTermSort.Datatype // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.component4|component4(){}[0]
+    final fun component5(): kotlin/String // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.component5|component5(){}[0]
+    final fun component6(): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.component6|component6(){}[0]
+    final fun copy(com.eignex.klause.solver.pipeline/SmtTerm = ..., com.eignex.klause.solver.pipeline/SmtTermSort.Datatype = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/String = ..., com.eignex.klause.solver.pipeline/SmtTerm = ...): com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.copy|copy(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTermSort.Datatype;kotlin.Int;kotlin.Int;kotlin.String;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry.toString|toString(){}[0]
+}
+
 final class com.eignex.klause.solver.pipeline/SmtFunctionSymbol { // com.eignex.klause.solver.pipeline/SmtFunctionSymbol|null[0]
     final val id // com.eignex.klause.solver.pipeline/SmtFunctionSymbol.id|{}id[0]
         final fun <get-id>(): kotlin/Int // com.eignex.klause.solver.pipeline/SmtFunctionSymbol.id.<get-id>|<get-id>(){}[0]
@@ -16106,13 +16306,17 @@ final class com.eignex.klause.solver.pipeline/SmtTermModel { // com.eignex.klaus
         final fun <get-arraySelects>(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtArraySelectEntry> // com.eignex.klause.solver.pipeline/SmtTermModel.arraySelects.<get-arraySelects>|<get-arraySelects>(){}[0]
     final val arrayStores // com.eignex.klause.solver.pipeline/SmtTermModel.arrayStores|{}arrayStores[0]
         final fun <get-arrayStores>(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtArrayStoreEntry> // com.eignex.klause.solver.pipeline/SmtTermModel.arrayStores.<get-arrayStores>|<get-arrayStores>(){}[0]
+    final val datatypeSelectors // com.eignex.klause.solver.pipeline/SmtTermModel.datatypeSelectors|{}datatypeSelectors[0]
+        final fun <get-datatypeSelectors>(): kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtDatatypeSelectorEntry> // com.eignex.klause.solver.pipeline/SmtTermModel.datatypeSelectors.<get-datatypeSelectors>|<get-datatypeSelectors>(){}[0]
 
     final fun areEqual(com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermModel.areEqual|areEqual(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
     final fun boolValue(com.eignex.klause.solver.pipeline/SmtTerm): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermModel.boolValue|boolValue(com.eignex.klause.solver.pipeline.SmtTerm){}[0]
+    final fun datatypeValue(com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTermValue.Datatype // com.eignex.klause.solver.pipeline/SmtTermModel.datatypeValue|datatypeValue(com.eignex.klause.solver.pipeline.SmtTerm){}[0]
     final fun functionApplications(com.eignex.klause.solver.pipeline/SmtFunctionSymbol): kotlin.collections/List<kotlin/Pair<kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTerm>, com.eignex.klause.solver.pipeline/SmtTerm>> // com.eignex.klause.solver.pipeline/SmtTermModel.functionApplications|functionApplications(com.eignex.klause.solver.pipeline.SmtFunctionSymbol){}[0]
     final fun intValue(com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.util.numbers/BigInt // com.eignex.klause.solver.pipeline/SmtTermModel.intValue|intValue(com.eignex.klause.solver.pipeline.SmtTerm){}[0]
     final fun realValue(com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.pipeline/SmtTermModel.realValue|realValue(com.eignex.klause.solver.pipeline.SmtTerm){}[0]
     final fun representative(com.eignex.klause.solver.pipeline/SmtTerm): kotlin/Int // com.eignex.klause.solver.pipeline/SmtTermModel.representative|representative(com.eignex.klause.solver.pipeline.SmtTerm){}[0]
+    final fun value(com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTermValue // com.eignex.klause.solver.pipeline/SmtTermModel.value|value(com.eignex.klause.solver.pipeline.SmtTerm){}[0]
 }
 
 final class com.eignex.klause.solver.pipeline/SmtTermSession : kotlin/AutoCloseable { // com.eignex.klause.solver.pipeline/SmtTermSession|null[0]
@@ -16130,7 +16334,9 @@ final class com.eignex.klause.solver.pipeline/SmtTermSession : kotlin/AutoClosea
     final fun boolConst(kotlin/Boolean): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.boolConst|boolConst(kotlin.Boolean){}[0]
     final fun checkSat(kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTerm> = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., com.eignex.klause.backtrack/NodeBudget? = ...): com.eignex.klause.solver.pipeline/SmtTermCheckResult // com.eignex.klause.solver.pipeline/SmtTermSession.checkSat|checkSat(kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtTerm>;com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Boolean;com.eignex.klause.backtrack.NodeBudget?){}[0]
     final fun close() // com.eignex.klause.solver.pipeline/SmtTermSession.close|close(){}[0]
+    final fun construct(com.eignex.klause.solver.pipeline/SmtTermSort.Datatype, kotlin/Int, kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTerm> = ...): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.construct|construct(com.eignex.klause.solver.pipeline.SmtTermSort.Datatype;kotlin.Int;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtTerm>){}[0]
     final fun declareConst(kotlin/String, com.eignex.klause.solver.pipeline/SmtTermSort): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.declareConst|declareConst(kotlin.String;com.eignex.klause.solver.pipeline.SmtTermSort){}[0]
+    final fun declareDatatypes(kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtDatatypeDeclaration>) // com.eignex.klause.solver.pipeline/SmtTermSession.declareDatatypes|declareDatatypes(kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtDatatypeDeclaration>){}[0]
     final fun declareFun(kotlin/String, kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTermSort>, com.eignex.klause.solver.pipeline/SmtTermSort): com.eignex.klause.solver.pipeline/SmtFunctionSymbol // com.eignex.klause.solver.pipeline/SmtTermSession.declareFun|declareFun(kotlin.String;kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtTermSort>;com.eignex.klause.solver.pipeline.SmtTermSort){}[0]
     final fun distinct(kotlin.collections/List<com.eignex.klause.solver.pipeline/SmtTerm>): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.distinct|distinct(kotlin.collections.List<com.eignex.klause.solver.pipeline.SmtTerm>){}[0]
     final fun eq(com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.eq|eq(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
@@ -16139,6 +16345,8 @@ final class com.eignex.klause.solver.pipeline/SmtTermSession : kotlin/AutoClosea
     final fun implies(com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.implies|implies(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
     final fun intConst(com.eignex.util.numbers/BigInt): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.intConst|intConst(com.eignex.util.numbers.BigInt){}[0]
     final fun intConst(kotlin/Long): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.intConst|intConst(kotlin.Long){}[0]
+    final fun isConstructor(com.eignex.klause.solver.pipeline/SmtTerm, kotlin/Int): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.isConstructor|isConstructor(com.eignex.klause.solver.pipeline.SmtTerm;kotlin.Int){}[0]
+    final fun isDatatypeDeclared(com.eignex.klause.solver.pipeline/SmtTermSort.Datatype): kotlin/Boolean // com.eignex.klause.solver.pipeline/SmtTermSession.isDatatypeDeclared|isDatatypeDeclared(com.eignex.klause.solver.pipeline.SmtTermSort.Datatype){}[0]
     final fun ite(com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.ite|ite(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
     final fun le(com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.le|le(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
     final fun lt(com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.lt|lt(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
@@ -16153,6 +16361,7 @@ final class com.eignex.klause.solver.pipeline/SmtTermSession : kotlin/AutoClosea
     final fun realConst(kotlin/Long): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.realConst|realConst(kotlin.Long){}[0]
     final fun reset() // com.eignex.klause.solver.pipeline/SmtTermSession.reset|reset(){}[0]
     final fun select(com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.select|select(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
+    final fun selectField(com.eignex.klause.solver.pipeline/SmtTerm, kotlin/Int, kotlin/Int): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.selectField|selectField(com.eignex.klause.solver.pipeline.SmtTerm;kotlin.Int;kotlin.Int){}[0]
     final fun store(com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.store|store(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
     final fun sub(com.eignex.klause.solver.pipeline/SmtTerm, com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.sub|sub(com.eignex.klause.solver.pipeline.SmtTerm;com.eignex.klause.solver.pipeline.SmtTerm){}[0]
     final fun toReal(com.eignex.klause.solver.pipeline/SmtTerm): com.eignex.klause.solver.pipeline/SmtTerm // com.eignex.klause.solver.pipeline/SmtTermSession.toReal|toReal(com.eignex.klause.solver.pipeline.SmtTerm){}[0]
@@ -19143,6 +19352,34 @@ final class com.eignex.klause.theory.euf/CongruenceModel { // com.eignex.klause.
     final fun areEqual(kotlin/Int, kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/CongruenceModel.areEqual|areEqual(kotlin.Int;kotlin.Int){}[0]
     final fun representative(kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/CongruenceModel.representative|representative(kotlin.Int){}[0]
     final fun sortOf(kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/CongruenceModel.sortOf|sortOf(kotlin.Int){}[0]
+}
+
+final class com.eignex.klause.theory.euf/DatatypeConstructorSpec { // com.eignex.klause.theory.euf/DatatypeConstructorSpec|null[0]
+    constructor <init>(kotlin/String, kotlin/IntArray, kotlin.collections/List<kotlin/String>) // com.eignex.klause.theory.euf/DatatypeConstructorSpec.<init>|<init>(kotlin.String;kotlin.IntArray;kotlin.collections.List<kotlin.String>){}[0]
+
+    final val fieldSorts // com.eignex.klause.theory.euf/DatatypeConstructorSpec.fieldSorts|{}fieldSorts[0]
+        final fun <get-fieldSorts>(): kotlin/IntArray // com.eignex.klause.theory.euf/DatatypeConstructorSpec.fieldSorts.<get-fieldSorts>|<get-fieldSorts>(){}[0]
+    final val name // com.eignex.klause.theory.euf/DatatypeConstructorSpec.name|{}name[0]
+        final fun <get-name>(): kotlin/String // com.eignex.klause.theory.euf/DatatypeConstructorSpec.name.<get-name>|<get-name>(){}[0]
+    final val selectorNames // com.eignex.klause.theory.euf/DatatypeConstructorSpec.selectorNames|{}selectorNames[0]
+        final fun <get-selectorNames>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.theory.euf/DatatypeConstructorSpec.selectorNames.<get-selectorNames>|<get-selectorNames>(){}[0]
+}
+
+final class com.eignex.klause.theory.euf/DatatypeModelSnapshot // com.eignex.klause.theory.euf/DatatypeModelSnapshot|null[0]
+
+final class com.eignex.klause.theory.euf/DatatypeTheoryComponent : com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/DatatypeTheoryComponent|null[0]
+    constructor <init>(com.eignex.klause.theory.euf/CongruenceClosureComponent, kotlin/Function3<com.eignex.klause.solver.search/SearchContext, kotlin/Int, kotlin/Int, kotlin/Int?> = ..., kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/Unit>? = ..., kotlin/Function1<kotlin/Int, kotlin/Boolean> = ...) // com.eignex.klause.theory.euf/DatatypeTheoryComponent.<init>|<init>(com.eignex.klause.theory.euf.CongruenceClosureComponent;kotlin.Function3<com.eignex.klause.solver.search.SearchContext,kotlin.Int,kotlin.Int,kotlin.Int?>;kotlin.Function2<kotlin.Int,kotlin.Int,kotlin.Unit>?;kotlin.Function1<kotlin.Int,kotlin.Boolean>){}[0]
+
+    final fun addConstructor(kotlin/Int, kotlin/Int, kotlin/IntArray, kotlin/Boolean = ...): kotlin/Int // com.eignex.klause.theory.euf/DatatypeTheoryComponent.addConstructor|addConstructor(kotlin.Int;kotlin.Int;kotlin.IntArray;kotlin.Boolean){}[0]
+    final fun addSelector(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Boolean = ...): kotlin/Int // com.eignex.klause.theory.euf/DatatypeTheoryComponent.addSelector|addSelector(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.euf/DatatypeTheoryComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun getOrRegisterTesterLiteral(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Function0<kotlin/Int>): kotlin/Int // com.eignex.klause.theory.euf/DatatypeTheoryComponent.getOrRegisterTesterLiteral|getOrRegisterTesterLiteral(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Function0<kotlin.Int>){}[0]
+    final fun isDatatypeSort(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/DatatypeTheoryComponent.isDatatypeSort|isDatatypeSort(kotlin.Int){}[0]
+    final fun isFiniteSort(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/DatatypeTheoryComponent.isFiniteSort|isFiniteSort(kotlin.Int){}[0]
+    final fun isRecursiveSort(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/DatatypeTheoryComponent.isRecursiveSort|isRecursiveSort(kotlin.Int){}[0]
+    final fun registerDatatypeGroup(kotlin.collections/List<kotlin/Pair<kotlin/Int, kotlin.collections/List<com.eignex.klause.theory.euf/DatatypeConstructorSpec>>>) // com.eignex.klause.theory.euf/DatatypeTheoryComponent.registerDatatypeGroup|registerDatatypeGroup(kotlin.collections.List<kotlin.Pair<kotlin.Int,kotlin.collections.List<com.eignex.klause.theory.euf.DatatypeConstructorSpec>>>){}[0]
+    final fun registerTerm(kotlin/Int, kotlin/Int, kotlin/Boolean = ...) // com.eignex.klause.theory.euf/DatatypeTheoryComponent.registerTerm|registerTerm(kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    final fun snapshotModel(): com.eignex.klause.theory.euf/DatatypeModelSnapshot // com.eignex.klause.theory.euf/DatatypeTheoryComponent.snapshotModel|snapshotModel(){}[0]
 }
 
 final class com.eignex.klause.theory.euf/EqualitySharingComponent : com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/EqualitySharingComponent|null[0]

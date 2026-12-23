@@ -27,20 +27,6 @@ class SmtLibScopeTest {
     }
 
     @Test
-    fun `datatype declaration commands are rejected by name`() {
-        for ((command, arguments) in listOf(
-            "declare-datatype" to "D ((a))",
-            "declare-datatypes" to "((D 0)) (((a)))",
-        )) {
-            val error = assertFailsWith<UnsupportedSmtException> {
-                admitSmt("($command $arguments)")
-            }
-
-            assertContains(error.message.orEmpty(), "unsupported command '$command'")
-        }
-    }
-
-    @Test
     fun `source declarations cannot use reserved solver names`() {
         for (name in listOf("@value", ".private", "|@quoted|", "|.quoted|")) {
             assertFailsWith<UnsupportedSmtException> { admitSmt("(declare-const $name Int)") }

@@ -44,7 +44,7 @@ private fun SmtModelValues.universalTautology(source: SmtTypedSource, root: Int)
             continue
         }
         val arguments = node.arguments.map { mapped.getValue(it) }
-        mapped[index] = when (node.operator) {
+        mapped[index] = if (node.datatype != null) formula("atom", atom = "term:$index") else when (node.operator) {
             "literal:true" -> truth
             "literal:false" -> falsity
             "and", "or", "xor", "=>", "not" -> formula(node.operator, arguments)

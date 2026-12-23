@@ -24,6 +24,9 @@ import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.theory.euf.ArrayTheoryComponent
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
 import com.eignex.klause.theory.euf.CongruenceModel
+import com.eignex.klause.theory.euf.DatatypeConstructorSpec
+import com.eignex.klause.theory.euf.DatatypeModelSnapshot
+import com.eignex.klause.theory.euf.DatatypeTheoryComponent
 import com.eignex.klause.theory.euf.EqualitySharingComponent
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
 import com.eignex.klause.util.ExecutionControl
@@ -31,6 +34,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -43,13 +47,14 @@ import com.eignex.util.numbers.times
 
 /**
  * Persistent incremental CDCL(T) SMT term session over ground uninterpreted functions, exact linear
- * integer/real arithmetic, and extensional arrays.
+ * integer/real arithmetic, extensional arrays, and algebraic datatypes.
  *
  * Uses one persistent [SearchSession] backed by [CongruenceClosureComponent],
- * [IncrementalLiraComponent], [EqualitySharingComponent], and [ArrayTheoryComponent]. Scope frames
- * (`push`/`pop`), named assertions, and `checkSat(assumptions)` are unified around scope and
- * assertion activation Booleans: popped scopes are permanently falsified at root while Tseitin
- * definitions, theory atoms, pure theory lemmas, and base-level learned clauses survive `pop`.
+ * [IncrementalLiraComponent], [EqualitySharingComponent], [ArrayTheoryComponent], and
+ * [DatatypeTheoryComponent]. Scope frames (`push`/`pop`), named assertions, and
+ * `checkSat(assumptions)` are unified around scope and assertion activation Booleans: popped scopes
+ * are permanently falsified at root while Tseitin definitions, theory atoms, pure theory lemmas,
+ * and base-level learned clauses survive `pop`.
  *
  * @param cancellation Session-wide cancellation and work-accounting control.
  */
@@ -78,6 +83,7 @@ class SmtTermSession(
     private lateinit var lira: IncrementalLiraComponent
     private lateinit var sharer: EqualitySharingComponent
     private lateinit var arrays: ArrayTheoryComponent
+    private lateinit var datatypes: DatatypeTheoryComponent
     private lateinit var boolDomain: BoolDomainComponent
     private lateinit var search: SearchSession
 
@@ -109,9 +115,14 @@ class SmtTermSession(
     private val functionApps = HashMap<Int, ArrayList<Pair<List<SmtTerm>, SmtTerm>>>()
     private val arraySelectEntries = ArrayList<SmtArraySelectEntry>()
     private val arrayStoreEntries = ArrayList<SmtArrayStoreEntry>()
+    private val datatypeDeclarations = LinkedHashMap<Int, SmtDatatypeDeclaration>()
+    private val datatypeSelectorEntries = ArrayList<SmtDatatypeSelectorEntry>()
 
     // Scope stack: index 0 is root (activationLit = -1); depth d >= 1 has a dedicated activation literal.
     private val scopes = ArrayList<ScopeFrame>()
+
+    // Dynamic Bool CC nodes whose Boolean literal allocation was interrupted by cancellation.
+    private val pendingBoolCcNodes = IntArrayList()
 
     /** Current assertion scope depth (`0` at root). */
     val scopeDepth: Int get() = scopes.size - 1
@@ -146,15 +157,22 @@ class SmtTermSession(
             equalityLiteralProvider = { ctx, a, b -> sharer.equalityLiteral(ctx, a, b) },
             onNewTerm = { ccNode, sortId -> onDynamicTheoryTerm(ccNode, sortId) },
         )
+        datatypes = DatatypeTheoryComponent(
+            cc = cc,
+            equalityLiteralProvider = { ctx, a, b -> sharer.equalityLiteral(ctx, a, b) },
+            onNewTerm = { ccNode, sortId -> onDynamicTheoryTerm(ccNode, sortId) },
+            isFiniteNonDatatypeSort = ::isFiniteSortId,
+        )
 
         search = SearchSession(
-            components = listOf(cc, lira, sharer, arrays, boolDomain),
+            components = listOf(cc, lira, sharer, arrays, datatypes, boolDomain),
             cancellation = combinedControl,
             atoms = SearchAtomRegistry(0),
         )
         check(search.initialize() is ComponentResult.Consistent) { "failed to initialize SMT search session" }
 
         allocatedBoolCount = 0
+        pendingBoolCcNodes.clear()
         rootUnsat = false
         trueLit = allocateBoolLit()
         addPermanentClause(intArrayOf(trueLit))
@@ -172,6 +190,8 @@ class SmtTermSession(
         functionApps.clear()
         arraySelectEntries.clear()
         arrayStoreEntries.clear()
+        datatypeDeclarations.clear()
+        datatypeSelectorEntries.clear()
 
         boolConstTrueTerm = registerTerm(SmtTermSort.Bool, boolLit = trueLit, ccNode = ccTrue, affine = null)
         boolConstFalseTerm = registerTerm(SmtTermSort.Bool, boolLit = trueLit xor 1, ccNode = ccFalse, affine = null)
@@ -239,6 +259,13 @@ class SmtTermSession(
 
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
                 val node = cc.addConstant(sortId)
+                registerTerm(sort, boolLit = -1, ccNode = node, affine = null)
+            }
+
+            is SmtTermSort.Datatype -> {
+                require(datatypes.isDatatypeSort(sortId)) { "undeclared datatype sort $sort" }
+                val node = cc.addConstant(sortId)
+                datatypes.registerTerm(node, sortId, userTerm = true)
                 registerTerm(sort, boolLit = -1, ccNode = node, affine = null)
             }
         }
@@ -446,7 +473,7 @@ class SmtTermSession(
                 }
             }
 
-            is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
+            is SmtTermSort.Uninterpreted, is SmtTermSort.Array, is SmtTermSort.Datatype -> {
                 val ccA = ensureCcNode(lhs)
                 val ccB = ensureCcNode(rhs)
                 val lit = cc.equalityLiteral(search, ccA, ccB)
@@ -580,6 +607,120 @@ class SmtTermSession(
         return term
     }
 
+    /** True when [sort] has been registered via [declareDatatypes]. */
+    fun isDatatypeDeclared(sort: SmtTermSort.Datatype): Boolean {
+        checkOpen()
+        val sortId = sortIds[sort] ?: return false
+        return datatypes.isDatatypeSort(sortId)
+    }
+
+    /**
+     * Declare a mutually recursive group of well-founded ground algebraic datatypes.
+     *
+     * Every datatype sort in [declarations] becomes usable with [declareConst], [construct],
+     * [selectField], [isConstructor], [eq], [distinct], [ite], [declareFun], and [SmtTermSort.Array].
+     */
+    fun declareDatatypes(declarations: List<SmtDatatypeDeclaration>) {
+        checkOpen()
+        require(declarations.isNotEmpty()) { "datatype group must not be empty" }
+        val groupIds = ArrayList<Int>(declarations.size)
+        for (decl in declarations) {
+            val sortId = internSortId(decl.sort)
+            require(!datatypes.isDatatypeSort(sortId)) { "datatype sort ${decl.sort} is already declared" }
+            groupIds.add(sortId)
+        }
+        val groupSpecs = ArrayList<Pair<Int, List<DatatypeConstructorSpec>>>(declarations.size)
+        for (i in declarations.indices) {
+            val decl = declarations[i]
+            val sortId = groupIds[i]
+            val ctorSpecs = decl.constructors.map { ctor ->
+                DatatypeConstructorSpec(
+                    name = ctor.name,
+                    fieldSorts = IntArray(ctor.fields.size) { f -> internSortId(ctor.fields[f].sort) },
+                    selectorNames = ctor.fields.map { it.name },
+                )
+            }
+            groupSpecs.add(sortId to ctorSpecs)
+        }
+        datatypes.registerDatatypeGroup(groupSpecs)
+        for (i in declarations.indices) {
+            datatypeDeclarations[groupIds[i]] = declarations[i]
+        }
+    }
+
+    /** Apply constructor [constructorIndex] of declared datatype [sort] to [args]. */
+    fun construct(
+        sort: SmtTermSort.Datatype,
+        constructorIndex: Int,
+        args: List<SmtTerm> = emptyList(),
+    ): SmtTerm {
+        checkOpen()
+        val sortId = sortIds[sort] ?: error("undeclared datatype sort $sort")
+        val decl = datatypeDeclarations[sortId] ?: error("undeclared datatype sort $sort")
+        require(constructorIndex in decl.constructors.indices) {
+            "constructor index $constructorIndex out of bounds for $sort"
+        }
+        val ctor = decl.constructors[constructorIndex]
+        require(args.size == ctor.fields.size) {
+            "constructor '${ctor.name}' expects ${ctor.fields.size} arguments, got ${args.size}"
+        }
+        for (i in args.indices) {
+            require(args[i].sort == ctor.fields[i].sort) {
+                "argument $i of '${ctor.name}' expects ${ctor.fields[i].sort}, got ${args[i].sort}"
+            }
+        }
+        val ccArgs = IntArray(args.size) { ensureCcNode(args[it]) }
+        val ccNode = datatypes.addConstructor(sortId, constructorIndex, ccArgs)
+        return wrapCcTerm(ccNode, sort)
+    }
+
+    /** Apply selector [fieldIndex] of constructor [constructorIndex] to datatype term [arg]. */
+    fun selectField(arg: SmtTerm, constructorIndex: Int, fieldIndex: Int): SmtTerm {
+        checkOpen()
+        val dtSort = arg.sort as? SmtTermSort.Datatype
+            ?: error("selectField expects Datatype sort, got ${arg.sort}")
+        val sortId = sortIds[dtSort] ?: error("undeclared datatype sort $dtSort")
+        val decl = datatypeDeclarations[sortId] ?: error("undeclared datatype sort $dtSort")
+        require(constructorIndex in decl.constructors.indices) {
+            "constructor index $constructorIndex out of bounds for $dtSort"
+        }
+        val ctor = decl.constructors[constructorIndex]
+        require(fieldIndex in ctor.fields.indices) {
+            "field index $fieldIndex out of bounds for constructor '${ctor.name}'"
+        }
+        val field = ctor.fields[fieldIndex]
+        val argNode = ensureCcNode(arg)
+        val ccNode = datatypes.addSelector(sortId, constructorIndex, fieldIndex, argNode, userTerm = true)
+        val resultTerm = wrapCcTerm(ccNode, field.sort)
+        datatypeSelectorEntries.add(
+            SmtDatatypeSelectorEntry(
+                result = resultTerm,
+                datatypeSort = dtSort,
+                constructorIndex = constructorIndex,
+                fieldIndex = fieldIndex,
+                selectorName = field.name,
+                argument = arg,
+            ),
+        )
+        return resultTerm
+    }
+
+    /** Return the `Bool` tester term `(_ is C)(arg)` for [constructorIndex] of [arg]'s datatype sort. */
+    fun isConstructor(arg: SmtTerm, constructorIndex: Int): SmtTerm {
+        checkOpen()
+        val dtSort = arg.sort as? SmtTermSort.Datatype
+            ?: error("isConstructor expects Datatype sort, got ${arg.sort}")
+        val sortId = sortIds[dtSort] ?: error("undeclared datatype sort $dtSort")
+        val decl = datatypeDeclarations[sortId] ?: error("undeclared datatype sort $dtSort")
+        require(constructorIndex in decl.constructors.indices) {
+            "constructor index $constructorIndex out of bounds for $dtSort"
+        }
+        val argNode = ensureCcNode(arg)
+        val lit = datatypes.getOrRegisterTesterLiteral(sortId, constructorIndex, argNode, ::allocateBoolLit)
+        syncAllocatedBools(lit)
+        return registerTerm(SmtTermSort.Bool, boolLit = lit, ccNode = -1, affine = null)
+    }
+
     /**
      * Assert [formula] in the current scope frame.
      *
@@ -639,6 +780,9 @@ class SmtTermSession(
         queryWorkLimit = workLimit
         queryWorkUsed = 0L
         try {
+            if (!flushPendingBoolCcNodes()) {
+                return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
+            }
             val activeLits = IntArrayList()
             val namedLitToName = HashMap<Int, String>()
             val assumptionLitToIndex = MutableIntIntMap()
@@ -682,8 +826,12 @@ class SmtTermSession(
             )
             return when (result) {
                 is AssumptionSearchResult.Satisfied -> {
-                    val model = capturedModel ?: error("model observer did not capture satisfying leaf")
-                    SmtTermCheckResult.Satisfiable(model)
+                    if (pendingBoolCcNodes.size > 0) {
+                        SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
+                    } else {
+                        val model = capturedModel ?: error("model observer did not capture satisfying leaf")
+                        SmtTermCheckResult.Satisfiable(model)
+                    }
                 }
 
                 is AssumptionSearchResult.Unsatisfiable -> {
@@ -715,13 +863,7 @@ class SmtTermSession(
                 }
 
                 AssumptionSearchResult.Indeterminate -> {
-                    val reason = when {
-                        nodeBudget?.exhausted() == true || search.decisionBudgetExhausted() -> "node limit"
-                        cancellation() || queryStop() -> "interrupted"
-                        workLimit > 0L && queryWorkUsed >= workLimit -> "resource limit"
-                        else -> "incomplete"
-                    }
-                    SmtTermCheckResult.Unknown(reason)
+                    SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
                 }
             }
         } finally {
@@ -729,6 +871,37 @@ class SmtTermSession(
             queryWorkLimit = 0L
             queryWorkUsed = 0L
         }
+    }
+
+    private fun indeterminateReason(nodeBudget: NodeBudget?, workLimit: Long): String = when {
+        nodeBudget?.exhausted() == true || search.decisionBudgetExhausted() -> "node limit"
+        cancellation() || queryStop() -> "interrupted"
+        workLimit > 0L && queryWorkUsed >= workLimit -> "resource limit"
+        else -> "incomplete"
+    }
+
+    private fun flushPendingBoolCcNodes(): Boolean {
+        var i = 0
+        while (i < pendingBoolCcNodes.size) {
+            val ccNode = pendingBoolCcNodes[i]
+            if (boolDomain.boolLitOf(ccNode) < 0) {
+                val variable = search.allocateBoolean()
+                if (variable == null) {
+                    val remaining = pendingBoolCcNodes.size - i
+                    for (j in 0 until remaining) {
+                        pendingBoolCcNodes[j] = pendingBoolCcNodes[i + j]
+                    }
+                    pendingBoolCcNodes.truncateTo(remaining)
+                    return false
+                }
+                val lit = variable shl 1
+                syncAllocatedBools(lit)
+                linkBoolCcNode(ccNode, lit)
+            }
+            i++
+        }
+        pendingBoolCcNodes.clear()
+        return true
     }
 
     override fun close() {
@@ -898,8 +1071,8 @@ class SmtTermSession(
                 }
             }
 
-            is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
-                error("uninterpreted or array term ${term.id} is missing its congruence node")
+            is SmtTermSort.Uninterpreted, is SmtTermSort.Array, is SmtTermSort.Datatype -> {
+                error("uninterpreted, array, or datatype term ${term.id} is missing its congruence node")
             }
         }
         termCcNode[term.id] = node
@@ -907,7 +1080,7 @@ class SmtTermSession(
         return node
     }
 
-    private fun wrapCcTerm(ccNode: Int, sort: SmtTermSort): SmtTerm {
+    private fun wrapCcTerm(ccNode: Int, sort: SmtTermSort, registerDatatypeTerm: Boolean = true): SmtTerm {
         val cachedId = ccNodeToTermId.getOrDefault(ccNode, -1)
         if (cachedId >= 0 && termSorts[cachedId] == sort) return SmtTerm(cachedId, sort)
         return when (sort) {
@@ -932,6 +1105,12 @@ class SmtTermSession(
             }
 
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
+                registerTerm(sort, boolLit = -1, ccNode = ccNode, affine = null)
+            }
+
+            is SmtTermSort.Datatype -> {
+                val sortId = internSortId(sort)
+                if (registerDatatypeTerm) datatypes.registerTerm(ccNode, sortId, userTerm = true)
                 registerTerm(sort, boolLit = -1, ccNode = ccNode, affine = null)
             }
         }
@@ -961,13 +1140,37 @@ class SmtTermSession(
             realSortId -> sharerRealVarOrAllocate(ccNode)
             boolSortId -> {
                 if (boolDomain.boolLitOf(ccNode) < 0) {
-                    val variable = search.allocateBoolean() ?: return
+                    val variable = search.allocateBoolean()
+                    if (variable == null) {
+                        pendingBoolCcNodes.add(ccNode)
+                        return
+                    }
                     val lit = variable shl 1
                     syncAllocatedBools(lit)
                     linkBoolCcNode(ccNode, lit)
                 }
             }
+
+            else -> {
+                if (datatypes.isDatatypeSort(sortId)) {
+                    datatypes.registerTerm(ccNode, sortId, userTerm = false)
+                }
+            }
         }
+    }
+
+    private fun isFiniteSortId(sortId: Int): Boolean = when (val sort = idToSort.getOrNull(sortId)) {
+        SmtTermSort.Bool -> true
+        is SmtTermSort.Array -> isFiniteTermSort(sort.index) && isFiniteTermSort(sort.element)
+        is SmtTermSort.Datatype -> datatypes.isFiniteSort(sortId)
+        else -> false
+    }
+
+    private fun isFiniteTermSort(sort: SmtTermSort): Boolean = when (sort) {
+        SmtTermSort.Bool -> true
+        is SmtTermSort.Array -> isFiniteTermSort(sort.index) && isFiniteTermSort(sort.element)
+        is SmtTermSort.Datatype -> sortIds[sort]?.let { datatypes.isFiniteSort(it) } ?: false
+        else -> false
     }
 
     private fun linkBoolCcNode(ccNode: Int, lit: Int) {
@@ -1025,18 +1228,42 @@ class SmtTermSession(
     }
 
     private fun captureModelSnapshot(): SmtTermModel {
-        // Materialize any lazily introduced array selects/witnesses into SmtTerm handles for model synthesis.
+        // Materialize any lazily introduced array selects and datatype selectors into SmtTerm handles.
         val allSelects = ArrayList<SmtArraySelectEntry>(arraySelectEntries.size)
         allSelects.addAll(arraySelectEntries)
         val existingSelectTerms = IntHashSet()
         for (entry in arraySelectEntries) existingSelectTerms.add(entry.result.id)
         for ((resNode, arrNode, idxNode) in arrays.selectsSnapshot()) {
             val arrSort = idToSort.getOrNull(cc.sortOf(arrNode)) as? SmtTermSort.Array ?: continue
-            val resTerm = wrapCcTerm(resNode, arrSort.element)
+            val resTerm = wrapCcTerm(resNode, arrSort.element, registerDatatypeTerm = false)
             if (existingSelectTerms.add(resTerm.id)) {
-                val arrTerm = wrapCcTerm(arrNode, arrSort)
-                val idxTerm = wrapCcTerm(idxNode, arrSort.index)
+                val arrTerm = wrapCcTerm(arrNode, arrSort, registerDatatypeTerm = false)
+                val idxTerm = wrapCcTerm(idxNode, arrSort.index, registerDatatypeTerm = false)
                 allSelects.add(SmtArraySelectEntry(result = resTerm, array = arrTerm, index = idxTerm))
+            }
+        }
+        val dtSnap: DatatypeModelSnapshot = datatypes.snapshotModel()
+        val allSelectors = ArrayList<SmtDatatypeSelectorEntry>(datatypeSelectorEntries.size)
+        allSelectors.addAll(datatypeSelectorEntries)
+        val existingSelectorTerms = IntHashSet()
+        for (entry in datatypeSelectorEntries) existingSelectorTerms.add(entry.result.id)
+        for (rec in dtSnap.selectorApplications) {
+            val decl = datatypeDeclarations[rec.sortId] ?: continue
+            val ctor = decl.constructors[rec.ctorIndex]
+            val field = ctor.fields[rec.fieldIndex]
+            val resTerm = wrapCcTerm(rec.term, field.sort, registerDatatypeTerm = false)
+            if (existingSelectorTerms.add(resTerm.id)) {
+                val argTerm = wrapCcTerm(rec.arg, decl.sort, registerDatatypeTerm = false)
+                allSelectors.add(
+                    SmtDatatypeSelectorEntry(
+                        result = resTerm,
+                        datatypeSort = decl.sort,
+                        constructorIndex = rec.ctorIndex,
+                        fieldIndex = rec.fieldIndex,
+                        selectorName = field.name,
+                        argument = argTerm,
+                    ),
+                )
             }
         }
         val totalBools = allocatedBoolCount
@@ -1044,6 +1271,7 @@ class SmtTermSession(
         val intVals = Array<BigInt?>(lira.intVarCount) { v -> lira.currentIntValue(v) ?: BIG_ZERO }
         val realVals = Array<BigFraction?>(lira.realVarCount) { v -> lira.currentRealValue(v) ?: BigFraction.ZERO }
         val ccSnap: CongruenceModel = cc.snapshotModel()
+        val datatypeRepValues = synthesizeDatatypeValues(ccSnap, dtSnap, intVals, realVals)
         val affineSnapshot = termAffine.toList()
         val evalAffine: (Int) -> BigFraction? = { termId ->
             affineSnapshot.getOrNull(termId)?.evaluate(intVals, realVals)
@@ -1061,8 +1289,329 @@ class SmtTermSession(
             functionApps = appsCopy,
             arraySelects = allSelects,
             arrayStores = arrayStoreEntries.toList(),
+            datatypeSelectors = allSelectors,
+            datatypeRepValues = datatypeRepValues,
         )
     }
+
+    private fun synthesizeDatatypeValues(
+        ccSnap: CongruenceModel,
+        dtSnap: DatatypeModelSnapshot,
+        intVals: Array<BigInt?>,
+        realVals: Array<BigFraction?>,
+    ): Map<Int, SmtTermValue.Datatype> {
+        if (datatypeDeclarations.isEmpty()) return emptyMap()
+
+        // Map E-class representatives to scalar values for dynamic/unwrapped constructor fields.
+        val repToBoolVal = MutableIntIntMap()
+        repToBoolVal.put(ccSnap.representative(ccTrue), 1)
+        repToBoolVal.put(ccSnap.representative(ccFalse), 0)
+        val repToIntVal = MutableIntObjectMap<BigInt>()
+        val repToRealVal = MutableIntObjectMap<BigFraction>()
+        var maxInt = BIG_ZERO
+        for (v in intVals) {
+            if (v != null && v > maxInt) maxInt = v
+        }
+        var maxReal = BigFraction.ZERO
+        for (v in realVals) {
+            if (v != null && v > maxReal) maxReal = v
+        }
+        val dtRepSort = MutableIntIntMap()
+        val dtReps = IntArrayList()
+        for (node in 0 until ccSnap.termCount) {
+            val rep = ccSnap.representative(node)
+            val sortId = ccSnap.sortOf(node)
+            when (sortId) {
+                boolSortId -> {
+                    if (repToBoolVal.getOrDefault(rep, -1) < 0) {
+                        val lit = boolDomain.boolLitOf(node)
+                        if (lit >= 0) {
+                            val assigned = search.boolValue(lit ushr 1) ?: false
+                            val truth = if ((lit and 1) == 0) assigned else !assigned
+                            repToBoolVal.put(rep, if (truth) 1 else 0)
+                        }
+                    }
+                }
+
+                intSortId -> {
+                    val v = ccNodeToIntVar.getOrDefault(node, -1)
+                    if (v >= 0 && repToIntVal[rep] == null) {
+                        repToIntVal.put(rep, intVals.getOrNull(v) ?: BIG_ZERO)
+                    }
+                }
+
+                realSortId -> {
+                    val v = ccNodeToRealVar.getOrDefault(node, -1)
+                    if (v >= 0 && repToRealVal[rep] == null) {
+                        repToRealVal.put(rep, realVals.getOrNull(v) ?: BigFraction.ZERO)
+                    }
+                }
+
+                else -> {
+                    if (sortId in datatypeDeclarations && dtRepSort.getOrDefault(rep, -1) < 0) {
+                        dtRepSort.put(rep, sortId)
+                        dtReps.add(rep)
+                    }
+                }
+            }
+        }
+        if (dtReps.isEmpty()) return emptyMap()
+
+        // Compute minimal well-founded base values and their tree depths for every declared datatype sort.
+        val baseValues = HashMap<Int, SmtTermValue.Datatype>(datatypeDeclarations.size * 2)
+        val baseDepths = MutableIntIntMap()
+        fun defaultFieldValue(sort: SmtTermSort): SmtTermValue? = when (sort) {
+            SmtTermSort.Bool -> SmtTermValue.Bool(false)
+            SmtTermSort.Int -> SmtTermValue.Int(BIG_ZERO)
+            SmtTermSort.Real -> SmtTermValue.Real(BigFraction.ZERO)
+            is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(sort, -1)
+            is SmtTermSort.Array -> SmtTermValue.Array(sort, -1)
+            is SmtTermSort.Datatype -> sortIds[sort]?.let { baseValues[it] }
+        }
+        fun defaultFieldDepth(sort: SmtTermSort): Int = when (sort) {
+            is SmtTermSort.Datatype -> sortIds[sort]?.let { baseDepths.getOrDefault(it, 0) } ?: 0
+            else -> -1
+        }
+        var maxBaseDepth = 0
+        var baseProgress = true
+        while (baseProgress) {
+            baseProgress = false
+            for ((sortId, decl) in datatypeDeclarations) {
+                if (sortId in baseValues) continue
+                for (ctor in decl.constructors) {
+                    val args = ArrayList<SmtTermValue>(ctor.fields.size)
+                    var ok = true
+                    var depth = 0
+                    for (field in ctor.fields) {
+                        val v = defaultFieldValue(field.sort)
+                        if (v == null) {
+                            ok = false
+                            break
+                        }
+                        args.add(v)
+                        val fd = defaultFieldDepth(field.sort)
+                        if (fd + 1 > depth) depth = fd + 1
+                    }
+                    if (ok) {
+                        baseValues[sortId] = SmtTermValue.Datatype(decl.sort, ctor.name, args)
+                        baseDepths.put(sortId, depth)
+                        if (depth > maxBaseDepth) maxBaseDepth = depth
+                        baseProgress = true
+                        break
+                    }
+                }
+            }
+        }
+
+        // Topological bottom-up order and longest path height over the acyclic constructor DAG.
+        val state = MutableIntIntMap()
+        val postOrder = IntArrayList(dtReps.size)
+        val dfsNode = IntArrayList()
+        val dfsIdx = IntArrayList()
+        for (i in 0 until dtReps.size) {
+            val start = dtReps[i]
+            if (state.getOrDefault(start, 0) != 0) continue
+            state.put(start, 1)
+            dfsNode.add(start)
+            dfsIdx.add(0)
+            while (dfsNode.size > 0) {
+                val top = dfsNode.size - 1
+                val cur = dfsNode[top]
+                val app = dtSnap.constructorForRep(cur)
+                val fIdx = dfsIdx[top]
+                if (app == null || fIdx >= app.args.size) {
+                    dfsNode.truncateTo(top)
+                    dfsIdx.truncateTo(top)
+                    state.put(cur, 2)
+                    postOrder.add(cur)
+                    continue
+                }
+                dfsIdx[top] = fIdx + 1
+                val arg = app.args[fIdx]
+                if (ccSnap.sortOf(arg) !in datatypeDeclarations) continue
+                val childRep = ccSnap.representative(arg)
+                if (state.getOrDefault(childRep, 0) == 0) {
+                    state.put(childRep, 1)
+                    dfsNode.add(childRep)
+                    dfsIdx.add(0)
+                }
+            }
+        }
+
+        val heights = MutableIntIntMap()
+        var maxHeight = 0
+        for (i in 0 until postOrder.size) {
+            val rep = postOrder[i]
+            val app = dtSnap.constructorForRep(rep)
+            var h = 0
+            if (app != null) {
+                for (arg in app.args) {
+                    if (ccSnap.sortOf(arg) in datatypeDeclarations) {
+                        val ch = heights.getOrDefault(ccSnap.representative(arg), 0) + 1
+                        if (ch > h) h = ch
+                    }
+                }
+            }
+            heights.put(rep, h)
+            if (h > maxHeight) maxHeight = h
+        }
+
+        // Assign distinct values to constructor-free infinite E-classes using disjoint depth bands.
+        val repValues = HashMap<Int, SmtTermValue.Datatype>(dtReps.size * 2)
+        val cycleCache = HashMap<Int, List<RecursiveCycleStep>?>()
+        var freshIndex = 0
+        var nextMinDepth = maxBaseDepth + maxHeight + 1
+        for (i in 0 until postOrder.size) {
+            val rep = postOrder[i]
+            if (dtSnap.constructorForRep(rep) != null) continue
+            val sortId = dtRepSort.getOrDefault(rep, -1)
+            val decl = datatypeDeclarations[sortId] ?: continue
+            val k = freshIndex++
+            val base = baseValues.getValue(sortId)
+            val value = if (datatypes.isRecursiveSort(sortId)) {
+                val cycle = cycleCache.getOrPut(sortId) { findRecursiveCycle(sortId) }
+                if (cycle != null) {
+                    var cur = base
+                    var curDepth = baseDepths.getOrDefault(sortId, 0)
+                    while (curDepth < nextMinDepth) {
+                        for (step in cycle.asReversed()) {
+                            val stepDecl = datatypeDeclarations.getValue(step.sortId)
+                            val ctor = stepDecl.constructors[step.ctorIndex]
+                            var nextDepth = curDepth + 1
+                            val args = List(ctor.fields.size) { f ->
+                                if (f == step.fieldIndex) {
+                                    cur
+                                } else {
+                                    val fd = defaultFieldDepth(ctor.fields[f].sort)
+                                    if (fd + 1 > nextDepth) nextDepth = fd + 1
+                                    defaultFieldValue(ctor.fields[f].sort)!!
+                                }
+                            }
+                            cur = SmtTermValue.Datatype(stepDecl.sort, ctor.name, args)
+                            curDepth = nextDepth
+                        }
+                    }
+                    nextMinDepth = curDepth + maxHeight + 1
+                    cur
+                } else {
+                    base
+                }
+            } else {
+                buildFreshNonRecursiveDatatypeValue(decl, base, k, maxInt, maxReal, ::defaultFieldValue)
+            }
+            repValues[rep] = value
+        }
+
+        // Reconstruct constructor-backed E-classes bottom-up in topological order.
+        for (i in 0 until postOrder.size) {
+            val rep = postOrder[i]
+            val app = dtSnap.constructorForRep(rep) ?: continue
+            val decl = datatypeDeclarations[app.sortId] ?: continue
+            val ctor = decl.constructors[app.ctorIndex]
+            val args = List(ctor.fields.size) { f ->
+                val arg = app.args[f]
+                val argRep = ccSnap.representative(arg)
+                when (val fieldSort = ctor.fields[f].sort) {
+                    SmtTermSort.Bool -> SmtTermValue.Bool(repToBoolVal.getOrDefault(argRep, 0) == 1)
+                    SmtTermSort.Int -> SmtTermValue.Int(repToIntVal[argRep] ?: BIG_ZERO)
+                    SmtTermSort.Real -> SmtTermValue.Real(repToRealVal[argRep] ?: BigFraction.ZERO)
+                    is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(fieldSort, argRep)
+                    is SmtTermSort.Array -> SmtTermValue.Array(fieldSort, argRep)
+                    is SmtTermSort.Datatype -> repValues[argRep]
+                        ?: baseValues.getValue(sortIds.getValue(fieldSort))
+                }
+            }
+            repValues[rep] = SmtTermValue.Datatype(decl.sort, ctor.name, args)
+        }
+        return repValues
+    }
+
+    private fun findRecursiveCycle(startSortId: Int): List<RecursiveCycleStep>? {
+        val startDecl = datatypeDeclarations[startSortId] ?: return null
+        val visited = IntHashSet()
+        val parent = HashMap<Int, Pair<Int, RecursiveCycleStep>>()
+        val queue = ArrayDeque<Int>()
+        for (c in startDecl.constructors.indices) {
+            val ctor = startDecl.constructors[c]
+            for (f in ctor.fields.indices) {
+                val targetSort = ctor.fields[f].sort as? SmtTermSort.Datatype ?: continue
+                val targetId = sortIds[targetSort] ?: continue
+                val step = RecursiveCycleStep(startSortId, c, f)
+                if (targetId == startSortId) return listOf(step)
+                if (visited.add(targetId)) {
+                    parent[targetId] = startSortId to step
+                    queue.addLast(targetId)
+                }
+            }
+        }
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            val decl = datatypeDeclarations[cur] ?: continue
+            for (c in decl.constructors.indices) {
+                val ctor = decl.constructors[c]
+                for (f in ctor.fields.indices) {
+                    val targetSort = ctor.fields[f].sort as? SmtTermSort.Datatype ?: continue
+                    val targetId = sortIds[targetSort] ?: continue
+                    val step = RecursiveCycleStep(cur, c, f)
+                    if (targetId == startSortId) {
+                        val path = ArrayList<RecursiveCycleStep>()
+                        path.add(step)
+                        var node = cur
+                        while (node != startSortId) {
+                            val (prev, prevStep) = parent.getValue(node)
+                            path.add(prevStep)
+                            node = prev
+                        }
+                        path.reverse()
+                        return path
+                    }
+                    if (visited.add(targetId)) {
+                        parent[targetId] = cur to step
+                        queue.addLast(targetId)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun buildFreshNonRecursiveDatatypeValue(
+        decl: SmtDatatypeDeclaration,
+        fallback: SmtTermValue.Datatype,
+        freshIndex: Int,
+        maxInt: BigInt,
+        maxReal: BigFraction,
+        defaultFieldValue: (SmtTermSort) -> SmtTermValue?,
+    ): SmtTermValue.Datatype {
+        val offset = bigIntOf(freshIndex.toLong() + 1L)
+        for (ctor in decl.constructors) {
+            val infField = ctor.fields.indexOfFirst { field ->
+                field.sort == SmtTermSort.Int ||
+                    field.sort == SmtTermSort.Real ||
+                    field.sort is SmtTermSort.Uninterpreted ||
+                    field.sort is SmtTermSort.Array
+            }
+            if (infField < 0) continue
+            val args = List(ctor.fields.size) { f ->
+                val fieldSort = ctor.fields[f].sort
+                if (f != infField) {
+                    defaultFieldValue(fieldSort) ?: return fallback
+                } else {
+                    when (fieldSort) {
+                        SmtTermSort.Int -> SmtTermValue.Int(maxInt + offset)
+                        SmtTermSort.Real -> SmtTermValue.Real(maxReal + BigFraction.of(offset, BIG_ONE))
+                        is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(fieldSort, -(freshIndex + 2))
+                        is SmtTermSort.Array -> SmtTermValue.Array(fieldSort, -(freshIndex + 2))
+                        else -> defaultFieldValue(fieldSort) ?: return fallback
+                    }
+                }
+            }
+            return SmtTermValue.Datatype(decl.sort, ctor.name, args)
+        }
+        return fallback
+    }
+
+    private data class RecursiveCycleStep(val sortId: Int, val ctorIndex: Int, val fieldIndex: Int)
 
     private data class VarKey(val varId: Int, val isReal: Boolean)
 

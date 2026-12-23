@@ -102,15 +102,19 @@ internal fun solveSmtRecursiveCommands(
             SExpr.SList(definition.parameters.map { it.second }), definition.sort)
     }
     val sourceScope = smtSessionScope(replaceDefinitions(declarations), cancellation)
-    fun substitute(term: SExpr, replacements: Map<String, SExpr>): SExpr =
-        substituteRecTerm(term, replacements, cancellation)
+    val constructors = sourceScope.datatypes.operatorNames
+    fun substitute(
+        term: SExpr,
+        replacements: Map<String, SExpr>,
+        localSorts: Map<String, SmtSort> = emptyMap(),
+    ): SExpr = substituteRecTerm(term, replacements, constructors, sourceScope, localSorts, cancellation)
     val necessary = ArrayList<SExpr>()
     necessary += replaceDefinitions(declarations)
     val applications = ArrayList<Pair<RecursiveDefinition, List<SExpr>>>()
     val byName = definitions.associateBy { it.name }
     for (assertion in ordinary.filter { it.recHead() == "assert" }) {
         val body = substitute(assertion.items[1], emptyMap())
-        for (call in recursiveCalls(body, names, cancellation, ::substitute)) {
+        for (call in recursiveCalls(body, names, sourceScope, cancellation) { t, r, s -> substitute(t, r, s) }) {
             applications += byName.getValue(call.name) to call.arguments
         }
     }
@@ -121,7 +125,9 @@ internal fun solveSmtRecursiveCommands(
                 SmtSort.Int -> SExpr.Atom("0")
                 SmtSort.Real -> SExpr.Atom("0.0")
                 is SmtSort.BitVector -> recList("_", SExpr.Atom("bv0"), SExpr.Atom(type.width.toString()))
-                else -> null
+                else -> sourceScope.datatypes.instance(type)?.constructors?.firstOrNull { it.fields.isEmpty() }
+                    ?.let { recList("as", SExpr.Atom(it.name), sort) }
+                    ?.takeIf { sourceScope.termSort(it) == type }
             }
             literal ?: fresh().also {
                 val declaration = recList("declare-const", it, sort)
@@ -130,8 +136,10 @@ internal fun solveSmtRecursiveCommands(
             }
         }
         applications += definition to arguments
-        val body = substitute(definition.body, definition.parameters.map { it.first }.zip(arguments).toMap())
-        for (call in recursiveCalls(body, names, cancellation, ::substitute)) {
+        val paramSorts = definition.parameters.associate { (name, sort) -> name to sourceScope.sourceSort(sort) }
+        val paramBindings = definition.parameters.map { it.first }.zip(arguments).toMap()
+        val body = substitute(definition.body, paramBindings, paramSorts)
+        for (call in recursiveCalls(body, names, sourceScope, cancellation) { t, r, s -> substitute(t, r, s) }) {
             applications += byName.getValue(call.name) to call.arguments
         }
     }
@@ -142,8 +150,9 @@ internal fun solveSmtRecursiveCommands(
         val application = if (arguments.isEmpty()) definition.rawName
         else SExpr.SList(listOf(definition.rawName) + arguments)
         if (sourceScope.termSort(application) == null) continue
+        val paramSorts = definition.parameters.associate { (name, sort) -> name to sourceScope.sourceSort(sort) }
         necessary += recList("assert", recList("=", application,
-            substitute(definition.body, definition.parameters.map { it.first }.zip(arguments).toMap())))
+            substitute(definition.body, definition.parameters.map { it.first }.zip(arguments).toMap(), paramSorts)))
     }
     val shares = SmtNodeShares(solve)
 
@@ -170,8 +179,13 @@ internal fun solveSmtRecursiveCommands(
                             sourceScope.command(declaration)
                         }
                     }
-                    val body = substitute(definition.body, bindings)
-                    val calls = recursiveCalls(body, names, cancellation, ::substitute)
+                    val paramSorts = definition.parameters.associate { (name, sort) ->
+                        name to sourceScope.sourceSort(sort)
+                    }
+                    val body = substitute(definition.body, bindings, paramSorts)
+                    val calls = recursiveCalls(body, names, sourceScope, cancellation) { t, r, s ->
+                        substitute(t, r, s)
+                    }
                     val caller = bindings.getValue(definition.parameters[ranking.getValue(definition.name)].first)
                     for ((name, arguments, guards) in calls) {
                         val callee = arguments.getOrNull(ranking.getValue(name))
@@ -216,12 +230,16 @@ internal fun solveSmtRecursiveCommands(
         return definitions.map { definition ->
             val relaxed = relaxedDefinitions[definition.name]
             val proposed = if (relaxed != null) {
-                val formals = (relaxed.items[2] as SExpr.SList).items.map {
-                    smtSessionSymbol(((it as SExpr.SList).items[0] as SExpr.Atom).text)
+                val formalPairs = (relaxed.items[2] as SExpr.SList).items.map { it as SExpr.SList }
+                val formals = formalPairs.map { smtSessionSymbol((it.items[0] as SExpr.Atom).text) }
+                val formalSorts = formalPairs.associate {
+                    smtSessionSymbol((it.items[0] as SExpr.Atom).text) to sourceScope.sourceSort(it.items[1])
                 }
-                substitute(relaxed.items[4], formals.zip(definition.parameters.map {
-                    definition.parameterTerm(it.first)
-                }).toMap())
+                substitute(
+                    relaxed.items[4],
+                    formals.zip(definition.parameters.map { definition.parameterTerm(it.first) }).toMap(),
+                    formalSorts,
+                )
             } else null
             (definition.candidates(names) + listOfNotNull(proposed)).distinct()
         }
@@ -379,8 +397,9 @@ private data class RecursiveCall(val name: String, val arguments: List<SExpr>, v
 private fun recursiveCalls(
     body: SExpr,
     names: Set<String>,
+    scope: SmtLibScope,
     cancellation: ExecutionControl,
-    substitute: (SExpr, Map<String, SExpr>) -> SExpr,
+    substitute: (SExpr, Map<String, SExpr>, Map<String, SmtSort>) -> SExpr,
 ): List<RecursiveCall> {
     val calls = ArrayList<RecursiveCall>()
     val work = ArrayDeque<Pair<SExpr, List<SExpr>>>()
@@ -395,12 +414,37 @@ private fun recursiveCalls(
             is SExpr.SList -> {
                 val head = term.recHead()
                 when (head) {
-                    "let" -> work += substitute(term, emptyMap()) to guards
+                    "let" -> work += substitute(term, emptyMap(), emptyMap()) to guards
                     "!" -> work += term.items[1] to guards
                     "ite" -> {
                         work += term.items[1] to guards
                         work += term.items[2] to (guards + term.items[1])
                         work += term.items[3] to (guards + recList("not", term.items[1]))
+                    }
+                    "match" -> {
+                        val scrutinee = term.items[1]
+                        work += scrutinee to guards
+                        val sort = scope.termSort(scrutinee)
+                            ?: throw UnsupportedSmtException("invalid recursive match scrutinee")
+                        val instance = scope.datatypes.instance(sort)
+                            ?: throw UnsupportedSmtException("recursive match requires a datatype")
+                        var remaining = guards
+                        for (case in scope.datatypes.cases(sort, term.items[2])) {
+                            val constructor = case.constructor?.let { instance.constructors[it] }
+                            val bindings = case.variables.mapIndexed { index, name ->
+                                name to if (constructor == null) scrutinee else
+                                    recList(constructor.fields[index].name, scrutinee)
+                            }.toMap()
+                            val caseSorts = case.variables.mapIndexed { index, name ->
+                                name to (constructor?.fields?.get(index)?.sort ?: sort)
+                            }.toMap()
+                            val condition = constructor?.let {
+                                SExpr.SList(listOf(recList("_", SExpr.Atom("is"), SExpr.Atom(it.name)), scrutinee))
+                            }
+                            work += substitute(case.body, bindings, caseSorts) to
+                                if (condition == null) remaining else remaining + condition
+                            if (condition != null) remaining = remaining + recList("not", condition)
+                        }
                     }
                     else -> {
                         val identifier = term.items.firstOrNull()
@@ -494,10 +538,33 @@ private data class RecursiveDefinition(val fields: List<SExpr>) {
 private fun substituteRecTerm(
     root: SExpr,
     replacements: Map<String, SExpr>,
+    constructors: Set<String>,
+    sourceScope: SmtLibScope,
+    localSorts: Map<String, SmtSort>,
     cancellation: ExecutionControl,
 ): SExpr {
+    val exprSorts = HashMap<SmtExpressionIdentity, SmtSort>()
+    sourceScope.termSort(root, localSorts, exprSorts)
     val work = ArrayDeque<RecursiveSubstitutionFrame>()
     val values = ArrayDeque<SExpr>()
+    val symbols = HashSet<String>(constructors)
+    val pending = ArrayDeque<SExpr>()
+    pending += root
+    pending.addAll(replacements.values)
+    while (pending.isNotEmpty()) {
+        cancellation.polynomialSourceCheckpoint(1)
+        when (val expression = pending.removeLast()) {
+            is SExpr.Atom -> symbols += smtSessionSymbol(expression.text)
+            is SExpr.SList -> pending.addAll(expression.items)
+        }
+    }
+    var nextName = 0
+    fun fresh(): SExpr.Atom {
+        while (true) {
+            val name = "klause-recursive-bound-${nextName++}"
+            if (symbols.add(name)) return SExpr.Atom(name)
+        }
+    }
     work += RecursiveSubstitutionFrame.Evaluate(root, replacements)
     while (work.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)
@@ -511,6 +578,28 @@ private fun substituteRecTerm(
                     for (binding in bindings.asReversed()) {
                         work += RecursiveSubstitutionFrame.Evaluate(binding.items[1], frame.environment)
                     }
+                } else if (term.recHead() == "match") {
+                    val cases = (term.items[2] as SExpr.SList).items.map { it as SExpr.SList }
+                    val scrutineeConstructors = exprSorts[SmtExpressionIdentity(term.items[1])]
+                        ?.let { sourceScope.datatypes.instance(it) }
+                        ?.constructors?.map { smtSessionSymbol(it.name) }?.toSet() ?: constructors
+                    work += RecursiveSubstitutionFrame.Combine(3)
+                    work += RecursiveSubstitutionFrame.Combine(cases.size)
+                    for (case in cases.asReversed()) {
+                        val pattern = case.items[0]
+                        val renamed = smtPatternVariables(pattern, scrutineeConstructors).associateWith { fresh() }
+                        val newPattern = when (pattern) {
+                            is SExpr.Atom -> renamed[smtSessionSymbol(pattern.text)] ?: pattern
+                            is SExpr.SList -> SExpr.SList(listOf(pattern.items[0]) + pattern.items.drop(1).map {
+                                renamed.getValue(smtSessionSymbol((it as SExpr.Atom).text))
+                            })
+                        }
+                        work += RecursiveSubstitutionFrame.Combine(2)
+                        work += RecursiveSubstitutionFrame.Evaluate(case.items[1], frame.environment + renamed)
+                        work += RecursiveSubstitutionFrame.Literal(newPattern)
+                    }
+                    work += RecursiveSubstitutionFrame.Evaluate(term.items[1], frame.environment)
+                    work += RecursiveSubstitutionFrame.Literal(term.items[0])
                 } else {
                     work += RecursiveSubstitutionFrame.Combine(term.items.size)
                     for (child in term.items.asReversed()) {
@@ -520,6 +609,7 @@ private fun substituteRecTerm(
             }
             is RecursiveSubstitutionFrame.Combine ->
                 values += SExpr.SList(List(frame.count) { values.removeLast() }.reversed())
+            is RecursiveSubstitutionFrame.Literal -> values += frame.term
             is RecursiveSubstitutionFrame.Let -> {
                 val arguments = List(frame.names.size) { values.removeLast() }.reversed()
                 work += RecursiveSubstitutionFrame.Evaluate(frame.body,
@@ -531,6 +621,7 @@ private fun substituteRecTerm(
 }
 
 private sealed interface RecursiveSubstitutionFrame {
+    data class Literal(val term: SExpr) : RecursiveSubstitutionFrame
     data class Evaluate(val term: SExpr, val environment: Map<String, SExpr>) : RecursiveSubstitutionFrame
     data class Combine(val count: Int) : RecursiveSubstitutionFrame
     data class Let(val names: List<String>, val body: SExpr, val environment: Map<String, SExpr>) :

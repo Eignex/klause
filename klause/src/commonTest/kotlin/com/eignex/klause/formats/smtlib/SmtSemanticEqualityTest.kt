@@ -73,6 +73,21 @@ class SmtSemanticEqualityTest {
     }
 
     @Test
+    fun `constructor field comparison uses native real semantics`() {
+        val parsed = admitSmt("(declare-const a Real) (declare-const b Real)").copy(
+            sourceChecks = listOf(SmtSourceCheck { values ->
+                val left = SmtValue.Application("box", listOf(values.value("a")))
+                val right = SmtValue.Application("box", listOf(values.value("b")))
+                values.equal(left, right) == true
+            }),
+        )
+
+        val model = parsed.reconstructModel({ false }, { "0" }, { if (it == 0) "0.25" else "(/ 1.0 4.0)" })
+
+        assertEquals(2, model.values.size)
+    }
+
+    @Test
     fun `source comparison shares its cumulative witness allowance`() {
         var work = 0L
         val cancellation = ExecutionControl(Cancellation { work >= 100 }, WorkMeter { work += it })

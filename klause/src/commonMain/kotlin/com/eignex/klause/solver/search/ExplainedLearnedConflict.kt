@@ -11,6 +11,12 @@ internal class ExplainedLearnedConflict(
 
     override fun apply(session: SearchSession): SearchLearnedConflictResult {
         session.learn(explanation)
+        // When target backjump was clamped to queryRoot, the asserting literal may remain falsified
+        // under active query assumptions; refute the query root instead of resuming a stuck state.
+        if (explanation.literals.all(session::isFalseLiteral)) {
+            session.recordQueryRootConflict(explanation)
+            return SearchLearnedConflictResult.Chronological
+        }
         return when (val propagated = session.propagate()) {
             ComponentResult.Consistent -> SearchLearnedConflictResult.Resume
             is ComponentResult.Conflict -> {

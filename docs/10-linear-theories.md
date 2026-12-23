@@ -7,8 +7,8 @@ components that do this are called *theories*, a term from satisfiability modulo
 (SMT).
 
 This chapter describes how a theory takes part in the search, and then the linear family:
-real, integer and mixed arithmetic, difference constraints, and equality with functions
-and arrays. [Chapter 11](11-nonlinear-arithmetic.md) covers the nonlinear family.
+real, integer and mixed arithmetic, difference constraints, and equality with functions,
+arrays and algebraic datatypes. [Chapter 11](11-nonlinear-arithmetic.md) covers the nonlinear family.
 
 ## The contract with search
 
@@ -52,7 +52,7 @@ two halves become ordinary decisions, and conflicts can cite them.
 | [Linear integers](#linear-integers) | The same over integers, possibly unbounded | Real relaxation, splits, cuts and lattice reductions |
 | [Mixed](#mixed-problems) | Integers and reals in the same rows | Integer reasoning, with reals completed by LP |
 | [Differences](#difference-constraints) | `x - y <= c` | Shortest paths in a graph |
-| [Equality, functions and arrays](#equality-functions-and-arrays) | Terms, `f(x)`, array reads and writes | Congruence closure, lazy array lemmas and equality sharing |
+| [Equality, functions, arrays and datatypes](#equality-functions-and-arrays) | Terms, `f(x)`, arrays and inductive datatypes | Congruence closure, lazy array/datatype lemmas and equality sharing |
 | [Nonlinear integers](11-nonlinear-arithmetic.md#nonlinear-integers) | Products and powers of integers | Branching over a real relaxation |
 | [Polynomial reals](11-nonlinear-arithmetic.md#polynomial-reals) | Polynomial constraints over reals | Cylindrical algebraic decomposition |
 | [Transcendental functions](11-nonlinear-arithmetic.md#transcendental-functions) | `exp`, `log`, `sin` and similar | Refinement of certified enclosures |
@@ -169,6 +169,13 @@ Arrays build on this. Reading index `i` after writing `v` there gives `v`, and r
 other index gives what was there before. There are too many combinations of reads and
 writes to write all these facts down in advance, so they are added lazily as permanent
 lemmas, when two terms come together in a way that makes one relevant.
+
+Algebraic datatypes sit alongside arrays on the same congruence graph (Barrett, Shikanian
+and Tinelli, 2007). Constructors are distinct and injective, selectors project matching
+fields while staying unconstrained and congruent on mismatched constructors, testers split
+constructor cases and collapse terms to constructor witnesses, and an on-demand occurs
+check over the constructor graph refutes cycles with minimal conflict clauses. Finite
+datatypes enforce their exact cardinalities through collapse without upfront enumeration.
 
 When arithmetic is involved as well, the two sides must agree on which shared terms are
 equal. The equality side reports each equality it derives. If arithmetic happens to give

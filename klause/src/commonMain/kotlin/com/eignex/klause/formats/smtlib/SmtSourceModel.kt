@@ -111,6 +111,58 @@ sealed interface SmtValue {
         val default: SmtValue,
     ) : SmtValue
 
+    /** A constructor application for a composite source value. */
+    data class Application(
+        /** Source constructor symbol. */
+        val constructor: String,
+        /** Constructor field values. */
+        val arguments: List<SmtValue>,
+    ) : SmtValue {
+        override fun equals(other: Any?): kotlin.Boolean {
+            if (this === other) return true
+            if (other !is Application) return false
+            val left = ArrayDeque<SmtValue>()
+            val right = ArrayDeque<SmtValue>()
+            left.addLast(this)
+            right.addLast(other)
+            while (left.isNotEmpty()) {
+                val a = left.removeLast()
+                val b = right.removeLast()
+                if (a === b) continue
+                if (a is Application && b is Application) {
+                    if (a.constructor != b.constructor || a.arguments.size != b.arguments.size) return false
+                    for (i in a.arguments.lastIndex downTo 0) {
+                        left.addLast(a.arguments[i])
+                        right.addLast(b.arguments[i])
+                    }
+                } else if (a != b) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        override fun hashCode(): Int {
+            var result = 1
+            val work = ArrayDeque<SmtValue>()
+            work.addLast(this)
+            while (work.isNotEmpty()) {
+                when (val node = work.removeLast()) {
+                    is Application -> {
+                        result = 31 * result + node.constructor.hashCode()
+                        result = 31 * result + node.arguments.size
+                        for (i in node.arguments.lastIndex downTo 0) {
+                            work.addLast(node.arguments[i])
+                        }
+                    }
+
+                    else -> result = 31 * result + node.hashCode()
+                }
+            }
+            return result
+        }
+    }
+
     /** A total extensional array represented by a default and finite updates. */
     data class Array(
         /** Index and element sorts. */
@@ -272,7 +324,9 @@ internal fun <T> withSmtModelValues(
     val active = HashSet<String>()
     val sourceCancellation = cancellation
     val nativeReal = exactReal
-    val values = object : SmtModelValues {
+    val values = object : SmtModelValues, SmtSortCardinalities {
+        override fun cardinality(sort: SmtSort, cap: Int): Int? =
+            problem.originalSource?.typed?.datatypes?.cardinality(sort, cap, sourceCancellation)
         override val cancellation: ExecutionControl = sourceCancellation
         override fun checkpoint(units: Long) {
             require(units >= 0)
@@ -421,6 +475,14 @@ fun SmtValue.toSmtLib(): String {
                 is SmtValue.Real -> append(item.term)
                 is SmtValue.BitVector -> append("#b${item.bits}")
                 is SmtValue.Uninterpreted -> append("(as ${item.identity} ${item.sort.toSmtLib()})")
+                is SmtValue.Application -> if (item.arguments.isEmpty()) append(item.constructor) else {
+                    append('(').append(item.constructor)
+                    work.addLast(")")
+                    for (argument in item.arguments.asReversed()) {
+                        work.addLast(argument)
+                        work.addLast(" ")
+                    }
+                }
                 is SmtValue.Array -> {
                     repeat(item.entries.size) { append("(store ") }
                     append("((as const ${item.sort.toSmtLib()}) ")
