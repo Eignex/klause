@@ -293,7 +293,7 @@ internal object SolverInvocation {
             for (param in s.params) {
                 val assignment = param.indexOf('=')
                 val name = param.substringBefore('=')
-                if (assignment >= 0 && name in sourceNumericalFlags) {
+                if (assignment >= 0 && name in sourcePolicyFlags) {
                     add("--$name")
                     add(param.substring(assignment + 1))
                 } else {
@@ -304,7 +304,7 @@ internal object SolverInvocation {
         }
     }
 
-    private val sourceNumericalFlags = setOf(
+    private val sourcePolicyFlags = setOf(
         "source-tolerance-envelope",
         "source-absolute-tolerance",
         "source-relative-tolerance",
@@ -313,6 +313,8 @@ internal object SolverInvocation {
         "source-infinite-bound",
         "source-small-coefficient",
         "source-large-coefficient",
+        "unbounded-int-lo",
+        "unbounded-int-hi",
     )
 
     private val sourceCliFormats = setOf(Format.MPS, Format.LP, Format.AMPL_NL)

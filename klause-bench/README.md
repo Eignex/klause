@@ -30,6 +30,8 @@ source feasibility tolerance flags.
 `param.source-absolute-optimality-tolerance`, `param.source-relative-optimality-tolerance`,
 `param.source-infinite-bound`, `param.source-small-coefficient` and
 `param.source-large-coefficient` forward the matching CLI source policy flags.
+`param.unbounded-int-lo` and `param.unbounded-int-hi` forward the CLI bounds for undeclared integers;
+`open` leaves a side without a bound.
 `param.source-tolerance-envelope=true` forwards the CLI's opt-in absolute MPS tolerance
 envelope control; its bounds carry their own `nativeObjectiveBoundScope`.
 
