@@ -62,9 +62,11 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
     }
 
     // Zero when the value lies within its error of zero and that error is only what rounding leaves of terms of size
-    // `scale`. An equality of decimal terms measures as such a residue.
+    // `scale`. An equality of decimal terms measures as such a residue. Terms so large that their rounding could hide
+    // a value of consequence keep their error.
     fun settled(scale: Double): MeasuredReal =
-        if (error != 0.0 && abs(hi + lo) <= error && error <= scale * PAIR_RESOLUTION) ZERO else this
+        if (error != 0.0 && abs(hi + lo) <= error && error <= minOf(scale * PAIR_RESOLUTION, MAX_RESIDUE)) ZERO
+        else this
 
     operator fun unaryMinus(): MeasuredReal = MeasuredReal(-hi, -lo, error)
 
@@ -97,10 +99,11 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
         return corrected(quotient, remainder.hi / hi, (abs(remainder.lo) + remainder.error) / abs(hi))
     }
 
-    // One Newton correction of the binary64 root; undecided when the value may be negative.
+    // One Newton correction of the binary64 root; the enclosure from zero when only the error reaches below zero.
     fun squareRoot(): MeasuredReal {
         if (hi == 0.0 && error == 0.0) return ZERO
-        if (!isDecided || hi - error <= 0.0) return UNDECIDED
+        if (!isDecided || sign() == -1) return UNDECIDED
+        if (hi - error <= 0.0) return within(0.0, sqrt(upper).nextUp())
         val root = sqrt(hi)
         val remainder = this - exact(root) * exact(root)
         val correction = remainder.hi / (2.0 * root)
@@ -284,6 +287,7 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
         private const val VELTKAMP = 134_217_729.0 // 2^27 + 1
         private const val TINY_PRODUCT = 1e-250
         private const val PAIR_RESOLUTION = 8.271806125530277E-25 // 2^-80
+        private const val MAX_RESIDUE = 1e-20
         private const val EXPONENT_BIAS = 1023
         private const val EXPONENT_MASK = 0x7ff
         private const val FRACTION_BITS = 52

@@ -248,26 +248,30 @@ private class NumericalSourcePoint(
     // The truth of a predicate, which has no slack; undecided when rounding leaves a comparison open.
     private fun holds(extension: LinearSourceExtension.Logical): Boolean = extension.predicateValue(
         stopped = ::visited,
-        comparison = { node, _ -> affine(node.difference).sign()?.let(node.relation::holds) },
+        comparison = { node, _ -> comparand(node.difference).sign()?.let(node.relation::holds) },
         distinct = { node, _ -> distinct(node) },
     ) ?: decline()
 
     private fun distinct(node: LinearSourcePredicate.Distinct): Boolean? {
-        val ordered = node.operands.map(::affine).sorted()
+        val ordered = node.operands.map(::comparand).sorted()
         val signs = ordered.zipWithNext { left, right -> MeasuredReal.Sum().add(right).add(-left).settled().sign() }
         return if (signs.any { it == 0 }) false else if (signs.any { it == null }) null else true
     }
 
-    private fun affine(value: LinearSourcePredicate.Affine): MeasuredReal =
-        affine(value.terms, MeasuredReal.of(value.constant))
+    // A side of a comparison, which reads no slack and so takes the rounding of cancelled terms as zero.
+    private fun comparand(value: LinearSourcePredicate.Affine): MeasuredReal =
+        sum(value.terms, MeasuredReal.of(value.constant)).settled()
 
-    private fun affine(terms: List<LinearSourceTerm>, constant: MeasuredReal): MeasuredReal {
+    private fun affine(terms: List<LinearSourceTerm>, constant: MeasuredReal): MeasuredReal =
+        sum(terms, constant).total()
+
+    private fun sum(terms: List<LinearSourceTerm>, constant: MeasuredReal): MeasuredReal.Sum {
         val sum = MeasuredReal.Sum().add(constant)
         for (term in terms) {
             visit()
             sum.addProduct(term.coefficient.measured, coordinates[term.column])
         }
-        return sum.settled()
+        return sum
     }
 
     private fun evaluate(definition: QuadraticSourceDefinition): MeasuredReal = when (definition) {

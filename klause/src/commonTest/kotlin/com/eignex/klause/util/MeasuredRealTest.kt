@@ -80,6 +80,25 @@ class MeasuredRealTest {
     }
 
     @Test
+    fun `cancelling large terms should leave a hidden value undecided`() {
+        fun decimal(numerator: Long) = MeasuredReal.of(BigFraction.of(numerator, 10L))
+        val large = MeasuredReal.exact(1e100)
+        val sum = MeasuredReal.Sum().add(MeasuredReal.ONE)
+        for (numerator in listOf(1L, 2L, -3L)) sum.addProduct(decimal(numerator), large)
+
+        assertNull(sum.settled().sign())
+        assertTrue(sum.settled().squareRoot().upper >= 1.0)
+    }
+
+    @Test
+    fun `the root of a residue should enclose zero within its error`() {
+        val root = MeasuredReal.within(-1e-34, 1e-34).squareRoot()
+
+        assertTrue(root.lower <= 0.0)
+        assertTrue(root.upper < 1e-16)
+    }
+
+    @Test
     fun `a value within its error of zero should leave the sign open`() {
         val value = MeasuredReal.within(-1e-9, 2e-9)
 
