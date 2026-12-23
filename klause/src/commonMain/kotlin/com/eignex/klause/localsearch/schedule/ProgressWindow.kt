@@ -3,7 +3,7 @@ package com.eignex.klause.localsearch.schedule
 internal enum class ProgressObservation { Unchanged, Improved, Rewound, NonImproving }
 
 internal class ProgressWindow(
-    private val initialProgressStep: Long = 0L,
+    initialProgressStep: Long = 0L,
     private val trackFraction: Boolean = false,
 ) {
     private var lastSeenStep = -1L
@@ -30,12 +30,5 @@ internal class ProgressWindow(
 
     fun restartAt(step: Long) {
         lastProgressStep = step
-    }
-
-    fun reset() {
-        lastSeenStep = -1L
-        lastProgressStep = initialProgressStep
-        bestCost = Long.MAX_VALUE
-        bestFraction = 0.0
     }
 }

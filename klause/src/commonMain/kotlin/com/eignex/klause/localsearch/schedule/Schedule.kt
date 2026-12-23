@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch.schedule
 
 /** Temperature schedule for simulated annealing. Stateful; never share one across concurrent searches. */
-interface Schedule : AdaptivePolicy {
+interface Schedule {
     /** Current temperature; always strictly positive. */
     val temperature: Double
 
@@ -10,8 +10,7 @@ interface Schedule : AdaptivePolicy {
 }
 
 /** Temperature state that starts at [initialTemperature] and never falls below [minTemperature]. */
-abstract class AbstractSchedule(protected val initialTemperature: Double, protected val minTemperature: Double) :
-    Schedule {
+abstract class AbstractSchedule(initialTemperature: Double, protected val minTemperature: Double) : Schedule {
     init {
         require(initialTemperature > 0.0) {
             "initialTemperature must be positive, got $initialTemperature"
@@ -28,10 +27,6 @@ abstract class AbstractSchedule(protected val initialTemperature: Double, protec
     /** Set the temperature, raised to [minTemperature] when below it. */
     protected fun updateTemperature(value: Double) {
         temperature = value.coerceAtLeast(minTemperature)
-    }
-
-    override fun reset() {
-        temperature = initialTemperature
     }
 }
 

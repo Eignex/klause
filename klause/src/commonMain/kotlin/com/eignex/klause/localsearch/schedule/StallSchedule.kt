@@ -30,10 +30,4 @@ internal class StallSchedule(
     }
 
     override fun observe(cost: Long) = Unit
-
-    override fun reset() {
-        progress.reset()
-        stalled = false
-        level = baseNoise
-    }
 }

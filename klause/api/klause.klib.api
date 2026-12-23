@@ -1602,11 +1602,7 @@ abstract interface com.eignex.klause.localsearch.movesource/MoveSource { // com.
     abstract fun generate(com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch.movesource/MoveSource.generate|generate(com.eignex.klause.localsearch.LocalSearchState;com.eignex.klause.localsearch.MoveSink){}[0]
 }
 
-abstract interface com.eignex.klause.localsearch.schedule/AdaptivePolicy { // com.eignex.klause.localsearch.schedule/AdaptivePolicy|null[0]
-    abstract fun reset() // com.eignex.klause.localsearch.schedule/AdaptivePolicy.reset|reset(){}[0]
-}
-
-abstract interface com.eignex.klause.localsearch.schedule/Schedule : com.eignex.klause.localsearch.schedule/AdaptivePolicy { // com.eignex.klause.localsearch.schedule/Schedule|null[0]
+abstract interface com.eignex.klause.localsearch.schedule/Schedule { // com.eignex.klause.localsearch.schedule/Schedule|null[0]
     abstract val temperature // com.eignex.klause.localsearch.schedule/Schedule.temperature|{}temperature[0]
         abstract fun <get-temperature>(): kotlin/Double // com.eignex.klause.localsearch.schedule/Schedule.temperature.<get-temperature>|<get-temperature>(){}[0]
 
@@ -3641,6 +3637,13 @@ sealed interface com.eignex.klause.localsearch.acceptance/AcceptanceRule { // co
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Metropolis.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch.acceptance/AcceptanceRule.Metropolis.toString|toString(){}[0]
     }
+}
+
+sealed interface com.eignex.klause.localsearch.schedule/NoiseSchedule { // com.eignex.klause.localsearch.schedule/NoiseSchedule|null[0]
+    abstract val level // com.eignex.klause.localsearch.schedule/NoiseSchedule.level|{}level[0]
+        abstract fun <get-level>(): kotlin/Double // com.eignex.klause.localsearch.schedule/NoiseSchedule.level.<get-level>|<get-level>(){}[0]
+
+    abstract fun observe(kotlin/Long) // com.eignex.klause.localsearch.schedule/NoiseSchedule.observe|observe(kotlin.Long){}[0]
 }
 
 sealed interface com.eignex.klause.localsearch/AcceptanceCriterion { // com.eignex.klause.localsearch/AcceptanceCriterion|null[0]
@@ -6326,8 +6329,6 @@ sealed interface com.eignex.klause.util/ExactRealExpression { // com.eignex.klau
 abstract class com.eignex.klause.localsearch.schedule/AbstractSchedule : com.eignex.klause.localsearch.schedule/Schedule { // com.eignex.klause.localsearch.schedule/AbstractSchedule|null[0]
     constructor <init>(kotlin/Double, kotlin/Double) // com.eignex.klause.localsearch.schedule/AbstractSchedule.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
 
-    final val initialTemperature // com.eignex.klause.localsearch.schedule/AbstractSchedule.initialTemperature|{}initialTemperature[0]
-        final fun <get-initialTemperature>(): kotlin/Double // com.eignex.klause.localsearch.schedule/AbstractSchedule.initialTemperature.<get-initialTemperature>|<get-initialTemperature>(){}[0]
     final val minTemperature // com.eignex.klause.localsearch.schedule/AbstractSchedule.minTemperature|{}minTemperature[0]
         final fun <get-minTemperature>(): kotlin/Double // com.eignex.klause.localsearch.schedule/AbstractSchedule.minTemperature.<get-minTemperature>|<get-minTemperature>(){}[0]
 
@@ -6336,7 +6337,6 @@ abstract class com.eignex.klause.localsearch.schedule/AbstractSchedule : com.eig
         final fun <set-temperature>(kotlin/Double) // com.eignex.klause.localsearch.schedule/AbstractSchedule.temperature.<set-temperature>|<set-temperature>(kotlin.Double){}[0]
 
     final fun updateTemperature(kotlin/Double) // com.eignex.klause.localsearch.schedule/AbstractSchedule.updateTemperature|updateTemperature(kotlin.Double){}[0]
-    open fun reset() // com.eignex.klause.localsearch.schedule/AbstractSchedule.reset|reset(){}[0]
 }
 
 final class <#A: com.eignex.klause.ir/Factor, #B: kotlin/Any> com.eignex.klause.factor.codec/FactorCodec { // com.eignex.klause.factor.codec/FactorCodec|null[0]
@@ -10541,11 +10541,11 @@ final class com.eignex.klause.localsearch.schedule/Geometric : com.eignex.klause
     final fun step() // com.eignex.klause.localsearch.schedule/Geometric.step|step(){}[0]
 }
 
-final class com.eignex.klause.localsearch.schedule/ScheduleBundle : com.eignex.klause.localsearch.schedule/AdaptivePolicy { // com.eignex.klause.localsearch.schedule/ScheduleBundle|null[0]
-    constructor <init>(com.eignex.klause.localsearch.schedule/Schedule? = ..., com.eignex.klause.localsearch.schedule/WeightSchedule? = ..., com.eignex.klause.localsearch.schedule/AdaptivePolicy? = ..., com.eignex.klause.localsearch/RestartPolicy? = ...) // com.eignex.klause.localsearch.schedule/ScheduleBundle.<init>|<init>(com.eignex.klause.localsearch.schedule.Schedule?;com.eignex.klause.localsearch.schedule.WeightSchedule?;com.eignex.klause.localsearch.schedule.AdaptivePolicy?;com.eignex.klause.localsearch.RestartPolicy?){}[0]
+final class com.eignex.klause.localsearch.schedule/ScheduleBundle { // com.eignex.klause.localsearch.schedule/ScheduleBundle|null[0]
+    constructor <init>(com.eignex.klause.localsearch.schedule/Schedule? = ..., com.eignex.klause.localsearch.schedule/WeightSchedule? = ..., com.eignex.klause.localsearch.schedule/NoiseSchedule? = ..., com.eignex.klause.localsearch/RestartPolicy? = ...) // com.eignex.klause.localsearch.schedule/ScheduleBundle.<init>|<init>(com.eignex.klause.localsearch.schedule.Schedule?;com.eignex.klause.localsearch.schedule.WeightSchedule?;com.eignex.klause.localsearch.schedule.NoiseSchedule?;com.eignex.klause.localsearch.RestartPolicy?){}[0]
 
     final val noise // com.eignex.klause.localsearch.schedule/ScheduleBundle.noise|{}noise[0]
-        final fun <get-noise>(): com.eignex.klause.localsearch.schedule/AdaptivePolicy? // com.eignex.klause.localsearch.schedule/ScheduleBundle.noise.<get-noise>|<get-noise>(){}[0]
+        final fun <get-noise>(): com.eignex.klause.localsearch.schedule/NoiseSchedule? // com.eignex.klause.localsearch.schedule/ScheduleBundle.noise.<get-noise>|<get-noise>(){}[0]
     final val restart // com.eignex.klause.localsearch.schedule/ScheduleBundle.restart|{}restart[0]
         final fun <get-restart>(): com.eignex.klause.localsearch/RestartPolicy? // com.eignex.klause.localsearch.schedule/ScheduleBundle.restart.<get-restart>|<get-restart>(){}[0]
     final val temperature // com.eignex.klause.localsearch.schedule/ScheduleBundle.temperature|{}temperature[0]
@@ -10555,16 +10555,15 @@ final class com.eignex.klause.localsearch.schedule/ScheduleBundle : com.eignex.k
 
     final fun component1(): com.eignex.klause.localsearch.schedule/Schedule? // com.eignex.klause.localsearch.schedule/ScheduleBundle.component1|component1(){}[0]
     final fun component2(): com.eignex.klause.localsearch.schedule/WeightSchedule? // com.eignex.klause.localsearch.schedule/ScheduleBundle.component2|component2(){}[0]
-    final fun component3(): com.eignex.klause.localsearch.schedule/AdaptivePolicy? // com.eignex.klause.localsearch.schedule/ScheduleBundle.component3|component3(){}[0]
+    final fun component3(): com.eignex.klause.localsearch.schedule/NoiseSchedule? // com.eignex.klause.localsearch.schedule/ScheduleBundle.component3|component3(){}[0]
     final fun component4(): com.eignex.klause.localsearch/RestartPolicy? // com.eignex.klause.localsearch.schedule/ScheduleBundle.component4|component4(){}[0]
-    final fun copy(com.eignex.klause.localsearch.schedule/Schedule? = ..., com.eignex.klause.localsearch.schedule/WeightSchedule? = ..., com.eignex.klause.localsearch.schedule/AdaptivePolicy? = ..., com.eignex.klause.localsearch/RestartPolicy? = ...): com.eignex.klause.localsearch.schedule/ScheduleBundle // com.eignex.klause.localsearch.schedule/ScheduleBundle.copy|copy(com.eignex.klause.localsearch.schedule.Schedule?;com.eignex.klause.localsearch.schedule.WeightSchedule?;com.eignex.klause.localsearch.schedule.AdaptivePolicy?;com.eignex.klause.localsearch.RestartPolicy?){}[0]
+    final fun copy(com.eignex.klause.localsearch.schedule/Schedule? = ..., com.eignex.klause.localsearch.schedule/WeightSchedule? = ..., com.eignex.klause.localsearch.schedule/NoiseSchedule? = ..., com.eignex.klause.localsearch/RestartPolicy? = ...): com.eignex.klause.localsearch.schedule/ScheduleBundle // com.eignex.klause.localsearch.schedule/ScheduleBundle.copy|copy(com.eignex.klause.localsearch.schedule.Schedule?;com.eignex.klause.localsearch.schedule.WeightSchedule?;com.eignex.klause.localsearch.schedule.NoiseSchedule?;com.eignex.klause.localsearch.RestartPolicy?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch.schedule/ScheduleBundle.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch.schedule/ScheduleBundle.hashCode|hashCode(){}[0]
-    final fun reset() // com.eignex.klause.localsearch.schedule/ScheduleBundle.reset|reset(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.localsearch.schedule/ScheduleBundle.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.localsearch.schedule/WeightSchedule : com.eignex.klause.localsearch.schedule/AdaptivePolicy { // com.eignex.klause.localsearch.schedule/WeightSchedule|null[0]
+final class com.eignex.klause.localsearch.schedule/WeightSchedule { // com.eignex.klause.localsearch.schedule/WeightSchedule|null[0]
     constructor <init>(kotlin/Int = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Boolean = ...) // com.eignex.klause.localsearch.schedule/WeightSchedule.<init>|<init>(kotlin.Int;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Boolean){}[0]
 
     final val bumpAfter // com.eignex.klause.localsearch.schedule/WeightSchedule.bumpAfter|{}bumpAfter[0]
@@ -10586,7 +10585,6 @@ final class com.eignex.klause.localsearch.schedule/WeightSchedule : com.eignex.k
     final fun bumpAndRelax(kotlin/DoubleArray, kotlin/DoubleArray, kotlin/IntArray, kotlin.random/Random) // com.eignex.klause.localsearch.schedule/WeightSchedule.bumpAndRelax|bumpAndRelax(kotlin.DoubleArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.random.Random){}[0]
     final fun maintain(kotlin/Long, kotlin/Long, kotlin/DoubleArray, kotlin/DoubleArray, kotlin/IntArray, kotlin.random/Random) // com.eignex.klause.localsearch.schedule/WeightSchedule.maintain|maintain(kotlin.Long;kotlin.Long;kotlin.DoubleArray;kotlin.DoubleArray;kotlin.IntArray;kotlin.random.Random){}[0]
     final fun observeStep(kotlin/Long, kotlin/Long) // com.eignex.klause.localsearch.schedule/WeightSchedule.observeStep|observeStep(kotlin.Long;kotlin.Long){}[0]
-    final fun reset() // com.eignex.klause.localsearch.schedule/WeightSchedule.reset|reset(){}[0]
 
     final object Companion { // com.eignex.klause.localsearch.schedule/WeightSchedule.Companion|null[0]
         final fun cbls(kotlin/Int = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ...): com.eignex.klause.localsearch.schedule/WeightSchedule // com.eignex.klause.localsearch.schedule/WeightSchedule.Companion.cbls|cbls(kotlin.Int;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double){}[0]

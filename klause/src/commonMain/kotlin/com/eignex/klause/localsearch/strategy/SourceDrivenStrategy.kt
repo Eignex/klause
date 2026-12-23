@@ -9,7 +9,6 @@ import com.eignex.klause.localsearch.confChangedAt
 import com.eignex.klause.localsearch.filterSink
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.Pool
-import com.eignex.klause.localsearch.schedule.NoiseSchedule
 import com.eignex.klause.localsearch.schedule.ScheduleBundle
 import com.eignex.klause.localsearch.schedule.StallSchedule
 import com.eignex.klause.localsearch.scoreCandidate
@@ -288,9 +287,9 @@ class SourceDrivenStrategy(
                 }
             }
         }
-        // A NoiseSchedule retunes its level and steers the acceptance rule (WalkSAT noise / probSAT cb);
+        // The noise schedule retunes its level and steers the acceptance rule (WalkSAT noise / probSAT cb);
         // noise-free rules ignore the level.
-        val noiseSchedule = schedule.noise as? NoiseSchedule
+        val noiseSchedule = schedule.noise
         val hasCandidates = noisePool.size > 0 || scoreAdmitted.size > 0 || extraScore.size > 0
         val effectiveAcceptance = when {
             state.cost == 0L && feasibleAcceptance != null -> feasibleAcceptance
