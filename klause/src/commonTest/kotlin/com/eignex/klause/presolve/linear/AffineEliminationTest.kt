@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -294,15 +295,11 @@ class AffineEliminationTest {
 
     @Test
     fun `a holed pivot with several partners should stay in the model`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(
-                IntDomain(0, 4).excludeValues(longArrayOf(1, 2, 3))!!,
-                IntDomain(0, 2),
-                IntDomain(0, 2),
-            ),
-            factors = listOf(Linear(intArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+            IntDomain(0, 4).excludeValues(longArrayOf(1, 2, 3))!!,
+            IntDomain(0, 2),
+            IntDomain(0, 2),
         )
         checkFeasibleSetPreserved("holed pivot, two partners", problem)
     }
@@ -431,33 +428,27 @@ class AffineEliminationTest {
 
     @Test
     fun `an n-term equality without a unit pivot should not be eliminated`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 6), IntDomain(0, 4), IntDomain(0, 3)),
-            factors = listOf(Linear(intArrayOf(2, 3, 4), intArrayOf(0, 1, 2), LinearOp.EQ, 12)),
+        val problem = intProblem(
+            Linear(intArrayOf(2, 3, 4), intArrayOf(0, 1, 2), LinearOp.EQ, 12),
+            IntDomain(0, 6), IntDomain(0, 4), IntDomain(0, 3),
         )
         checkRoundTrip("n-term-no-unit", problem, expectEliminated = false, expectSat = true)
     }
 
     @Test
     fun `a contained non-unit pivot that does not divide a partner should not be eliminated`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 6), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = listOf(Linear(intArrayOf(2, 4, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 8)),
+        val problem = intProblem(
+            Linear(intArrayOf(2, 4, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 8),
+            IntDomain(0, 6), IntDomain(0, 3), IntDomain(0, 3),
         )
         checkRoundTrip("nonunit-partner-indivisible", problem, expectEliminated = false, expectSat = true)
     }
 
     @Test
     fun `a contained non-unit pivot that does not divide the bound should not be eliminated`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 20), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = listOf(Linear(intArrayOf(2, -4, -6), intArrayOf(0, 1, 2), LinearOp.EQ, 7)),
+        val problem = intProblem(
+            Linear(intArrayOf(2, -4, -6), intArrayOf(0, 1, 2), LinearOp.EQ, 7),
+            IntDomain(0, 20), IntDomain(0, 3), IntDomain(0, 3),
         )
         checkRoundTrip("nonunit-bound-indivisible", problem, expectEliminated = false, expectSat = false)
     }
@@ -478,11 +469,9 @@ class AffineEliminationTest {
 
     @Test
     fun `a non-unit pivot in the objective should not be eliminated`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 20), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = listOf(Linear(intArrayOf(2, -4, -6), intArrayOf(0, 1, 2), LinearOp.EQ, 8)),
+        val problem = intProblem(
+            Linear(intArrayOf(2, -4, -6), intArrayOf(0, 1, 2), LinearOp.EQ, 8),
+            IntDomain(0, 20), IntDomain(0, 3), IntDomain(0, 3),
         )
         val res = Presolver.run(
             problem.bake(),
@@ -494,11 +483,9 @@ class AffineEliminationTest {
 
     @Test
     fun `a non-unit doubleton should be eliminated via residue-class restriction`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 6), IntDomain(0, 4)),
-            factors = listOf(Linear(intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.EQ, 12)),
+        val problem = intProblem(
+            Linear(intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.EQ, 12),
+            IntDomain(0, 6), IntDomain(0, 4),
         )
         checkRoundTrip("residue", problem, expectEliminated = true, expectSat = true)
         checkFeasibleSetPreserved("residue", problem)
@@ -506,11 +493,9 @@ class AffineEliminationTest {
 
     @Test
     fun `a zero pivot coefficient should never be used as a divisor`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 3)),
-            factors = listOf(Linear(intArrayOf(0, -2), intArrayOf(0, 1), LinearOp.EQ, 1)),
+        val problem = intProblem(
+            Linear(intArrayOf(0, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
+            IntDomain(0, 5), IntDomain(0, 3),
         )
         checkRoundTrip("zero-pivot", problem, expectEliminated = false, expectSat = false)
     }

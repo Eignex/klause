@@ -3,6 +3,7 @@ package com.eignex.klause.presolve.linear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -214,12 +215,7 @@ class CoefficientStrengtheningTest {
     private fun assertLinearEquivalent(domains: Array<IntRange>, original: Linear): List<Factor> {
         val numVars = domains.size
         val problem =
-            Problem(
-                0,
-                numVars,
-                Array(numVars) { IntDomain(domains[it].first.toLong(), domains[it].last.toLong()) },
-                listOf(original),
-            )
+            intProblem(original, *Array(numVars) { IntDomain(domains[it].first.toLong(), domains[it].last.toLong()) })
         val (matrix, result) = sweepStrengthen(problem)
         val rewritten = assertNotNull(PresolveMatrixCodec.materialize(matrix)).factors.asList()
         val values = Array(numVars) { v ->
@@ -305,12 +301,7 @@ class CoefficientStrengtheningTest {
     fun `a row should be kept when its lift arithmetic would overflow`() {
         // The maximal activity over three 2^62 columns leaves Long.
         val open = IntDomain(0, 1L shl 62)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(open, open, open),
-            factors = listOf(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 10)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 10), open, open, open)
         assertFalse(sweepStrengthen(problem).second.changed)
     }
 

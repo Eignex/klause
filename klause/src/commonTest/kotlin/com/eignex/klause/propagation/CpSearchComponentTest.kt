@@ -1,10 +1,11 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -210,10 +211,7 @@ class CpSearchComponentTest {
     @Test
     fun `a shared assertion allowance should interrupt native filtering and allow a retry after retraction`() {
         val native = PropagationSession(
-            Problem(
-                0, 2, Array(2) { IntDomain(0, 255) },
-                arrayOf(Table(intArrayOf(0, 1), LongArray(512) { (it / 2).toLong() })),
-            ),
+            intProblem(Table(intArrayOf(0, 1), LongArray(512) { (it / 2).toLong() }), *Array(2) { IntDomain(0, 255) }),
         )
         val cp = CpSearchComponent(native)
         var armed = false
@@ -345,16 +343,12 @@ class CpSearchComponentTest {
     @Test
     fun `a learned assertion should report its cascading native conflict`() {
         for (nativeSat in listOf(false, true)) {
-            val problem = Problem(
+            val problem = boolProblem(
                 4,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, false))),
             )
             val cp = CpSearchComponent(PropagationSession(problem, nativeSat = nativeSat))
             val conflicts = ArrayList<PropagationResult.Unsat>()
@@ -547,11 +541,9 @@ class CpSearchComponentTest {
     fun `an unnameable native antecedent should decline its shared proof`() {
         val cp = CpSearchComponent(
             PropagationSession(
-                Problem(
-                    0,
-                    2,
-                    arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-                    arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0)),
+                intProblem(
+                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    IntDomain(0, 10), IntDomain(0, 10),
                 ),
             ),
         )
@@ -568,12 +560,7 @@ class CpSearchComponentTest {
     @Test
     fun `native bound proofs should preserve source integer remapping and rollback`() {
         val native = PropagationSession(
-            Problem(
-                0,
-                2,
-                arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-                arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0)),
-            ),
+            intProblem(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0), IntDomain(0, 10), IntDomain(0, 10)),
         )
         val cp = CpSearchComponent(native, intArrayOf(4, 7))
         cp.rebase()
@@ -729,12 +716,7 @@ class CpSearchComponentTest {
     @Test
     fun `CP should explain a Boolean it published when the shared analyzer asks`() {
         val propagation = PropagationSession(
-            Problem(
-                2,
-                0,
-                emptyArray(),
-                arrayOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-            ),
+            boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
         )
         val component = CpSearchComponent(propagation)
         val session = SearchSession(listOf(component))
@@ -807,14 +789,10 @@ class CpSearchComponentTest {
     @Test
     fun `a learned clause a peer cannot decide should leave the run unknown`() {
         val propagation = PropagationSession(
-            Problem(
+            boolProblem(
                 2,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
             ),
         )
         val peer = object : SearchComponent {
@@ -832,14 +810,10 @@ class CpSearchComponentTest {
     @Test
     fun `a Boolean CP conflict should not be duplicated into the shared database`() {
         val propagation = PropagationSession(
-            Problem(
+            boolProblem(
                 2,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
             ),
         )
         val session = SearchSession(listOf(CpSearchComponent(propagation)))
@@ -853,21 +827,17 @@ class CpSearchComponentTest {
 
     @Test
     fun `a cancelled conflict analysis should pause before exploring chronological siblings`() {
-        val problem = Problem(
-            numBoolVars = 7,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, false))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, false))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, false))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, false))),
-                Cardinality(intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(6, true)), min = 1, max = 2),
-            ),
+        val problem = boolProblem(
+            7,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, false))),
+            Cardinality(intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(6, true)), min = 1, max = 2),
         )
         var cancelled = false
         var attempts = 0

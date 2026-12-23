@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -78,15 +79,11 @@ class MonotoneClausePrimalTest {
     @Test
     fun `relaxation channels should retain the necessary source cost`() {
         val solver = BacktrackSolver(
-            Problem(
+            boolProblem(
                 4,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(1, false), Lit.make(3, true))),
-                ),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(3, true))),
             ).bake(),
         )
         val objective = LinearObjective(boolWeights = longArrayOf(0L, 0L, 1L, 2L))
@@ -117,12 +114,7 @@ class MonotoneClausePrimalTest {
     @Test
     fun `a feasibility trial should resume across small work slices`() {
         val solver = BacktrackSolver(
-            Problem(
-                12,
-                0,
-                emptyArray(),
-                arrayOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-            ).bake(),
+            boolProblem(12, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake(),
         )
         val objective = LinearObjective(boolWeights = longArrayOf(1L))
         val primal = clausePrimal(solver, objective)
@@ -136,15 +128,11 @@ class MonotoneClausePrimalTest {
     @Test
     fun `a feasible decision model should supply an incumbent`() {
         val solver = BacktrackSolver(
-            Problem(
+            boolProblem(
                 3,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
             ).bake(),
         )
         val objective = LinearObjective(boolWeights = longArrayOf(1L))
@@ -159,14 +147,10 @@ class MonotoneClausePrimalTest {
     @Test
     fun `clausal trials should retain original coordinates and caller pins`() {
         val solver = BacktrackSolver(
-            Problem(
+            boolProblem(
                 33,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(28, true), Lit.make(31, true))),
-                    Clause(intArrayOf(Lit.make(29, true), Lit.make(31, false))),
-                ),
+                Clause(intArrayOf(Lit.make(28, true), Lit.make(31, true))),
+                Clause(intArrayOf(Lit.make(29, true), Lit.make(31, false))),
             ).bake(),
         )
         val objective = LinearObjective(
@@ -209,12 +193,7 @@ class MonotoneClausePrimalTest {
     @Test
     fun `a negative occurrence of a costly variable should disable the probe`() {
         val solver = BacktrackSolver(
-            Problem(
-                1,
-                0,
-                emptyArray(),
-                arrayOf(Clause(intArrayOf(Lit.make(0, false)))),
-            ).bake(),
+            boolProblem(1, Clause(intArrayOf(Lit.make(0, false)))).bake(),
         )
         assertNull(
             MonotoneClausePrimal.create(
@@ -251,14 +230,10 @@ class MonotoneClausePrimalTest {
     }
 
     // Clauses (0 or 2) and (1 or not 2): variable 2 chooses which costly variable is needed.
-    private fun switchedCover(numBoolVars: Int) = Problem(
+    private fun switchedCover(numBoolVars: Int) = boolProblem(
         numBoolVars,
-        0,
-        emptyArray(),
-        arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
-        ),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+        Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
     ).bake()
 
     private fun clausePrimal(

@@ -1,8 +1,9 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -106,24 +107,14 @@ class IteratedLocalSearchRestartTest {
     @Test
     fun `solve should reset a reused restart policy`() {
         val policy = IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0, maxFlipsBeforeRestart = 5)
-        val seedProblem = Problem(
-            4,
-            0,
-            emptyArray(),
-            listOf(Cardinality.atLeastOne(IntArray(4) { Lit.make(it, true) })),
-        )
+        val seedProblem = boolProblem(4, Cardinality.atLeastOne(IntArray(4) { Lit.make(it, true) }))
         val seedState = LocalSearchState(seedProblem.bake(), Random(0))
         for (i in 0 until seedProblem.numFactors) seedState.factors[i].initialize(seedState, i)
         policy.onLocalOptimum(seedState, Sample(BooleanArray(0), LongArray(0)), 10.0)
         policy.onLocalOptimum(seedState, Sample(BooleanArray(0), LongArray(0)), 12.0)
         assertEquals(2, policy.incumbents.size)
 
-        val problem = Problem(
-            8,
-            0,
-            emptyArray(),
-            listOf(Cardinality.atLeastOne(IntArray(8) { Lit.make(it, true) })),
-        )
+        val problem = boolProblem(8, Cardinality.atLeastOne(IntArray(8) { Lit.make(it, true) }))
         val solver = LocalSearchSolver(problem.bake(), restartPolicy = policy)
         val result = solver.solve(LocalSearchParams(maxFlips = 2_000L, randomSeed = 1L))
         assertTrue(result is SolveResult.Sat)
@@ -138,11 +129,9 @@ class IteratedLocalSearchRestartTest {
         policy.onLocalOptimum(seedState, Sample(BooleanArray(0), LongArray(2)), 10.0)
         policy.onLocalOptimum(seedState, Sample(BooleanArray(0), LongArray(2)), 12.0)
         val n = 6
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, (n - 1).toLong()) },
-            factors = arrayOf<Factor>(AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n)),
+        val problem = intProblem(
+            AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n),
+            *Array(n) { IntDomain(0, (n - 1).toLong()) },
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L, 4L, 5L, 6L))
 

@@ -1,11 +1,10 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.BoolFoldDefinition
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -41,16 +40,12 @@ internal object AlnsTestFixtures {
         return Sample(BooleanArray(SELECT_WEIGHTS.size) { it in cheapest }, LongArray(0))
     }
 
-    fun selectProblem(): BakedProblem = Problem(
-        numBoolVars = SELECT_WEIGHTS.size,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(
-            Cardinality(
-                IntArray(SELECT_WEIGHTS.size) { Lit.make(it, true) },
-                min = SELECT_MIN,
-                max = SELECT_WEIGHTS.size,
-            ),
+    fun selectProblem(): BakedProblem = boolProblem(
+        SELECT_WEIGHTS.size,
+        Cardinality(
+            IntArray(SELECT_WEIGHTS.size) { Lit.make(it, true) },
+            min = SELECT_MIN,
+            max = SELECT_WEIGHTS.size,
         ),
     ).bake()
 
@@ -88,16 +83,12 @@ internal object AlnsTestFixtures {
             override fun resumable(objective: Objective, params: P): ResumableSearch = handle
         }
 
-    fun chainProblem(): BakedProblem = Problem(
+    fun chainProblem(): BakedProblem = boolProblem(
         3,
-        0,
-        emptyArray(),
-        listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-        ),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+        Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+        Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
     ).bake()
 
     fun chainSweep(problem: BakedProblem): DefinitionalSweep = assertNotNull(

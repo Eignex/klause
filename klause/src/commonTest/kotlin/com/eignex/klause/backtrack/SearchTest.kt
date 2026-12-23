@@ -8,6 +8,7 @@ import com.eignex.klause.backtrack.selector.boundsMidpoint
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -44,7 +45,7 @@ class SearchTest {
     fun `pooled point replay keeps precedence over alternative ordering`() {
         for (replay in listOf(false, true)) {
             val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin)
-            val brancher = BacktrackBrancher(PropagationSession(problemOf(IntDomain(0, 10))), params,
+            val brancher = BacktrackBrancher(PropagationSession(intColumns(IntDomain(0, 10))), params,
                 sink = null, branching = object : BacktrackBranching {
                     override fun orderAlternatives(
                         variable: VarRef,
@@ -59,13 +60,6 @@ class SearchTest {
             assertEquals(expected, alternatives?.first())
         }
     }
-
-    private fun problemOf(vararg domains: IntDomain): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = domains.size,
-        intDomains = arrayOf(*domains),
-        factors = arrayOf<Factor>(),
-    )
 
     @Test
     fun `branch observers receive accepted decisions at their committed depth`() {
@@ -82,7 +76,7 @@ class SearchTest {
                 }
             })
 
-        val result = BacktrackSolver(problemOf(IntDomain(0, 1), IntDomain(0, 1)).bake()).solve(params)
+        val result = BacktrackSolver(intColumns(IntDomain(0, 1), IntDomain(0, 1)).bake()).solve(params)
 
         assertIs<SolveResult.Sat>(result)
         assertEquals(listOf<SearchDecision>(SearchDecision.IntAtMost(0, 0), SearchDecision.IntAtMost(1, 0)), attempts)
@@ -109,7 +103,7 @@ class SearchTest {
                 }
             })
 
-        val result = BacktrackSolver(problemOf(IntDomain(0, 1)).bake()).solve(params)
+        val result = BacktrackSolver(intColumns(IntDomain(0, 1)).bake()).solve(params)
 
         assertIs<SolveResult.Unsat>(result)
         assertTrue(attempts.isNotEmpty())
@@ -136,7 +130,7 @@ class SearchTest {
                 }
             })
 
-        val result = BacktrackSolver(problemOf(IntDomain(0, 1)).bake()).solve(params)
+        val result = BacktrackSolver(intColumns(IntDomain(0, 1)).bake()).solve(params)
 
         assertIs<SolveResult.Unknown>(result)
         assertTrue(cancelled)
@@ -157,7 +151,7 @@ class SearchTest {
         }
 
         CpSatisfactionTraversal(
-            problemOf(IntDomain(0, 1)).bake(),
+            intColumns(IntDomain(0, 1)).bake(),
             BacktrackParams(randomSeed = 0L, clauseExchange = exchange),
             sink = null,
             solveContext = LpSolveContext.Production,
@@ -170,7 +164,7 @@ class SearchTest {
     @Test
     fun `a non-enumerable domain decision should split at the bounds midpoint`() {
         val wideHi = 3_000_000_000L
-        val session = PropagationSession(problemOf(IntDomain(0, wideHi)))
+        val session = PropagationSession(intColumns(IntDomain(0, wideHi)))
         assertNull(session.intDomain(0).spanOrNull())
         val mid = boundsMidpoint(session.intDomain(0))
         // A wide domain must bisect, or it peels one value per level (O(span) depth).
@@ -200,7 +194,7 @@ class SearchTest {
 
     @Test
     fun `a value probe that sees the deadline should ask the run to poll before it commits`() {
-        val session = PropagationSession(problemOf(IntDomain(0, 3)), ExecutionControl { true })
+        val session = PropagationSession(intColumns(IntDomain(0, 3)), ExecutionControl { true })
         val params = BacktrackParams(variableSelector = SmallestDomain, valueSelector = Impact(), randomSeed = 0L)
         val brancher = BacktrackBrancher(session, params, sink = null)
         val context = SearchSession(emptyList())
@@ -214,7 +208,7 @@ class SearchTest {
 
     @Test
     fun `an enumerable domain should split at the preferred value`() {
-        val session = PropagationSession(problemOf(IntDomain(0, 10)))
+        val session = PropagationSession(intColumns(IntDomain(0, 10)))
         assertNotNull(session.intDomain(0).spanOrNull())
         val out = splitIntAlternatives(session, VarRef.IntVar(0), preferred = 0L).first()
         assertEquals(SearchDecision.IntAtMost(0, 0L), out)
@@ -309,7 +303,7 @@ class SearchTest {
 
     @Test
     fun `a replayed point should lead an integer value order the selector would not choose`() {
-        val brancher = minFirstBrancher(problemOf(IntDomain(0, 10)))
+        val brancher = minFirstBrancher(intColumns(IntDomain(0, 10)))
         brancher.importPooledSolution(Sample(booleanArrayOf(), longArrayOf(7L)), replay = true)
 
         val first = brancher.nextBranch(SearchSession(emptyList()))?.first()
@@ -329,7 +323,7 @@ class SearchTest {
 
     @Test
     fun `a conflict on a hinted decision should end point replay`() {
-        val brancher = minFirstBrancher(problemOf(IntDomain(0, 10)))
+        val brancher = minFirstBrancher(intColumns(IntDomain(0, 10)))
         brancher.importPooledSolution(Sample(booleanArrayOf(), longArrayOf(7L)), replay = true)
         val hinted = brancher.nextBranch(SearchSession(emptyList()))?.first()
 
@@ -340,7 +334,7 @@ class SearchTest {
 
     @Test
     fun `a prune without a decision should end point replay`() {
-        val brancher = minFirstBrancher(problemOf(IntDomain(0, 10)))
+        val brancher = minFirstBrancher(intColumns(IntDomain(0, 10)))
         brancher.importPooledSolution(Sample(booleanArrayOf(), longArrayOf(7L)), replay = true)
 
         brancher.onConflict(null)
@@ -350,7 +344,7 @@ class SearchTest {
 
     @Test
     fun `a conflict on an unhinted decision should keep point replay`() {
-        val brancher = minFirstBrancher(problemOf(IntDomain(0, 10)))
+        val brancher = minFirstBrancher(intColumns(IntDomain(0, 10)))
         brancher.importPooledSolution(Sample(booleanArrayOf(), longArrayOf(7L)), replay = true)
 
         brancher.onConflict(SearchDecision.IntAtMost(0, 2L))
@@ -360,7 +354,7 @@ class SearchTest {
 
     @Test
     fun `point replay should survive a restart`() {
-        val brancher = minFirstBrancher(problemOf(IntDomain(0, 10)))
+        val brancher = minFirstBrancher(intColumns(IntDomain(0, 10)))
         brancher.importPooledSolution(Sample(booleanArrayOf(), longArrayOf(7L)), replay = true)
 
         brancher.onRestart(0L)
@@ -370,7 +364,7 @@ class SearchTest {
 
     @Test
     fun `a found solution should end point replay`() {
-        val brancher = minFirstBrancher(problemOf(IntDomain(0, 10)))
+        val brancher = minFirstBrancher(intColumns(IntDomain(0, 10)))
         brancher.importPooledSolution(Sample(booleanArrayOf(), longArrayOf(7L)), replay = true)
 
         brancher.onSolution(Sample(booleanArrayOf(), longArrayOf(3L)))

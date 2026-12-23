@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
@@ -44,16 +45,12 @@ class BooleanRepairClosureTest {
     private fun closure(state: LocalSearchState): BooleanRepairClosure =
         assertNotNull(BooleanRepairClosure.preparation(state).filterNotNull().first().closure)
 
-    private fun ternaryConsequence() = Problem(
+    private fun ternaryConsequence() = boolProblem(
         4,
-        0,
-        emptyArray(),
-        arrayOf<Factor>(
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
-        ),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
     )
 
     private fun implicationChain(count: Int): Problem {
@@ -123,15 +120,11 @@ class BooleanRepairClosureTest {
 
     @Test
     fun `closed pools should retain primitive lane order`() {
-        val problem = Problem(
+        val problem = boolProblem(
             4,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
         )
         val state = negationState(problem, output = 2)
         val closure = closure(state)
@@ -145,17 +138,13 @@ class BooleanRepairClosureTest {
 
     @Test
     fun `mandatory consequences should settle before replacement support choices`() {
-        val problem = Problem(
+        val problem = boolProblem(
             5,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(4, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(4, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(4, false))),
         )
         val state = negationState(problem)
         val closure = closure(state)
@@ -169,15 +158,11 @@ class BooleanRepairClosureTest {
 
     @Test
     fun `replacement support prices should follow the current source batch`() {
-        val problem = Problem(
+        val problem = boolProblem(
             4,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
         )
         val state = negationState(problem, objective = longArrayOf(0, 5, 1, 100))
         val closure = closure(state)
@@ -260,14 +245,7 @@ class BooleanRepairClosureTest {
 
     @Test
     fun `models without unit definitions should retain primitive neighborhoods`() {
-        val problem = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            ),
-        )
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.recompute()
         state.booleanRepairs = BooleanRepairClosure.preparation(state).filterNotNull().first().closure

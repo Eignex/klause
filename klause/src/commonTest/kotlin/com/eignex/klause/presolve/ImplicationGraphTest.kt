@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -33,15 +34,11 @@ class ImplicationGraphTest {
 
     @Test
     fun `merging should keep equivalent cardinality literals distinct`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
-                Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true)), min = 0, max = 1),
-            ),
+        val problem = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
+            Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true)), min = 0, max = 1),
         )
 
         val cardinality = reduced(problem).factors.filterIsInstance<Cardinality>().single()
@@ -50,28 +47,20 @@ class ImplicationGraphTest {
 
     @Test
     fun `anti-equivalent variables should not be merged`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            ),
+        val problem = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
         )
         assertTrue(reduced(problem).factors.any { 1 in it.boolVars })
     }
 
     @Test
     fun `an objective variable should never be merged`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
-            ),
+        val problem = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
         )
         assertTrue(reduced(problem, objectiveBoolVars = setOf(1)).factors.any { 1 in it.boolVars })
     }
@@ -115,14 +104,12 @@ class ImplicationGraphTest {
 
     @Test
     fun `unused and root fixed columns should not starve equivalence harvesting`() {
-        val problem = Problem(
-            8, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(4, true))),
-                Clause(intArrayOf(Lit.make(4, false), Lit.make(5, true))),
-                Clause(intArrayOf(Lit.make(6, false), Lit.make(7, true))),
-                Clause(intArrayOf(Lit.make(7, false), Lit.make(6, true))),
-            ),
+        val problem = boolProblem(
+            8,
+            Clause(intArrayOf(Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(4, false), Lit.make(5, true))),
+            Clause(intArrayOf(Lit.make(6, false), Lit.make(7, true))),
+            Clause(intArrayOf(Lit.make(7, false), Lit.make(6, true))),
         ).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
 
@@ -201,12 +188,10 @@ class ImplicationGraphTest {
 
     @Test
     fun `external cancellation during graph analysis should publish no incomplete merges`() {
-        val problem = Problem(
-            128, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
-            ),
+        val problem = boolProblem(
+            128,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         var polls = 0

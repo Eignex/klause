@@ -1,6 +1,7 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -124,12 +125,7 @@ class AnytimeCounterTest {
 
     @Test
     fun `infeasible children should tighten the upper bound without discarding feasible siblings`() {
-        val problem = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        )
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
         val solver = BacktrackSolver(problem.bake())
         val lowerBounds = listOf(0L, 0L, 0L, 1L, 2L, 2L, 3L)
         val upperBounds = listOf(4L, 4L, 4L, 4L, 4L, 3L, 3L)
@@ -201,12 +197,7 @@ class AnytimeCounterTest {
 
     @Test
     fun `infeasible roots should count zero for empty and nonempty projections`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false)))),
-        )
+        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
         val solver = BacktrackSolver(problem.bake())
 
         for (projection in listOf(null, intArrayOf())) {

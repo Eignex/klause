@@ -1,11 +1,13 @@
 package com.eignex.klause.presolve.structural
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -280,11 +282,9 @@ class RedundantConstraintsTest {
 
     @Test
     fun `comparison alternatives should not be used as simultaneous bounds`() {
-        val model = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.LE, LinearOp.GE), longArrayOf(0, 2)),
-            ),
+        val model = intProblem(
+            ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.LE, LinearOp.GE), longArrayOf(0, 2)),
+            *Array(3) { IntDomain(0, 10) },
         )
 
         assertTrue(runSubsume(model).isEmpty)
@@ -357,16 +357,12 @@ class RedundantConstraintsTest {
 
     @Test
     fun `an eligible knapsack implied by an exclusion triangle should spend clique work and be dropped`() {
-        val model = Problem(
+        val model = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-                PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 5),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+            PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 5),
         )
         val budget = PresolveBudget(1_000_000)
 
@@ -381,12 +377,7 @@ class RedundantConstraintsTest {
     @Test
     fun `a declared knapsack implied by a clique should be dropped without finite domains`() {
         val source = PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 7)
-        val model = Problem(
-            3,
-            0,
-            emptyArray(),
-            listOf(Cardinality(intArrayOf(pos(1), pos(2)), 0, 1), object : Factor by source {}),
-        )
+        val model = boolProblem(3, Cardinality(intArrayOf(pos(1), pos(2)), 0, 1), object : Factor by source {})
 
         val res = runSubsume(model)
 
@@ -407,14 +398,10 @@ class RedundantConstraintsTest {
 
     @Test
     fun `a clique cover should count every repeated literal coefficient`() {
-        val model = Problem(
+        val model = boolProblem(
             2,
-            0,
-            emptyArray(),
-            listOf(
-                Cardinality(intArrayOf(pos(0), pos(1)), 0, 1),
-                PseudoBoolean(longArrayOf(2, 2, 1), intArrayOf(pos(0), pos(0), pos(1)), PbOp.LE, 3),
-            ),
+            Cardinality(intArrayOf(pos(0), pos(1)), 0, 1),
+            PseudoBoolean(longArrayOf(2, 2, 1), intArrayOf(pos(0), pos(0), pos(1)), PbOp.LE, 3),
         )
 
         val res = runSubsume(model)
@@ -562,14 +549,10 @@ class RedundantConstraintsTest {
     @Test
     fun `a weighted knapsack implied by a partial clique cover should be dropped`() {
         // Clique-aware activity is 5 + max(2, 2) = 7.
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(
-                Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
-                PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 7L),
-            ),
+            Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
+            PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 7L),
         )
         checkPreserved("clique-partial-cover", problem, expectDrop = true)
     }
@@ -577,25 +560,19 @@ class RedundantConstraintsTest {
     @Test
     fun `a knapsack not implied by the clique should be kept`() {
         // Clique-aware activity is 5 + 2 = 7 > 6.
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(
-                Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
-                PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 6L),
-            ),
+            Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
+            PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 6L),
         )
         checkPreserved("clique-not-implied", problem, expectDrop = false)
     }
 
     @Test
     fun `an all-different over overlapping domains should be kept`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            listOf(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
+            IntDomain(0, 1), IntDomain(0, 1),
         )
         checkPreserved("real-alldiff", problem, expectDrop = false)
     }

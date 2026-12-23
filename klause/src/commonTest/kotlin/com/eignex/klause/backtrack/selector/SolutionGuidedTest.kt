@@ -2,8 +2,8 @@ package com.eignex.klause.backtrack.selector
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
@@ -17,12 +17,7 @@ class SolutionGuidedTest {
 
     @Test
     fun `the saved value should be tried first after a solution`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 4)),
-            factors = emptyArray(),
-        )
+        val problem = intColumns(IntDomain(0, 4))
         val session = PropagationSession(problem)
         val guided = SolutionGuided(IndomainMin)
         guided.onSolution(Sample(BooleanArray(0), longArrayOf(3)))
@@ -32,12 +27,7 @@ class SolutionGuidedTest {
 
     @Test
     fun `a saved value outside the domain should fall through to the base order`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(2, 4)),
-            factors = emptyArray(),
-        )
+        val problem = intColumns(IntDomain(2, 4))
         val session = PropagationSession(problem)
         val guided = SolutionGuided(IndomainMin)
         guided.onSolution(Sample(BooleanArray(0), longArrayOf(0)))
@@ -56,12 +46,7 @@ class SolutionGuidedTest {
                 recorded.add(snapshot)
             }
         }
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            factors = emptyArray(),
-        )
+        val problem = intColumns(IntDomain(0, 1), IntDomain(0, 1))
         BacktrackSolver(problem.bake()).enumerate(
             BacktrackParams(
                 valueSelector = spy,
