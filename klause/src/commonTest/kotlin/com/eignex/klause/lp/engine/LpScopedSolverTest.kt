@@ -1303,7 +1303,7 @@ class LpScopedSolverTest {
 
         LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), workLimit = spent).use { starved ->
             val limited = assertNotNull(starved.solve(claim = LpClaim.BOUND))
-            assertEquals(LpVerdict.UNKNOWN, limited.verdict)
+            assertEquals(LpVerdict.INDETERMINATE, limited.verdict)
             assertNull(limited.bound)
         }
         val generous = LpScopedSolver(
