@@ -28,8 +28,17 @@ class LinearSourcePublicationTest {
     fun `a stopped source preparation should report unknown without requiring a completed binding`() {
         val source = File.createTempFile("linear-source-stopped", ".mps").apply {
             writeText(
-                "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n n COST 0\n" +
-                    " M1 'MARKER' 'INTEND'\nBOUNDS\n FR B n\nENDATA\n",
+                """
+                ROWS
+                 N COST
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 n COST 0
+                 M1 'MARKER' 'INTEND'
+                BOUNDS
+                 FR B n
+                ENDATA
+                """.trimIndent(),
             )
             deleteOnExit()
         }
@@ -66,9 +75,22 @@ class LinearSourcePublicationTest {
     fun `open linear maximization should retain native payload beside original published cost`() {
         val source = File.createTempFile("linear-source-open", ".mps").apply {
             writeText(
-                "OBJSENSE\n MAX\nROWS\n N COST\n L R\nCOLUMNS\n" +
-                    " M0 'MARKER' 'INTORG'\n n COST 1 R 2\n M1 'MARKER' 'INTEND'\n" +
-                    "RHS\n RHS COST -0.1 R 7\nBOUNDS\n FR B n\nENDATA\n",
+                """
+                OBJSENSE
+                 MAX
+                ROWS
+                 N COST
+                 L R
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 n COST 1 R 2
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS COST -0.1 R 7
+                BOUNDS
+                 FR B n
+                ENDATA
+                """.trimIndent(),
             )
             deleteOnExit()
         }
@@ -103,9 +125,22 @@ class LinearSourcePublicationTest {
     fun `zero work should retain unknown without a source publication`() {
         val source = File.createTempFile("linear-source-zero-work", ".mps").apply {
             writeText(
-                "OBJSENSE\n MAX\nROWS\n N COST\n L R\nCOLUMNS\n" +
-                    " M0 'MARKER' 'INTORG'\n n COST 1 R 2\n M1 'MARKER' 'INTEND'\n" +
-                    "RHS\n RHS R 7\nBOUNDS\n FR B n\nENDATA\n",
+                """
+                OBJSENSE
+                 MAX
+                ROWS
+                 N COST
+                 L R
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 n COST 1 R 2
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS R 7
+                BOUNDS
+                 FR B n
+                ENDATA
+                """.trimIndent(),
             )
             deleteOnExit()
         }
@@ -139,7 +174,17 @@ class LinearSourcePublicationTest {
     @Test
     fun `an unknown linear source parameter should reject before execution`() {
         val source = File.createTempFile("linear-source-unknown-parameter", ".mps").apply {
-            writeText("ROWS\n N COST\nCOLUMNS\n x COST 0\nBOUNDS\n FR B x\nENDATA\n")
+            writeText(
+                """
+                ROWS
+                 N COST
+                COLUMNS
+                 x COST 0
+                BOUNDS
+                 FR B x
+                ENDATA
+                """.trimIndent(),
+            )
             deleteOnExit()
         }
         val context = RunContext(
@@ -159,8 +204,17 @@ class LinearSourcePublicationTest {
     fun `a checked native ray over an exact source should report unbounded`() {
         val source = File.createTempFile("linear-source-ray", ".mps").apply {
             writeText(
-                "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST -1\n" +
-                    " M1 'MARKER' 'INTEND'\nBOUNDS\n PL B I\nENDATA\n",
+                """
+                ROWS
+                 N COST
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 I COST -1
+                 M1 'MARKER' 'INTEND'
+                BOUNDS
+                 PL B I
+                ENDATA
+                """.trimIndent(),
             )
             deleteOnExit()
         }

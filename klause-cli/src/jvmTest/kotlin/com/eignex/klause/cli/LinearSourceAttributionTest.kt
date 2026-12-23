@@ -42,9 +42,22 @@ class LinearSourceAttributionTest(
     fun `finite source attribution should follow accepted publication in original units`() {
         val source = File.createTempFile("linear-source-attribution", ".mps").apply {
             writeText(
-                "OBJSENSE\n ${if (maximize) "MAX" else "MIN"}\nROWS\n N COST\nCOLUMNS\n" +
-                    " M0 'MARKER' 'INTORG'\n n COST 0.3\n M1 'MARKER' 'INTEND'\n" +
-                    "RHS\n RHS COST -0.1\nBOUNDS\n LO B n 1\n UP B n 2\nENDATA\n",
+                """
+                OBJSENSE
+                 ${if (maximize) "MAX" else "MIN"}
+                ROWS
+                 N COST
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 n COST 0.3
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS COST -0.1
+                BOUNDS
+                 LO B n 1
+                 UP B n 2
+                ENDATA
+                """.trimIndent(),
             )
             deleteOnExit()
         }
