@@ -14281,7 +14281,6 @@ public final class com/eignex/klause/solver/pipeline/VariablePartition {
 	public fun <init> ([Z)V
 	public final fun getSize ()I
 	public final fun getTheoryEligibleCount ()I
-	public final fun isSearchVariable (I)Z
 	public final fun isTheoryEligible (I)Z
 }
 
