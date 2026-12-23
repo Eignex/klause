@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.scheduling
 
+import com.eignex.klause.factor.CountedInvariant
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.scheduling.internals.CumulativeEventProfile
 import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
@@ -18,7 +19,6 @@ import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.ConditionalProductRepair
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LiteralIntDefinition
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
@@ -47,7 +47,7 @@ internal class CumulativeInvariant(
     private val startPosOf: (Int) -> Int,
     private val durPosOf: (Int) -> Int,
     private val resPosOf: (Int) -> Int,
-) : Invariant {
+) : CountedInvariant() {
 
     private val aliasPositionsByVariable = run {
         val positions = mutableMapOf<Int, MutableList<Int>>()
@@ -144,11 +144,6 @@ internal class CumulativeInvariant(
 
     private fun overageDegree(state: LocalSearchState, overage: Long): Int =
         compressViolation(clampOverage(overage).toLong(), state.violationSoftCap)
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = state.intPayload[factorId] > 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation(state.intPayload[factorId].toLong(), state.violationSoftCap)
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val oldVal = state.assignment.intValue(intVar)

@@ -1,8 +1,7 @@
 package com.eignex.klause.factor.table
 
-import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.CountedInvariant
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.util.collections.IntArrayList
@@ -15,19 +14,13 @@ internal class SparseRegularInvariant(
     dstStates: IntArray,
     private val q0: Int,
     accepting: IntArray,
-) : Invariant {
+) : CountedInvariant() {
 
     private val csr = SparseRegularCsr.build(numStates, srcStates, symbols, dstStates, accepting)
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         state.intPayload[factorId] = computeDistance(state)
     }
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        state.intPayload[factorId] > 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation(state.intPayload[factorId].toLong(), state.violationSoftCap)
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val oldValue = state.assignment.intValue(intVar)
