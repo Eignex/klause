@@ -1,8 +1,7 @@
 package com.eignex.klause.factor.table
 
-import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.CountedInvariant
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.forEachCandidate
@@ -15,7 +14,7 @@ internal class ConflictTableInvariant(
     private val arity: Int,
     private val numTuples: Int,
     private val hi: LongArray?,
-) : Invariant {
+) : CountedInvariant() {
 
     private val rowsByVar: MutableIntObjectMap<IntArray> = run {
         val lists = MutableIntObjectMap<IntArrayList>()
@@ -44,12 +43,6 @@ internal class ConflictTableInvariant(
         }
         state.intPayload[factorId] = matches
     }
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        state.intPayload[factorId] > 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation(state.intPayload[factorId].toLong(), state.violationSoftCap)
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val oldValue = state.assignment.intValue(intVar)
