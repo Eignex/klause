@@ -69,7 +69,7 @@ data class SolveStats(
     /** Shared learned-clause telemetry for an open-theory solve. */
     val openTheoryClauses: OpenTheoryClauseStats = OpenTheoryClauseStats(),
     /** Unverified open-model branch-order hint accounting. */
-    val openHints: OpenHintStats = OpenHintStats(),
+    val openHints: OpenHintUsageStats = OpenHintUsageStats(),
     /** Presolve outcome; null when presolve did not run or finite preparation was a no-op. */
     val presolve: PresolveStats? = null,
     /** What a sequential portfolio scheduled, arm by arm; empty for any other solve. */
@@ -134,7 +134,7 @@ internal class SolveStatsSink(var backend: String, lpProbeRoute: LpRoute = LpRou
     var openTheory: OpenTheoryWorkStats = OpenTheoryWorkStats()
     var smt: SmtStats = SmtStats()
     var openTheoryClauses: OpenTheoryClauseStats = OpenTheoryClauseStats()
-    var openHints: OpenHintStats = OpenHintStats()
+    var openHints: OpenHintUsageStats = OpenHintUsageStats()
 
     var presolve: PresolveStats? = null
 
