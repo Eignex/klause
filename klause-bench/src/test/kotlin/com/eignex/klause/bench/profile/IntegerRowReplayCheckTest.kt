@@ -140,6 +140,7 @@ class IntegerRowReplayCheckTest {
                 })
             })
         }.toString()
+
         // (-b0 - b1 - b2 <= -2) * 3 + (3 b1 + 3 b2 + 2 b3 + 2 b4 <= 7) => -3 b0 + 2 b3 + 2 b4 <= 1
         fun boolRow(kind: String, bound: Long, terms: List<Pair<Long, Long>>) =
             listOf(event(kind, bound, -1), event("$kind.guard", -1)) + terms.map { (v, c) ->
@@ -282,6 +283,7 @@ class IntegerRowReplayCheckTest {
                 add(linear(listOf(0, 1), listOf(2, -1)))
             })
         }.toString()
+
         // 4*x0 - x2 <= 3 with x0 in {0, 1} and x2 in 0..24 has degree = -3 + 4*1 - 1*0 = 1, saturating to x0 - x2 <= 0.
         fun boundRow(kind: String, bound: Long, terms: List<Pair<Long, Long>>) =
             listOf(event(kind, bound, -1), event("$kind.guard", -1)) + terms.map { (v, c) ->
