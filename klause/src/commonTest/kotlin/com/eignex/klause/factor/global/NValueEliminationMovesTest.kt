@@ -17,6 +17,7 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.localsearch.buildRepairChain
+import com.eignex.klause.localsearch.equalityDefinition
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
@@ -447,7 +448,7 @@ class NValueEliminationMovesTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.invariants = InvariantNetwork(
-            listOf(DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(0), 1, LinearOp.EQ)),
+            listOf(equalityDefinition(0, intArrayOf(0), 1)),
             3,
             1,
         )
@@ -606,9 +607,9 @@ class NValueEliminationMovesTest {
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3), assumptions)
             state.invariants = InvariantNetwork(
                 listOf(
-                    DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(3), 1, LinearOp.EQ),
-                    DefinitionalSweep.SweepNode.CmpReif(1, longArrayOf(1), intArrayOf(4), 1, LinearOp.EQ),
-                    DefinitionalSweep.SweepNode.CmpReif(2, longArrayOf(1), intArrayOf(5), 0, LinearOp.EQ),
+                    equalityDefinition(0, intArrayOf(3), 1),
+                    equalityDefinition(1, intArrayOf(4), 1),
+                    equalityDefinition(2, intArrayOf(5), 0),
                 ),
                 6,
                 3,
@@ -673,8 +674,8 @@ class NValueEliminationMovesTest {
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
             state.invariants = InvariantNetwork(
                 listOf(
-                    DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(3), 1, LinearOp.EQ),
-                    DefinitionalSweep.SweepNode.CmpReif(1, longArrayOf(1), intArrayOf(4), 1, LinearOp.EQ),
+                    equalityDefinition(0, intArrayOf(3), 1),
+                    equalityDefinition(1, intArrayOf(4), 1),
                 ),
                 8,
                 3,
@@ -730,11 +731,11 @@ class NValueEliminationMovesTest {
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.invariants = InvariantNetwork(
             listOf(
-                DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(3), 0, LinearOp.EQ),
-                DefinitionalSweep.SweepNode.CmpReif(1, longArrayOf(1), intArrayOf(4), 0, LinearOp.EQ),
-                DefinitionalSweep.SweepNode.CmpReif(2, longArrayOf(1), intArrayOf(3), 1, LinearOp.EQ),
-                DefinitionalSweep.SweepNode.CmpReif(3, longArrayOf(1), intArrayOf(5), 0, LinearOp.EQ),
-                DefinitionalSweep.SweepNode.CmpReif(4, longArrayOf(1), intArrayOf(6), 0, LinearOp.EQ),
+                equalityDefinition(0, intArrayOf(3), 0),
+                equalityDefinition(1, intArrayOf(4), 0),
+                equalityDefinition(2, intArrayOf(3), 1),
+                equalityDefinition(3, intArrayOf(5), 0),
+                equalityDefinition(4, intArrayOf(6), 0),
             ),
             7,
             5,

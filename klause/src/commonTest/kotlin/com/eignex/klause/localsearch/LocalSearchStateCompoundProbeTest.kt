@@ -184,7 +184,7 @@ class LocalSearchStateCompoundProbeTest {
         for (applied in listOf(false, true)) {
             for (operation in 0..3) {
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
-                val network = InvariantNetwork(listOf(DefinitionalSweep.SweepNode.Bool2Int(0, 0)), 2, 1)
+                val network = InvariantNetwork(listOf(LiteralIntDefinition(0, Lit.make(0, true))), 2, 1)
                 state.invariants = network
                 state.recompute()
                 val move = Move.BoolFlip(0)
@@ -282,8 +282,8 @@ class LocalSearchStateCompoundProbeTest {
         )
         val network = InvariantNetwork(
             listOf(
-                DefinitionalSweep.SweepNode.Bool2Int(0, 0),
-                DefinitionalSweep.SweepNode.CmpReif(1, longArrayOf(1, 1), intArrayOf(0, 1), 1L, LinearOp.EQ),
+                LiteralIntDefinition(0, Lit.make(0, true)),
+                equalityDefinition(1, intArrayOf(0, 1), 1),
             ),
             2,
             2,

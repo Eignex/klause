@@ -10685,21 +10685,6 @@ final class com.eignex.klause.localsearch/DefinitionalSweep { // com.eignex.klau
         abstract fun eval(com.eignex.klause.solution/Assignment, kotlin/Array<com.eignex.klause.ir/IntDomain>): kotlin/Long // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.eval|eval(com.eignex.klause.solution.Assignment;kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
         open fun apply(com.eignex.klause.solution/Assignment, kotlin/Array<com.eignex.klause.ir/IntDomain>) // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.apply|apply(com.eignex.klause.solution.Assignment;kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
 
-        final class Bool2Int : com.eignex.klause.localsearch/DefinitionalSweep.SweepNode { // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int|null[0]
-            constructor <init>(kotlin/Int, kotlin/Int) // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
-
-            final val boolInputs // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int.boolInputs|{}boolInputs[0]
-                final fun <get-boolInputs>(): kotlin/IntArray // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int.boolInputs.<get-boolInputs>|<get-boolInputs>(){}[0]
-            final val intInputs // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int.intInputs|{}intInputs[0]
-                final fun <get-intInputs>(): kotlin/IntArray // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int.intInputs.<get-intInputs>|<get-intInputs>(){}[0]
-            final val out // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int.out|{}out[0]
-                final fun <get-out>(): kotlin/Int // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int.out.<get-out>|<get-out>(){}[0]
-            final val outIsBool // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int.outIsBool|{}outIsBool[0]
-                final fun <get-outIsBool>(): kotlin/Boolean // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int.outIsBool.<get-outIsBool>|<get-outIsBool>(){}[0]
-
-            final fun eval(com.eignex.klause.solution/Assignment, kotlin/Array<com.eignex.klause.ir/IntDomain>): kotlin/Long // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Bool2Int.eval|eval(com.eignex.klause.solution.Assignment;kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
-        }
-
         final class BoolFold : com.eignex.klause.localsearch/DefinitionalSweep.SweepNode { // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.BoolFold|null[0]
             constructor <init>(kotlin/Int, kotlin/IntArray, kotlin/Boolean) // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.BoolFold.<init>|<init>(kotlin.Int;kotlin.IntArray;kotlin.Boolean){}[0]
 
@@ -10713,21 +10698,6 @@ final class com.eignex.klause.localsearch/DefinitionalSweep { // com.eignex.klau
                 final fun <get-outIsBool>(): kotlin/Boolean // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.BoolFold.outIsBool.<get-outIsBool>|<get-outIsBool>(){}[0]
 
             final fun eval(com.eignex.klause.solution/Assignment, kotlin/Array<com.eignex.klause.ir/IntDomain>): kotlin/Long // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.BoolFold.eval|eval(com.eignex.klause.solution.Assignment;kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
-        }
-
-        final class CmpReif : com.eignex.klause.localsearch/DefinitionalSweep.SweepNode { // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif|null[0]
-            constructor <init>(kotlin/Int, kotlin/LongArray, kotlin/IntArray, kotlin/Long, com.eignex.klause.ir/LinearOp) // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif.<init>|<init>(kotlin.Int;kotlin.LongArray;kotlin.IntArray;kotlin.Long;com.eignex.klause.ir.LinearOp){}[0]
-
-            final val boolInputs // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif.boolInputs|{}boolInputs[0]
-                final fun <get-boolInputs>(): kotlin/IntArray // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif.boolInputs.<get-boolInputs>|<get-boolInputs>(){}[0]
-            final val intInputs // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif.intInputs|{}intInputs[0]
-                final fun <get-intInputs>(): kotlin/IntArray // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif.intInputs.<get-intInputs>|<get-intInputs>(){}[0]
-            final val out // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif.out|{}out[0]
-                final fun <get-out>(): kotlin/Int // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif.out.<get-out>|<get-out>(){}[0]
-            final val outIsBool // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif.outIsBool|{}outIsBool[0]
-                final fun <get-outIsBool>(): kotlin/Boolean // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif.outIsBool.<get-outIsBool>|<get-outIsBool>(){}[0]
-
-            final fun eval(com.eignex.klause.solution/Assignment, kotlin/Array<com.eignex.klause.ir/IntDomain>): kotlin/Long // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.CmpReif.eval|eval(com.eignex.klause.solution.Assignment;kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
         }
 
         final class ElementDef : com.eignex.klause.localsearch/DefinitionalSweep.SweepNode { // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.ElementDef|null[0]
@@ -10756,21 +10726,6 @@ final class com.eignex.klause.localsearch/DefinitionalSweep { // com.eignex.klau
                 final fun <get-outIsBool>(): kotlin/Boolean // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.IntDef.outIsBool.<get-outIsBool>|<get-outIsBool>(){}[0]
 
             final fun eval(com.eignex.klause.solution/Assignment, kotlin/Array<com.eignex.klause.ir/IntDomain>): kotlin/Long // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.IntDef.eval|eval(com.eignex.klause.solution.Assignment;kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
-        }
-
-        final class SetInReif : com.eignex.klause.localsearch/DefinitionalSweep.SweepNode { // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif|null[0]
-            constructor <init>(kotlin/Int, kotlin/Int, kotlin/LongArray) // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.LongArray){}[0]
-
-            final val boolInputs // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif.boolInputs|{}boolInputs[0]
-                final fun <get-boolInputs>(): kotlin/IntArray // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif.boolInputs.<get-boolInputs>|<get-boolInputs>(){}[0]
-            final val intInputs // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif.intInputs|{}intInputs[0]
-                final fun <get-intInputs>(): kotlin/IntArray // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif.intInputs.<get-intInputs>|<get-intInputs>(){}[0]
-            final val out // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif.out|{}out[0]
-                final fun <get-out>(): kotlin/Int // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif.out.<get-out>|<get-out>(){}[0]
-            final val outIsBool // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif.outIsBool|{}outIsBool[0]
-                final fun <get-outIsBool>(): kotlin/Boolean // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif.outIsBool.<get-outIsBool>|<get-outIsBool>(){}[0]
-
-            final fun eval(com.eignex.klause.solution/Assignment, kotlin/Array<com.eignex.klause.ir/IntDomain>): kotlin/Long // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.SetInReif.eval|eval(com.eignex.klause.solution.Assignment;kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
         }
 
         final object Companion { // com.eignex.klause.localsearch/DefinitionalSweep.SweepNode.Companion|null[0]

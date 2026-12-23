@@ -170,9 +170,6 @@ internal class LocalSearchResidualRecorder {
             is FunctionalObjective.Lin -> "IntDef.Lin"
             is CapturedIntegerDefinition -> "IntDef.CapturedIntegerDefinition"
         }
-        is DefinitionalSweep.SweepNode.CmpReif -> "CmpReif"
-        is DefinitionalSweep.SweepNode.SetInReif -> "SetInReif"
-        is DefinitionalSweep.SweepNode.Bool2Int -> "Bool2Int"
         is DefinitionalSweep.SweepNode.BoolFold -> "BoolFold"
         is DefinitionalSweep.SweepNode.ElementDef -> "ElementDef"
         is LiteralIntDefinition -> "LiteralIntDefinition"

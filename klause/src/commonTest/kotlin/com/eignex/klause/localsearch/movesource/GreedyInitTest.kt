@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.localsearch.equalityDefinition
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solution.Move
 import kotlin.test.Test
@@ -36,7 +37,7 @@ class GreedyInitTest {
         )
         val state = freshState(problem, 7L)
         state.invariants = DefinitionalSweep(
-            listOf(DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(0), 0L, LinearOp.EQ)),
+            listOf(equalityDefinition(0, intArrayOf(0), 0)),
         ).network(problem.numIntVars, problem.numBoolVars)
         state.assumptions = Assumptions(bools = mapOf(1 to false, 2 to false), ints = mapOf(0 to 1L))
         state.assignAndRecompute(1L)
