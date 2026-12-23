@@ -744,6 +744,9 @@ class PropagationState private constructor(
     /** When false, mutators skip undo-log recording, so one-shot propagation and the bake fixpoint pay nothing. */
     var undoLogging: Boolean = false
 
+    // Counts rewinds, so a value derived from live bounds can tell whether any may have loosened since.
+    internal var undoEpoch: Long = 0L
+
     // Incremental bool part of the trivial objective lower bound: `Σ_b contribution(b)` with
     // `contribution(b) = pinned ? (value ? w : 0) : min(w, 0)`. Pinning only raises it, so it lives on the
     // reversible trail instead of an O(numBoolVars) rescan per node; the integer part stays the caller's scan.
