@@ -764,34 +764,6 @@ public final class com/eignex/klause/compile/SchemaSemanticsKt {
 	public static final fun getSchemaSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
 }
 
-public final class com/eignex/klause/config/BoolConfigSpec : com/eignex/klause/config/ConfigSpec {
-	public static final field Companion Lcom/eignex/klause/config/BoolConfigSpec$Companion;
-	public fun <init> (Z)V
-	public final fun component1 ()Z
-	public final fun copy (Z)Lcom/eignex/klause/config/BoolConfigSpec;
-	public static synthetic fun copy$default (Lcom/eignex/klause/config/BoolConfigSpec;ZILjava/lang/Object;)Lcom/eignex/klause/config/BoolConfigSpec;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun getDefault ()Ljava/lang/String;
-	public final fun getValue ()Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class com/eignex/klause/config/BoolConfigSpec$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lcom/eignex/klause/config/BoolConfigSpec$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/eignex/klause/config/BoolConfigSpec;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/eignex/klause/config/BoolConfigSpec;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class com/eignex/klause/config/BoolConfigSpec$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
 public final class com/eignex/klause/config/ConfigKey {
 	public final fun applyRaw (Lcom/eignex/klause/config/KlauseConfig;Ljava/lang/String;)Lcom/eignex/klause/config/KlauseConfig;
 	public final fun getName ()Ljava/lang/String;
@@ -804,34 +776,6 @@ public abstract interface class com/eignex/klause/config/ConfigSpec {
 }
 
 public final class com/eignex/klause/config/ConfigSpec$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class com/eignex/klause/config/DoubleConfigSpec : com/eignex/klause/config/ConfigSpec {
-	public static final field Companion Lcom/eignex/klause/config/DoubleConfigSpec$Companion;
-	public fun <init> (D)V
-	public final fun component1 ()D
-	public final fun copy (D)Lcom/eignex/klause/config/DoubleConfigSpec;
-	public static synthetic fun copy$default (Lcom/eignex/klause/config/DoubleConfigSpec;DILjava/lang/Object;)Lcom/eignex/klause/config/DoubleConfigSpec;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun getDefault ()Ljava/lang/String;
-	public final fun getValue ()D
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class com/eignex/klause/config/DoubleConfigSpec$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lcom/eignex/klause/config/DoubleConfigSpec$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/eignex/klause/config/DoubleConfigSpec;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/eignex/klause/config/DoubleConfigSpec;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class com/eignex/klause/config/DoubleConfigSpec$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
