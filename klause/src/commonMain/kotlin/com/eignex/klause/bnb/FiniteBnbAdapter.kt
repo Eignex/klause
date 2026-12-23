@@ -424,7 +424,7 @@ internal class FiniteBnbAdapter(
 
             LpFloatTermination.UNBOUNDED_CANDIDATE -> {
                 val primal = floatRes?.primal ?: DoubleArray(numColumns)
-                val ray = (driver.solver.let { null as DoubleArray? }) ?: DoubleArray(numColumns)
+                val ray = driver.lastFloatRecession?.direction ?: DoubleArray(numColumns)
                 BnbNodeLpResult.Unbounded(primal, ray, iters)
             }
 
@@ -543,6 +543,8 @@ internal class FiniteBnbAdapter(
             relaxation = curRel
 
             val scopedRows = ArrayList<LpScopedRow>()
+            // A conditional row that binds at the root takes ids too.
+            nextCutRowId = maxOf(nextCutRowId, driver.solver.state.rows.lastId + 1L)
             var candidatesSeen = 0
 
             // 1. Structural separators from lp/cut (KnapsackCover, Clique, AggregationMir, FlowCover, etc.)
@@ -826,12 +828,13 @@ internal class FiniteBnbAdapter(
     ): BnbBranch? =
         (if (result.isFallback) null else violatedRowBranch(result.primal)) ?: findUnfixedCpBranch()
 
-    // The row of an open guard may be what bounds the objective, so settle a guard before giving up on the node.
+    // The row of an open guard may be what bounds the objective, so settle that guard before giving up on the node.
     override fun onUnboundedRelaxation(
         node: BnbNode,
         result: BnbNodeLpResult.Unbounded,
         stop: ExecutionControl,
-    ): BnbBranch? = conditionalRows.rows.firstOrNull { !it.statedByRelaxation && guardValue(it) == null }
+    ): BnbBranch? = conditionalRows.rows
+        .firstOrNull { !it.statedByRelaxation && guardValue(it) == null && it.blocks(result.direction) }
         ?.let { boolBranch(Lit.variable(it.guard), preferred = Lit.isPositive(it.guard)) }
 
     private fun violatedRowBranch(primal: DoubleArray): BnbBranch? {
@@ -843,10 +846,11 @@ internal class FiniteBnbAdapter(
                 val column = relaxation.boolColOf[id]
                 val taken = column < 0 || Lit.evaluate(row.guard, primal[column] >= 0.5)
                 if (taken) return boolBranch(id, preferred = Lit.isPositive(row.guard))
-            } else if (row.splits) {
+            } else if (row.splits && cpSyncedPath.none { (it.adapterState as? SideSplit)?.row === row }) {
+                val split = SideSplit(row)
                 return BnbBranch(listOf(
-                    BnbBranchChild(localRows = listOf(row.below()), preferred = true),
-                    BnbBranchChild(localRows = listOf(row.above())),
+                    BnbBranchChild(localRows = listOf(row.below()), adapterState = split, preferred = true),
+                    BnbBranchChild(localRows = listOf(row.above()), adapterState = split),
                 ), BnbBranchSource.ADAPTER)
             }
         }
@@ -1203,6 +1207,10 @@ internal class FiniteBnbAdapter(
         driver.close()
         session.releaseRetainedState()
     }
+
+    // Marks a chosen side. Past 2^53 the LP cannot tell the side from the excluded value, so splitting again would
+    // repeat the same point.
+    private class SideSplit(val row: BnbConditionalRows.Row)
 
     private sealed interface CpBranchAction {
         data class BoolPin(val varId: Int, val value: Boolean) : CpBranchAction

@@ -478,10 +478,10 @@ internal fun isLinearBnbModel(problem: Problem): Boolean = problem.factors.all {
     }
 }
 
-// A strict row or a disequality over a real has an open side, whose optimum the node LP cannot attain.
+// A strict row, a disequality or an equivalence over a real has an open side, whose optimum the node LP cannot attain.
 private val Linear.hasClosedRows: Boolean
-    get() = (guardedForm ?: linearForm)?.rows.orEmpty().none {
-        it.strict || it.relation == LinearOp.NE || (isEquivalent && it.relation == LinearOp.EQ)
+    get() = !isEquivalent && (guardedForm ?: linearForm)?.rows.orEmpty().none {
+        it.strict || it.relation == LinearOp.NE
     }
 
 // Whether this arm runs a cut separator, the only source of cuts it publishes: the plan's own cut or circuit
