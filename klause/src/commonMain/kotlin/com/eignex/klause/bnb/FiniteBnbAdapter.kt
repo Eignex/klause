@@ -359,26 +359,7 @@ internal class FiniteBnbAdapter(
 
     override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
         sink.lp.observeNodePass()
-        sink.lp.observeSolve()
-        var (term, floatRes) = driver.solveCurrentFloat(node, warm, stop)
-        var metrics = driver.solver.lastMetrics
-        sink.lp.observeEngineCost(LpRoute.NODE, metrics)
-        var totalIters = metrics.pivots
-        // Retry cold-started once if a warm-started node solve hits non-optimal/numerical trouble.
-        if (!stop() && warm != null &&
-            term != LpFloatTermination.OPTIMAL_CANDIDATE &&
-            term != LpFloatTermination.INFEASIBLE_CANDIDATE &&
-            term != LpFloatTermination.UNBOUNDED_CANDIDATE &&
-            term != LpFloatTermination.CANCELLED
-        ) {
-            sink.lp.observeSolve()
-            val retry = driver.solveCurrentFloat(node, null, stop)
-            term = retry.first
-            floatRes = retry.second
-            metrics = driver.solver.lastMetrics
-            sink.lp.observeEngineCost(LpRoute.NODE, metrics)
-            totalIters += metrics.pivots
-        }
+        val (term, floatRes, totalIters) = driver.solveNodeFloat(node, warm, stop, sink.lp)
         return interpretLpResult(node, term, floatRes, totalIters, stop)
     }
 

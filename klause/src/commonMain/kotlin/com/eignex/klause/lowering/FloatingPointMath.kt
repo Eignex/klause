@@ -421,38 +421,25 @@ internal object FloatingPointMath {
     fun bvToFp(target: FloatingPointFormat, rm: RoundingModeValue, value: BigInt): FloatingPointBits =
         roundRational(target, rm, BigFraction.of(value, BIG_ONE), zeroSign = false)
 
-    fun fpToUbv(rm: RoundingModeValue, x: FloatingPointBits, width: Int): BigInt? {
-        if (!x.isFinite) return null
-        if (x.isZero) return BIG_ZERO
-        val scaleExp = finiteScaleExp(x)
-        val fullSig = finiteFullSig(x)
-        if (scaleExp >= bigIntOf(width)) return null
-        val n = if (scaleExp >= BIG_ZERO) {
-            val mag = fullSig shl scaleExp.toLongExact().toInt()
-            if (x.sign) -mag else mag
-        } else {
-            roundScaledToInt(rm, x.sign, fullSig, scaleExp, x.format.sb)
-        }
-        if (n < BIG_ZERO || n >= (BIG_ONE shl width)) return null
-        return n
-    }
+    fun fpToUbv(rm: RoundingModeValue, x: FloatingPointBits, width: Int): BigInt? =
+        roundToInt(rm, x, width)?.takeIf { it >= BIG_ZERO && it < (BIG_ONE shl width) }
 
     fun fpToSbv(rm: RoundingModeValue, x: FloatingPointBits, width: Int): BigInt? {
+        val half = BIG_ONE shl (width - 1)
+        val n = roundToInt(rm, x, width)?.takeIf { it >= -half && it < half } ?: return null
+        return if (n < BIG_ZERO) n + (BIG_ONE shl width) else n
+    }
+
+    // Null when `x` is not finite or its magnitude is at least `2^width` before rounding.
+    private fun roundToInt(rm: RoundingModeValue, x: FloatingPointBits, width: Int): BigInt? {
         if (!x.isFinite) return null
         if (x.isZero) return BIG_ZERO
         val scaleExp = finiteScaleExp(x)
         val fullSig = finiteFullSig(x)
         if (scaleExp >= bigIntOf(width)) return null
-        val n = if (scaleExp >= BIG_ZERO) {
-            val mag = fullSig shl scaleExp.toLongExact().toInt()
-            if (x.sign) -mag else mag
-        } else {
-            roundScaledToInt(rm, x.sign, fullSig, scaleExp, x.format.sb)
-        }
-        val minVal = -(BIG_ONE shl (width - 1))
-        val maxVal = (BIG_ONE shl (width - 1)) - BIG_ONE
-        if (n < minVal || n > maxVal) return null
-        return if (n < BIG_ZERO) n + (BIG_ONE shl width) else n
+        if (scaleExp < BIG_ZERO) return roundScaledToInt(rm, x.sign, fullSig, scaleExp, x.format.sb)
+        val mag = fullSig shl scaleExp.toLongExact().toInt()
+        return if (x.sign) -mag else mag
     }
 
     fun roundRationalToInt(rm: RoundingModeValue, exact: BigFraction): BigInt {
