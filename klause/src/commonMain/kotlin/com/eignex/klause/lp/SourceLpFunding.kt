@@ -1,7 +1,5 @@
 package com.eignex.klause.lp
 
-internal const val SOURCE_LP_WORK_QUANTUM = 20_000_000L
-
 internal class SourceLpFunding(
     private val workLimit: Long,
     private val allocationLimit: Long,

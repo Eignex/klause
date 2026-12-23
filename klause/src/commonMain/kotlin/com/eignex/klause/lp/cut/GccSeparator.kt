@@ -16,14 +16,12 @@ import com.eignex.util.numbers.mulExact
 internal class GccSeparator : CutSeparator {
     override val family: CutFamily = CutFamily.GCC
 
-    private val tol = 1e-6
-
     override fun separate(ctx: CutContext): List<Cut> {
         val cuts = ArrayList<Cut>()
         for (factor in ctx.problem.factors) {
             if (factor !is GlobalCardinality || !factor.closed || factor.presents.isNotEmpty()) continue
             val xs = factor.xs
-            if (xs.size < 2 || xs.size > MAX_VARS) continue
+            if (xs.size < 2 || xs.size > MAX_GCC_VARS) continue
             val cols = IntArray(xs.size)
             var ok = true
             for (k in xs.indices) {
@@ -46,8 +44,8 @@ internal class GccSeparator : CutSeparator {
             }
             var lpSum = 0.0
             for (c in cols) lpSum += ctx.primalOf(c)
-            val violatedLow = lpSum < bounds[0] - tol
-            val violatedHigh = lpSum > bounds[1] + tol
+            val violatedLow = lpSum < bounds[0] - CUT_VIOLATION_TOLERANCE
+            val violatedHigh = lpSum > bounds[1] + CUT_VIOLATION_TOLERANCE
             if (violatedLow || violatedHigh) {
                 val terms = SparseLongRow.take(cols, LongArray(cols.size) { 1L })
                 if (violatedLow) {
@@ -75,7 +73,7 @@ internal class GccSeparator : CutSeparator {
     private fun sumBounds(gcc: GlobalCardinality, n: Int, session: PropagationSession): LongArray? {
         val groups = gcc.coverGroups
         val cover = groups.values
-        if (cover.isEmpty() || cover.size > MAX_VALUES) return null
+        if (cover.isEmpty() || cover.size > MAX_GCC_VALUES) return null
         val low = LongArray(cover.size)
         val cap = LongArray(cover.size)
         var forcedSlots = 0L
@@ -130,10 +128,5 @@ internal class GccSeparator : CutSeparator {
             left -= take
         }
         return sum
-    }
-
-    private companion object {
-        const val MAX_VARS: Int = 4096
-        const val MAX_VALUES: Int = 512
     }
 }

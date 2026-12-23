@@ -202,8 +202,8 @@ internal fun LpEngine.impliedEqualities(token: ExecutionControl): List<Linear> {
         e[v1] = c1
         val lo = safeMin(problem, e, token) ?: continue
         val hi = safeMax(problem, e, token) ?: continue
-        val cLo = ceil(lo - EQ_PIN_TOL)
-        if (cLo != floor(hi + EQ_PIN_TOL) || !cLo.isFinite()) continue
+        val cLo = ceil(lo - EQUALITY_PIN_TOLERANCE)
+        if (cLo != floor(hi + EQUALITY_PIN_TOLERANCE) || !cLo.isFinite()) continue
         out.add(Linear(longArrayOf(c0, c1), intArrayOf(v0, v1), LinearOp.EQ, cLo.toLong()))
     }
     return out
@@ -290,8 +290,10 @@ internal fun LpEngine.rootLpBoundsNoBake(
         if (d.min >= d.max) continue
         done++
         val coeffs = LongArray(n).also { it[v] = 1L }
-        val lo = safeMinNoBake(coeffs, token)?.let { ceil(it - EQ_PIN_TOL).toLong() }?.coerceAtLeast(d.min) ?: d.min
-        val hi = safeMaxNoBake(coeffs, token)?.let { floor(it + EQ_PIN_TOL).toLong() }?.coerceAtMost(d.max) ?: d.max
+        val lo = safeMinNoBake(coeffs, token)?.let { ceil(it - EQUALITY_PIN_TOLERANCE).toLong() }
+            ?.coerceAtLeast(d.min) ?: d.min
+        val hi = safeMaxNoBake(coeffs, token)?.let { floor(it + EQUALITY_PIN_TOLERANCE).toLong() }
+            ?.coerceAtMost(d.max) ?: d.max
         // An empty domain is rootLpInfeasibleNoBake's verdict to make.
         if (lo <= hi && (lo > d.min || hi < d.max)) {
             out.add(ShavedBound(v, lo, hi))
@@ -398,12 +400,3 @@ private fun LpEngine.infeasibleUnder(v: Int, bound: Long, atMost: Boolean, token
     primalPropagationWork += s.work
     return infeasible
 }
-
-// Probe cap for each shaving, redundancy and implied-equality pass.
-private const val SHAVE_MAX_ITERS = 64
-
-// Caps pre-bake OBBT cost (two LP solves per variable); the root bake and harvest cover the rest.
-private const val OBBT_MAX_VARS = 64
-
-// Widening this slack only drops removals.
-private const val EQ_PIN_TOL = 1e-6

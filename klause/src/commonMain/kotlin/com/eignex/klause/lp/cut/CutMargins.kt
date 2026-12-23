@@ -17,3 +17,8 @@ internal const val CIRCUIT_FLOW_TOLERANCE: Double = 1e-6
 
 // Distance, in units of the cut's norm, by which a cut must separate the LP point to be kept.
 internal const val MIN_CUT_EFFICACY: Double = 1e-4
+
+// Coefficient range of a numerical model cut: the smallest and largest magnitude, and the largest ratio of the two.
+internal const val MODEL_CUT_MIN_COEFF: Double = 1e-9
+internal const val MODEL_CUT_MAX_COEFF: Double = 1e9
+internal const val MODEL_CUT_MAX_DYNAMISM: Double = 1e8

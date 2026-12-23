@@ -84,6 +84,3 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: NValue, boxes: Ro
     if (cells == 0L || cells > MAX_NVALUE_CELLS) return null
     return LpSizeEstimate(cols = 2L * cells, rows = cells + 2L * xs.size + 1L)
 }
-
-// Larger encodings are skipped: their selector columns would dominate the LP.
-private const val MAX_NVALUE_CELLS: Int = 1024

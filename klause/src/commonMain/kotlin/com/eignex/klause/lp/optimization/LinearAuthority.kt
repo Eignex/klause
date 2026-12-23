@@ -52,9 +52,6 @@ internal data class LinearAuthorityResult(
 
 internal class LinearCheckedSplit(val below: SourceEvidence, val above: SourceEvidence)
 
-private const val PROBE_NUMERICAL_BYTES_PER_WORK = 32L
-private const val PROBE_CERTIFICATE_BYTES_PER_WORK = 16L
-
 internal val LpProbeMetrics.modeledAllocation: Long
     get() {
         val limit = Long.MAX_VALUE / PROBE_NUMERICAL_BYTES_PER_WORK

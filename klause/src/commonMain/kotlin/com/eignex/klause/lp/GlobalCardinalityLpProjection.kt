@@ -66,6 +66,3 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: GlobalCardinality
     if (cells == 0L || cells > MAX_GCC_CELLS) return null
     return LpSizeEstimate(cols = cells, rows = 2L * xs.size + cover.size)
 }
-
-// Larger encodings are skipped: their selector columns would dominate the LP.
-private const val MAX_GCC_CELLS: Int = 1024

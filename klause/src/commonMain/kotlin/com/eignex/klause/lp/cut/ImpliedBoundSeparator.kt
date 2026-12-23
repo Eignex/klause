@@ -10,7 +10,7 @@ import com.eignex.klause.util.pollStop
 
 // Each probed implication `A ⇒ B` is the inequality `litVal(A) ≤ litVal(B)`, with `litVal` of a negative literal
 // `1 − x_c`. Explicit binary clauses already enter the LP as rows; probing is expensive, so the graph is cached.
-internal class ImpliedBoundSeparator(private val maxCandidates: Int = DEFAULT_MAX_CANDIDATES) : CutSeparator {
+internal class ImpliedBoundSeparator(private val maxCandidates: Int = MAX_IMPLIED_BOUND_CANDIDATES) : CutSeparator {
     override val family: CutFamily = CutFamily.IMPLIED_BOUND
 
     private var graph: Array<IntArray>? = null
@@ -47,8 +47,6 @@ internal class ImpliedBoundSeparator(private val maxCandidates: Int = DEFAULT_MA
     }
 
     internal companion object {
-        const val DEFAULT_MAX_CANDIDATES: Int = 512
-
         fun impliedBoundCut(fromLit: Int, toLit: Int, boolColOf: IntArray): Cut? {
             val fv = Lit.variable(fromLit)
             val tv = Lit.variable(toLit)

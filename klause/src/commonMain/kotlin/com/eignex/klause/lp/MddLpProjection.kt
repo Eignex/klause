@@ -126,6 +126,3 @@ private suspend fun SequenceScope<Unit>.prepareForwardReach(
     if (arcCount == 0L || arcCount > MAX_MDD_ARCS) return null
     return MddReach(reach, arcCount)
 }
-
-// Larger arc sets are skipped: their columns would dominate the LP.
-private const val MAX_MDD_ARCS: Int = 4096

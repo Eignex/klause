@@ -463,12 +463,4 @@ internal class NumericalLinearLp(
         region = null
         pendingQuery = null
     }
-
-    private companion object {
-        private const val NUM_ROOT_CUT_ROUNDS = 6
-        private const val NUM_MAX_CUTS_PER_ROUND = 24
-        private const val NUM_MAX_ROOT_CUTS = 128
-        private const val NUM_ROOT_CUT_WORK_LIMIT = 2_000_000L
-        private const val NUM_ROOT_ROUND_WORK_LIMIT = 400_000L
-    }
 }

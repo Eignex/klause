@@ -7,7 +7,7 @@ import com.eignex.util.numbers.times
 
 // Cheap retained solves can consume the numerical credit without leaving time for native search.
 internal class LpComponentOfferBudget(private val onDeferredWindow: (Long) -> Unit = {}) {
-    private var offers = LpEffortLadder.DEFAULT_WARMUP
+    private var offers = LADDER_WARMUP
     private var checks = 0
     private var ordinaryFunding = false
     private var started = false
@@ -37,8 +37,8 @@ internal class LpComponentOfferBudget(private val onDeferredWindow: (Long) -> Un
             session = null
             return true
         }
-        if (offers == LpEffortLadder.DEFAULT_WARMUP) return false
-        if (++checks == CHECKS_PER_OFFER) {
+        if (offers == LADDER_WARMUP) return false
+        if (++checks == COMPONENT_CHECKS_PER_OFFER) {
             checks = 0
             offers++
         }
@@ -64,9 +64,9 @@ internal class LpComponentOfferBudget(private val onDeferredWindow: (Long) -> Un
         if (fundedChecks == 0L) return false
         fundedWindowClosed = true
         deferredWork = saturatedAdd(deferredWork, work)
-        if (++deferredChecks < LpEffortLadder.DEFAULT_WARMUP) return false
+        if (++deferredChecks < LADDER_WARMUP) return false
         onDeferredWindow(deferredWork)
-        val exceedsBaseline = deferredWork > RESTORATION_WORK_PER_CHECK * deferredChecks &&
+        val exceedsBaseline = deferredWork > COMPONENT_RESTORATION_WORK_PER_CHECK * deferredChecks &&
             bigIntOf(deferredWork) * bigIntOf(fundedChecks) > bigIntOf(fundedWork) * bigIntOf(2L * deferredChecks)
         deferredChecks = 0
         deferredWork = 0L
@@ -78,10 +78,5 @@ internal class LpComponentOfferBudget(private val onDeferredWindow: (Long) -> Un
         started = true
         if (!ordinaryFunding) offers--
         return true
-    }
-
-    private companion object {
-        const val CHECKS_PER_OFFER = 256
-        const val RESTORATION_WORK_PER_CHECK = 8_000L
     }
 }
