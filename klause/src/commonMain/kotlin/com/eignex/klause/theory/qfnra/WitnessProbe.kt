@@ -874,7 +874,7 @@ internal class WitnessProbe(
                 // A declined guide withholds no assertion from the complete point check.
             }
         }
-        val roots = distinctRoots(boundaries)
+        val roots = sortedDistinct(boundaries, algebraic, arithmetic)
         val line = AffineLineEvaluation(base, direction, algebraic)
         for (cell in coupledCells(roots)) {
             if (proposals >= proposalEnd) return null
@@ -939,16 +939,6 @@ internal class WitnessProbe(
                 boundaries.add(root)
             }
         }
-        return distinctRoots(boundaries)
-    }
-
-    private fun distinctRoots(roots: MutableList<AlgebraicReal>): List<AlgebraicReal> {
-        roots.sortWith(Comparator { left, right -> algebraic.compare(left, right) })
-        val distinct = ArrayList<AlgebraicReal>()
-        for (root in roots) {
-            arithmetic.step()
-            if (distinct.isEmpty() || algebraic.compare(distinct.last(), root) != 0) distinct.add(root)
-        }
-        return distinct
+        return sortedDistinct(boundaries, algebraic, arithmetic)
     }
 }
