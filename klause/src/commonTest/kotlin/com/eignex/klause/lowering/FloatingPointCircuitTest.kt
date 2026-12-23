@@ -275,5 +275,14 @@ class FloatingPointCircuitTest {
             FloatingPointBits(wide, false, wide.bias, BIG_ZERO),
             FloatingPointMath.fpDiv(RoundingModeValue.RNE, tinySub, tinySub),
         )
+        val fmt = FloatingPointFormat(3, 4)
+        val threeQuarters = FloatingPointBits(fmt, false, fmt.bias - BIG_ONE, bigIntOf(4))
+        val oneVal = FloatingPointBits(fmt, false, fmt.bias, BIG_ZERO)
+        val negQuarter = FloatingPointBits(fmt, true, fmt.bias - BIG_TWO, BIG_ZERO)
+        assertEquals(negQuarter, FloatingPointMath.fpRem(threeQuarters, oneVal))
+        assertEquals(
+            negQuarter,
+            decode(fmt, fp.rem(fmt.eb, fmt.sb, threeQuarters.toLsbBooleanList(), oneVal.toLsbBooleanList())),
+        )
     }
 }

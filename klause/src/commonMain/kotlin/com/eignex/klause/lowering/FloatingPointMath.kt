@@ -368,7 +368,7 @@ internal object FloatingPointMath {
             if (cmpHalf <= 0) return a
             val remMag = scaledB - ua.sig
             val remBits = remMag.magnitudeBitLength()
-            val remExp = ub.exp + bigIntOf(remBits - fmt.sb)
+            val remExp = ua.exp + bigIntOf(remBits - fmt.sb)
             return roundNormalizedGRS(fmt, RoundingModeValue.RNE, !a.sign, remExp, compressToGRS(remMag, fmt.sb))
         }
         val twoMb = ub.sig shl 1
