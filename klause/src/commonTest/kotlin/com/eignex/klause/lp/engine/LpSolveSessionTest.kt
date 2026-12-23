@@ -518,4 +518,58 @@ class LpSolveSessionTest {
         assertEquals(opened, closed)
         assertFailsWith<IllegalStateException> { owner.solve(model) }
     }
+
+    @Test
+    fun `session bound certification should follow the solve work limit`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val three = ExactLpNumber.of(3L)
+        val minusOne = ExactLpNumber.of(-1L)
+        val source = ExactLpModel(
+            listOf(
+                listOf(ExactLpEntry(0, three), ExactLpEntry(1, minusOne)),
+                listOf(ExactLpEntry(0, three), ExactLpEntry(1, three)),
+            ),
+            listOf(three, minusOne),
+            listOf(
+                ExactLpColumn(ExactLpBounds(), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+            ),
+            listOf(ExactLpRow(), ExactLpRow()),
+            ExactLpObjective(listOf(zero, minusOne, zero, zero)),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val optimal = LpSolveSession().use { session ->
+            val result = session.solve(model, claim = LpClaim.BOUND)
+            assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
+            assertNotNull(result.float)
+        }
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newPersistentSolver(
+                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
+                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
+            ): PersistentLpSolver {
+                val delegate = ProductionLpEngineFactory.newPersistentSolver(
+                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
+                )
+                return object : PersistentLpSolver by delegate {
+                    override val solvedExactState: LpExactState? get() = model.exactState
+                    override fun solve(warm: Basis?): FloatLpResult = optimal
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult = optimal
+                    override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = 50L)
+                }
+            }
+        }
+
+        LpSolveSession(LpSolveContext(factory)).use { session ->
+            val starved = session.solve(model, workLimit = 50L, claim = LpClaim.BOUND)
+            assertNull(starved.bound)
+            assertEquals(ReconstructionDecline.WORK, starved.reconstruction?.decline)
+
+            val funded = session.solve(model, workLimit = 50_000L, claim = LpClaim.BOUND)
+            assertEquals(BigFraction.ZERO, assertNotNull(funded.bound).value)
+        }
+    }
 }

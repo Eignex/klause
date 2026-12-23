@@ -70,6 +70,11 @@ internal const val RECONSTRUCTION_MAX_TERMS: Int = 64
 // Smallest denominator bound a reconstruction round is given.
 internal val RECONSTRUCTION_FLOOR: BigInt = BIG_ONE shl 24
 
+// Allocation allowance per unit of funded certification work when the caller passes only a work limit: matches the
+// meter's per-entry and per-coordinate accounting so allocation scales with funded work rather than clipping first.
+// Exceeding it declines certification with ALLOCATION and leaves the LP result unknown.
+internal const val RECONSTRUCTION_BYTES_PER_WORK: Long = 64L
+
 // Exact points reconstructed from a float primal, and their repair.
 internal const val MAX_POINT_DENOMINATOR: Long = 1L shl 40
 internal const val MAX_POINT_REPAIRS: Int = 4

@@ -1,11 +1,15 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkReservation
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ReconstructionAuthorityTest {
     @Test
@@ -127,5 +131,50 @@ class ReconstructionAuthorityTest {
         }
 
         assertEquals(ReconstructionDecline.DIMENSION, stopped.reason)
+    }
+
+    @Test
+    fun `a model above 4096 coordinates should size limits without declining on dimension`() {
+        val count = 2049
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val minusOne = ExactLpNumber.of(-1L)
+        val source = ExactLpModel(
+            List(count) { i -> listOf(ExactLpEntry(i, minusOne)) },
+            List(count) { minusOne },
+            List(count * 2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false) },
+            List(count) { ExactLpRow() },
+            ExactLpObjective(List(count) { one } + List(count) { zero }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val limits = LpSolveContext.Production.reconstructionLimits(model, work = 500_000L)
+
+        val authority = ReconstructionAuthority(model, ReconstructionMeter(limits))
+
+        assertEquals(count * 2, authority.size)
+        assertEquals(500_000L, limits.maxWork)
+        assertTrue(limits.maxAllocation >= 500_000L * 64L)
+    }
+
+    @Test
+    fun `solve certification work should follow the remaining solve and quota budgets`() {
+        assertNull(solveCertificationWork(workLimit = 0L, spentWork = 100L, ExecutionControl.Never))
+        assertEquals(
+            400_000L,
+            solveCertificationWork(workLimit = 500_000L, spentWork = 100_000L, ExecutionControl.Never),
+        )
+        assertEquals(0L, solveCertificationWork(workLimit = 50L, spentWork = 100L, ExecutionControl.Never))
+
+        val quota = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = false
+            override val admission: ArithmeticWorkSource = object : ArithmeticWorkSource {
+                override val quotaRemaining: Long = 10_000L
+                override val exhausted: Boolean = false
+                override fun reserve(maximum: Int): WorkReservation? = null
+            }
+        }
+        assertEquals(10_000L, solveCertificationWork(workLimit = 0L, spentWork = 0L, quota))
+        assertEquals(10_000L, solveCertificationWork(workLimit = 500_000L, spentWork = 100_000L, quota))
+        assertEquals(4_000L, solveCertificationWork(workLimit = 6_000L, spentWork = 2_000L, quota))
     }
 }

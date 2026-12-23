@@ -46,7 +46,8 @@ internal class LpSolveSession(
                 observer?.observeSolve(current.lastMetrics, current is ComponentLpSolverCapability)
             }
             return certification.certify(model, current, result, cancellation, observer, counterResults,
-                refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits)
+                refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits,
+                workLimit = workLimit)
         } catch (primary: Throwable) {
             try {
                 releaseSolvers()
@@ -93,7 +94,8 @@ internal class LpSolveSession(
                 certification.certify(model, current, result, cancellation, observer, counterResults,
                     floatAccept = floatAccept, floatOffset = floatOffset, claim = claim,
                     acceptFloatInfeasibility = acceptFloatInfeasibility,
-                    refinementLimits = refinementLimits, continuationLimits = continuationLimits)
+                    refinementLimits = refinementLimits, continuationLimits = continuationLimits,
+                    workLimit = workLimit)
             } catch (primary: Throwable) {
                 try {
                     releaseSolvers()

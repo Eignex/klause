@@ -413,11 +413,15 @@ internal class RealLeafOptimization(
                 ),
                 onBasisVerification = context.onRefinementBasisVerification,
             )
+            val model = checkNotNull(state.ownerWorkingModel())
             val result = try {
                 certifyLpResult(
-                    checkNotNull(state.ownerWorkingModel()), proposal.first, proposal.second, token,
+                    model, proposal.first, proposal.second, token,
                     observer = Metered(::chargeCell), policy = context.certificationPolicy, refinement = refinement,
-                    claim = LpClaim.ATTAINED_OPTIMUM, reconstructionLimits = context.reconstructionLimits,
+                    claim = LpClaim.ATTAINED_OPTIMUM,
+                    reconstructionLimits = context.reconstructionLimits(
+                        model, remainingWork, funding.remainingAllocation,
+                    ),
                     basisLimits = context.basisLimits,
                     certificationGrant = { LpCertificationGrant(remainingWork, funding.remainingAllocation) },
                 )

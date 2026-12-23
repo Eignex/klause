@@ -45,6 +45,7 @@ import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundDouble
+import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -497,7 +498,7 @@ internal class FiniteBnbAdapter(
         val boundOnly = certifyLpBoundOnly(
             workingModel,
             res.duals,
-            solveContext.reconstructionLimits,
+            solveContext.reconstructionLimits(workingModel, solveCertificationWork(0L, 0L, stop)),
             stop,
             observer,
             solveContext.certificationPolicy,

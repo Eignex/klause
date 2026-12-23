@@ -31,6 +31,7 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.lowerBoundDouble
+import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.LpRoute
@@ -471,8 +472,12 @@ internal class SpatialBnbAdapter(
                     )
                     val exactBound: BigFraction? = tight?.let { BigFraction.ofDouble(it) }
                         ?: certifyLpBoundOnly(
-                            workingModel, floatRes.duals, solveContext.reconstructionLimits, stop,
+                            workingModel,
+                            floatRes.duals,
+                            solveContext.reconstructionLimits(workingModel, solveCertificationWork(0L, 0L, stop)),
+                            stop,
                             observer = observer,
+                            policy = solveContext.certificationPolicy,
                         ).bound?.value
                     if (exactBound != null) {
                         return BnbNodeLpResult.Optimal(

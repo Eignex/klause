@@ -151,10 +151,16 @@ internal data class LpSolveContext(
     val numericalDeductions: Boolean = false,
     val refinementLimits: LpRefinementLimits = LpRefinementLimits(),
     val exactContinuationLimits: ExactContinuationLimits? = null,
-    val reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
+    val reconstructionLimits: ReconstructionLimits? = null,
     val basisLimits: ExactBasisLimits = ExactBasisLimits(),
 ) {
     val continuationLimits get() = exactContinuationLimits ?: ExactContinuationLimits()
+
+    fun reconstructionLimits(
+        model: LpModel,
+        work: Long? = null,
+        allocation: Long? = null,
+    ): ReconstructionLimits = reconstructionLimits ?: ReconstructionLimits().sizedFor(model, work, allocation)
 
     companion object {
         val Production = LpSolveContext()

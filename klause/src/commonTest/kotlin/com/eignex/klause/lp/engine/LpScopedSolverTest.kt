@@ -1248,6 +1248,76 @@ class LpScopedSolverTest {
         }
     }
 
+    @Test
+    fun `scoped solve should certify a model above 4096 coordinates without declining on dimension`() {
+        val columns = 4097
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val minusOne = ExactLpNumber.of(-1L)
+        val minusThree = ExactLpNumber.of(-3L)
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, minusThree))) + List(columns - 1) { emptyList() },
+            listOf(minusOne),
+            listOf(ExactLpColumn(ExactLpBounds(), integral = false)) +
+                List(columns) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false) },
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(one) + List(columns) { zero }),
+        )
+
+        LpScopedSolver(LpExactState(source)).use { owner ->
+            val result = assertNotNull(owner.solve(claim = LpClaim.BOUND))
+            assertEquals(BigFraction.of(1L, 3L), assertNotNull(result.bound).value)
+            assertNull(assertNotNull(result.reconstruction).decline)
+        }
+    }
+
+    @Test
+    fun `scoped solve should fund bound certification from the remaining solve work budget`() {
+        val source = zeroMarginSource()
+        val full = LpScopedSolver(LpExactState(source)).use { owner ->
+            assertNotNull(owner.solve(claim = LpClaim.BOUND))
+        }
+        val optimal = assertNotNull(full.float)
+        val needed = assertNotNull(full.reconstruction).work
+        assertTrue(needed > 0L)
+        val spent = 10_000L
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newPersistentSolver(
+                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
+                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
+            ): PersistentLpSolver {
+                val delegate = ProductionLpEngineFactory.newPersistentSolver(
+                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
+                )
+                val solved = FloatLpResult(
+                    optimal.basis, optimal.objective, optimal.duals, optimal.primal,
+                    optimal = true, exactState = model.exactState,
+                )
+                return object : PersistentLpSolver by delegate {
+                    override val solvedExactState: LpExactState? get() = model.exactState
+                    override val lastTermination: LpFloatTermination get() = LpFloatTermination.OPTIMAL_CANDIDATE
+                    override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = spent)
+                    override fun solve(warm: Basis?): FloatLpResult = solved
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult = solved
+                }
+            }
+        }
+
+        LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), workLimit = spent).use { starved ->
+            val limited = assertNotNull(starved.solve(claim = LpClaim.BOUND))
+            assertNull(limited.bound)
+            assertEquals(ReconstructionDecline.WORK, limited.reconstruction?.decline)
+        }
+        val generous = LpScopedSolver(
+            LpExactState(source),
+            context = LpSolveContext(factory),
+            workLimit = spent + needed + 50_000L,
+        ).use { funded ->
+            assertNotNull(funded.solve(claim = LpClaim.BOUND))
+        }
+        assertEquals(BigFraction.ZERO, assertNotNull(generous.bound).value)
+    }
+
     private fun zeroMarginSource(slope: ExactLpBounds = ExactLpBounds()): ExactLpModel {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)

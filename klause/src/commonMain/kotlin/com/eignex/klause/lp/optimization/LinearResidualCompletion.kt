@@ -11,9 +11,9 @@ import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpScopedSolver
-import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.reconstructCertificate
+import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.engine.verifyExactBasis
 import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.exact.ExactRationalInequality
@@ -143,8 +143,9 @@ internal class LinearResidualCompletion(
                 }
                 if (budget.funding?.paused == true) return@resumeSparse null
                 val model = checkNotNull(current.state.ownerWorkingModel())
-                val limits = ReconstructionLimits(maxWork = 2_000_000L,
-                    maxAllocation = 64L * 1024L * 1024L)
+                val certWork = funding?.availableWork
+                    ?: solveCertificationWork(profile.work, current.lastMetrics.workOps, token)
+                val limits = budget.context.reconstructionLimits(model, certWork, funding?.remainingAllocation)
                 val reconstructed = reconstructCertificate(model, primal = result.primal, basis = result.basis,
                     cancellation = token, limits = limits, claim = LpClaim.FEASIBLE_COMPLETION)
                 budget.observe(refinement = reconstructed.metrics.work)

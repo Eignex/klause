@@ -19,8 +19,8 @@ import kotlin.time.TimeSource
 internal data class LpRefinementLimits(
     val maxRounds: Int = 6,
     val maxAuxiliaries: Int = 2,
-    val maxCoordinates: Int = 4096,
-    val maxEntries: Int = 65536,
+    val maxCoordinates: Int = Int.MAX_VALUE,
+    val maxEntries: Int = Int.MAX_VALUE,
     val maxBits: Int = 4096,
     val maxWork: Long = 1_000_000L,
     val maxAllocation: Long = 32L * 1024 * 1024,
