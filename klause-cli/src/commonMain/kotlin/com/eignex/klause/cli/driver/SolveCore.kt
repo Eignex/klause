@@ -105,14 +105,6 @@ internal object SolveCore {
                 return
             }
 
-            is SourceRendering.Interrupted -> {
-                output.begin(optimize = false, maximize = false)
-                output.onVerdictContext(VerdictContext(terminationReason = pipeline.reason))
-                output.onComplete(Verdict.UNKNOWN)
-                if (context.statistics) output.onStatistics(SolveStats.EMPTY, rawSolvable.routingElapsedMs, 0L)
-                return
-            }
-
             SourceRendering.FiniteCp -> Unit
         }
         if (sourceControls != null) {

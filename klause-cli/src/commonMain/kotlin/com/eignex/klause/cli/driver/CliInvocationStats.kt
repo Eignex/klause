@@ -44,8 +44,6 @@ internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering)
                 if (numericalPolynomial) "numerical-polynomial" else rendering.nativePipelineName(requireNotNull(kind))
 
             SourceRendering.FiniteCp -> "finite-cp"
-
-            is SourceRendering.Interrupted -> "interrupted"
         },
         when (rendering) {
             is SourceRendering.ExactSource -> when {
