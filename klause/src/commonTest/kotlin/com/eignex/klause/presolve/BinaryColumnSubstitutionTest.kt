@@ -12,12 +12,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -37,7 +34,7 @@ class BinaryColumnSubstitutionTest {
         assertEquals(3, result.columns)
         assertEquals(1, result.problem.factors.count { it is Clause })
         val sample = result.reconstruct(Sample(booleanArrayOf(true, false, false), longArrayOf(0, 0, 0)))
-        assertTrue(satisfies(model, sample.bools, sample.ints))
+        assertTrue(isFeasible(model, sample))
     }
 
     @Test
@@ -79,7 +76,7 @@ class BinaryColumnSubstitutionTest {
             val expected = buildSet {
                 for (indicator in listOf(false, true)) {
                     for (value in 0L..1L) {
-                        if (satisfies(model, booleanArrayOf(indicator), longArrayOf(value))) add(indicator to value)
+                        if (isFeasible(model, longArrayOf(value), booleanArrayOf(indicator))) add(indicator to value)
                     }
                 }
             }
@@ -128,7 +125,7 @@ class BinaryColumnSubstitutionTest {
                 for (indicator in listOf(false, true)) {
                     for (x in 0L..1L) {
                         for (y in 0L..1L) {
-                            if (satisfies(model, booleanArrayOf(indicator), longArrayOf(x, y))) {
+                            if (isFeasible(model, longArrayOf(x, y), booleanArrayOf(indicator))) {
                                 add(listOf(indicator) to listOf(x, y))
                             }
                         }
@@ -216,13 +213,6 @@ class BinaryColumnSubstitutionTest {
         return Substituted(transformed, res.substitutedColumns, lift)
     }
 
-    private fun satisfies(problem: Problem, bools: BooleanArray, ints: LongArray): Boolean {
-        var a = Assumptions.None
-        for (b in 0 until problem.numBoolVars) a = a.withBool(b, bools[b])
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
     @Test
     fun `a weighted row over binary columns should become a pseudo-boolean with positive weights`() {
         val model = problem(2, listOf(Linear(longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 1)))
@@ -307,7 +297,7 @@ class BinaryColumnSubstitutionTest {
                 for (g in listOf(false, true)) {
                     for (x in 0L..1L) {
                         for (y in 0L..1L) {
-                            if (satisfies(model, booleanArrayOf(g), longArrayOf(x, y))) {
+                            if (isFeasible(model, longArrayOf(x, y), booleanArrayOf(g))) {
                                 add(Triple(g, x, y))
                             }
                         }

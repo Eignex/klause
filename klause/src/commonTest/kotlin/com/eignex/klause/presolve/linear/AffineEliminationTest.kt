@@ -1,7 +1,5 @@
 package com.eignex.klause.presolve.linear
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
@@ -17,14 +15,14 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.asSampleLift
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.presolve.checkPassRoundTrip
+import com.eignex.klause.presolve.forEachBoxPoint
+import com.eignex.klause.presolve.isFeasible
+import com.eignex.klause.presolve.row
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -247,31 +245,8 @@ class AffineEliminationTest {
         checkRoundTrip("declared rows", model, expectEliminated = true, expectSat = true)
     }
 
-    private fun isFeasible(problem: Problem, sample: Sample): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numBoolVars) a = a.withBool(v, sample.bools[v])
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, sample.ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
-    private fun verdictSat(problem: Problem): Boolean =
-        BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)) is SolveResult.Sat
-
-    private fun checkRoundTrip(name: String, original: Problem, expectEliminated: Boolean, expectSat: Boolean) {
-        val baked = original.bake()
-        val res = Presolver.run(baked, PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1))
-        assertEquals(expectEliminated, res.passesFired.isNotEmpty(), "$name: elimination expectation wrong")
-        val reduced = res.problem
-        val reconstruct = res.reconstruct
-        assertEquals(expectSat, verdictSat(original), "$name: original verdict unexpected")
-        assertEquals(verdictSat(original), verdictSat(reduced), "$name: verdict changed by elimination")
-        if (verdictSat(reduced)) {
-            val solved = BacktrackSolver(reduced.bake()).solve(BacktrackParams(randomSeed = 0L))
-            check(solved is SolveResult.Sat)
-            val full = reconstruct(solved.assignment)
-            assertTrue(isFeasible(original, full), "$name: reconstructed sample infeasible in original")
-        }
-    }
+    private fun checkRoundTrip(name: String, original: Problem, expectEliminated: Boolean, expectSat: Boolean) =
+        checkPassRoundTrip("affine", name, original, expectEliminated, expectSat)
 
     private fun checkFeasibleSetPreserved(name: String, original: Problem) {
         val baked = original.bake()
@@ -281,7 +256,7 @@ class AffineEliminationTest {
         val reconstruct = res.reconstruct
         val origFeasible = feasibleSet(original)
         val reconstructed = HashSet<List<Long>>()
-        enumerate(reduced.rootIntDomains()) { assign ->
+        forEachBoxPoint(reduced.rootIntDomains()) { assign ->
             if (isFeasible(reduced, Sample(BooleanArray(0), assign))) {
                 val full = reconstruct(Sample(BooleanArray(0), assign.copyOf()))
                 assertTrue(isFeasible(original, full), "$name: reconstructed $full infeasible in original")
@@ -293,28 +268,10 @@ class AffineEliminationTest {
 
     private fun feasibleSet(problem: Problem): Set<List<Long>> {
         val out = HashSet<List<Long>>()
-        enumerate(problem.finiteIntDomains()) { assign ->
+        forEachBoxPoint(problem.finiteIntDomains()) { assign ->
             if (isFeasible(problem, Sample(BooleanArray(0), assign))) out.add(assign.toList())
         }
         return out
-    }
-
-    private fun enumerate(domains: Array<IntDomain>, body: (LongArray) -> Unit) {
-        val n = domains.size
-        val assign = LongArray(n) { domains[it].min }
-        while (true) {
-            body(assign)
-            var i = 0
-            while (i < n) {
-                if (assign[i] < domains[i].max) {
-                    assign[i]++
-                    break
-                }
-                assign[i] = domains[i].min
-                i++
-            }
-            if (i == n) return
-        }
     }
 
     @Test
@@ -557,13 +514,6 @@ class AffineEliminationTest {
         )
         checkRoundTrip("zero-pivot", problem, expectEliminated = false, expectSat = false)
     }
-
-    private fun row(vararg terms: Pair<Int, Long>, op: LinearOp, bound: Long) = Linear(
-        LongArray(terms.size) { terms[it].second },
-        IntArray(terms.size) { terms[it].first },
-        op,
-        bound,
-    )
 
     @Test
     fun `a column with declared holes should never be a pivot`() {

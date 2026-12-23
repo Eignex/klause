@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
@@ -12,11 +11,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
@@ -34,35 +30,16 @@ class DominatedVariablesTest {
 
         val out = Presolver.run(model, PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1)).problem
 
-        val units = out.factors.filterIsInstance<Clause>().filter { it.literals.size == 1 }.map { it.literals.single() }
-            .toSet()
-        assertEquals(setOf(Lit.make(0, false), Lit.make(1, true)), units)
-    }
-
-    private fun isFeasible(problem: Problem, ints: LongArray): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
+        assertEquals(setOf(Lit.make(0, false), Lit.make(1, true)), unitLiterals(out).toSet())
     }
 
     private fun minObjective(problem: Problem, coeffs: Map<Int, Long>): Long? {
-        val n = problem.numIntVars
-        val ints = LongArray(n) { problem.finiteIntDomain(it).min }
         var best: Long? = null
-        while (true) {
-            if (isFeasible(problem, ints.copyOf())) {
-                var obj = 0L
-                for (v in 0 until n) obj += (coeffs[v] ?: 0L) * ints[v]
-                if (best == null || obj < best) best = obj
+        forEachBoxPoint(problem.finiteIntDomains()) { ints ->
+            if (isFeasible(problem, ints)) {
+                val obj = ints.indices.sumOf { (coeffs[it] ?: 0L) * ints[it] }
+                best = minOf(best ?: obj, obj)
             }
-            var i = 0
-            while (i < n) {
-                ints[i]++
-                if (ints[i] <= problem.finiteIntDomain(i).max) break
-                ints[i] = problem.finiteIntDomain(i).min
-                i++
-            }
-            if (i == n) break
         }
         return best
     }
@@ -120,16 +97,12 @@ class DominatedVariablesTest {
         checkDualFix("global-excluded", problem, emptyMap(), emptySet())
     }
 
-    private fun pos(v: Int) = Lit.make(v, true)
-
     private fun minObjectiveBools(problem: Problem, weights: Map<Int, Long>): Long? {
         val nb = problem.numBoolVars
         var best: Long? = null
         for (mask in 0 until (1 shl nb)) {
-            var a = Assumptions.None
-            val bits = BooleanArray(nb) { (mask shr it) and 1 == 1 }
-            for (v in 0 until nb) a = a.withBool(v, bits[v])
-            if (problem.propagate(a) is PropagationResult.Unsat) continue
+            val bits = boolPoint(mask, nb)
+            if (!isFeasible(problem, LongArray(0), bits)) continue
             var obj = 0L
             for (v in 0 until nb) if (bits[v]) obj += weights[v] ?: 0L
             if (best == null || obj < best) best = obj
@@ -137,8 +110,7 @@ class DominatedVariablesTest {
         return best
     }
 
-    private fun hasUnit(problem: Problem, lit: Int) =
-        problem.factors.any { it is Clause && it.literals.size == 1 && it.literals[0] == lit }
+    private fun hasUnit(problem: Problem, lit: Int) = lit in unitLiterals(problem)
 
     @Test
     fun `booleans in a two-sided cardinality should not be fixed`() {

@@ -42,13 +42,6 @@ class OpenPresolveResultTest {
         )
     }
 
-    private fun row(vararg terms: Pair<Int, Long>, op: LinearOp, bound: Long) = Linear(
-        LongArray(terms.size) { terms[it].second },
-        IntArray(terms.size) { terms[it].first },
-        op,
-        bound,
-    )
-
     @Test
     fun `bound tightening should close an open side a row implies`() {
         val spec = openAbove(1, row(0 to 1L, op = LinearOp.LE, bound = 7L))

@@ -8,7 +8,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
@@ -18,43 +17,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class BlockedClauseEliminationTest {
-    private fun pos(v: Int) = Lit.make(v, true)
-    private fun neg(v: Int) = Lit.make(v, false)
-    private fun clause(vararg lits: Int) = Clause(lits)
-
-    private fun sat(factors: Array<Factor>, a: BooleanArray): Boolean =
-        factors.filterIsInstance<Clause>().all { c -> c.literals.any { Lit.evaluate(it, a[Lit.variable(it)]) } }
-
-    private fun checkBce(numBool: Int, clauses: List<Clause>, objectiveBoolVars: Set<Int> = emptySet()): Problem {
-        val problem = Problem(numBool, 0, emptyArray(), clauses).bake()
-        val presolved = Presolver.run(
-            problem,
-            PresolveConfig.parse("off,+bce").withEffort(maxRounds = 1),
-            PresolveContext(objectiveBoolCoeffs = objectiveBoolVars.associateWith { 1L }),
-        )
-        val reduced = presolved.problem
-        var origSat = false
-        var reducedSat = false
-        for (mask in 0 until (1 shl numBool)) {
-            val a = BooleanArray(numBool) { (mask shr it) and 1 == 1 }
-            val orig = sat(problem.factors, a)
-            val red = sat(reduced.factors, a)
-            if (orig) {
-                origSat = true
-                assertTrue(red, "reduced problem rejected the projection of an original solution (mask $mask)")
-            }
-            if (red) {
-                reducedSat = true
-                val recon = presolved.reconstruct(Sample(a.copyOf(), LongArray(0))).bools
-                assertTrue(
-                    sat(problem.factors, recon),
-                    "reconstruct produced an invalid original solution (mask $mask)",
-                )
-            }
-        }
-        assertEquals(origSat, reducedSat, "BCE changed satisfiability")
-        return reduced
-    }
+    private fun checkBce(numBool: Int, clauses: List<Clause>, objectiveBoolVars: Set<Int> = emptySet()): Problem =
+        checkClauseElimination("bce", numBool, clauses, objectiveBoolVars)
 
     private fun clauseCount(problem: Problem) = problem.factors.filterIsInstance<Clause>().size
 
@@ -90,9 +54,9 @@ class BlockedClauseEliminationTest {
                 assertTrue(budget.spent() >= budget.allowance)
                 val solved = BooleanArray(302) { it == 1 || it == 300 }
                 val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
-                assertTrue(sat(reduced.factors, solved))
+                assertTrue(clausesHold(reduced.factors, solved))
                 matrix.composedRebuilds().rebuildInto(solved)
-                assertTrue(sat(problem.factors, solved))
+                assertTrue(clausesHold(problem.factors, solved))
             }
         }
     }
@@ -114,9 +78,9 @@ class BlockedClauseEliminationTest {
             assertTrue(budget.spent() <= 1_000_000L + width * (width + 5L) * 20L)
             val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
             val solved = BooleanArray(width + 1) { it == width }
-            assertTrue(sat(reduced.factors, solved))
+            assertTrue(clausesHold(reduced.factors, solved))
             matrix.composedRebuilds().rebuildInto(solved)
-            assertTrue(sat(problem.factors, solved))
+            assertTrue(clausesHold(problem.factors, solved))
         }
     }
 
@@ -152,14 +116,8 @@ class BlockedClauseEliminationTest {
 
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bce").withEffort(maxRounds = 1))
 
-        val reduced = presolved.problem
-        assertTrue(clauseCount(reduced) < clauseCount(problem))
-        for (mask in 0 until (1 shl problem.numBoolVars)) {
-            val solved = BooleanArray(problem.numBoolVars) { ((mask shr it) and 1) == 1 }
-            if (!sat(reduced.factors, solved)) continue
-            val lifted = solved.copyOf().also { presolved.rebuild.rebuildInto(it) }
-            assertTrue(sat(problem.factors, lifted), "rebuild produced ${lifted.toList()}, not a solution")
-        }
+        assertTrue(clauseCount(presolved.problem) < clauseCount(problem))
+        assertRebuildsSatisfyClauses(problem, presolved)
     }
 
     @Test

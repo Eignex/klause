@@ -14,9 +14,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class AmoCliqueMergeTest {
-    private fun pos(v: Int) = Lit.make(v, true)
-    private fun neg(v: Int) = Lit.make(v, false)
-    private fun clause(vararg lits: Int) = Clause(lits)
     private fun atMostOne(vararg lits: Int) = Cardinality(lits, min = 0, max = 1)
 
     private fun satisfies(f: Factor, a: BooleanArray): Boolean = when (f) {
@@ -33,7 +30,7 @@ class AmoCliqueMergeTest {
     private fun feasibleCount(factors: Array<Factor>, numBool: Int): Int {
         var count = 0
         for (mask in 0 until (1 shl numBool)) {
-            val a = BooleanArray(numBool) { (mask shr it) and 1 == 1 }
+            val a = boolPoint(mask, numBool)
             if (factors.all { satisfies(it, a) }) count++
         }
         return count

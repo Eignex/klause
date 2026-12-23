@@ -24,13 +24,6 @@ import kotlin.test.assertTrue
 class ImplicationGraphTest {
     private val cap = 1024
 
-    private fun isFeasible(problem: Problem, sample: Sample): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numBoolVars) a = a.withBool(v, sample.bools[v])
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, sample.ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
     private fun reduced(problem: Problem, objectiveBoolVars: Set<Int> = emptySet()): Problem =
         Presolver.run(
             problem.bake(),

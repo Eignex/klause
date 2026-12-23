@@ -19,10 +19,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
 import com.eignex.klause.presolve.structural.StructuralReduction
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
@@ -34,10 +31,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class MatrixBooleanPassesTest {
-
-    private fun pos(v: Int) = Lit.make(v, true)
-    private fun neg(v: Int) = Lit.make(v, false)
-
     @Test
     fun `incremental cursors skip unchanged rounds with zero visits across matrix passes`() {
         val problem = Problem(
@@ -236,10 +229,7 @@ class MatrixBooleanPassesTest {
         val bools = BooleanArray(6)
         val ints = longArrayOf(1L, 0L)
         rebuild.rebuildInto(bools, ints)
-        var a = Assumptions.None
-        for (b in bools.indices) a = a.withBool(b, bools[b])
-        for (v in ints.indices) a = a.withInt(v, ints[v])
-        assertFalse(problem.propagate(a) is PropagationResult.Unsat)
+        assertTrue(isFeasible(problem, ints, bools))
     }
 
     @Test

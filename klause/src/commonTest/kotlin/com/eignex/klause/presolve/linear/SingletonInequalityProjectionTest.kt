@@ -13,12 +13,10 @@ import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.asSampleLift
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.presolve.isFeasible
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.stats.PresolveLane
@@ -201,12 +199,6 @@ class SingletonInequalityProjectionTest {
 
     private fun problem(domains: Array<IntDomain>, vararg factors: Factor) =
         Problem(numBoolVars = 0, numIntVars = domains.size, intDomains = domains, factors = factors.toList()).bake()
-
-    private fun isFeasible(p: Problem, s: Sample): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until p.numIntVars) a = a.withInt(v, s.ints[v])
-        return p.propagate(a) !is PropagationResult.Unsat
-    }
 
     @Test
     fun `projection should leave objective variables in place`() {

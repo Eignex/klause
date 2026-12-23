@@ -24,10 +24,11 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.presolve.boolPoint
+import com.eignex.klause.presolve.countFeasible
+import com.eignex.klause.presolve.isFeasible
+import com.eignex.klause.presolve.pos
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -73,35 +74,11 @@ class RedundantConstraintsTest {
         )
         return SubsumeOutcome(matrix, changed = p12.changed || p35, infeasible = matrix.infeasible)
     }
-    private fun isFeasible(problem: Problem, ints: LongArray, boolMask: Int = 0): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        for (v in 0 until problem.numBoolVars) a = a.withBool(v, boolMask and (1 shl v) != 0)
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
-    private fun feasibleCount(problem: Problem): Int {
-        val n = problem.numIntVars
-        val ints = LongArray(n) { problem.finiteIntDomain(it).min }
-        var count = 0
-        while (true) {
-            if (isFeasible(problem, ints.copyOf())) count++
-            var i = 0
-            while (i < n) {
-                ints[i]++
-                if (ints[i] <= problem.finiteIntDomain(i).max) break
-                ints[i] = problem.finiteIntDomain(i).min
-                i++
-            }
-            if (i == n) break
-        }
-        return count
-    }
 
     private fun checkPreserved(name: String, problem: Problem, expectDrop: Boolean): Problem {
         val res = runSubsume(problem, finite = true)
         val out = res.materialize()
-        assertEquals(feasibleCount(problem), feasibleCount(out), "$name: feasible set changed")
+        assertEquals(countFeasible(problem), countFeasible(out), "$name: feasible set changed")
         if (expectDrop) {
             assertTrue(out.factors.size < problem.factors.size, "$name: expected a constraint to be dropped")
         } else {
@@ -123,8 +100,9 @@ class RedundantConstraintsTest {
 
             for (reduced in listOf(source, finite)) {
                 for (mask in 0..3) {
-                    assertEquals(mask != 0, isFeasible(reduced, longArrayOf(), mask), "shared=$shared mask=$mask")
-                    assertEquals(isFeasible(problem, longArrayOf(), mask), isFeasible(reduced, longArrayOf(), mask))
+                    val bools = boolPoint(mask, 2)
+                    assertEquals(mask != 0, isFeasible(reduced, longArrayOf(), bools), "shared=$shared mask=$mask")
+                    assertEquals(isFeasible(problem, longArrayOf(), bools), isFeasible(reduced, longArrayOf(), bools))
                 }
                 assertEquals(1, reduced.factors.size)
             }
@@ -155,8 +133,8 @@ class RedundantConstraintsTest {
                 for (x in 0..2L) {
                     for (y in 0..2L) {
                         assertEquals(
-                            isFeasible(original, longArrayOf(x, y), mask),
-                            isFeasible(mat1, longArrayOf(x, y), mask),
+                            isFeasible(original, longArrayOf(x, y), boolPoint(mask, 2)),
+                            isFeasible(mat1, longArrayOf(x, y), boolPoint(mask, 2)),
                         )
                     }
                 }
@@ -424,7 +402,7 @@ class RedundantConstraintsTest {
 
         val reduced = runSubsume(problem).materialize()
 
-        assertFalse(isFeasible(reduced, longArrayOf(), boolMask = 0b011))
+        assertFalse(isFeasible(reduced, longArrayOf(), booleanArrayOf(true, true, false)))
     }
 
     @Test
@@ -581,31 +559,6 @@ class RedundantConstraintsTest {
         assertEquals(1, out.factors.size)
     }
 
-    private fun pos(v: Int) = Lit.make(v, true)
-
-    private fun feasibleCountBools(problem: Problem): Int {
-        val b = problem.numBoolVars
-        var count = 0
-        for (mask in 0 until (1 shl b)) {
-            var a = Assumptions.None
-            for (v in 0 until b) a = a.withBool(v, (mask shr v) and 1 == 1)
-            if (problem.propagate(a) !is PropagationResult.Unsat) count++
-        }
-        return count
-    }
-
-    private fun checkPbPreserved(name: String, problem: Problem, expectDrop: Boolean): Problem {
-        val res = runSubsume(problem, finite = true)
-        val out = res.materialize()
-        assertEquals(feasibleCountBools(problem), feasibleCountBools(out), "$name: feasible set changed")
-        if (expectDrop) {
-            assertTrue(out.factors.size < problem.factors.size, "$name: expected a constraint to be dropped")
-        } else {
-            assertTrue(res.isEmpty, "$name: expected no change")
-        }
-        return out
-    }
-
     @Test
     fun `a weighted knapsack implied by a partial clique cover should be dropped`() {
         // Clique-aware activity is 5 + max(2, 2) = 7.
@@ -618,7 +571,7 @@ class RedundantConstraintsTest {
                 PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 7L),
             ),
         )
-        checkPbPreserved("clique-partial-cover", problem, expectDrop = true)
+        checkPreserved("clique-partial-cover", problem, expectDrop = true)
     }
 
     @Test
@@ -633,7 +586,7 @@ class RedundantConstraintsTest {
                 PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 6L),
             ),
         )
-        checkPbPreserved("clique-not-implied", problem, expectDrop = false)
+        checkPreserved("clique-not-implied", problem, expectDrop = false)
     }
 
     @Test

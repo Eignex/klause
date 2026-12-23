@@ -20,10 +20,8 @@ import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.klause.localsearch.invariantProjection
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.conditionedRoot
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -35,35 +33,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SymmetryBreakingTest {
-    private fun isFeasible(problem: Problem, bools: BooleanArray, ints: LongArray): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numBoolVars) a = a.withBool(v, bools[v])
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
-    private fun countFeasible(problem: Problem): Int {
-        val b = problem.numBoolVars
-        val n = problem.numIntVars
-        val ints = LongArray(n) { problem.finiteIntDomain(it).min }
-        var count = 0
-        while (true) {
-            for (mask in 0 until (1 shl b).coerceAtLeast(1)) {
-                val bools = BooleanArray(b) { (mask shr it) and 1 == 1 }
-                if (isFeasible(problem, bools, ints.copyOf())) count++
-            }
-            var i = 0
-            while (i < n) {
-                ints[i]++
-                if (ints[i] <= problem.finiteIntDomain(i).max) break
-                ints[i] = problem.finiteIntDomain(i).min
-                i++
-            }
-            if (i == n) break
-        }
-        return count
-    }
-
     private val symConfig = PresolveConfig.parse("off,+symmetry").withEffort(maxRounds = 1)
     private val objSymConfig = PresolveConfig.parse("off,+objective-symmetry").withEffort(maxRounds = 1)
 
@@ -83,8 +52,6 @@ class SymmetryBreakingTest {
             assertTrue(presolved.passesFired.isEmpty(), "$name: expected no symmetry detected")
         }
     }
-
-    private fun pos(v: Int) = Lit.make(v, true)
 
     @Test
     fun `an interrupted active column scan should post no symmetry break`() {
