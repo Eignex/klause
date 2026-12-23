@@ -68,18 +68,8 @@ internal fun forgetWindow(
             lbd <= params.lbdGlueThreshold
         } else {
             val used = session.learnedClauseUsedSinceReduction(index)
-            val tier = session.learnedClauseTier(index).takeUnless { it == ClauseTier.UNSET } ?: when {
-                lbd <= params.lbdGlueThreshold -> ClauseTier.CORE
-                lbd <= params.midLbdThreshold -> ClauseTier.MID
-                else -> ClauseTier.LOCAL
-            }
-            val next = when (tier) {
-                ClauseTier.CORE -> ClauseTier.CORE
-                ClauseTier.MID -> if (used) ClauseTier.MID else ClauseTier.LOCAL
-                ClauseTier.LOCAL -> if (used) ClauseTier.MID else ClauseTier.LOCAL
-                ClauseTier.UNSET -> error("tier was resolved")
-            }
-            session.setLearnedClauseTier(index, next)
+            val tier = session.learnedClauseTier(index).resolved(lbd, params.lbdGlueThreshold, params.midLbdThreshold)
+            session.setLearnedClauseTier(index, tier.afterReduction(used))
             session.clearLearnedClauseUsed(index)
             tier != ClauseTier.LOCAL || used
         }

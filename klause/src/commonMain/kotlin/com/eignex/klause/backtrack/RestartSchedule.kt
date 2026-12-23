@@ -19,8 +19,8 @@ internal interface RestartSchedule : SearchRestartPolicy {
 
     companion object {
         fun from(params: BacktrackParams): RestartSchedule = when {
-            params.emaRestart -> EmaRestartSchedule()
-            params.adaptiveRestart -> AdaptiveRestartSchedule()
+            params.emaRestart -> DetectedRestartSchedule(EmaRestart())
+            params.adaptiveRestart -> DetectedRestartSchedule(GlucoseRestart())
             params.lubyRestartBase != null -> LubyRestartSchedule(params.lubyRestartBase)
             else -> NoRestartSchedule
         }
@@ -61,29 +61,13 @@ internal class LubyRestartSchedule(private val base: Long) : RestartSchedule {
     }
 }
 
-// GlucoseRestart detector, no per-run budget: restarts fire on learned-clause quality.
-internal class AdaptiveRestartSchedule : RestartSchedule {
-    private val glucose = GlucoseRestart()
-    private var restartRequested = false
-
-    override fun beginRun() {
-        restartRequested = false
-    }
-
-    override fun recordConflict(lbd: Int, trailSize: Int) {
-        if (glucose.recordConflict(lbd, trailSize)) restartRequested = true
-    }
-
-    override fun shouldRestart(decisionsThisRun: Long): Boolean = restartRequested
-
-    override fun onRestart() {
-        restartRequested = false
-    }
+internal interface RestartDetector {
+    // True when the conflict calls for a restart.
+    fun recordConflict(lbd: Int, trailSize: Int): Boolean
 }
 
-// EmaRestart detector, no per-run budget.
-internal class EmaRestartSchedule : RestartSchedule {
-    private val ema = EmaRestart()
+// No per-run budget: restarts fire on learned-clause quality.
+internal class DetectedRestartSchedule(private val detector: RestartDetector) : RestartSchedule {
     private var restartRequested = false
 
     override fun beginRun() {
@@ -91,7 +75,7 @@ internal class EmaRestartSchedule : RestartSchedule {
     }
 
     override fun recordConflict(lbd: Int, trailSize: Int) {
-        if (ema.recordConflict(lbd, trailSize)) restartRequested = true
+        if (detector.recordConflict(lbd, trailSize)) restartRequested = true
     }
 
     override fun shouldRestart(decisionsThisRun: Long): Boolean = restartRequested
