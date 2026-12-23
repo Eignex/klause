@@ -38,7 +38,6 @@ import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
-import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.strongerLinearBound
@@ -70,9 +69,6 @@ internal class LinearAuthorityTraversal(
     private val inheritBounds: Boolean = false,
     private val useCuts: Boolean = true,
     useActiveRows: Boolean = false,
-    private val onNumericalFeedback: ((SourceNumericalFeedbackResult) -> Unit)? = null,
-    latestFeedback: Boolean = true,
-    feedbackRequest: LinearAuthorityFeedbackRequest? = null,
     aggregateBranching: Boolean = false,
     private val repairGuidance: LinearRepairGuidance? = null,
     private val gap: OptimalityGap? = null,
@@ -122,11 +118,6 @@ internal class LinearAuthorityTraversal(
 
     private val initialCutObservations = authority.cutObservations()
     private val activeRows = if (useActiveRows && numerical == null) LinearActiveRows(source, budget) else null
-    private val feedback = if (onNumericalFeedback != null && numerical == null) {
-        val callback = feedbackRequest ?: LinearAuthorityFeedbackRequest.Full
-        SourceNumericalFeedback(requireNotNull(budget.funding), cancellation, latestFeedback, callback)
-            .also { it.attach(authority) }
-    } else null
 
     internal val root = ProofNode(source.scope.condition)
     private var activeNode: BnbNode? = null
@@ -184,7 +175,6 @@ internal class LinearAuthorityTraversal(
 
     fun captureTo(journal: LinearAuthorityCapture) {
         authority.capture = journal
-        feedback?.attach(authority)
     }
 
     fun observations(): Map<String, Long> = observations + activeRows?.observations.orEmpty() +
@@ -201,14 +191,6 @@ internal class LinearAuthorityTraversal(
                 "numericalAggregateBranchWork" to it.work,
                 "numericalAggregateBranchAllocation" to it.allocation,
                 "numericalAggregateBranchProposals" to it.proposals,
-            )
-        } ?: emptyMap()) + (feedback?.let {
-            mapOf(
-                "numericalFeedbackCollections" to it.collections,
-                "numericalFeedbackLateCollections" to it.lateCollections,
-                "numericalFeedbackUnavailable" to it.unavailable,
-                "numericalFeedbackCutEvaluations" to it.evaluatedCuts,
-                "numericalFeedbackArithmeticTerms" to it.evaluatedTerms,
             )
         } ?: emptyMap()) + frontierRefutations?.observations().orEmpty()
 
@@ -269,11 +251,7 @@ internal class LinearAuthorityTraversal(
             val branch = source.atScope(source.scope.copy(condition = condition))
             authority.capture?.record(branch, null, null, null, LinearAuthorityResult())
             val partial = activeRows?.check(condition, stop, onNodeCheck, authority.capture)
-            if (partial == null) {
-                feedback?.consume(branch)?.let { onNumericalFeedback?.invoke(it) }
-                return BnbPropagationOutcome.Consistent()
-            }
-            feedback?.consume(branch, paused = partial.paused)?.let { onNumericalFeedback?.invoke(it) }
+            if (partial == null) return BnbPropagationOutcome.Consistent()
             if (partial.attempted) observe("numericalPartialChecks")
             if (partial.captureDeclined) observe("numericalPartialIncompleteCaptures")
             if (partial.unchanged) observe("numericalPartialUnchangedStates")
@@ -386,7 +364,6 @@ internal class LinearAuthorityTraversal(
             pNode.partialCutFamilies = result.cutBoundFamilies
             if (pNode === root) rootBound = result.bound
             result.incumbent?.let(onIncumbent)
-            feedback?.consume(branch, paused = true)?.let { onNumericalFeedback?.invoke(it) }
             pNode.pending = true
             observe("numericalLpPauses")
             return BnbNodeLpResult.Indeterminate(paused = true)
@@ -403,7 +380,6 @@ internal class LinearAuthorityTraversal(
             observe("numericalRepairGuidancePublished")
         }
         linkCapture(node, branch.scope)
-        feedback?.consume(branch)?.let { onNumericalFeedback?.invoke(it) }
         observe("numericalChecks")
 
         if (result.evidence?.claim == SourceClaim.Refutation) {
@@ -1018,7 +994,6 @@ internal class LinearAuthorityTraversal(
 
     override fun close() {
         activeRows?.close()
-        feedback?.detach(authority)
         frontierRefutations?.clear()
         if (ownsAuthority) authority.close()
         numerical?.close()

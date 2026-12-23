@@ -580,6 +580,20 @@ class LinearAuthorityTest {
     }
 
     @Test
+    fun `a fractional relaxation should still recover an integer incumbent`() {
+        val source = SourceProofContext(scope, setOf(integer), mapOf(
+            "lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)), BigFraction.MINUS_ONE)),
+        ), mapOf(integer to BigFraction.ONE))
+        val funding = SourceLpFunding(1_000_000L, 4_000_000L).apply { grant(1_000_000L) }
+
+        val result = LinearAuthority(SourceLpBudget(funding = funding), retainLp = true).use {
+            it.advance(source, ExecutionControl.Never, cuts = true)
+        }
+
+        assertEquals(1L, assertNotNull(result.incumbent).intValue(0))
+    }
+
+    @Test
     fun `an attained recovered bound should not request objective refinement`() {
         val coordinates = (0 until 129).map { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
         val other = coordinates[1]

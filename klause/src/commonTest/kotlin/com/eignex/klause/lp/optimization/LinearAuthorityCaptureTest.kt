@@ -89,6 +89,41 @@ class LinearAuthorityCaptureTest {
     }
 
     @Test
+    fun `retracting a Boolean guard should capture the relaxation of the remaining rows`() {
+        val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
+        val guarded = SourceProofContext(scope.copy(condition = SourceCondition(bools = mapOf(0 to true))),
+            setOf(x, bool), mapOf("lower" to premise(-1L, x to -2L, guards = mapOf(0 to true)),
+                "zero" to premise(0L, x to -1L)), source.objective)
+        val retracted = guarded.atScope(scope.copy(condition = SourceCondition(bools = mapOf(0 to false))))
+        val capture = LinearAuthorityCapture(2, 10_000L, 1_000_000L, ExecutionControl.Never)
+        LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
+            authority.capture = capture
+            authority.advance(guarded, ExecutionControl.Never, cuts = false)
+            authority.advance(retracted, ExecutionControl.Never, cuts = false)
+        }
+
+        assertEquals(listOf(BigFraction.ofLong(2).reciprocal(), BigFraction.ZERO),
+            capture.records.map { it.point?.get(x) })
+        assertEquals(listOf(guarded.scope, retracted.scope), capture.records.map { it.context.scope })
+    }
+
+    @Test
+    fun `an undecided Boolean should capture a query without a point or cuts`() {
+        val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
+        val open = SourceProofContext(scope, setOf(x, bool), source.premises, source.objective)
+        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
+        LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
+            authority.capture = capture
+            authority.advance(open, ExecutionControl.Never, cuts = true)
+        }
+
+        val record = capture.records.single()
+        assertEquals("open-booleans", record.state)
+        assertNull(record.point)
+        assertTrue(record.cuts.isEmpty())
+    }
+
+    @Test
     fun `explicit replay should reproduce a point and freshly checked bound under the same mask`() {
         val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
         LinearAuthority(SourceLpBudget(), retainLp = true).use { authority ->
