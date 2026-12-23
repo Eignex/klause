@@ -275,6 +275,43 @@ class BnbEngineTest {
     }
 
     @Test
+    fun `a binary64 disequality over integers excludes its value`() {
+        val problem = Problem(
+            numBoolVars = 0, numIntVars = 2, intDomains = Array(2) { IntDomain(0, 9) },
+            factors = arrayOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+                Linear.real(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), intArrayOf(), doubleArrayOf(), LinearOp.NE, 3.0),
+            ),
+        )
+        for (numerical in listOf(true, false)) {
+            val optimum = bnbOptimum(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L)), numerical) {
+                it.ints.sum() >= 4L
+            }
+            assertEquals(4L, optimum.assignment.ints.sum())
+        }
+    }
+
+    @Test
+    fun `a binary64 conditional row over integers holds at the point that fixes its Boolean`() {
+        // Maximize 20a + x + y with a -> 3x + 3y <= 8. The root relaxation takes a with both integers at 9.
+        val problem = Problem(
+            numBoolVars = 1, numIntVars = 2, intDomains = Array(2) { IntDomain(0, 9) },
+            factors = arrayOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+                Linear.real(
+                    intArrayOf(0, 1), doubleArrayOf(3.0, 3.0), intArrayOf(), doubleArrayOf(), LinearOp.LE, 8.0,
+                    reification = Linear.Reification.IMPLIED, activatorLit = Lit.make(0, true),
+                ),
+            ),
+        )
+        val objective = LinearObjective(boolWeights = longArrayOf(-20L), intCoefficients = longArrayOf(-1L, -1L))
+        for (numerical in listOf(true, false)) {
+            val optimum = bnbOptimum(problem, objective, numerical) { !it.boolValue(0) || it.ints.sum() <= 2L }
+            assertEquals(-22.0, optimum.objective, 1e-6)
+        }
+    }
+
+    @Test
     fun `the engine serves conditional rows and integer disequalities but no open real side`() {
         fun model(factor: Linear) = Problem(
             numBoolVars = 1, numIntVars = 1, intDomains = arrayOf(IntDomain(0, 9)), factors = arrayOf(factor),

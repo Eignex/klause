@@ -102,6 +102,7 @@ internal class FiniteBnbAdapter(
     private val bindingRows = IntArrayList()
     private val isBinding = BooleanArray(conditionalRows.rows.size)
     private val cpNodeBindingRows = IntArrayList()
+    private val discreteRows = BnbDiscreteRows(problem)
     private val cutPool = CutPool(maxCuts = MAX_ROOT_CUTS)
     private val structuralSeparators: List<CutSeparator> = buildSeparators()
     private var nextCutRowId: Long = driver.solver.state.rows.lastId + 1L
@@ -1038,7 +1039,9 @@ internal class FiniteBnbAdapter(
                 }
             }
         }
-        if (params.toleranceCheck?.invoke(sample) == false) return LeafOutcome.Infeasible
+        // Source acceptance reads every row under its own tolerance.
+        val accepted = params.toleranceCheck?.invoke(sample) ?: discreteRows.hold(sample, numericalMode)
+        if (!accepted) return LeafOutcome.Infeasible
         val exactObj = (params.toleranceCheck as? FiniteSourceAcceptance)?.objective?.invoke(sample)
             ?: if (!numericalMode && integralObjective) exactIntegralObjective(sample) else null
         val objDouble = exactObj?.toDouble() ?: objective.evaluate(sample)
