@@ -494,7 +494,7 @@ internal class CoreGuidedSearch(
             val violation = if (params.assumptions.isFrozenBool(id)) {
                 // Private assumptions must not overwrite a caller's source pin.
                 val selector = nextBool++
-                factors.add(Oll.relaxerClause(preferred, selector))
+                factors.add(Clause(intArrayOf(preferred, Lit.make(selector, true))))
                 factors.add(Clause(intArrayOf(Lit.negate(preferred), Lit.make(selector, false))))
                 recordPreparation(6L)
                 Lit.make(selector, true)
