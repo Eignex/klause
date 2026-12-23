@@ -6,7 +6,6 @@ import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -59,7 +58,6 @@ internal object AlnsTestFixtures {
         maxDestroyFraction = 0.5,
         maxIterations = 4,
         flipsPerIteration = 50L,
-        acceptance = AcceptanceCriterion.BetterOrEqual,
         pooledIncumbents = exchange,
     )
 

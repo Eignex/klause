@@ -2,7 +2,6 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
@@ -52,21 +51,18 @@ import kotlin.time.TimeSource
 // Neighborhood Search Heuristic for the Pickup and Delivery Problem with Time Windows", Transportation Science
 // 40(4), 2006, https://doi.org/10.1287/trsc.1050.0135). Each iteration independent bandits pick a destroy and a
 // repair operator, a randomized fraction of the variables is freed and the rest pinned via `Assumptions`, and
-// both bandits are rewarded by whether the repair beat the global best, was accepted, or was rejected. Rewards
-// reach the bandits unchanged, so a bandit expecting Bernoulli probabilities needs rewards in `[0, 1]`.
+// both bandits are rewarded by whether the repair beat the best solution, which every neighbourhood is destroyed
+// from: a complete repair can always return to its center, so its optimum is never worse. Rewards reach the bandits
+// unchanged, so a bandit expecting Bernoulli probabilities needs rewards in `[0, 1]`.
 //
 // `LocalSearchParams.maxInstructions` also bounds the outer loop: each iteration is charged `flipsPerIteration`
 // units whatever its repair spent, and the last iteration's `maxFlips` is clipped to the remaining budget. A
 // resumable run retains paused bootstraps and releases the terminal CP bootstrap before local fallback. Once an
-// incumbent is available, it retains the incumbent, acceptance policy and CP repair session across slices.
+// incumbent is available, it retains the incumbent and CP repair session across slices.
 internal class Alns(
     val inner: Optimizer<LocalSearchParams>,
     val destroyOperators: List<DestroyOperator> = DestroyOperator.Defaults,
     val repairOperators: List<RepairOperator> = RepairOperator.Defaults,
-    val acceptance: AcceptanceCriterion = AcceptanceCriterion.Improving,
-    // A simulated-annealing temperature is only meaningful relative to the objective's magnitude, so the
-    // criterion can be built from the initial incumbent's objective.
-    val acceptanceFor: ((initialObjective: Double) -> AcceptanceCriterion)? = null,
     // Each iteration draws the destroyed fraction of the variables uniformly from this range, alternating small
     // refining neighbourhoods with large diversifying ones.
     val minDestroyFraction: Double = 0.1,
@@ -74,7 +70,6 @@ internal class Alns(
     val maxIterations: Int = 50,
     val flipsPerIteration: Long = 1_000L,
     val newBestReward: Double = 3.0,
-    val acceptedReward: Double = 1.0,
     val rejectedReward: Double = 0.0,
     // Drives every randomized component except caller-supplied bandits, so one seed reproduces a run.
     val rng: Random = Random.Default,
@@ -136,7 +131,6 @@ internal class Alns(
         val freedCount: Int,
         val incumbentObjective: Double,
         val newObjective: Double,
-        val accepted: Boolean,
         val newBest: Boolean,
     )
 
@@ -280,9 +274,6 @@ internal class Alns(
             private set
         private var bestScore = initialCost?.let(ObjectiveScore::exact) ?: scoreOf(objective, initialSample)
         val bestObj: Double get() = bestScore.value
-        private var incumbent = bestSample
-        private var incumbentScore = bestScore
-        private val acceptancePolicy = acceptanceFor?.invoke(bestObj) ?: acceptance
         private var repairSearch: RepairSearch? = null
         private var connectedWorkRemainder = 0L
         private val connected = connectedRepairLp?.let { lp ->
@@ -315,8 +306,6 @@ internal class Alns(
             if (!improves(sample, exact)) return false
             bestSample = sample
             bestScore = exact?.let(ObjectiveScore::exact) ?: scoreOf(objective, sample)
-            incumbent = sample
-            incumbentScore = bestScore
             if (publish) pooled.publish(sample, bestObj)
             return true
         }
@@ -412,13 +401,13 @@ internal class Alns(
                     minDestroyFraction
                 }
                 val destroyed = destroyOperators[destroyIdx]
-                    .destroy(rng, inner.problem, incumbent, objective, destroyFraction,
+                    .destroy(rng, inner.problem, bestSample, objective, destroyFraction,
                         params.assumptions, params.cancellation)
                 val freed = if (params.cancellation()) null else {
                     RepairScope.effective(destroyed, params.assumptions, literalSweep, params.cancellation)
                 }
                 val attempt = repairTrace?.begin(
-                    "alns:$destroyIdx:$repairIdx", params.randomSeed, incumbent, incumbent,
+                    "alns:$destroyIdx:$repairIdx", params.randomSeed, bestSample, bestSample,
                     destroyed.bools, destroyed.ints, freed?.bools ?: intArrayOf(), freed?.ints ?: intArrayOf(),
                 )
                 tracedRepair = attempt
@@ -441,14 +430,14 @@ internal class Alns(
                     continue
                 }
 
-                val pinAssumptions = RepairScope.pins(inner.problem, incumbent, freed).mergedWith(params.assumptions)
+                val pinAssumptions = RepairScope.pins(inner.problem, bestSample, freed).mergedWith(params.assumptions)
                 if (params.cancellation()) {
                     repairTrace?.finish(attempt, RepairEndpoint.Censored)
                     iter++
                     break
                 }
                 val context = RepairContext(
-                    inner, perIterParams, objective, pinAssumptions, incumbent, freed, rng, session,
+                    inner, perIterParams, objective, pinAssumptions, bestSample, freed, rng, session,
                     backtrack = backtrack, backtrackParams = backtrackParams,
                     repairSearch = repairSearch, bestObjective = bestScore.upperValue,
                     recordInnerWork = { nodes, moves ->
@@ -462,7 +451,7 @@ internal class Alns(
                         }
                     },
                     weightedObjective = weighted?.objective,
-                    incumbentScore = incumbentScore.takeIf { scored != null },
+                    incumbentScore = bestScore.takeIf { scored != null },
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
                 val repaired = repairOperators[repairIdx].repair(context)
@@ -482,12 +471,7 @@ internal class Alns(
                 repairTrace?.finish(attempt, RepairEndpoint.Repaired)
 
                 val isNewBest = improves(repaired, repairedExact)
-                val accept = isNewBest || acceptancePolicy.accept(repairedScore.value, incumbentScore.value, rng)
-                val reward = when {
-                    isNewBest -> newBestReward
-                    accept -> acceptedReward
-                    else -> rejectedReward
-                }
+                val reward = if (isNewBest) newBestReward else rejectedReward
                 destroyBandit.update(destroyIdx, reward)
                 repairBandit.update(repairIdx, reward)
                 _iterationLog.add(
@@ -495,9 +479,8 @@ internal class Alns(
                         destroyIdx,
                         repairIdx,
                         freed.bools.size + freed.ints.size,
-                        incumbentScore.value,
+                        bestObj,
                         repairedScore.value,
-                        accept,
                         isNewBest,
                     ),
                 )
@@ -506,12 +489,6 @@ internal class Alns(
                     bestSample = repaired
                     bestScore = repairedScore
                     pooled.publish(repaired, repairedScore.value)
-                }
-                if (accept) {
-                    incumbent = repaired
-                    incumbentScore = repairedScore
-                }
-                if (isNewBest) {
                     onIncumbent?.invoke(result())
                     useReservation()
                 }
