@@ -4,7 +4,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.CpBranching
@@ -18,6 +17,7 @@ import com.eignex.klause.propagation.VarKind
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.projectSeedCore
 import com.eignex.klause.propagation.projectTreeCore
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.result.UnsatCore

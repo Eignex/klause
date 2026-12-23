@@ -4,10 +4,10 @@ import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals

@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier

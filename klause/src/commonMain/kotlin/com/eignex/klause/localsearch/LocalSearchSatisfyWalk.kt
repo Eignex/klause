@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SolveStatsSink
 import kotlin.random.Random

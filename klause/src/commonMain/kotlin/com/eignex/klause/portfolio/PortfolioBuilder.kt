@@ -10,11 +10,11 @@ import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedPropagationIndexes
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.incumbent.EngineInvocation

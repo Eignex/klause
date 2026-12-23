@@ -1,7 +1,8 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.DeducedRestrictions
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
+import com.eignex.klause.solution.pinMap
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyBooleanArray

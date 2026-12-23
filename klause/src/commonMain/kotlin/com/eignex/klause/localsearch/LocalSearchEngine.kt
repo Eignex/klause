@@ -8,7 +8,7 @@ import com.eignex.klause.localsearch.movesource.GreedyInit
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSearch

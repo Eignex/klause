@@ -4,11 +4,11 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity

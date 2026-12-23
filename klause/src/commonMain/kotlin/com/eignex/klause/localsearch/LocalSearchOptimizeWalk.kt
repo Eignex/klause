@@ -3,7 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.objective.objectiveSumIsWide
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.RootLpPoint

@@ -261,7 +261,7 @@ class SharedClausePoolReclamationTest {
             assertTrue(stats.getValue("seenDeclined") > 0L)
             assertTrue(stats.getValue("poolCompactions") > 1L)
             pool.publish(listOf(sharedPoolTestClause(0, 1)), origin = 2)
-            session.reseedFrom(com.eignex.klause.propagation.Assumptions.None.withBool(100, true))
+            session.reseedFrom(com.eignex.klause.solution.Assumptions.None.withBool(100, true))
 
             exchange.onSearchStart(session)
 

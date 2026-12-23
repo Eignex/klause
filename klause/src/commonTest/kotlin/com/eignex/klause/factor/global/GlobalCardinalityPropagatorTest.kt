@@ -8,7 +8,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -22,6 +21,7 @@ import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.setIntMaxAsDecision
 import com.eignex.klause.propagation.setIntMinAsDecision
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test

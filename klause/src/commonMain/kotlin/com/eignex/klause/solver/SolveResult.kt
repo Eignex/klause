@@ -2,7 +2,7 @@ package com.eignex.klause.solver
 
 import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsatCore

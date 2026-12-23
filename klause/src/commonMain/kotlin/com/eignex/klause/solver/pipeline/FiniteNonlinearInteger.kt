@@ -5,8 +5,8 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.DeducedRestrictions
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.result.TerminationReason

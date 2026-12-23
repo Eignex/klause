@@ -6,8 +6,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move.Compound
 import com.eignex.klause.solution.Move.IntSet
 import kotlin.random.Random

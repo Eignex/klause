@@ -9,8 +9,8 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.Presolver
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.SharingMemoryObservation
 

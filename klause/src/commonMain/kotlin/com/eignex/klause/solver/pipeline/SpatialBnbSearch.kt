@@ -46,11 +46,11 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.simplexToleranceFor
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification

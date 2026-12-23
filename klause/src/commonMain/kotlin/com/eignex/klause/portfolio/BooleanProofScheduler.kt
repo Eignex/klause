@@ -5,9 +5,9 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BooleanSatisfactionRepair
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConditionedClauseExchange
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.SearchInitializationCancelled

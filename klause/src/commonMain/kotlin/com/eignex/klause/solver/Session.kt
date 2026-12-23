@@ -12,9 +12,9 @@ import com.eignex.klause.count.countingScope
 import com.eignex.klause.count.scopedApproximateCount
 import com.eignex.klause.count.scopedExactCount
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult

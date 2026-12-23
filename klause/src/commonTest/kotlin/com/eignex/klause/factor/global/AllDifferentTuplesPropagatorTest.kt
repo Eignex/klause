@@ -3,10 +3,10 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

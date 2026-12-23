@@ -11,7 +11,7 @@ import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.localsearch.assignAndRecompute
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.util.numbers.abs

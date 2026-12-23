@@ -1,4 +1,4 @@
-package com.eignex.klause.propagation
+package com.eignex.klause.solution
 
 // Edits and views of the parallel arrays, sorted by key, that hold pins and deduced restrictions.
 
