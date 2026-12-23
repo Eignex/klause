@@ -9,7 +9,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.backtrack.SliceBudget
-import com.eignex.klause.bnb.BnbBoundChange
 import com.eignex.klause.bnb.BnbBranch
 import com.eignex.klause.bnb.BnbBranchChild
 import com.eignex.klause.bnb.BnbBranchSource
@@ -22,9 +21,9 @@ import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.integerBranchChildren
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSolve
@@ -674,32 +673,13 @@ private class NonlinearIntegerBnbAdapter(
         val upCondition = parentCondition.tightenLower(coord, upFraction)
 
         val fits = exactFloor.fitsLong() && exactFloor.toLongExact() < Long.MAX_VALUE
-        val downBounds = if (fits) {
-            listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(exactFloor.toLongExact())))
-        } else emptyList()
-        val upBounds = if (fits) {
-            listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(exactFloor.toLongExact() + 1L)))
-        } else emptyList()
-
-        return listOf(
-            BnbBranchChild(
-                boundChanges = downBounds,
-                adapterState = NonlinearBnbNode(downCondition),
-                preferred = !preferUpper,
-                branchColumn = column,
-                branchUpper = true,
-                branchFraction = fraction,
-                estimatedBound = Double.NaN,
-            ),
-            BnbBranchChild(
-                boundChanges = upBounds,
-                adapterState = NonlinearBnbNode(upCondition),
-                preferred = preferUpper,
-                branchColumn = column,
-                branchUpper = false,
-                branchFraction = fraction,
-                estimatedBound = Double.NaN,
-            ),
+        return integerBranchChildren(
+            column = column,
+            floorValue = if (fits) exactFloor.toLongExact() else null,
+            fraction = fraction,
+            preferUpper = preferUpper,
+            downState = NonlinearBnbNode(downCondition),
+            upState = NonlinearBnbNode(upCondition),
         )
     }
 

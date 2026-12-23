@@ -1108,26 +1108,14 @@ internal class FiniteBnbAdapter(
         downEstimate: Double,
         upEstimate: Double,
         preferUpper: Boolean,
-    ): List<BnbBranchChild> {
-        val frac = value - floor(value)
-        val down = BnbBranchChild(
-            boundChanges = listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(floorValue))),
-            preferred = !preferUpper,
-            branchColumn = column,
-            branchUpper = true,
-            branchFraction = frac,
-            estimatedBound = downEstimate,
-        )
-        val up = BnbBranchChild(
-            boundChanges = listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(floorValue + 1L))),
-            preferred = preferUpper,
-            branchColumn = column,
-            branchUpper = false,
-            branchFraction = frac,
-            estimatedBound = upEstimate,
-        )
-        return listOf(down, up)
-    }
+    ): List<BnbBranchChild> = integerBranchChildren(
+        column = column,
+        floorValue = floorValue,
+        fraction = value - floor(value),
+        preferUpper = preferUpper,
+        downEstimate = downEstimate,
+        upEstimate = upEstimate,
+    )
 
     override fun externalIncumbentCutoff(): Double {
         val ext = boundSupplier()

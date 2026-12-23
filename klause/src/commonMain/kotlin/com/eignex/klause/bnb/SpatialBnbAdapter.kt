@@ -806,30 +806,17 @@ internal class SpatialBnbAdapter(
         downEstimate: Double,
         upEstimate: Double,
         preferUpper: Boolean,
-    ): List<BnbBranchChild> {
-        val frac = (value - floorValue.toDouble()).coerceIn(0.0, 1.0)
-        val down = BnbBranchChild(
-            boundChanges = listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(floorValue))),
-            adapterState = node.adapterState,
-            preferred = !preferUpper,
-            branchColumn = column,
-            branchUpper = true,
-            branchFraction = frac,
-            estimatedBound = downEstimate,
-            dualBoundCap = node.dualBoundCap,
-        )
-        val up = BnbBranchChild(
-            boundChanges = listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(floorValue + 1L))),
-            adapterState = node.adapterState,
-            preferred = preferUpper,
-            branchColumn = column,
-            branchUpper = false,
-            branchFraction = frac,
-            estimatedBound = upEstimate,
-            dualBoundCap = node.dualBoundCap,
-        )
-        return listOf(down, up)
-    }
+    ): List<BnbBranchChild> = integerBranchChildren(
+        column = column,
+        floorValue = floorValue,
+        fraction = (value - floorValue.toDouble()).coerceIn(0.0, 1.0),
+        preferUpper = preferUpper,
+        downState = node.adapterState,
+        upState = node.adapterState,
+        downEstimate = downEstimate,
+        upEstimate = upEstimate,
+        dualBoundCap = node.dualBoundCap,
+    )
 
     override fun close() {
         cpSyncedPath.clear()
