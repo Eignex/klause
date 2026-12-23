@@ -247,7 +247,7 @@ class SeparableObjectiveViewTest {
             .withSourceSemantics(SourceSemantics(SourceFormat.IR,
                 feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ofLong(1)),
             ).resolve()).bake()
-        val open = BakedProblem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(definition),
+        val open = BakedProblem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(definition),
             openIntHi = booleanArrayOf(false, true))
         for (problem in listOf(approximate, open)) {
             assertNull(SeparableObjectiveView.create(problem, LinearObjective(intCoefficients = longArrayOf(1))))

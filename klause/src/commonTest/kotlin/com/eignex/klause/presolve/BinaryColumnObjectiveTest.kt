@@ -412,7 +412,7 @@ class BinaryColumnObjectiveTest {
             }
             val source = BakedProblem(
                 numBoolVars = 1, numIntVars = 2,
-                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2)), factors = factors,
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2)), factors = factors.toTypedArray(),
                 seedDeductions = PropagationResult.Implied(
                     intArrayOf(0), booleanArrayOf(true), intArrayOf(), longArrayOf(),
                 ),

@@ -99,7 +99,7 @@ class PresolveInvocationTest {
                     }
                 }
                 val problem = BakedProblem(
-                    0, 2, Array(2) { IntDomain(0, 10) }, List(128) { factor }, alreadyFolded = true,
+                    0, 2, Array(2) { IntDomain(0, 10) }, Array(128) { factor }, alreadyFolded = true,
                 )
                 reads = 0
                 val budget = PresolveBudget(200L)
@@ -155,7 +155,9 @@ class PresolveInvocationTest {
                     override val structuralKeyWeight: Int get() = 256
                     override val linearForm = LinearForm.Conjunction(listOf(row))
                 }
-                val problem = BakedProblem(0, 256, Array(256) { IntDomain(0, 2) }, listOf(factor), alreadyFolded = true)
+                val problem = BakedProblem(
+                    0, 256, Array(256) { IntDomain(0, 2) }, arrayOf(factor), alreadyFolded = true,
+                )
                 val allowance = 350L
                 val budget = PresolveBudget(allowance)
                 val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
@@ -174,7 +176,7 @@ class PresolveInvocationTest {
     fun `row scans should poll a live token once per stride without changing their charged work`() {
         val count = 1_000
         val problem = BakedProblem(0, count, Array(count) { IntDomain(0, 10) },
-            List(count) { Linear(intArrayOf(1, 1), intArrayOf(it, (it + 1) % count), LinearOp.LE, 10) },
+            Array(count) { Linear(intArrayOf(1, 1), intArrayOf(it, (it + 1) % count), LinearOp.LE, 10) },
             alreadyFolded = true)
         for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS, PresolvePass.REMOVE_REDUNDANT)) {
             for (lane in PresolveLane.entries) {
@@ -201,7 +203,7 @@ class PresolveInvocationTest {
         for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS, PresolvePass.REMOVE_REDUNDANT)) {
             for (lane in PresolveLane.entries) {
                 var reads = 0
-                val factors = List(4096) {
+                val factors = Array<Factor>(4096) {
                     val row = Linear(intArrayOf(1, 1), intArrayOf(it, it + 1), LinearOp.LE, 10)
                     object : Factor by row, Propagator by row.propagatorProjection() {
                         override val linearForm: LinearForm? get() {
@@ -227,11 +229,11 @@ class PresolveInvocationTest {
         val upper = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3)
         val cases = listOf(
             PresolvePass.MERGE_DUPLICATE_COLUMNS to BakedProblem(0, 2, Array(2) { IntDomain(0, 2) },
-                listOf(upper), openIntHi = booleanArrayOf(true, false), alreadyFolded = true),
+                arrayOf(upper), openIntHi = booleanArrayOf(true, false), alreadyFolded = true),
             PresolvePass.REMOVE_REDUNDANT to BakedProblem(0, 2, Array(2) { IntDomain(0, 2) },
-                listOf(upper, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3)), alreadyFolded = true),
+                arrayOf(upper, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3)), alreadyFolded = true),
             PresolvePass.REDUCE_STRUCTURAL to BakedProblem(0, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 100)),
-                listOf(Element(idx = 0, result = 1, arr = longArrayOf(10, 20, 30), arrIsVars = false)),
+                arrayOf(Element(idx = 0, result = 1, arr = longArrayOf(10, 20, 30), arrIsVars = false)),
                 alreadyFolded = true),
         )
         for ((pass, problem) in cases) {

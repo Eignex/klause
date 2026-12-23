@@ -882,7 +882,7 @@ class PropagationSessionTest {
                 numBoolVars = base.numBoolVars,
                 numIntVars = 0,
                 intDomains = emptyArray(),
-                factors = base.factors.toList(),
+                factors = base.factors,
                 seedDeductions = PropagationResult.Unsat(),
             ),
         )
@@ -925,7 +925,7 @@ class PropagationSessionTest {
                 numBoolVars = source.numBoolVars,
                 numIntVars = source.numIntVars,
                 intDomains = source.rootIntDomains(),
-                factors = source.factors.toList(),
+                factors = source.factors,
                 seedDeductions = PropagationResult.Implied(mapOf(0 to true), emptyMap()),
             )
             val sessions = buildList {

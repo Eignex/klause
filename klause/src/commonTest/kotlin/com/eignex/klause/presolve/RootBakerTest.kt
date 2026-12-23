@@ -99,7 +99,7 @@ class RootBakerTest {
             },
         )
         val problem = BakedProblem(
-            0, 4, Array(4) { IntDomain(0, 3) }, factors,
+            0, 4, Array(4) { IntDomain(0, 3) }, factors.toTypedArray(),
             seedDeductions = seed,
             alreadyFolded = true,
             cancellation = budget.orSpent(ExecutionControl.Never),
@@ -152,7 +152,7 @@ class RootBakerTest {
                     PropagationResult.Implied.EMPTY
                 }
                 val problem = BakedProblem(
-                    0, 1, arrayOf(domain), listOf(factor),
+                    0, 1, arrayOf(domain), arrayOf(factor),
                     seedDeductions = seed,
                     alreadyFolded = true,
                     cancellation = budget.orSpent(ExecutionControl { ++polls > 200 }),

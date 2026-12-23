@@ -60,7 +60,7 @@ class RootPropagationTest {
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)),
-            factors = emptyList(),
+            factors = emptyArray(),
             seedDeductions = captured,
         )
 
@@ -163,14 +163,14 @@ class RootPropagationTest {
             numBoolVars = 1,
             numIntVars = 0,
             intDomains = emptyArray(),
-            factors = listOf(Clause(intArrayOf(lit(0, false)))),
+            factors = arrayOf(Clause(intArrayOf(lit(0, false)))),
             seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
         )
         val intConflict = BakedProblem(
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 10)),
-            factors = listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2)),
+            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2)),
             seedDeductions = PropagationResult.Implied(ints = mapOf(0 to 5)),
         )
 
@@ -186,14 +186,14 @@ class RootPropagationTest {
             numBoolVars = 2,
             numIntVars = 0,
             intDomains = emptyArray(),
-            factors = listOf(Clause(intArrayOf(lit(0, false), lit(1, true)))),
+            factors = arrayOf(Clause(intArrayOf(lit(0, false), lit(1, true)))),
             seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
         )
         val intJoint = BakedProblem(
             numBoolVars = 0,
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6)),
+            factors = arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6)),
             seedDeductions = PropagationResult.Implied.EMPTY.withMin(0, 4),
         )
 

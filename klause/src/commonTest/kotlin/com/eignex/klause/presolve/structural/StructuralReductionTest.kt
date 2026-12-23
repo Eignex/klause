@@ -70,7 +70,7 @@ class StructuralReductionTest {
                 clause,
             )
             val problem = BakedProblem(
-                2, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 100)), factors, alreadyFolded = true,
+                2, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 100)), factors.toTypedArray(), alreadyFolded = true,
             )
 
             val (matrix, result) = runStructural(problem, finite = !source)
@@ -105,7 +105,7 @@ class StructuralReductionTest {
                     }
                 },
             )
-            val problem = BakedProblem(0, 2, Array(2) { IntDomain(0, 3) }, factors, alreadyFolded = true)
+            val problem = BakedProblem(0, 2, Array(2) { IntDomain(0, 3) }, factors.toTypedArray(), alreadyFolded = true)
             val token = ExecutionControl { stopped }
 
             val (matrix, result) = runStructural(problem, finite = !source, control = token)
@@ -131,7 +131,7 @@ class StructuralReductionTest {
     fun `a rewrite requiring an excluded value should refute the finite model`() {
         val factor = Element(idx = 0, result = 1, arr = longArrayOf(42), arrIsVars = false, indexOffset = 1)
         val problem = BakedProblem(
-            0, 2, arrayOf(IntDomain(0, 2).excludeValue(1), IntDomain(40, 45)), listOf(factor), alreadyFolded = true,
+            0, 2, arrayOf(IntDomain(0, 2).excludeValue(1), IntDomain(40, 45)), arrayOf(factor), alreadyFolded = true,
         )
 
         val (_, result) = runStructural(problem, finite = true)

@@ -99,7 +99,7 @@ class BakedProblemTest {
     @Test
     fun `baked problem should copy the domains it is given`() {
         val handed = arrayOf(IntDomain(0, 5))
-        val baked = BakedProblem(numBoolVars = 0, numIntVars = 1, intDomains = handed, factors = emptyList())
+        val baked = BakedProblem(numBoolVars = 0, numIntVars = 1, intDomains = handed, factors = emptyArray())
 
         handed[0] = IntDomain(9, 9)
 
@@ -134,7 +134,7 @@ class BakedProblemTest {
                 numBoolVars = 0,
                 numIntVars = 1,
                 intDomains = arrayOf(IntDomain(0, 10)),
-                factors = listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)),
+                factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)),
                 seedDeductions = seed,
             )
 
