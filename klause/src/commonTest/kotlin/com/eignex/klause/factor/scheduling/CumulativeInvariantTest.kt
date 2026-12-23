@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.assertClears
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -39,9 +40,7 @@ class CumulativeInvariantTest {
     fun `finite cumulative should grade the same repair across short and wide horizons`() {
         for (far in listOf(3L, 1L shl 21)) {
             val factor = Cumulative(intArrayOf(0, 1, 2), longArrayOf(1, 1, 1), longArrayOf(1, 1, 1), 1)
-            val problem = Problem(
-                0, 3, arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(far, far)), arrayOf<Factor>(factor),
-            ).bake()
+            val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(far, far)).bake()
             val state = LocalSearchState(LocalSearchModel.of(problem), Random(3))
             state.assignAndRecompute(0, 0, far)
             val move = IntSet(0, 1)
@@ -83,11 +82,9 @@ class CumulativeInvariantTest {
     @Test
     fun `cumulative should grade overlap beyond the last representable start`() {
         val last = Long.MAX_VALUE
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(last - 1, last), IntDomain(last, last)),
-            arrayOf<Factor>(Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1)),
+        val problem = intProblem(
+            Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1),
+            IntDomain(last - 1, last), IntDomain(last, last),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(last, last)
@@ -103,11 +100,9 @@ class CumulativeInvariantTest {
     @Test
     fun `wide cumulative scoring should stop inside a candidate and preserve its committed grade`() {
         val far = 1L shl 21
-        val problem = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, far) },
-            arrayOf<Factor>(Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1)),
+        val problem = intProblem(
+            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
+            *Array(2) { IntDomain(0, far) },
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(0, 0)
@@ -138,20 +133,16 @@ class CumulativeInvariantTest {
                 durationVars = if (variableFootprints) intArrayOf(4, 5, 6, 5) else intArrayOf(),
                 resourceVars = if (variableFootprints) intArrayOf(7, 7, 7, 7) else intArrayOf(),
             )
-            val problem = Problem(
-                0,
-                8,
-                arrayOf(
-                    IntDomain(0, 2),
-                    IntDomain(0, 2),
-                    IntDomain(0, 0),
-                    IntDomain(1, 1),
-                    IntDomain(2, 2),
-                    IntDomain(1, 1),
-                    IntDomain(3, 3),
-                    IntDomain(1, 1),
-                ),
-                arrayOf<Factor>(factor),
+            val problem = intProblem(
+                factor,
+                IntDomain(0, 2),
+                IntDomain(0, 2),
+                IntDomain(0, 0),
+                IntDomain(1, 1),
+                IntDomain(2, 2),
+                IntDomain(1, 1),
+                IntDomain(3, 3),
+                IntDomain(1, 1),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignAndRecompute(0, 2, 0, 1, 2, 1, 3, 1)
@@ -176,20 +167,16 @@ class CumulativeInvariantTest {
         for (worsening in listOf(false, true)) {
             val values = if (worsening) longArrayOf(0, 3, 0, 1, 3) else longArrayOf(0, 2, 0, 2)
             val durations = if (worsening) longArrayOf(3, 1, 6, 1, 3) else longArrayOf(2, 1, 3, 1)
-            val problem = Problem(
-                0,
-                values.size,
-                Array(values.size) {
+            val problem = intProblem(
+                Cumulative(
+                    IntArray(values.size) { it },
+                    durations,
+                    LongArray(values.size) { 1L },
+                    2,
+                ),
+                *Array(values.size) {
                     if (it < 2) IntDomain(0, values[1]) else IntDomain(values[it], values[it])
                 },
-                arrayOf<Factor>(
-                    Cumulative(
-                        IntArray(values.size) { it },
-                        durations,
-                        LongArray(values.size) { 1L },
-                        2,
-                    ),
-                ),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignAndRecompute(*values)
@@ -224,20 +211,16 @@ class CumulativeInvariantTest {
             } else {
                 source
             }
-            val problem = Problem(
-                0,
-                8,
-                arrayOf(
-                    IntDomain(0, 2),
-                    IntDomain(0, 2),
-                    IntDomain(0, 0),
-                    IntDomain(1, 1),
-                    IntDomain(1, 1),
-                    IntDomain(3, 3),
-                    IntDomain(0, 0),
-                    IntDomain(0, 0),
-                ),
-                arrayOf<Factor>(factor),
+            val problem = intProblem(
+                factor,
+                IntDomain(0, 2),
+                IntDomain(0, 2),
+                IntDomain(0, 0),
+                IntDomain(1, 1),
+                IntDomain(1, 1),
+                IntDomain(3, 3),
+                IntDomain(0, 0),
+                IntDomain(0, 0),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignAndRecompute(0, 2, 0, 1, 1, 3, 0, 0)
@@ -727,13 +710,9 @@ class CumulativeInvariantTest {
 
     @Test
     fun `start repairs should retain improvements outside the maximum peak`() {
-        val problem = Problem(
-            0,
-            4,
-            Array(4) { IntDomain(0, 9) },
-            arrayOf<Factor>(
-                Cumulative(intArrayOf(0, 1, 2, 3), longArrayOf(2, 2, 2, 2), longArrayOf(1, 1, 1, 1), 1),
-            ),
+        val problem = intProblem(
+            Cumulative(intArrayOf(0, 1, 2, 3), longArrayOf(2, 2, 2, 2), longArrayOf(1, 1, 1, 1), 1),
+            *Array(4) { IntDomain(0, 9) },
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(0, 0, 5, 5)

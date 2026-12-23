@@ -4,6 +4,7 @@ import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -55,17 +56,13 @@ class DisjunctivePropagatorTest {
     @Test
     fun `disjunctive deductions over duration variables should be implied by their reasons`() {
         val n = 3
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2 * n,
-            intDomains = Array(2 * n) { if (it < n) IntDomain(0, 4) else IntDomain(1, 3) },
-            factors = arrayOf<Factor>(
-                Cumulative.unary(
-                    starts = IntArray(n) { it },
-                    durations = LongArray(n) { 1L },
-                    durationVars = IntArray(n) { n + it },
-                ),
+        val problem = intProblem(
+            Cumulative.unary(
+                starts = IntArray(n) { it },
+                durations = LongArray(n) { 1L },
+                durationVars = IntArray(n) { n + it },
             ),
+            *Array(2 * n) { if (it < n) IntDomain(0, 4) else IntDomain(1, 3) },
         )
         assertEquals(
             Outcome.DEDUCTION,
@@ -274,17 +271,13 @@ class DisjunctivePropagatorTest {
 
     @Test
     fun `minimum durations should refute three tasks that cannot share a window`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = Array(6) { if (it < 3) IntDomain(0, 2) else IntDomain(2, 3) },
-            factors = arrayOf<Factor>(
-                Cumulative.unary(
-                    starts = intArrayOf(0, 1, 2),
-                    durations = LongArray(3) { 3L },
-                    durationVars = intArrayOf(3, 4, 5),
-                ),
+        val problem = intProblem(
+            Cumulative.unary(
+                starts = intArrayOf(0, 1, 2),
+                durations = LongArray(3) { 3L },
+                durationVars = intArrayOf(3, 4, 5),
             ),
+            *Array(6) { if (it < 3) IntDomain(0, 2) else IntDomain(2, 3) },
         )
 
         val result = problem.propagate(Assumptions.None)
@@ -390,17 +383,13 @@ class DisjunctivePropagatorTest {
     @Test
     fun `an unrepresentable completion time should decline the overload check`() {
         val top = Long.MAX_VALUE - 1
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(top, top), IntDomain(top, top), IntDomain(2, 3), IntDomain(2, 3)),
-            factors = arrayOf<Factor>(
-                Cumulative.unary(
-                    starts = intArrayOf(0, 1),
-                    durations = longArrayOf(3, 3),
-                    durationVars = intArrayOf(2, 3),
-                ),
+        val problem = intProblem(
+            Cumulative.unary(
+                starts = intArrayOf(0, 1),
+                durations = longArrayOf(3, 3),
+                durationVars = intArrayOf(2, 3),
             ),
+            IntDomain(top, top), IntDomain(top, top), IntDomain(2, 3), IntDomain(2, 3),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.currentFactor = 0
@@ -416,13 +405,9 @@ class DisjunctivePropagatorTest {
 
     @Test
     fun `an edge-finding bound should cite only the cluster it follows`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 9) },
-            factors = arrayOf<Factor>(
-                Cumulative.unary(starts = intArrayOf(0, 1, 2, 3), durations = longArrayOf(2, 2, 2, 2)),
-            ),
+        val problem = intProblem(
+            Cumulative.unary(starts = intArrayOf(0, 1, 2, 3), durations = longArrayOf(2, 2, 2, 2)),
+            *Array(4) { IntDomain(0, 9) },
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -440,13 +425,9 @@ class DisjunctivePropagatorTest {
     @Test
     fun `energetic-window conflict reason should cite only the tasks packed into the overloaded window`() {
         // Three unit tasks squeezed into [0, 2) overload without any compulsory overlap.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9)),
-            factors = arrayOf<Factor>(
-                Cumulative.unary(starts = intArrayOf(0, 1, 2, 3), durations = longArrayOf(1, 1, 1, 1)),
-            ),
+        val problem = intProblem(
+            Cumulative.unary(starts = intArrayOf(0, 1, 2, 3), durations = longArrayOf(1, 1, 1, 1)),
+            IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -465,11 +446,9 @@ class DisjunctivePropagatorTest {
 
     @Test
     fun `mutual-precedence conflict reason should be a sound nogood citing only the two tasks`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9)),
-            factors = arrayOf<Factor>(Cumulative.unary(starts = intArrayOf(0, 1, 2), durations = longArrayOf(3, 3, 3))),
+        val problem = intProblem(
+            Cumulative.unary(starts = intArrayOf(0, 1, 2), durations = longArrayOf(3, 3, 3)),
+            IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -488,12 +467,7 @@ class DisjunctivePropagatorTest {
     @Test
     fun `pairwise detectable precedence should push the earliest start`() {
         val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(3, 1))
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 0), IntDomain(0, 5))
         val result = problem.propagate(Assumptions.None)
         assertTrue(result is PropagationResult.Implied, "$result")
         val unsatPin = problem.propagate(Assumptions(ints = mapOf(1 to 2)))
@@ -531,12 +505,7 @@ class DisjunctivePropagatorTest {
     fun `edge-finding should pin a task forced to come last by an energetic overflow`() {
         // 0 + 2 + 4 > lct({0, 1}) = 5 puts task 2 after the cluster; no single pair forces it.
         val factor = Cumulative.unary(starts = intArrayOf(0, 1, 2), durations = longArrayOf(2, 2, 2))
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 4)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 4))
         val result = problem.propagate(Assumptions.None)
         assertTrue(result is PropagationResult.Implied, "$result")
         assertEquals(4, result.ints[2], "implied=${result.ints}")

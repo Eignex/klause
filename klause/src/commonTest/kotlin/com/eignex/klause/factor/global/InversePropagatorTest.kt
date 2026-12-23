@@ -2,7 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
@@ -30,11 +30,9 @@ class InversePropagatorTest {
         val full = IntDomain(0, 3)
         val hall = IntDomain(0, 2).excludeValue(1)
         val other = IntDomain(1, 2)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 8,
-            intDomains = arrayOf(hall, full, full, hall, full, other, full, other),
-            factors = arrayOf<Factor>(Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7))),
+        val problem = intProblem(
+            Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7)),
+            hall, full, full, hall, full, other, full, other,
         )
         val state = PropagationState(problem, Assumptions.None)
 
@@ -46,12 +44,7 @@ class InversePropagatorTest {
 
     @Test
     fun `a mirrored Hall deletion should share the forward explanation`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 8,
-            intDomains = Array(8) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7))),
-        )
+        val problem = intProblem(Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7)), *Array(8) { IntDomain(0, 3) })
         val state = PropagationState(problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
         state.undoLogging = true
@@ -70,12 +63,7 @@ class InversePropagatorTest {
 
     @Test
     fun `a restored sibling should mirror only its own Hall deletions`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 8,
-            intDomains = Array(8) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7))),
-        )
+        val problem = intProblem(Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7)), *Array(8) { IntDomain(0, 3) })
         val state = PropagationState(problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
         state.undoLogging = true
@@ -103,16 +91,10 @@ class InversePropagatorTest {
     @Test
     fun `inverse should preserve channel values beyond the largest int offset`() {
         val offset = Int.MAX_VALUE.toLong()
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(
-                IntDomain(offset + 1, offset + 1), IntDomain(offset, offset),
-                IntDomain(offset, offset + 1), IntDomain(offset, offset + 1),
-            ),
-            factors = arrayOf<Factor>(
-                Inverse(intArrayOf(0, 1), intArrayOf(2, 3), Int.MAX_VALUE, Int.MAX_VALUE),
-            ),
+        val problem = intProblem(
+            Inverse(intArrayOf(0, 1), intArrayOf(2, 3), Int.MAX_VALUE, Int.MAX_VALUE),
+            IntDomain(offset + 1, offset + 1), IntDomain(offset, offset),
+            IntDomain(offset, offset + 1), IntDomain(offset, offset + 1),
         )
 
         val state = PropagationState(problem, Assumptions.None)
@@ -142,11 +124,9 @@ class InversePropagatorTest {
 
     @Test
     fun `a removed value should cascade to the mirrored side`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1), IntDomain(0, 1)),
-            factors = arrayOf<Factor>(Inverse(f = intArrayOf(0, 1), g = intArrayOf(2, 3))),
+        val problem = intProblem(
+            Inverse(f = intArrayOf(0, 1), g = intArrayOf(2, 3)),
+            IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1), IntDomain(0, 1),
         )
         val impl = assertIs<PropagationResult.Implied>(problem.propagate(Assumptions.None))
         assertEquals(1, impl.intValueOrNull(0))

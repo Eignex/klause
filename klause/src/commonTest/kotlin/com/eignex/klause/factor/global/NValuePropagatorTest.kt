@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -58,11 +59,9 @@ class NValuePropagatorTest {
     @Test
     fun `excepted values should not contribute to count bounds`() {
         for (mode in NValue.Mode.entries) {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 4,
-                intDomains = arrayOf(IntDomain(0, 0), IntDomain(2, 2), IntDomain(2, 2), IntDomain(0, 3)),
-                factors = arrayOf(NValue(3, intArrayOf(0, 1, 2), mode, exceptSet = longArrayOf(0))),
+            val problem = intProblem(
+                NValue(3, intArrayOf(0, 1, 2), mode, exceptSet = longArrayOf(0)),
+                IntDomain(0, 0), IntDomain(2, 2), IntDomain(2, 2), IntDomain(0, 3),
             )
             val state = PropagationState(problem, Assumptions.None)
             state.currentFactor = 0
@@ -93,11 +92,9 @@ class NValuePropagatorTest {
     @Test
     fun `excepted count deductions should retain their domain premises`() {
         for (mode in NValue.Mode.entries) {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 3,
-                intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-                factors = arrayOf(NValue(2, intArrayOf(0, 1), mode, exceptSet = longArrayOf(0))),
+            val problem = intProblem(
+                NValue(2, intArrayOf(0, 1), mode, exceptSet = longArrayOf(0)),
+                IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
             )
             val outcome = PropagationReasonOracle.assertReasonsImply(problem, "excepted-$mode") { state ->
                 state.setInt(0, 1) && state.setInt(1, 0)
@@ -153,16 +150,12 @@ class NValuePropagatorTest {
 
     @Test
     fun `atmost independent-set lower bound should be hole-aware`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(
-                IntDomain(0, 2).excludeValue(1),
-                IntDomain(1, 1),
-                IntDomain(3, 5).excludeValue(4),
-                IntDomain(2, 2),
-            ),
-            factors = arrayOf<Factor>(NValue(n = 3, xs = intArrayOf(0, 1, 2), mode = NValue.Mode.AtMost)),
+        val problem = intProblem(
+            NValue(n = 3, xs = intArrayOf(0, 1, 2), mode = NValue.Mode.AtMost),
+            IntDomain(0, 2).excludeValue(1),
+            IntDomain(1, 1),
+            IntDomain(3, 5).excludeValue(4),
+            IntDomain(2, 2),
         )
         assertIs<SolveResult.Unsat>(BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }

@@ -2,10 +2,9 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
@@ -19,20 +18,16 @@ import kotlin.test.assertTrue
 
 class IncreasingPropagatorTest {
 
-    private fun chain(strict: Boolean, n: Int = 3, lo: Int = 0, hi: Int = 3) = Problem(
-        numBoolVars = 0,
-        numIntVars = n,
-        intDomains = Array(n) { IntDomain(lo.toLong(), hi.toLong()) },
-        factors = arrayOf<Factor>(Increasing(IntArray(n) { it }, strict = strict)),
+    private fun chain(strict: Boolean, n: Int = 3, lo: Int = 0, hi: Int = 3) = intProblem(
+        Increasing(IntArray(n) { it }, strict = strict),
+        *Array(n) { IntDomain(lo.toLong(), hi.toLong()) },
     )
 
     @Test
     fun `strict chains should reject a descent across both signed word endpoints`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(Long.MAX_VALUE, Long.MAX_VALUE), IntDomain(Long.MIN_VALUE, Long.MIN_VALUE)),
-            factors = arrayOf<Factor>(Increasing(intArrayOf(0, 1), strict = true)),
+        val problem = intProblem(
+            Increasing(intArrayOf(0, 1), strict = true),
+            IntDomain(Long.MAX_VALUE, Long.MAX_VALUE), IntDomain(Long.MIN_VALUE, Long.MIN_VALUE),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.currentFactor = 0
@@ -42,11 +37,9 @@ class IncreasingPropagatorTest {
 
     @Test
     fun `forward and backward sweeps should tighten later mins and earlier maxes`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(2, 9), IntDomain(0, 9), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(Increasing(intArrayOf(0, 1, 2), strict = true)),
+        val problem = intProblem(
+            Increasing(intArrayOf(0, 1, 2), strict = true),
+            IntDomain(2, 9), IntDomain(0, 9), IntDomain(0, 5),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true

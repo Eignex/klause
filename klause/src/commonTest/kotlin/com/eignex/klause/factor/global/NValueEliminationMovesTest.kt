@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -67,11 +68,9 @@ class NValueEliminationMovesTest {
     @Test
     fun `class elimination should respect every member domain`() {
         for (blocked in listOf(IntDomain(0, 0), IntDomain(0, 2).excludeValue(1))) {
-            val p = Problem(
-                0,
-                5,
-                arrayOf(IntDomain(1, 2), IntDomain(0, 1), blocked, IntDomain(0, 1), IntDomain(1, 1)),
-                arrayOf<Factor>(NValue(0, intArrayOf(1, 2, 3, 4))),
+            val p = intProblem(
+                NValue(0, intArrayOf(1, 2, 3, 4)),
+                IntDomain(1, 2), IntDomain(0, 1), blocked, IntDomain(0, 1), IntDomain(1, 1),
             )
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
             for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L)) {
@@ -87,17 +86,13 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `class elimination should distribute aliased members among surviving values`() {
-        val p = Problem(
-            0,
-            5,
-            arrayOf(
-                IntDomain(2, 3),
-                IntDomain(0, 2).excludeValue(1),
-                IntDomain(1, 2),
-                IntDomain(0, 0),
-                IntDomain(1, 1),
-            ),
-            arrayOf<Factor>(NValue(0, intArrayOf(1, 1, 2, 2, 3, 4))),
+        val p = intProblem(
+            NValue(0, intArrayOf(1, 1, 2, 2, 3, 4)),
+            IntDomain(2, 3),
+            IntDomain(0, 2).excludeValue(1),
+            IntDomain(1, 2),
+            IntDomain(0, 0),
+            IntDomain(1, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         for ((v, value) in listOf(0 to 3L, 1 to 2L, 2 to 2L, 3 to 0L, 4 to 1L)) {
@@ -171,12 +166,7 @@ class NValueEliminationMovesTest {
     @Test
     fun `frozen members and count should block coordinated elimination`() {
         for (pins in listOf(mapOf(0 to 2L), mapOf(1 to 0L, 3 to 1L))) {
-            val p = Problem(
-                0,
-                5,
-                Array(5) { IntDomain(0, 2) },
-                arrayOf<Factor>(NValue(0, intArrayOf(1, 2, 3, 4))),
-            )
+            val p = intProblem(NValue(0, intArrayOf(1, 2, 3, 4)), *Array(5) { IntDomain(0, 2) })
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3), Assumptions(ints = pins))
             state.assignment.setInt(0, 2)
             for (variable in 1..4) state.assignment.setInt(variable, ((variable - 1) / 2).toLong())
@@ -225,12 +215,7 @@ class NValueEliminationMovesTest {
     @Test
     fun `count aliases should retain the final distinct count`() {
         for (mode in NValue.Mode.entries) {
-            val p = Problem(
-                0,
-                3,
-                Array(3) { IntDomain(0, 2) },
-                arrayOf<Factor>(NValue(0, intArrayOf(0, 0, 1, 2), mode)),
-            )
+            val p = intProblem(NValue(0, intArrayOf(0, 0, 1, 2), mode), *Array(3) { IntDomain(0, 2) })
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
             state.assignAndRecompute(2, 1, 1)
 
@@ -254,12 +239,7 @@ class NValueEliminationMovesTest {
     @Test
     fun `inequality modes should keep an admissible count after elimination`() {
         for ((mode, count) in listOf(NValue.Mode.AtLeast to 1L, NValue.Mode.AtMost to 2L)) {
-            val p = Problem(
-                0,
-                3,
-                Array(3) { IntDomain(0, 2) },
-                arrayOf<Factor>(NValue(0, intArrayOf(1, 1, 2, 2), mode)),
-            )
+            val p = intProblem(NValue(0, intArrayOf(1, 1, 2, 2), mode), *Array(3) { IntDomain(0, 2) })
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
             state.assignAndRecompute(count, 0, 1)
 
@@ -302,12 +282,7 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `foreign ownership should block the entire class instead of dropping a member`() {
-        val p = Problem(
-            0,
-            5,
-            Array(5) { IntDomain(0, 2) },
-            arrayOf<Factor>(NValue(0, intArrayOf(1, 2, 3, 4))),
-        )
+        val p = intProblem(NValue(0, intArrayOf(1, 2, 3, 4)), *Array(5) { IntDomain(0, 2) })
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.assignment.setInt(0, 2)
         for (variable in 1..4) state.assignment.setInt(variable, ((variable - 1) / 2).toLong())
@@ -322,12 +297,7 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `at most elimination should preserve a frozen count that remains satisfied`() {
-        val p = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 2) },
-            arrayOf<Factor>(NValue(0, intArrayOf(1, 1, 2, 2), NValue.Mode.AtMost)),
-        )
+        val p = intProblem(NValue(0, intArrayOf(1, 1, 2, 2), NValue.Mode.AtMost), *Array(3) { IntDomain(0, 2) })
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3), Assumptions(ints = mapOf(0 to 2L)))
         state.assignAndRecompute(2, 0, 1)
 

@@ -3,7 +3,7 @@ package com.eignex.klause.factor.circuit
 import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -30,12 +30,7 @@ class CircuitPropagatorTest {
 
     @Test
     fun `a fixed incoming edge should exclude an interior competing edge with its premise`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(Circuit(IntArray(5) { it })),
-        )
+        val problem = intProblem(Circuit(IntArray(5) { it }), *Array(5) { IntDomain(0, 4) })
         val state = PropagationState(problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
         state.undoLogging = true
@@ -53,12 +48,7 @@ class CircuitPropagatorTest {
 
     @Test
     fun `an interior premature closure should cite every edge in its fixed chain`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(Circuit(IntArray(5) { it })),
-        )
+        val problem = intProblem(Circuit(IntArray(5) { it }), *Array(5) { IntDomain(0, 4) })
         val state = PropagationState(problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
         state.undoLogging = true
@@ -74,29 +64,23 @@ class CircuitPropagatorTest {
     @Test
     fun `strong connectivity should reject a candidate graph with an inescapable component`() {
         // No edge is fixed, so only strong connectivity sees that {3, 4, 5} never leads back.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = arrayOf(
-                IntDomain(1, 3),
-                IntDomain(0, 2),
-                IntDomain(0, 1),
-                IntDomain(4, 5),
-                IntDomain(3, 5),
-                IntDomain(3, 4),
-            ),
-            factors = arrayOf<Factor>(Circuit(succ = intArrayOf(0, 1, 2, 3, 4, 5))),
+        val problem = intProblem(
+            Circuit(succ = intArrayOf(0, 1, 2, 3, 4, 5)),
+            IntDomain(1, 3),
+            IntDomain(0, 2),
+            IntDomain(0, 1),
+            IntDomain(4, 5),
+            IntDomain(3, 5),
+            IntDomain(3, 4),
         )
         assertTrue(problem.propagate() is Unsat)
     }
 
     @Test
     fun `subtour conflict reason should be a sound nogood citing only the subtour edges`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 2), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(Circuit(succ = intArrayOf(0, 1, 2, 3))),
+        val problem = intProblem(
+            Circuit(succ = intArrayOf(0, 1, 2, 3)),
+            IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 2), IntDomain(0, 3),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -131,12 +115,7 @@ class CircuitPropagatorTest {
 
     @Test
     fun `a chain closing bound should cite its fixed edges and crossed holes`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(Circuit(succ = IntArray(5) { it })),
-        )
+        val problem = intProblem(Circuit(succ = IntArray(5) { it }), *Array(5) { IntDomain(0, 4) })
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
         state.currentLevel = 1
@@ -162,12 +141,7 @@ class CircuitPropagatorTest {
 
     private fun fourNodeSubcircuitProblem(): Problem {
         val factor = Circuit(succ = intArrayOf(0, 1, 2, 3), subcircuit = true)
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(factor),
-        )
+        return intProblem(factor, IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3))
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.json.ProblemJson
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -98,12 +99,7 @@ class MddTest {
             recordStride = 3,
             symbolHi = longArrayOf(2147483647L, 200L, 10L, 20L),
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 30)),
-            factors = arrayOf(diagram),
-        )
+        val problem = intProblem(diagram, IntDomain(0, 0), IntDomain(0, 30))
         val result =
             assertIs<SolveResult.Sat>(BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L)))
         assertEquals(0L, result.assignment.intValue(0))
@@ -138,20 +134,10 @@ class MddTest {
             recordStride = 3,
             symbolHi = longArrayOf(-1L, 2147483647L, 5L),
         )
-        val unsat = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 0), IntDomain(5, 5)),
-            factors = arrayOf(diagram),
-        )
+        val unsat = intProblem(diagram, IntDomain(0, 0), IntDomain(5, 5))
         assertIs<SolveResult.Unsat>(BacktrackSolver.source(unsat).solveSample(BacktrackParams(randomSeed = 0L)))
 
-        val sat = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(-2147483648L, 2147483647L), IntDomain(5, 5)),
-            factors = arrayOf(diagram),
-        )
+        val sat = intProblem(diagram, IntDomain(-2147483648L, 2147483647L), IntDomain(5, 5))
         val ls = assertIs<SolveResult.Sat>(
             LocalSearchSolver(sat.bake()).solve(LocalSearchParams(maxFlips = 200L, randomSeed = 1L)),
         )
@@ -201,12 +187,7 @@ class MddTest {
             cost = 2,
             symbolHi = longArrayOf(3L, 6L, 5L, 2L),
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 7), IntDomain(0, 6), IntDomain(0, 10)),
-            factors = arrayOf(costMdd),
-        )
+        val problem = intProblem(costMdd, IntDomain(0, 7), IntDomain(0, 6), IntDomain(0, 10))
         val params = BacktrackParams(randomSeed = 1L, variableSelector = Vsids(), maxLearnedClauses = 1_000)
         val solutions = BacktrackSolver(problem.bake()).enumerate(params)
             .map { Triple(it.intValue(0), it.intValue(1), it.intValue(2)) }
@@ -237,12 +218,7 @@ class MddTest {
             recordStride = 3,
             symbolHi = longArrayOf(2L, 0L, 3L, 1L, 0L),
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 1)),
-            factors = arrayOf(diagram),
-        )
+        val problem = intProblem(diagram, IntDomain(0, 3), IntDomain(0, 1))
         val state = PropagationState(problem, Assumptions.None)
         assertTrue(state.runToFixpoint(allFactors = true) == null)
         assertEquals(1L, state.intDomains[1].max)

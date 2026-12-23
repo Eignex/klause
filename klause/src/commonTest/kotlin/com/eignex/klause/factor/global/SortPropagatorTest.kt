@@ -5,7 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -30,14 +30,7 @@ class SortPropagatorTest {
 
     private fun sortProblem(domains: Array<IntDomain>): Problem {
         val n = domains.size / 2
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = domains.size,
-            intDomains = domains,
-            factors = arrayOf<Factor>(
-                Sort(xs = IntArray(n) { it }, ys = IntArray(n) { n + it }),
-            ),
-        )
+        return intProblem(Sort(xs = IntArray(n) { it }, ys = IntArray(n) { n + it }), *domains)
     }
 
     @Test
@@ -102,18 +95,14 @@ class SortPropagatorTest {
     @Test
     fun `two searches sharing one propagator should keep independent per-search state`() {
         // One propagator instance serves concurrent searches, so its working state must live per search.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = arrayOf(
-                IntDomain(1, 3),
-                IntDomain(1, 3),
-                IntDomain(1, 3),
-                IntDomain(0, 9),
-                IntDomain(0, 9),
-                IntDomain(0, 9),
-            ),
-            factors = arrayOf<Factor>(Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5))),
+        val problem = intProblem(
+            Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5)),
+            IntDomain(1, 3),
+            IntDomain(1, 3),
+            IntDomain(1, 3),
+            IntDomain(0, 9),
+            IntDomain(0, 9),
+            IntDomain(0, 9),
         )
         val prop = problem.propagators[0]
 
@@ -160,11 +149,9 @@ class SortPropagatorTest {
 
     @Test
     fun `a sorted bound should cite only the values that rank below it`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = Array(6) { IntDomain(0, 9) },
-            factors = arrayOf<Factor>(Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5))),
+        val problem = intProblem(
+            Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5)),
+            *Array(6) { IntDomain(0, 9) },
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true

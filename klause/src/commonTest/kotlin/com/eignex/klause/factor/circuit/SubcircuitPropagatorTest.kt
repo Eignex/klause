@@ -3,7 +3,7 @@ package com.eignex.klause.factor.circuit
 import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -68,11 +68,9 @@ class SubcircuitPropagatorTest {
     @Test
     fun `subcircuit deductions should be implied by their reasons once some successors are fixed`() {
         val n = 5
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, n - 1L) },
-            factors = arrayOf<Factor>(Circuit(succ = IntArray(n) { it }, subcircuit = true)),
+        val problem = intProblem(
+            Circuit(succ = IntArray(n) { it }, subcircuit = true),
+            *Array(n) { IntDomain(0, n - 1L) },
         )
         assertEquals(
             Outcome.DEDUCTION,
@@ -93,11 +91,9 @@ class SubcircuitPropagatorTest {
 
     @Test
     fun `a premature subtour should cite only its edges and one node that must join it`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(Circuit(succ = intArrayOf(0, 1, 2, 3, 4), subcircuit = true)),
+        val problem = intProblem(
+            Circuit(succ = intArrayOf(0, 1, 2, 3, 4), subcircuit = true),
+            *Array(5) { IntDomain(0, 4) },
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -146,12 +142,7 @@ class SubcircuitPropagatorTest {
 
     private fun problem(n: Int, lo: Int = 0, hi: Int = n - 1): Problem {
         val factor = Circuit(succ = IntArray(n) { it }, subcircuit = true)
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(lo.toLong(), hi.toLong()) },
-            factors = arrayOf<Factor>(factor),
-        )
+        return intProblem(factor, *Array(n) { IntDomain(lo.toLong(), hi.toLong()) })
     }
 
     @Test
@@ -164,12 +155,7 @@ class SubcircuitPropagatorTest {
     @Test
     fun `propagation should force the closing edge when only one valid target remains`() {
         val factor = Circuit(succ = intArrayOf(0, 1, 2), subcircuit = true)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2))
         val result = problem.propagate(Assumptions(ints = mapOf(0 to 1, 1 to 2)))
         assertTrue(result is Implied, "$result")
         assertEquals(0, result.ints[2], "${result.ints}")

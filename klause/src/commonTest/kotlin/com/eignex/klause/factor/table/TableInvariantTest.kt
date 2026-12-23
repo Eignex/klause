@@ -2,6 +2,7 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -141,12 +142,7 @@ class TableInvariantTest {
     @Test
     fun `structured tuple moves should preserve protected coordinates atomically`() {
         for (protection in listOf("pin", "owner")) {
-            val problem = Problem(
-                0,
-                2,
-                Array(2) { IntDomain(0, 1) },
-                arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1))),
-            )
+            val problem = intProblem(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1)), *Array(2) { IntDomain(0, 1) })
             val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
             state.assignAndRecompute(0, 0)
@@ -162,11 +158,9 @@ class TableInvariantTest {
 
     @Test
     fun `an implicitly owned table should be able to enter an interval support`() {
-        val problem = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 3) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(3, 3, 0, 0), longArrayOf(3, 3, 2, 2))),
+        val problem = intProblem(
+            Table(intArrayOf(0, 1), longArrayOf(3, 3, 0, 0), longArrayOf(3, 3, 2, 2)),
+            *Array(2) { IntDomain(0, 3) },
         )
         val state = LocalSearchState(problem.bake(), Random(0))
         state.seedImplicitFeasible()
@@ -186,11 +180,9 @@ class TableInvariantTest {
 
     @Test
     fun `a wildcard coordinate should remain searchable in an owned single row table`() {
-        val problem = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 3) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(3, Long.MIN_VALUE), longArrayOf(3, Long.MAX_VALUE))),
+        val problem = intProblem(
+            Table(intArrayOf(0, 1), longArrayOf(3, Long.MIN_VALUE), longArrayOf(3, Long.MAX_VALUE)),
+            *Array(2) { IntDomain(0, 3) },
         )
         val state = LocalSearchState(problem.bake(), Random(0))
         state.seedImplicitFeasible()
@@ -222,11 +214,9 @@ class TableInvariantTest {
 
     @Test
     fun `an unreachable pinned support should leave the seed assignment untouched`() {
-        val problem = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 3) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(0, 3), longArrayOf(1, 3))),
+        val problem = intProblem(
+            Table(intArrayOf(0, 1), longArrayOf(0, 3), longArrayOf(1, 3)),
+            *Array(2) { IntDomain(0, 3) },
         )
         val state = LocalSearchState(problem.bake(), Random(0), Assumptions(ints = mapOf(1 to 2L)))
         state.assignment.setInt(0, 2)

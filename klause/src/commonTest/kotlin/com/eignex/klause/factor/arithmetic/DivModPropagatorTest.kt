@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -94,9 +95,7 @@ class DivModPropagatorTest {
 
     @Test
     fun `small branch supports should rebuild for a distant sibling of a wide root`() {
-        val source = Problem(0, 3, arrayOf(
-            IntDomain(0, 10000), IntDomain(0, 5000), IntDomain(0, 1),
-        ), arrayOf(DivMod(0, bigIntOf(2), 1, 2)))
+        val source = intProblem(DivMod(0, bigIntOf(2), 1, 2), IntDomain(0, 10000), IntDomain(0, 5000), IntDomain(0, 1))
         val session = PropagationSession(source)
         assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 5))
         session.popLast()
@@ -149,9 +148,7 @@ class DivModPropagatorTest {
 
     @Test
     fun `shared projection should isolate branch support construction`() {
-        val source = Problem(0, 3, arrayOf(
-            IntDomain(0, 10000), IntDomain(0, 5000), IntDomain(0, 1),
-        ), arrayOf(DivMod(0, bigIntOf(2), 1, 2)))
+        val source = intProblem(DivMod(0, bigIntOf(2), 1, 2), IntDomain(0, 10000), IntDomain(0, 5000), IntDomain(0, 1))
         val projection = PropagationProblem(source)
         val first = PropagationSession(projection)
         val second = PropagationSession(projection)
@@ -183,15 +180,11 @@ class DivModPropagatorTest {
 
     @Test
     fun `tuple supports should retain separated quotient values`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(
-                IntDomain(1, 5).excludeValue(2).excludeValue(3).excludeValue(4),
-                IntDomain(0, 2),
-                IntDomain(0, 1),
-            ),
-            arrayOf<Factor>(DivMod(0, bigIntOf(2), 1, 2)),
+        val problem = intProblem(
+            DivMod(0, bigIntOf(2), 1, 2),
+            IntDomain(1, 5).excludeValue(2).excludeValue(3).excludeValue(4),
+            IntDomain(0, 2),
+            IntDomain(0, 1),
         )
 
         val session = PropagationSession(problem)
@@ -219,12 +212,7 @@ class DivModPropagatorTest {
     fun `coupled filtering explanations should retain bound and hole premises`() {
         for (convention in DivisionConvention.entries) {
             for ((variable, value) in listOf(0 to -2L, 1 to 1L, 2 to 0L, 3 to 0L)) {
-                val source = Problem(
-                    0,
-                    4,
-                    Array(4) { IntDomain(-2, 2) },
-                    arrayOf<Factor>(DivMod(0, 1, 2, 3, convention)),
-                )
+                val source = intProblem(DivMod(0, 1, 2, 3, convention), *Array(4) { IntDomain(-2, 2) })
                 PropagationReasonOracle.assertReasonsImply(source, "$convention $variable $value") { state ->
                     state.excludeIntValue(variable, value)
                 }

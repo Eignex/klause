@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.circuit
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
@@ -17,12 +17,7 @@ class CircuitInvariantTest {
 
     private fun fourNodeProblem(): Problem {
         val factor = Circuit(succ = intArrayOf(0, 1, 2, 3))
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(factor),
-        )
+        return intProblem(factor, IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3))
     }
 
     @Test
@@ -35,11 +30,9 @@ class CircuitInvariantTest {
         assertTrue(state.cost > 0)
     }
 
-    private fun nNodeCircuit(n: Int): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = n,
-        intDomains = Array(n) { IntDomain(0, (n - 1).toLong()) },
-        factors = arrayOf<Factor>(Circuit(succ = IntArray(n) { it })),
+    private fun nNodeCircuit(n: Int): Problem = intProblem(
+        Circuit(succ = IntArray(n) { it }),
+        *Array(n) { IntDomain(0, (n - 1).toLong()) },
     )
 
     private fun seedTour(state: LocalSearchState, n: Int) {
@@ -64,11 +57,9 @@ class CircuitInvariantTest {
         }
     }
 
-    private fun subcircuitWithExcluded(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 6,
-        intDomains = Array(6) { IntDomain(0, 5) },
-        factors = arrayOf<Factor>(Circuit(succ = intArrayOf(0, 1, 2, 3, 4, 5), subcircuit = true)),
+    private fun subcircuitWithExcluded(): Problem = intProblem(
+        Circuit(succ = intArrayOf(0, 1, 2, 3, 4, 5), subcircuit = true),
+        *Array(6) { IntDomain(0, 5) },
     )
 
     private fun seededSubcircuit(seed: Long): LocalSearchState {
