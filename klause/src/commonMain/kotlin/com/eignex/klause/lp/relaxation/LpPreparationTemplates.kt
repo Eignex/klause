@@ -31,6 +31,7 @@ import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.reserveWork
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -490,35 +491,19 @@ internal class LpPreparationTemplates private constructor(
                 val groups = if (unchangedIncidence) {
                     requireNotNull(old).components.map { it.factors }
                 } else {
-                    val parents = IntArray(factors.size) { it }
-                    val ranks = IntArray(factors.size)
-                    fun root(index: Int): Int {
-                        var current = index
-                        while (parents[current] != current) {
-                            parents[current] = parents[parents[current]]
-                            current = parents[current]
-                        }
-                        return current
-                    }
+                    val sets = IntDisjointSet(factors.size)
                     val owners = HashMap<Int, Int>()
                     for (index in factors.indices) {
                         for (supportId in 0 until factors[index].supportSize) {
                             val reference = factors[index].reference(supportId)
                             if (!visit()) return null
-                            val owner = owners.put(reference, index) ?: continue
-                            val first = root(index)
-                            val second = root(owner)
-                            if (first == second) continue
-                            if (ranks[first] < ranks[second]) parents[first] = second else {
-                                parents[second] = first
-                                if (ranks[first] == ranks[second]) ranks[first]++
-                            }
+                            owners.put(reference, index)?.let { owner -> sets.union(index, owner) }
                         }
                     }
                     val collected = LinkedHashMap<Int, MutableList<LpFactorTemplate>>()
                     for (index in factors.indices) {
                         if (!visit()) return null
-                        collected.getOrPut(root(index)) { ArrayList() }.add(factors[index])
+                        collected.getOrPut(sets.find(index)) { ArrayList() }.add(factors[index])
                     }
                     collected.values.toList()
                 }

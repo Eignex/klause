@@ -31,6 +31,7 @@ import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntDisjointSet
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -239,22 +240,14 @@ internal object MpsLpAdmission {
         val matrix = optional(model, "DoubleView") ?: get(model, "Csc")
         val pointers = get(matrix, "ColPtr") as IntArray
         val rowIndices = get(matrix, "RowIdx") as IntArray
-        val parents = IntArray(rows + columns) { it }
-        fun root(value: Int): Int {
-            var current = value
-            while (parents[current] != current) {
-                parents[current] = parents[parents[current]]
-                current = parents[current]
-            }
-            return current
-        }
+        val sets = IntDisjointSet(rows + columns)
         for (column in 0 until columns) {
             for (entry in pointers[column] until pointers[column + 1]) {
-                parents[root(rows + column)] = root(rowIndices[entry])
+                sets.union(rows + column, rowIndices[entry])
             }
         }
-        val rowCounts = (0 until rows).groupingBy(::root).eachCount()
-        val columnCounts = (0 until columns).groupingBy { root(rows + it) }.eachCount()
+        val rowCounts = (0 until rows).groupingBy(sets::find).eachCount()
+        val columnCounts = (0 until columns).groupingBy { sets.find(rows + it) }.eachCount()
         return buildJsonObject {
             put("rows", rows)
             put("columns", columns)
