@@ -285,9 +285,8 @@ internal class MeasuredToleranceWitness(
         if (image.isEmpty) return false
         val value = MeasuredReal.within(image.lower, image.upper)
         val result = reals[factor.result]
-        val excess = (result - value).magnitude() -
-            slack(MeasuredReal.ZERO, result.magnitude() + value.magnitude(), exact = exact)
-        return if (excess.isAtMostZero()) true else if (excess.sign() == 1) false else null
+        return (result - value).magnitude()
+            .coveredBy(slack(MeasuredReal.ZERO, result.magnitude() + value.magnitude(), exact = exact))
     }
 
     // `max(absolute * 2^-exponent, relative * max(abs(bound), magnitude))`, as `capturedSourceSlack` defines it.
@@ -306,11 +305,9 @@ internal class MeasuredToleranceWitness(
         return if (floor > scaled) floor else scaled
     }
 
-    // Sums and products carry about twice the binary64 precision, so the measured order decides them.
-    private fun covers(miss: MeasuredReal, slack: MeasuredReal): Boolean {
-        val excess = miss - slack
-        return excess.isDecided && excess.measuredSign() <= 0
-    }
+    // Sums and products carry about twice the binary64 precision, so the measured order decides what is left open.
+    private fun covers(miss: MeasuredReal, slack: MeasuredReal): Boolean =
+        miss.coveredBy(slack) ?: (miss.isDecided && slack.isDecided && miss <= slack)
 
     private fun smaller(left: MeasuredReal, right: MeasuredReal): MeasuredReal =
         if (left <= right) left else right

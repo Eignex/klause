@@ -21,15 +21,19 @@ import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MeasuredReal
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.toLong
 
 // The acceptance of `checkLinearSourceWitness` for a numerical solve, with every residual measured in binary64. A
-// point is accepted when each miss plus its rounding error stays within the slack and rejected when some miss exceeds
-// the slack by more than that error, so no accepted point misses by more than its slack.
+// point is accepted when its slack covers each miss, rejected when some miss certainly exceeds its slack, and declined
+// when the error of a measurement leaves that open.
 internal fun checkNumericalSourceWitness(
     source: LinearSourceProblem,
     originals: List<BigFraction>,
@@ -142,13 +146,10 @@ private class NumericalSourcePoint(
     }
 
     // The positive part of `miss` when `slack` covers it, or null when it certainly does not.
-    private fun covered(miss: MeasuredReal, slack: MeasuredReal): MeasuredReal? {
-        val excess = miss - slack
-        return when {
-            excess.isAtMostZero() -> larger(miss, MeasuredReal.ZERO)
-            excess.sign() == 1 -> null
-            else -> decline()
-        }
+    private fun covered(miss: MeasuredReal, slack: MeasuredReal): MeasuredReal? = when (miss.coveredBy(slack)) {
+        true -> larger(miss, MeasuredReal.ZERO)
+        false -> null
+        null -> decline()
     }
 
     private fun slack(bound: MeasuredReal, magnitude: MeasuredReal, floor: MeasuredReal): MeasuredReal =
@@ -304,7 +305,7 @@ private class NumericalSourcePoint(
         is SourceRationalPower -> {
             val base = coordinates[function.input]
             if (base.measuredSign() < 0 || (base.isZero() && function.exponent.signum() < 0)) reject()
-            image(NonlinearOperator.RationalPower(function.exponent), base)
+            rationalPower(base, function.exponent)
         }
         is SourcePolynomialFunction -> {
             val argument = function.input?.let(coordinates::get) ?: MeasuredReal.ZERO
@@ -337,6 +338,17 @@ private class NumericalSourcePoint(
             if (!remaining.isZero()) square *= square
         }
         return result
+    }
+
+    // Repeated square roots keep the pair's digits for a short dyadic exponent; others read the function table.
+    private fun rationalPower(base: MeasuredReal, exponent: BigFraction): MeasuredReal {
+        val roots = exponent.den.magnitudeBitLength() - 1
+        if (exponent.den != BIG_ONE shl roots || exponent.maxBitLength() > SHORT_EXPONENT_BITS) {
+            return image(NonlinearOperator.RationalPower(exponent), base)
+        }
+        var value = power(base, exponent.num.abs())
+        repeat(roots) { value = root(value) }
+        return if (exponent.signum() < 0) value.reciprocal() else value
     }
 
     private fun root(radicand: MeasuredReal): MeasuredReal {
@@ -397,3 +409,4 @@ private class NumericalSourcePoint(
 }
 
 private const val NUMERICAL_POINT_POLL_BATCH = 64
+private const val SHORT_EXPONENT_BITS = 6

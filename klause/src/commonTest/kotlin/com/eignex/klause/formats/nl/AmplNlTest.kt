@@ -13,14 +13,11 @@ import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
-import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.PreparedLinearSource
@@ -39,6 +36,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.io.ByteSource
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -141,7 +139,7 @@ class AmplNlTest {
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
         var polls = 0
 
-        val result = source.check(point, ExecutionControl { ++polls == 5 })
+        val result = source.check(point, ExecutionControl { ++polls >= 3 })
 
         assertEquals(LinearSourceCheck.Declined, result)
     }
@@ -392,30 +390,23 @@ class AmplNlTest {
     }
 
     @Test
-    fun `a numerical root row should accept a positive radicand after cancellation`() {
-        val radicand = "o1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16"
-        val source = prepareExpression("o39\n$radicand", "4 0", "4 1")
+    fun `a numerical root row should decline a radicand whose sign is lost to cancellation`() {
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+        for (subtrahend in listOf("1.4456468917292499e-16", "1.4456468917292502e-16")) {
+            val radicand = "o1\no1\no44\nv0\nn2.718281828459045\nn$subtrahend"
+            val source = prepareExpression("o39\n$radicand", "4 0", "4 1")
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+            assertEquals(LinearSourceCheck.Declined, source.check(point, ExecutionControl.Never), subtrahend)
+        }
     }
 
     @Test
-    fun `a numerical root row should reject a negative radicand after cancellation`() {
-        val radicand = "o1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292502e-16"
-        val source = prepareExpression("o39\n$radicand", "4 0", "4 1")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
-
-        assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
-    }
-
-    @Test
-    fun `a numerical comparison should refine a tightly cancelling difference`() {
+    fun `a numerical comparison should decline a difference below the binary64 resolution`() {
         val difference = "o1\no1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16\nn2.2524186180118440e-32"
         val source = prepareNumericalSource(AmplNl.parse(logicalModel("o29\n$difference\nn0", bound = "4 1")))
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertEquals(LinearSourceCheck.Declined, source.check(point, ExecutionControl.Never))
     }
 
     @Test
@@ -438,7 +429,7 @@ class AmplNlTest {
     }
 
     @Test
-    fun `a numerical square root objective should qualify its gap outside the native verdict`() {
+    fun `a numerical square root objective should be reported as its binary64 value`() {
         val model = AmplNl.parse(
             """
             g3 1 1 0
@@ -466,12 +457,9 @@ class AmplNlTest {
 
         val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
 
-        val native = assertIs<OpenTheoryExecution.Optimize>(result.result)
-        assertIs<OpenTheoryOptimum.Bounded>(native.result)
-        assertIs<SourceValue.Algebraic>(assertNotNull(native.acceptedIncumbent).value)
-        val qualified = assertNotNull(result.linearSource)
-        assertEquals(LinearSourceConclusion.OPTIMAL, qualified.conclusion)
-        assertNotNull(qualified.gapBound)
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        assertEquals(sqrt(2.0), assertNotNull(outcome.incumbent?.objective).toDouble())
     }
 
     @Test
