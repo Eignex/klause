@@ -19,7 +19,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         cancellation: ExecutionControl,
         observer: LpCertificationObserver?,
         counterResults: LpCounterResults?,
-        refinementLimits: LpRefinementLimits = context.refinementLimits,
+        refinementLimits: LpRefinementLimits? = null,
         floatAccept: ((FloatLpResult) -> Boolean)? = null,
         floatOffset: Double = 0.0,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
@@ -61,7 +61,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         cancellation: ExecutionControl,
         observer: LpCertificationObserver?,
         counterResults: LpCounterResults?,
-        refinementLimits: LpRefinementLimits,
+        refinementLimits: LpRefinementLimits?,
         floatAccept: ((FloatLpResult) -> Boolean)?,
         floatOffset: Double,
         claim: LpClaim,
@@ -90,6 +90,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
             return unbounded ?: CertifiedLpResult(null, null, null, null, null, false, { null })
         }
         val ladderTimer = LpPhaseTimer(observer, LpSolvePhase.EXACT_LADDER)
+        val certWork = solveCertificationWork(workLimit, solver.lastMetrics.workOps, cancellation)
         val state = model.exactState
         val refinement = if (claim != LpClaim.BOUND &&
             state != null && solver !is ComponentLpSolverCapability && !cancellation()
@@ -102,11 +103,16 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
                 previous?.close()
                 LpScopedSolver(state, context = context, pricing = pricing).also { anchor = it }
             }
-            LpRefinementRequest(current, current.refinementCache, refinementLimits)
+            LpRefinementRequest(
+                current,
+                current.refinementCache,
+                refinementLimits ?: context.refinementLimits(certWork),
+                sourceWorkLimit = workLimit,
+                sourceSolve = solver.lastMetrics,
+            )
         } else {
             null
         }
-        val certWork = solveCertificationWork(workLimit, solver.lastMetrics.workOps, cancellation)
         val certified = certifyLpResult(
             model, solver, result, cancellation, observer, context.certificationPolicy,
             counterResults ?: checked, continuationCache = continuation, refinement = refinement,

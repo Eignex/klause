@@ -253,7 +253,7 @@ internal class LeafRealSolver(
         cancellation: ExecutionControl = ExecutionControl.Never,
         toleranceCheck: ((Sample) -> Boolean)? = null,
         workLimit: Long = 0L,
-        refinementLimits: LpRefinementLimits = context.refinementLimits,
+        refinementLimits: LpRefinementLimits? = null,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
         sink: LpStatsSink? = this.sink,
         sourceEncoding: Problem? = null,
@@ -297,7 +297,7 @@ internal class LeafRealSolver(
         sample: Sample,
         cancellation: ExecutionControl = ExecutionControl.Never,
         toleranceCheck: ((Sample) -> Boolean)? = null,
-        refinementLimits: LpRefinementLimits = context.refinementLimits,
+        refinementLimits: LpRefinementLimits? = null,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
     ): LpSolveCursor<LeafRealResult> {
         check(!closed && activeSolve == null) { "real leaf solver is closed or suspended" }

@@ -180,7 +180,11 @@ private fun solveCutTrial(
             observer = GmiTrialProofWork(budget, onStage),
             continuationLimits = owner.continuationLimits,
             fullContinuation = false,
-            refinement = LpRefinementRequest(owner, owner.refinementCache, solveContext.refinementLimits),
+            refinement = LpRefinementRequest(
+                owner,
+                owner.refinementCache,
+                solveContext.refinementLimits(certGrant.work, certGrant.allocation),
+            ),
             reconstructionLimits = solveContext.reconstructionLimits(model, certGrant.work, certGrant.allocation),
             basisLimits = solveContext.basisLimits,
             claim = LpClaim.FEASIBLE_COMPLETION,
