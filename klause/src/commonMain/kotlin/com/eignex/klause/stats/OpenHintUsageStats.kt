@@ -76,31 +76,20 @@ data class OpenHintUsageStats(
     )
 }
 
-internal enum class HintIndexOutcome {
-    NO_PROVIDER,
-    ADMITTED,
-    SOURCE_LIMIT,
-    STORAGE,
-    VISITS,
-    INVALID_PRIMITIVE,
-    STOPPED,
-    ABORTED,
-}
-
 internal class OpenHintUsageSink {
-    private val indexes = LongArray(HintIndexOutcome.entries.size)
+    private var noProvider = 0L
+    private var abortedIndexes = 0L
     private var callerConsultations = 0L
     private var callerSelections = 0L
     private var componentConsultations = 0L
     private var componentSelections = 0L
-    private var primitiveSelections = 0L
-    private var gateSelections = 0L
 
-    fun index(outcome: HintIndexOutcome) {
-        val before = indexes[outcome.ordinal]
-        indexes[outcome.ordinal] = before + minOf(1L, Long.MAX_VALUE - before)
+    fun providerMissing() {
+        noProvider += minOf(1L, Long.MAX_VALUE - noProvider)
     }
-
+    fun indexAborted() {
+        abortedIndexes += minOf(1L, Long.MAX_VALUE - abortedIndexes)
+    }
     fun callerConsulted() {
         callerConsultations += minOf(1L, Long.MAX_VALUE - callerConsultations)
     }
@@ -110,26 +99,16 @@ internal class OpenHintUsageSink {
     fun componentConsulted() {
         componentConsultations += minOf(1L, Long.MAX_VALUE - componentConsultations)
     }
-    fun componentSelected(primitive: Boolean?, gate: Boolean) {
+    fun componentSelected() {
         componentSelections += minOf(1L, Long.MAX_VALUE - componentSelections)
-        if (primitive == true) primitiveSelections += minOf(1L, Long.MAX_VALUE - primitiveSelections)
-        if (gate) gateSelections += minOf(1L, Long.MAX_VALUE - gateSelections)
     }
 
     fun snapshot(): OpenHintUsageStats = OpenHintUsageStats(
-        noProvider = indexes[HintIndexOutcome.NO_PROVIDER.ordinal],
-        indexesAdmitted = indexes[HintIndexOutcome.ADMITTED.ordinal],
-        sourceLimitDeclines = indexes[HintIndexOutcome.SOURCE_LIMIT.ordinal],
-        storageDeclines = indexes[HintIndexOutcome.STORAGE.ordinal],
-        visitDeclines = indexes[HintIndexOutcome.VISITS.ordinal],
-        invalidPrimitiveDeclines = indexes[HintIndexOutcome.INVALID_PRIMITIVE.ordinal],
-        stoppedIndexes = indexes[HintIndexOutcome.STOPPED.ordinal],
-        abortedIndexes = indexes[HintIndexOutcome.ABORTED.ordinal],
+        noProvider = noProvider,
+        abortedIndexes = abortedIndexes,
         callerConsultations = callerConsultations,
         callerSelections = callerSelections,
         componentConsultations = componentConsultations,
         componentSelections = componentSelections,
-        primitiveSelections = primitiveSelections,
-        gateSelections = gateSelections,
     )
 }

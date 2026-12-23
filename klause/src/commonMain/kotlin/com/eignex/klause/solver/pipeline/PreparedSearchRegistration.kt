@@ -12,7 +12,6 @@ import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceCoordinateAgreement
 import com.eignex.klause.solver.search.SourceCoordinateAgreementComponent
-import com.eignex.klause.stats.HintIndexOutcome
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.util.ExecutionControl
@@ -32,13 +31,13 @@ internal class SearchComponentOpening(
             }
             if (direct == null) {
                 accounted = true
-                smtStats?.hintUsage?.index(HintIndexOutcome.NO_PROVIDER)
+                smtStats?.hintUsage?.providerMissing()
             } else {
                 accounted = true
             }
             return direct ?: SearchCandidateHints.None
         } finally {
-            if (!accounted) smtStats?.hintUsage?.index(HintIndexOutcome.ABORTED)
+            if (!accounted) smtStats?.hintUsage?.indexAborted()
         }
     }
 

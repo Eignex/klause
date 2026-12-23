@@ -78,7 +78,6 @@ import com.eignex.klause.solver.search.SourceCoordinateAgreement
 import com.eignex.klause.solver.search.allowanceSharesDeadline
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.solver.selectedFactorProjections
-import com.eignex.klause.stats.HintIndexOutcome
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount
@@ -1209,7 +1208,7 @@ class ExactLiraSearchComponent internal constructor(
             if (integerDifference != null && pointHintRows != null) {
                 defaultPointHintsRetired = true
                 releasePartialPointHints()
-                smtStats?.hintUsage?.index(HintIndexOutcome.NO_PROVIDER)
+                smtStats?.hintUsage?.providerMissing()
             }
             val needsLp = integerDifference == null || finiteIntVars.isNotEmpty()
             if ((needsLp && !installSource()) || operationStop()) {

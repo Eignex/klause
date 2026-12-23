@@ -225,7 +225,6 @@ class PreparedSearchGuidanceTest {
             )
         }
         assertEquals(0L, stats.hintUsage.snapshot().componentSelections)
-        assertEquals(0L, stats.hintUsage.snapshot().indexesAdmitted)
     }
 
     @Test
