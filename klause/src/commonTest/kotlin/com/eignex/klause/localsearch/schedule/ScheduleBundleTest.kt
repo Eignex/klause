@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch.schedule
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class ScheduleBundleTest {
 
@@ -13,6 +12,13 @@ class ScheduleBundleTest {
             observed++
         }
         override fun reset() = Unit
+    }
+
+    private class SpySchedule : Schedule by Geometric() {
+        var observed = 0
+        override fun observe(round: RoundLog) {
+            observed++
+        }
     }
 
     private fun round(incumbent: Double, step: Long, accepted: Int) = RoundLog(
@@ -28,12 +34,11 @@ class ScheduleBundleTest {
 
     @Test
     fun `one round should drive every adaptive member`() {
-        val temperature = AdaptiveCooling(initialRate = 0.95, minRate = 0.5, maxRate = 0.999, adjustStep = 0.2)
+        val temperature = SpySchedule()
         val noise = SpyPolicy()
         val bundle = ScheduleBundle(temperature = temperature, noise = noise)
-        // High acceptance (0.9) above target (0.4) → AdaptiveCooling lowers its rate.
         bundle.observe(round(incumbent = 5.0, step = 3L, accepted = 9))
-        assertTrue(temperature.coolingRate < 0.95, "temperature schedule did not retune: ${temperature.coolingRate}")
+        assertEquals(1, temperature.observed)
         assertEquals(1, noise.observed)
     }
 

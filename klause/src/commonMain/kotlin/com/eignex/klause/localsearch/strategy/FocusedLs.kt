@@ -153,8 +153,8 @@ object SimulatedAnnealing {
     )
 
     /**
-     * Build an SA recipe over an arbitrary temperature [schedule] — geometric, adaptive-cooling, or
-     * reheating — so the SA arms can run any schedule through the shared [AcceptanceRule.Metropolis].
+     * Build an SA recipe over an arbitrary temperature [schedule], run through the shared
+     * [AcceptanceRule.Metropolis].
      */
     fun withSchedule(
         schedule: Schedule,

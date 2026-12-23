@@ -6242,31 +6242,14 @@ public final class com/eignex/klause/localsearch/movesource/ViolatedRepairs$Comp
 }
 
 public abstract class com/eignex/klause/localsearch/schedule/AbstractSchedule : com/eignex/klause/localsearch/schedule/Schedule {
-	public fun <init> (DDD)V
-	public synthetic fun <init> (DDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (DD)V
 	protected final fun getInitialTemperature ()D
-	protected final fun getMaxTemperature ()D
 	protected final fun getMinTemperature ()D
 	public final fun getTemperature ()D
 	public fun observe (Lcom/eignex/klause/localsearch/schedule/RoundLog;)V
-	public fun reheat (D)V
 	public fun reset ()V
 	protected final fun setTemperature (D)V
 	protected final fun updateTemperature (D)V
-}
-
-public final class com/eignex/klause/localsearch/schedule/AdaptiveCooling : com/eignex/klause/localsearch/schedule/AbstractSchedule {
-	public fun <init> ()V
-	public fun <init> (DDDDDDDD)V
-	public synthetic fun <init> (DDDDDDDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getAdjustStep ()D
-	public final fun getCoolingRate ()D
-	public final fun getMaxRate ()D
-	public final fun getMinRate ()D
-	public final fun getTargetAcceptance ()D
-	public fun observe (Lcom/eignex/klause/localsearch/schedule/RoundLog;)V
-	public fun reset ()V
-	public fun step ()V
 }
 
 public abstract interface class com/eignex/klause/localsearch/schedule/AdaptivePolicy {
@@ -6276,30 +6259,9 @@ public abstract interface class com/eignex/klause/localsearch/schedule/AdaptiveP
 
 public final class com/eignex/klause/localsearch/schedule/Geometric : com/eignex/klause/localsearch/schedule/AbstractSchedule {
 	public fun <init> ()V
-	public fun <init> (DDDD)V
-	public synthetic fun <init> (DDDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (DDD)V
+	public synthetic fun <init> (DDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getCoolingRate ()D
-	public fun step ()V
-}
-
-public final class com/eignex/klause/localsearch/schedule/LoopSchedule : com/eignex/klause/localsearch/schedule/Schedule {
-	public fun <init> (Ljava/util/List;)V
-	public fun getTemperature ()D
-	public fun observe (Lcom/eignex/klause/localsearch/schedule/RoundLog;)V
-	public fun reheat (D)V
-	public fun reset ()V
-	public fun step ()V
-}
-
-public final class com/eignex/klause/localsearch/schedule/Reheating : com/eignex/klause/localsearch/schedule/Schedule {
-	public fun <init> (Lcom/eignex/klause/localsearch/schedule/Schedule;ID)V
-	public synthetic fun <init> (Lcom/eignex/klause/localsearch/schedule/Schedule;IDILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getPeriod ()I
-	public final fun getReheatFactor ()D
-	public fun getTemperature ()D
-	public fun observe (Lcom/eignex/klause/localsearch/schedule/RoundLog;)V
-	public fun reheat (D)V
-	public fun reset ()V
 	public fun step ()V
 }
 
@@ -6328,7 +6290,6 @@ public final class com/eignex/klause/localsearch/schedule/RoundLog {
 	public final fun copy (IIDDDDDJ)Lcom/eignex/klause/localsearch/schedule/RoundLog;
 	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/schedule/RoundLog;IIDDDDDJILjava/lang/Object;)Lcom/eignex/klause/localsearch/schedule/RoundLog;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAcceptanceRatio ()D
 	public final fun getAccepted ()I
 	public final fun getBestCost ()D
 	public final fun getCostMean ()D
@@ -6343,7 +6304,6 @@ public final class com/eignex/klause/localsearch/schedule/RoundLog {
 
 public abstract interface class com/eignex/klause/localsearch/schedule/Schedule : com/eignex/klause/localsearch/schedule/AdaptivePolicy {
 	public abstract fun getTemperature ()D
-	public abstract fun reheat (D)V
 	public abstract fun step ()V
 }
 
@@ -6366,30 +6326,6 @@ public final class com/eignex/klause/localsearch/schedule/ScheduleBundle : com/e
 	public fun observe (Lcom/eignex/klause/localsearch/schedule/RoundLog;)V
 	public fun reset ()V
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/localsearch/schedule/Segment {
-	public fun <init> (Lcom/eignex/klause/localsearch/schedule/Schedule;I)V
-	public final fun component1 ()Lcom/eignex/klause/localsearch/schedule/Schedule;
-	public final fun component2 ()I
-	public final fun copy (Lcom/eignex/klause/localsearch/schedule/Schedule;I)Lcom/eignex/klause/localsearch/schedule/Segment;
-	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/schedule/Segment;Lcom/eignex/klause/localsearch/schedule/Schedule;IILjava/lang/Object;)Lcom/eignex/klause/localsearch/schedule/Segment;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getSchedule ()Lcom/eignex/klause/localsearch/schedule/Schedule;
-	public final fun getSteps ()I
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/localsearch/schedule/SequenceSchedule : com/eignex/klause/localsearch/schedule/Schedule {
-	public fun <init> (Ljava/util/List;Z)V
-	public synthetic fun <init> (Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getLoop ()Z
-	public fun getTemperature ()D
-	public fun observe (Lcom/eignex/klause/localsearch/schedule/RoundLog;)V
-	public fun reheat (D)V
-	public fun reset ()V
-	public fun step ()V
 }
 
 public final class com/eignex/klause/localsearch/schedule/WeightSchedule : com/eignex/klause/localsearch/schedule/AdaptivePolicy {
