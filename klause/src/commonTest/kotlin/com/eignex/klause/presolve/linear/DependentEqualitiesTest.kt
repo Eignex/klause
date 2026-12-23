@@ -293,6 +293,49 @@ class DependentEqualitiesTest {
     }
 
     @Test
+    fun `unbounded near equal real equalities with a finite exact solution should not be refuted under a tolerance`() {
+        val tinyDiff = 1.0 / (1L shl 50).toDouble()
+        val factors = listOf(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            Linear(
+                intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0 + tinyDiff), LinearOp.EQ, 1.0,
+            ),
+        )
+
+        val outcome = dropped(tolerated(factors))
+
+        assertTrue(outcome.isEmpty)
+        assertFalse(outcome.infeasible)
+    }
+
+    @Test
+    fun `coalesced authored real contributions that lose precision should not falsely refute under a tolerance`() {
+        val authored = RealConsts(doubleArrayOf(0.0), doubleArrayOf(1e16, 1.0, -1e16), intArrayOf(0, 3))
+        val row = TaggedLinearRow(
+            intArrayOf(Term.ofRealVar(0)),
+            RealConstants(RealConsts(doubleArrayOf()), authored, 1.0, false),
+            LinearOp.EQ,
+        )
+        val dummy = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
+        val factor = object : Factor by dummy {
+            override val linearForm = LinearForm.Relaxation(listOf(row))
+        }
+        val p = Problem(
+            0, 0, emptyArray(), listOf(factor),
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0),
+            semantics = SourceSemantics(
+                SourceFormat.IR,
+                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
+            ).resolve(),
+        )
+
+        val outcome = dropped(p)
+
+        assertTrue(outcome.isEmpty)
+        assertFalse(outcome.infeasible)
+    }
+
+    @Test
     fun `unbounded real equalities under a relative tolerance should not be falsely refuted`() {
         val factors = listOf(
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),

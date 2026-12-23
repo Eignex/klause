@@ -1,5 +1,8 @@
 package com.eignex.klause.presolve.linear
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearStorage
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -7,6 +10,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
+import com.eignex.klause.ir.linearRows
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
@@ -173,7 +177,7 @@ internal object FloatDependentEqualities {
             }
 
             var coeffErr = if (raw.roundedCoeffs) MACHINE_EPS * normMaxAbs else 0.0
-            val rhsErr = if (raw.roundedBound) MACHINE_EPS * abs(normBound) else 0.0
+            val rhsErr = (if (raw.roundedBound) MACHINE_EPS * abs(normBound) else 0.0) + raw.extraRhsErr * initScale
             var droppedCoeff = raw.droppedCoeffNorm * initScale
             var droppedAct = raw.droppedActivity * initScale
             if (raw.roundedCoeffs) {
@@ -181,11 +185,18 @@ internal object FloatDependentEqualities {
                     val termErr = 0.5 * MACHINE_EPS * abs(normVals[k])
                     droppedCoeff += termErr
                     val vBound = maxAbsVarBound(colRefs[cols[k]], columns)
-                    if (vBound.isFinite()) {
-                        droppedAct += termErr * vBound
+                    droppedAct = if (!vBound.isFinite() || !droppedAct.isFinite()) {
+                        Double.POSITIVE_INFINITY
+                    } else {
+                        droppedAct + termErr * vBound
                     }
                 }
                 if (!coeffErr.isFinite()) coeffErr = Double.POSITIVE_INFINITY
+            }
+            if (!droppedAct.isFinite() || !droppedCoeff.isFinite() || droppedCoeff > MAX_DROPPED_COEFF ||
+                !rhsErr.isFinite()
+            ) {
+                return true
             }
 
             entries += n
@@ -219,7 +230,7 @@ internal object FloatDependentEqualities {
                 }
                 val isFloatTarget = mRow.hasReals || mRow is MatrixRow.DoubleRow || mRow.lowerDivisor != BIG_ONE
                 if (isFloatTarget) hasFloatTarget = true
-                val raw = extractMatrixRow(mRow, scan) ?: continue
+                val raw = extractMatrixRow(mRow, matrix.originOrNull(slot), columns, scan) ?: continue
                 if (scan.poll()) {
                     return FloatDependentResult(IntArrayList(), infeasible = false, interrupted = true)
                 }
@@ -227,10 +238,12 @@ internal object FloatDependentEqualities {
                     if (!isFloatTarget) continue
                     val slack = columns.rowSlack(raw.bound, 0.0)
                     val mag = abs(raw.bound)
-                    if (mag <= 0.5 * slack) {
-                        constantDrops.add(slot)
-                    } else if (mag > slack) {
-                        return FloatDependentResult(IntArrayList(), infeasible = true, interrupted = false)
+                    if (raw.droppedCoeffNorm <= MAX_DROPPED_COEFF && raw.droppedActivity.isFinite()) {
+                        if (mag + raw.extraRhsErr + raw.droppedActivity <= 0.5 * slack) {
+                            constantDrops.add(slot)
+                        } else if (mag - raw.extraRhsErr - raw.droppedActivity > slack) {
+                            return FloatDependentResult(IntArrayList(), infeasible = true, interrupted = false)
+                        }
                     }
                     continue
                 }
@@ -266,7 +279,7 @@ internal object FloatDependentEqualities {
                         val slack = columns.rowSlack(raw.bound, 0.0)
                         if (raw.droppedCoeffNorm <= MAX_DROPPED_COEFF &&
                             raw.droppedActivity.isFinite() &&
-                            abs(raw.bound) - raw.droppedActivity > slack
+                            abs(raw.bound) - raw.extraRhsErr - raw.droppedActivity > slack
                         ) {
                             return FloatDependentResult(IntArrayList(), infeasible = true, interrupted = false)
                         }
@@ -328,18 +341,32 @@ internal object FloatDependentEqualities {
         val roundedBound: Boolean,
         val droppedCoeffNorm: Double = 0.0,
         val droppedActivity: Double = 0.0,
+        val extraRhsErr: Double = 0.0,
     )
 
     private fun isExactLongDouble(value: Long): Boolean =
         value != Long.MAX_VALUE && value.toDouble().toLong() == value
 
-    private fun extractMatrixRow(row: MatrixRow, scan: PresolveScan): ExtractedFloatRow? {
+    private fun extractMatrixRow(
+        row: MatrixRow,
+        origin: Factor?,
+        columns: MatrixColumns,
+        scan: PresolveScan,
+    ): ExtractedFloatRow? {
         if (row.size > MAX_ROW_ENTRIES) return null
         val n = row.size
         scan.charge(FLOAT_ROW_READ_WEIGHT * n)
         if (scan.poll()) return null
         return when (row) {
             is MatrixRow.DoubleRow -> {
+                val floatOrigin = (origin as? Linear)?.storage as? LinearStorage.Float64
+                if (floatOrigin != null &&
+                    (floatOrigin.discreteCoefficients.sourceSize > floatOrigin.discreteCoefficients.size ||
+                        floatOrigin.realCoefficients.sourceSize > floatOrigin.realCoefficients.size)
+                ) {
+                    val single = origin.linearRows.singleOrNull() ?: return null
+                    return extractLinearRow(single, columns, scan)
+                }
                 if (!row.lower.isFinite()) return null
                 for (k in 0 until n) if (!row.coeffs[k].isFinite()) return null
                 ExtractedFloatRow(
@@ -405,28 +432,24 @@ internal object FloatDependentEqualities {
 
         val merged = MutableIntDoubleMap()
         val absSums = MutableIntDoubleMap()
+        val termErrs = MutableIntDoubleMap()
         val orderedRefs = IntArrayList()
         var shift = 0.0
-        val intCoeffSize = (constants as? RealConstants)?.intCoefficients?.size ?: 0
-        for (k in 0 until row.size) {
-            if ((k and 63) == 0 && scan.poll()) return null
-            val rawRef = row.ref(k)
-            val rawCoeff = when (constants) {
-                is IntegralConstants -> constants.exactCoeff(k).toDouble()
-                is RealConstants -> if (k < intCoeffSize) {
-                    constants.intCoefficients.at(k)
-                } else {
-                    constants.realCoefficients.at(k - intCoeffSize)
-                }
-            }
-            if (!rawCoeff.isFinite()) return null
-            if (rawCoeff == 0.0) continue
+        var shiftErr = 0.0
+
+        fun addContribution(rawRef: Int, rawCoeff: Double): Boolean {
+            if (!rawCoeff.isFinite()) return false
+            if (rawCoeff == 0.0) return true
             val ref: Int
             val coeff: Double
             if (Term.isBool(rawRef) && !Lit.isPositive(Term.lit(rawRef))) {
                 ref = Term.ofLit(Lit.make(Lit.variable(Term.lit(rawRef)), true))
                 coeff = -rawCoeff
-                shift += rawCoeff
+                val nextShift = shift + rawCoeff
+                val bv = nextShift - shift
+                val sErr = (shift - (nextShift - bv)) + (rawCoeff - bv)
+                shift = nextShift
+                shiftErr += abs(sErr)
                 roundedBound = true
             } else {
                 ref = rawRef
@@ -436,14 +459,44 @@ internal object FloatDependentEqualities {
                 orderedRefs.add(ref)
                 merged.put(ref, coeff)
                 absSums.put(ref, abs(coeff))
+                termErrs.put(ref, 0.0)
             } else {
-                merged.put(ref, merged.getOrDefault(ref, 0.0) + coeff)
+                val old = merged.getOrDefault(ref, 0.0)
+                val sum = old + coeff
+                val bv = sum - old
+                val err = (old - (sum - bv)) + (coeff - bv)
+                merged.put(ref, sum)
                 absSums.put(ref, absSums.getOrDefault(ref, 0.0) + abs(coeff))
+                termErrs.put(ref, termErrs.getOrDefault(ref, 0.0) + abs(err))
                 roundedCoeffs = true
+            }
+            return true
+        }
+
+        var polls = 0
+        for (k in 0 until row.size) {
+            val rawRef = row.ref(k)
+            when (constants) {
+                is IntegralConstants -> {
+                    if ((polls++ and 63) == 0 && scan.poll()) return null
+                    if (!addContribution(rawRef, constants.exactCoeff(k).toDouble())) return null
+                }
+                is RealConstants -> {
+                    val coeffs = constants.coefficientsAt(k)
+                    val local = constants.localIndex(k)
+                    val start = coeffs.sourceStart(local)
+                    val end = coeffs.sourceStart(local + 1)
+                    for (pos in start until end) {
+                        if ((polls++ and 63) == 0 && scan.poll()) return null
+                        if (!addContribution(rawRef, coeffs.sourceAt(pos))) return null
+                    }
+                }
             }
         }
         val bound = rawBound - shift
-        if (!bound.isFinite()) return null
+        val boundBv = bound - rawBound
+        val boundErr = shiftErr + abs((rawBound - (bound - boundBv)) + (-shift - boundBv))
+        if (!bound.isFinite() || !boundErr.isFinite()) return null
 
         val outRefs = IntArray(orderedRefs.size)
         val outVals = DoubleArray(orderedRefs.size)
@@ -454,13 +507,25 @@ internal object FloatDependentEqualities {
             val ref = orderedRefs[k]
             val sum = merged.getOrDefault(ref, 0.0)
             val sumAbs = absSums.getOrDefault(ref, 0.0)
-            if (!sum.isFinite()) return null
+            val err = termErrs.getOrDefault(ref, 0.0)
+            if (!sum.isFinite() || !err.isFinite()) return null
+            if (err > 0.0) {
+                droppedCoeff += err
+                val vBound = maxAbsVarBound(ref, columns)
+                droppedAct = if (!vBound.isFinite() || !droppedAct.isFinite()) {
+                    Double.POSITIVE_INFINITY
+                } else {
+                    droppedAct + err * vBound
+                }
+            }
             if (sum == 0.0) continue
-            if (abs(sum) <= CANCEL_EPS * sumAbs && abs(sum) < sumAbs) {
+            if (abs(sum) <= maxOf(err, CANCEL_EPS * sumAbs) && abs(sum) < sumAbs) {
                 droppedCoeff += abs(sum)
                 val vBound = maxAbsVarBound(ref, columns)
-                if (vBound.isFinite()) {
-                    droppedAct += abs(sum) * vBound
+                droppedAct = if (!vBound.isFinite() || !droppedAct.isFinite()) {
+                    Double.POSITIVE_INFINITY
+                } else {
+                    droppedAct + abs(sum) * vBound
                 }
                 continue
             }
@@ -476,6 +541,7 @@ internal object FloatDependentEqualities {
             roundedBound = roundedBound,
             droppedCoeffNorm = droppedCoeff,
             droppedActivity = droppedAct,
+            extraRhsErr = boundErr,
         )
     }
 
@@ -829,7 +895,11 @@ internal object FloatDependentEqualities {
                     STEP_EPS * (abs(rhs[q]) + absMult * abs(pRhs))
                 val nextCombSlack = combSlack[q] + absMult * pCombSlack
                 var nextDroppedCoeff = droppedCoeffNorm[q] + absMult * pDroppedCoeff
-                var nextDroppedAct = droppedActivity[q] + absMult * pDroppedAct
+                var nextDroppedAct = if (!droppedActivity[q].isFinite() || !pDroppedAct.isFinite()) {
+                    Double.POSITIVE_INFINITY
+                } else {
+                    droppedActivity[q] + absMult * pDroppedAct
+                }
 
                 removedCols.clear()
                 fillCols.clear()
@@ -861,8 +931,10 @@ internal object FloatDependentEqualities {
                                         val av = abs(v)
                                         nextDroppedCoeff += av
                                         val vBound = colMaxAbsVar[colQ]
-                                        if (vBound.isFinite()) {
-                                            nextDroppedAct += av * vBound
+                                        nextDroppedAct = if (!vBound.isFinite() || !nextDroppedAct.isFinite()) {
+                                            Double.POSITIVE_INFINITY
+                                        } else {
+                                            nextDroppedAct + av * vBound
                                         }
                                     }
                                 } else {
@@ -970,9 +1042,11 @@ internal object FloatDependentEqualities {
                 val scaledCoeffErr = nextCoeffErr * rescaleFactor
                 val scaledCombNorm = nextCombNorm * rescaleFactor
                 val scaledRhs = nextRhs * rescaleFactor
+                val scaledDroppedAct = nextDroppedAct * rescaleFactor
                 if (!scaledRescale.isFinite() || scaledRescale <= 0.0 ||
                     !scaledRhs.isFinite() || !scaledCoeffErr.isFinite() ||
                     scaledCoeffErr > MAX_COEFF_ERR ||
+                    !scaledDroppedAct.isFinite() ||
                     !scaledCombNorm.isFinite() || scaledCombNorm > MAX_MULTIPLIER_NORM * scaledRescale
                 ) {
                     retireRow(q)
