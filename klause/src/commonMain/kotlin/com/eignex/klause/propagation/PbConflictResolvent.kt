@@ -11,6 +11,7 @@ import com.eignex.klause.factor.bool.loadPseudoBooleanReason
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
@@ -27,8 +28,8 @@ import com.eignex.util.numbers.plus
 internal class PbConflictResolvent(private val state: PropagationState, private val graph: ReasonGraph) :
     ConflictResolvent {
 
-    private val acc = PbAccumulator()
-    private val reason = PbAccumulator()
+    private val acc = PbAccumulator(state.problem.numBoolVars)
+    private val reason = PbAccumulator(state.problem.numBoolVars)
     private var budget = ArithmeticLearningBudget(state)
     private val resolvedVars = IntHashSet()
     private val bumped = IntHashSet()
@@ -45,6 +46,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     init {
         acc.onCoefChanged = ::onAccChanged
+        acc.onCompactCoefChanged = ::onAccCompactChanged
         acc.onCleared = { currentLevelCount = 0 }
     }
 
@@ -53,6 +55,16 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         if (graph.levelOf(v) != conflictLevel) return
         val wasLive = oldCoef != BIG_ZERO && state.litFalse(Lit.make(v, oldCoef > BIG_ZERO))
         val nowLive = newCoef != BIG_ZERO && state.litFalse(Lit.make(v, newCoef > BIG_ZERO))
+        if (wasLive != nowLive) {
+            if (nowLive) currentLevelCount++ else currentLevelCount--
+        }
+    }
+
+    private fun onAccCompactChanged(v: Int, oldCoef: Long, newCoef: Long) {
+        if (resolvedVars.contains(v)) return
+        if (graph.levelOf(v) != conflictLevel) return
+        val wasLive = oldCoef != 0L && state.litFalse(Lit.make(v, oldCoef > 0L))
+        val nowLive = newCoef != 0L && state.litFalse(Lit.make(v, newCoef > 0L))
         if (wasLive != nowLive) {
             if (nowLive) currentLevelCount++ else currentLevelCount--
         }
@@ -107,6 +119,11 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     override fun isFrontier(v: Int): Boolean {
         if (resolvedVars.contains(v)) return false
+        if (!acc.isWide) {
+            val c = acc.compactCoefOf(v)
+            if (c == 0L) return false
+            return state.litFalse(Lit.make(v, c > 0L))
+        }
         val c = acc.coefOf(v)
         if (c == BIG_ZERO) return false
         // The constraint literal of v is (v, c>0); it is a live frontier literal iff currently false.
@@ -191,8 +208,45 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     // up (a Chvátal-Gomory cut, so still implied), then add `acc + |coefₐ(pivot)|·reason`. The conflict side is
     // never scaled, so coefficients stay bounded, which LCM-scaling resolution loses.
     private fun cancel(pivot: Int, fallbackReasonLits: IntArray?) {
-        if (!loadPivotReason(pivot, fallbackReasonLits) || !reason.hasSafeActivity()) {
+        val loadedRow = loadPivotReason(pivot, fallbackReasonLits)
+        if (loadedRow == LOAD_FAILED || !reason.hasSafeActivity()) {
             decline("pivot-reason-or-activity")
+            return
+        }
+        // A PB/cutoff row carries literals falsified *after* `pivot` was pinned (some already resolved out).
+        // They were non-false when `pivot` was forced, so weakening them preserves slack < |coef(pivot)| at pin time
+        // and prevents re-introducing already-resolved variables at the conflict level.
+        if (loadedRow == LOAD_PB_ROW) {
+            val pivotPos = state.booleanReasons.positionAt(pivot)
+            if (pivotPos > 0) {
+                reason.weakenWhere(pivot) { v, isPos ->
+                    state.litFalse(Lit.make(v, isPos)) &&
+                        graph.levelOf(v) == conflictLevel &&
+                        state.booleanReasons.positionAt(v) >= pivotPos
+                }
+            }
+            if (!reason.hasSafeActivity()) {
+                decline("pivot-reason-or-activity")
+                return
+            }
+        }
+        if (!acc.isWide && !reason.isWide) {
+            val a = acc.compactCoefOf(pivot)
+            val b = reason.compactCoefOf(pivot)
+            if (a == 0L || b == 0L || (a > 0L) == (b > 0L)) {
+                decline("pivot-sign")
+                return
+            }
+            val absA = if (a < 0L) -a else a
+            val absB = if (b < 0L) -b else b
+            if (absB > 1L) reason.divideKeepingCompact(pivot, absB) { lit -> state.litFalse(lit) }
+            if (!acc.addScaled(reason, mulSelf = 1L, mulOther = absA) || !acc.hasSafeActivity()) {
+                if (!failed) state.pbDeclinesOverflow++
+                markFailed("combination-overflow")
+                return
+            }
+            acc.saturate()
+            bumpAll(reason)
             return
         }
         val a = acc.coefOf(pivot)
@@ -218,40 +272,37 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         bumpAll(reason)
     }
 
-    private fun loadPivotReason(pivot: Int, fallbackReasonLits: IntArray?): Boolean {
+    private fun loadPivotReason(pivot: Int, fallbackReasonLits: IntArray?): Int {
         val forcingFid = state.booleanReasons.factorAt(pivot)
         val forced = Lit.make(pivot, state.boolValueAt(pivot))
         if (NativePbRows.isNativePbFactor(forcingFid)) {
             val rowId = NativePbRows.rowIdOfFactor(forcingFid)
             val pbs = state.nativeEngine?.pbRows
-            if (pbs != null && pbs.loadArithmeticReason(rowId, reason, budget) &&
-                reason.coefOf(pivot) != BIG_ZERO
-            ) return true
-            if (failed) return false
+            if (pbs != null && pbs.loadArithmeticReason(rowId, reason, budget) && reason.isNonZero(pivot)) {
+                return LOAD_PB_ROW
+            }
+            if (failed) return LOAD_FAILED
         } else if (state.nativeEngine != null &&
             isNativeObjectiveCutoffLazyReason(state.booleanReasons.antecedentsAt(pivot))
         ) {
             val cutoff = state.nativeEngine.objectiveCutoff
-            if (cutoff != null && cutoff.loadArithmeticReason(reason, budget) &&
-                reason.coefOf(pivot) != BIG_ZERO
-            ) return true
-            if (failed) return false
-        } else if (loadFactor(forcingFid, reason, forced) && reason.coefOf(pivot) != BIG_ZERO) {
-            return true
+            if (cutoff != null && cutoff.loadArithmeticReason(reason, budget) && reason.isNonZero(pivot)) {
+                return LOAD_PB_ROW
+            }
+            if (failed) return LOAD_FAILED
+        } else if (loadFactor(forcingFid, reason, forced) && reason.isNonZero(pivot)) {
+            val isClause = forcingFid in 0 until state.totalFactorCount &&
+                state.factorAt(forcingFid) is ClausePropagator
+            return if (isClause) LOAD_CLAUSE else LOAD_PB_ROW
         }
-        if (failed) return false
-        val fallback = fallbackReasonLits ?: graph.antecedentsOf(pivot) ?: return false
+        if (failed) return LOAD_FAILED
+        val fallback = fallbackReasonLits ?: graph.antecedentsOf(pivot) ?: return LOAD_FAILED
         if (!booleanLiterals(fallback)) {
             decline("non-boolean-reason")
-            return false
+            return LOAD_FAILED
         }
         // The driver's antecedents omit the forced literal; add it back so the clause mentions the pivot.
-        budget.spend(work = fallback.size.toLong() + 1,
-            bytes = (fallback.size.toLong() + 1) * Int.SIZE_BYTES)
-        val lits = IntArray(fallback.size + 1)
-        fallback.copyInto(lits)
-        lits[fallback.size] = forced
-        return reason.loadClause(lits)
+        return if (reason.loadClauseWithExtra(fallback, forced)) LOAD_CLAUSE else LOAD_FAILED
     }
 
     // `forcedLit` selects the propagating half of a cardinality or equality reason (`Lit.NONE` for a seed). A
@@ -292,6 +343,13 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     private fun bumpAll(a: PbAccumulator) {
+        if (!a.isWide) {
+            a.forEachCompactTerm { v, c ->
+                budget.spend()
+                if (c != 0L && state.litFalse(Lit.make(v, c > 0L)) && bumped.add(v)) bumpBoolVars.add(v)
+            }
+            return
+        }
         a.forEachVar { v ->
             val c = a.coefOf(v)
             if (c != BIG_ZERO && state.litFalse(Lit.make(v, c > BIG_ZERO)) && bumped.add(v)) bumpBoolVars.add(v)
@@ -311,7 +369,12 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             return ConflictAnalyzer.AnalysisResult.NotApplicable
         }
         val levels = distinctLevels(m.literals)
-        val (backjump, asserting) = pbAssertion(m.weights, m.literals, m.degree, currentLevel)
+        val compact = m.compactWeights
+        val (backjump, asserting) = if (compact != null) {
+            pbAssertionCompact(compact, m.literals, m.compactDegree, currentLevel)
+        } else {
+            pbAssertion(m.weights, m.literals, m.degree, currentLevel)
+        }
         // A non-asserting PB nogood would backtrack chronologically without learning, worse than the clause
         // resolvent's 1UIP clause.
         if (!asserting) {
@@ -319,8 +382,19 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             return ConflictAnalyzer.AnalysisResult.NotApplicable
         }
         // A unit-weight, degree-1 constraint is a clause; emit it as one so it takes the clause storage paths.
-        if (m.degree == BIG_ONE && m.weights.all { it == BIG_ONE }) {
+        if (m.isUnitClause) {
             return ConflictAnalyzer.AnalysisResult.Learned(m.literals, backjump, levels.size, levels, asserting)
+        }
+        if (compact != null) {
+            return ConflictAnalyzer.AnalysisResult.LearnedPb.compact(
+                compact,
+                m.literals,
+                m.compactDegree,
+                backjump,
+                levels.size,
+                levels,
+                asserting,
+            )
         }
         return ConflictAnalyzer.AnalysisResult.LearnedPb(
             m.weights,
@@ -334,7 +408,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     private fun distinctLevels(literals: IntArray): IntArray {
-        budget.spend(bytes = literals.size.toLong() * 24)
+        budget.spend(bytes = literals.size.toLong() * 8)
         val seen = IntHashSet(literals.size)
         for (lit in literals) {
             budget.spend()
@@ -345,6 +419,46 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         budget.spend(work = out.size.toLong() * (Int.SIZE_BITS - out.size.countLeadingZeroBits()))
         out.sort()
         return out
+    }
+
+    private fun pbAssertionCompact(
+        weights: LongArray,
+        literals: IntArray,
+        degree: Long,
+        currentLevel: Int,
+    ): Pair<Int, Boolean> {
+        val n = literals.size
+        budget.spend(work = n.toLong() * 2L, bytes = n.toLong() * 16L)
+        val reasons = state.booleanReasons
+        val levels = IntArray(n) { index ->
+            val variable = Lit.variable(literals[index])
+            if (state.boolAssignedAt(variable)) reasons.levelAt(variable).coerceAtLeast(0) else currentLevel
+        }
+        val order = argsortBy(n) { left, right ->
+            val level = levels[left].compareTo(levels[right])
+            if (level == 0) left.compareTo(right) else level
+        }
+        val suffix = LongArray(n + 1)
+        var available = 0L
+        for (index in n - 1 downTo 0) {
+            val w = weights[order[index]]
+            available += w
+            val prev = suffix[index + 1]
+            suffix[index] = if (w > prev) w else prev
+        }
+        var position = 0
+        var level = 0
+        while (level < currentLevel) {
+            while (position < n && levels[order[position]] <= level) {
+                val index = order[position++]
+                if (state.litFalse(literals[index])) available -= weights[index]
+            }
+            val slack = available - degree
+            if (slack >= 0L && suffix[position] > slack) return level to true
+            if (position == n) break
+            level = levels[order[position]]
+        }
+        return 0 to false
     }
 
     // The smallest level `L` below the conflict level at which the constraint is non-conflicting and forces a
@@ -363,8 +477,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val variable = Lit.variable(literals[index])
             if (state.boolAssignedAt(variable)) reasons.levelAt(variable).coerceAtLeast(0) else currentLevel
         }
-        val order = literals.indices.sortedWith { left, right ->
-            budget.spend()
+        val order = argsortBy(literals.size) { left, right ->
             val level = levels[left].compareTo(levels[right])
             if (level == 0) left.compareTo(right) else level
         }
@@ -396,6 +509,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     internal companion object {
+        private const val LOAD_FAILED = 0
+        private const val LOAD_CLAUSE = 1
+        private const val LOAD_PB_ROW = 2
+
         // The row branches of `loadFactor`: a factor it loads with coefficients rather than as a clause. Only such
         // a factor lets cutting-planes resolution derive something a clause resolvent cannot.
         fun loadsAsRow(problem: Problem, source: Factor, propagator: Propagator): Boolean {

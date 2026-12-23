@@ -1425,6 +1425,19 @@ class PropagationSession private constructor(
             }
         } ?: 0
 
+    internal fun nativePbOverCap(cap: Int): Boolean = retainedState?.nativeEngine?.pbOverCap(cap) == true
+
+    internal fun reduceNativePbAtRoot(
+        cap: Int,
+        tiered: Boolean,
+        glueThreshold: Int,
+        midThreshold: Int,
+        retiredPerMille: Int = 0,
+    ): Int {
+        if (retainedState == null || decisionLevel != 0 || fixpointCancelled || inprocessingRootPending) return 0
+        return state.nativeEngine?.reducePbAtRoot(cap, tiered, glueThreshold, midThreshold, retiredPerMille) ?: 0
+    }
+
     internal val learnedRetirementGeneration: Long
         get() = retainedState?.selectedRetirements?.generation ?: -1L
 

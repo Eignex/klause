@@ -735,12 +735,24 @@ class CpSearchComponent(
                     learned.lbd,
                 )
 
-                is ConflictAnalyzer.AnalysisResult.LearnedPb -> this@CpSearchComponent.session.addLearnedPb(
-                    learned.weights,
-                    learned.literals,
-                    learned.degree,
-                    learned.lbd,
-                )
+                is ConflictAnalyzer.AnalysisResult.LearnedPb -> {
+                    val compact = learned.compactWeights
+                    if (compact != null) {
+                        this@CpSearchComponent.session.addLearnedPb(
+                            compact,
+                            learned.literals,
+                            learned.compactDegree,
+                            learned.lbd,
+                        )
+                    } else {
+                        this@CpSearchComponent.session.addLearnedPb(
+                            learned.weights,
+                            learned.literals,
+                            learned.degree,
+                            learned.lbd,
+                        )
+                    }
+                }
 
                 is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ->
                     this@CpSearchComponent.session.addLearnedIntegerRow(learned)

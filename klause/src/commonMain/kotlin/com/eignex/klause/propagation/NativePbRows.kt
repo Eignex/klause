@@ -80,6 +80,9 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
     val activeCount: Int get() = rows.size - retiredCount
     val activePostingCount: Long get() = activePostings
 
+    fun overCap(cap: Int): Boolean =
+        activePostings > cap.toLong().coerceAtLeast(1L) * 2L || activeCount > cap
+
     fun addRow(
         weights: LongArray,
         literals: IntArray,
@@ -555,6 +558,7 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
         val postingCap = cap.toLong().coerceAtLeast(1L) * 2L
         val idleCandidates = IntArrayList()
         val overflowCandidates = IntArrayList()
+        val coreCandidates = IntArrayList()
         for (rowId in rows.indices) {
             state.work++
             val row = rows[rowId]
@@ -575,15 +579,17 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
                 }
                 row.tier = next
                 row.used = false
-                if (tier == ClauseTier.LOCAL && !used) {
-                    idleCandidates.add(rowId)
-                } else if (tier != ClauseTier.CORE) {
-                    overflowCandidates.add(rowId)
+                when {
+                    tier == ClauseTier.LOCAL && !used -> idleCandidates.add(rowId)
+                    tier != ClauseTier.CORE -> overflowCandidates.add(rowId)
+                    else -> coreCandidates.add(rowId)
                 }
             } else {
                 row.used = false
-                if (lbd > glueThreshold) {
-                    if (!used) idleCandidates.add(rowId) else overflowCandidates.add(rowId)
+                when {
+                    lbd > glueThreshold && !used -> idleCandidates.add(rowId)
+                    lbd > glueThreshold -> overflowCandidates.add(rowId)
+                    else -> coreCandidates.add(rowId)
                 }
             }
         }
@@ -605,6 +611,15 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
             for (i in 0 until overflowCandidates.size) {
                 if (activePostings <= postingCap && activeCount <= cap) break
                 val row = rows[overflowCandidates[i]]
+                retireRow(row)
+                retired++
+            }
+        }
+        if ((activePostings > postingCap || activeCount > cap) && coreCandidates.size > 0) {
+            sortWorstFirst(coreCandidates)
+            for (i in 0 until coreCandidates.size) {
+                if (activePostings <= postingCap && activeCount <= cap) break
+                val row = rows[coreCandidates[i]]
                 retireRow(row)
                 retired++
             }

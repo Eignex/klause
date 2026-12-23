@@ -183,17 +183,15 @@ internal class NativeObjectiveCutoff(
         return out.toIntArray()
     }
 
-    // Loads `Σ |weights(k)|·minimizingLiteral(k) ≥ magnitudes − (bound − floor)` into [target].
+    // Loads `Σ weights(k)·vars(k) ≤ bound` into [target] without allocating when bounds fit in 64 bits.
     fun loadArithmeticReason(target: PbAccumulator, budget: ArithmeticLearningBudget): Boolean {
         val current = bound ?: return false
-        val limit = current - floor
-        val degree = magnitudes - limit
-        if (degree <= BIG_ZERO) return false
-        val n = terms.vars.size
-        budget.spend(work = n.toLong(), bytes = n.toLong() * 40L)
-        val literals = IntArray(n) { terms.minimizingLiteral(it) }
-        val weights = Array(n) { bigIntOf(terms.weights[it]).abs() }
-        return target.loadPb(weights, literals, degree)
+        if (current - floor >= magnitudes) return false
+        return if (current.fitsLong()) {
+            target.loadCutoffLe(terms.vars, terms.weights, current.toLongExact())
+        } else {
+            target.loadCutoffLeWide(terms.vars, terms.weights, current)
+        }
     }
 
     // The terms of a pin made at [atTrail] on [atLevel], less [term] itself, within the overshoot it recorded.

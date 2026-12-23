@@ -44,6 +44,9 @@ internal class LearnedStoreSchedule {
         if (native && session.decisionLevel != 0) return
         observePasses(session)
         if (nextReduction < 0L) nextReduction = conflicts + interval
+        if (native && session.nativePbOverCap(cap)) {
+            session.reduceNativePbAtRoot(cap, params.tieredLearnedDb, params.lbdGlueThreshold, params.midLbdThreshold)
+        }
         val admissions = session.learnedAdmissions
         var started = false
         if (admissions >= resumeAt) {

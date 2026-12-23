@@ -282,7 +282,7 @@ class PbConflictResolventTest {
 
     @Test
     fun `cancellation during a PB derivation should withhold the row and keep the session usable`() {
-        val width = 20
+        val width = 64
         val factors = buildList<Factor> {
             add(Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true)) +
                 IntArray(width) { Lit.make(it + 3, true) }, min = 2, max = width + 2))

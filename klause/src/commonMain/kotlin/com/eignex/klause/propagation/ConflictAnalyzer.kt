@@ -86,16 +86,42 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         }
 
         // Cutting-planes result, stronger than any single clause the same conflict could yield.
-        data class LearnedPb(
-            val weights: Array<com.eignex.util.numbers.BigInt>,
+        class LearnedPb private constructor(
+            private val exactWeights: Array<com.eignex.util.numbers.BigInt>?,
             val literals: IntArray,
-            val degree: com.eignex.util.numbers.BigInt,
+            private val exactDegree: com.eignex.util.numbers.BigInt?,
             override val backjumpLevel: Int,
             override val lbd: Int,
             override val decisionLevels: IntArray,
             override val asserting: Boolean = true,
             val fallbackClause: Learned? = null,
+            val compactWeights: LongArray? = null,
+            val compactDegree: Long = 0L,
         ) : LearnedConstraint {
+            constructor(
+                weights: Array<com.eignex.util.numbers.BigInt>,
+                literals: IntArray,
+                degree: com.eignex.util.numbers.BigInt,
+                backjumpLevel: Int,
+                lbd: Int,
+                decisionLevels: IntArray,
+                asserting: Boolean = true,
+                fallbackClause: Learned? = null,
+            ) : this(weights, literals, degree, backjumpLevel, lbd, decisionLevels, asserting, fallbackClause, null, 0L)
+
+            val weights: Array<com.eignex.util.numbers.BigInt>
+                get() = exactWeights ?: Array(compactWeights!!.size) {
+                    com.eignex.util.numbers.bigIntOf(compactWeights[it])
+                }
+
+            val degree: com.eignex.util.numbers.BigInt
+                get() = exactDegree ?: com.eignex.util.numbers.bigIntOf(compactDegree)
+
+            fun copy(fallbackClause: Learned? = this.fallbackClause): LearnedPb = LearnedPb(
+                exactWeights, literals, exactDegree, backjumpLevel, lbd, decisionLevels, asserting, fallbackClause,
+                compactWeights, compactDegree,
+            )
+
             override val guardLiterals: IntArray get() = literals
             override fun equals(other: Any?): Boolean = other is LearnedPb &&
                 weights.contentEquals(other.weights) &&
@@ -108,6 +134,22 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             override fun toString(): String =
                 "LearnedPb(Σw·ℓ≥$degree, lits=${literals.toList()}, weights=${weights.toList()}, " +
                     "backjumpLevel=$backjumpLevel, lbd=$lbd)"
+
+            internal companion object {
+                fun compact(
+                    weights: LongArray,
+                    literals: IntArray,
+                    degree: Long,
+                    backjumpLevel: Int,
+                    lbd: Int,
+                    decisionLevels: IntArray,
+                    asserting: Boolean = true,
+                    fallbackClause: Learned? = null,
+                ): LearnedPb = LearnedPb(
+                    null, literals, null, backjumpLevel, lbd, decisionLevels, asserting, fallbackClause,
+                    weights, degree,
+                )
+            }
         }
 
         class LearnedIntegerRow(
