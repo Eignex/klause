@@ -110,6 +110,7 @@ internal fun prepareLinearSource(
         extension is LinearSourceExtension.SemiRange && !source.variableValues[extension.column].integer
     }
     val needsExtensionBands = needsSemiBands || (source.countNeedsSourceBands(tolerance, stop) ?: return interrupted())
+    var consumedSlack = false
     val working = when {
         explicitWorking != null -> explicitWorking
         needsExtensionBands -> source.numericalSourceBands(source, stop) ?: return interrupted()
@@ -120,12 +121,14 @@ internal fun prepareLinearSource(
                 source.variableValues.any { it.integer } -> source.withRelativeToleranceOnIntegers(stop)
                 else -> source.withRelativeToleranceOnConstantRows(stop)
             }
-            rounded ?: return interrupted()
+            consumedSlack = rounded != null && rounded !== source && tolerance.relative == SemanticRational.ZERO &&
+                source.extensions.isEmpty() && source.variableValues.all { it.integer }
+            (if (consumedSlack) rounded?.withConsumedSlack() else rounded) ?: return interrupted()
         }
         else -> source
     }
     val lowered = lowerLinearSource(
-        working, request.source.settings, numerical && !envelope, stop,
+        working, request.source.settings, numerical && !envelope && !consumedSlack, stop,
         allowIntegralRealBounds = !binary64Text || envelope,
     ) ?: return interrupted()
     val view = lowered.retainOriginalSource(source)
