@@ -3,6 +3,7 @@ package com.eignex.klause.factor.circuit
 import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -126,10 +127,7 @@ class CircuitPropagatorTest {
 
         check(state.factorAt(0).propagate(state, 0))
 
-        val cited = state.reasonOf(state.boundEstablishment(2, 1, lower = true)!!.reason)!!.map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }
+        val cited = state.citedAtoms(state.boundEstablishment(2, 1, lower = true)!!.reason)
         assertEquals(
             setOf(
                 Triple(0, AtomKind.EQ, 1L), Triple(1, AtomKind.EQ, 2L),

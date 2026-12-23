@@ -5,9 +5,9 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
@@ -15,7 +15,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
-import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
@@ -161,10 +160,7 @@ class SortPropagatorTest {
 
         check(state.factorAt(0).propagate(state, 0))
 
-        val cited = state.reasonOf(state.intMaxAntecedents[4])!!.map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }
+        val cited = state.citedAtoms(state.intMaxAntecedents[4])
         assertEquals(setOf(Triple(0, AtomKind.LE, 2L), Triple(1, AtomKind.LE, 3L)), cited.toSet())
     }
 }

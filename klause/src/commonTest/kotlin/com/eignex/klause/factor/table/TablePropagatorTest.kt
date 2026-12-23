@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -424,10 +425,7 @@ class TablePropagatorTest {
 
         check(state.factorAt(0).propagate(state, 0))
 
-        val cited = state.reasonOf(state.holeReasonFor(1, 1L))!!.map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }
+        val cited = state.citedAtoms(state.holeReasonFor(1, 1L))
         assertEquals(setOf(Triple(0, AtomKind.EQ, 2L)), cited.toSet())
     }
 
@@ -467,10 +465,7 @@ class TablePropagatorTest {
             check(state.excludeIntValue(0, 2))
             assertNull(state.runToFixpoint(allFactors = false))
 
-            val cited = assertNotNull(state.reasonOf(reason)).map { lit ->
-                val atom = Lit.variable(lit) - problem.numBoolVars
-                Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-            }
+            val cited = state.citedAtoms(reason)
 
             assertEquals(listOf(Triple(0, AtomKind.EQ, 1L)), cited)
         }
@@ -496,16 +491,10 @@ class TablePropagatorTest {
             val second = assertNotNull(state.holeReasonFor(1, base + 1))
             check(state.excludeIntValue(0, base + 2) && state.tightenIntMax(0, base + 2))
 
-            val cited = assertNotNull(state.reasonOf(reason)).map { lit ->
-                val atom = Lit.variable(lit) - problem.numBoolVars
-                Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-            }
+            val cited = state.citedAtoms(reason)
 
             assertEquals(listOf(Triple(0, AtomKind.EQ, base)), cited)
-            val secondCited = assertNotNull(state.reasonOf(second)).map { lit ->
-                val atom = Lit.variable(lit) - problem.numBoolVars
-                Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-            }
+            val secondCited = state.citedAtoms(second)
             assertEquals(listOf(Triple(0, AtomKind.EQ, base + 1)), secondCited)
             state.undoTo(mark)
             state.levelToDecisionVar.add(problem.numBoolVars)
@@ -513,10 +502,7 @@ class TablePropagatorTest {
             check(state.excludeIntValue(0, base + 2))
             assertNull(state.runToFixpoint(allFactors = false))
             assertTrue(base in state.intDomains[1] && base + 1 in state.intDomains[1])
-            val sibling = assertNotNull(state.reasonOf(state.holeReasonFor(1, base + 2))).map { lit ->
-                val atom = Lit.variable(lit) - problem.numBoolVars
-                Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-            }
+            val sibling = state.citedAtoms(state.holeReasonFor(1, base + 2))
             assertEquals(listOf(Triple(0, AtomKind.EQ, base + 2)), sibling)
         }
     }

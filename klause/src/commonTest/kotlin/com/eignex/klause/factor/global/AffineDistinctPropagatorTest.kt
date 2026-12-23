@@ -2,6 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -149,10 +150,7 @@ class AffineDistinctPropagatorTest {
         state.tightenIntMax(0, 1)
         state.excludeIntValue(3, 2)
 
-        val cited = requireNotNull(state.reasonOf(recorded)).map { lit ->
-            val atom = Lit.variable(lit)
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }.toSet()
+        val cited = state.citedAtoms(recorded).toSet()
 
         assertEquals(
             setOf(
@@ -189,10 +187,7 @@ class AffineDistinctPropagatorTest {
         state.excludeIntValue(0, 2)
         state.tightenIntMax(1, 1)
 
-        val cited = requireNotNull(state.reasonOf(recorded)).map { lit ->
-            val atom = Lit.variable(lit)
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }.toSet()
+        val cited = state.citedAtoms(recorded).toSet()
 
         assertEquals(
             setOf(
@@ -237,10 +232,7 @@ class AffineDistinctPropagatorTest {
         state.currentFactor = 0
 
         assertTrue(state.factorAt(0).propagate(state, 0))
-        val cited = requireNotNull(state.reasonOf(state.holeReasonFor(3, 0))).map { lit ->
-            val atom = Lit.variable(lit)
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }.toSet()
+        val cited = state.citedAtoms(state.holeReasonFor(3, 0)).toSet()
 
         assertEquals(setOf(Triple(0, AtomKind.LE, 2L), Triple(1, AtomKind.LE, 1L), Triple(2, AtomKind.LE, 2L)), cited)
     }
