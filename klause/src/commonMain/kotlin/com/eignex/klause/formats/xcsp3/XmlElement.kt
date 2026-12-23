@@ -198,9 +198,16 @@ internal class XmlReader(private val reader: CharReader) {
     fun enterPeeked(onAttribute: ((String, String) -> Unit)? = null): Boolean {
         expect('<')
         val tag = readName()
+        val entered = readAttributes({ "unterminated start tag" }) { name, value -> onAttribute?.invoke(name, value) }
+        if (entered) openElements.addLast(tag)
+        return entered
+    }
+
+    // Reads the rest of a start tag. False for a self-closing element.
+    private inline fun readAttributes(unterminated: () -> String, onAttribute: (String, String) -> Unit): Boolean {
         while (true) {
             skipWs()
-            require(!reader.eof()) { "unterminated start tag" }
+            require(!reader.eof()) { unterminated() }
             val c = reader.peek()
             if (c == '/'.code && reader.peek(1) == '>'.code) {
                 reader.advance()
@@ -209,15 +216,13 @@ internal class XmlReader(private val reader: CharReader) {
             }
             if (c == '>'.code) {
                 reader.advance()
-                openElements.addLast(tag)
                 return true
             }
             val name = readName()
             skipWs()
             expect('=')
             skipWs()
-            val value = readAttrValue()
-            onAttribute?.invoke(name, value)
+            onAttribute(name, readAttrValue())
         }
     }
 
@@ -238,24 +243,8 @@ internal class XmlReader(private val reader: CharReader) {
         expect('<')
         val tag = readName()
         val attrs = LinkedHashMap<String, String>()
-        while (true) {
-            skipWs()
-            require(!reader.eof()) { "unterminated start tag <$tag" }
-            val c = reader.peek()
-            if (c == '/'.code && reader.peek(1) == '>'.code) {
-                reader.advance()
-                reader.advance()
-                return XmlElement(tag, attrs, emptyList(), "")
-            }
-            if (c == '>'.code) {
-                reader.advance()
-                break
-            }
-            val an = readName()
-            skipWs()
-            expect('=')
-            skipWs()
-            attrs[an] = readAttrValue()
+        if (!readAttributes({ "unterminated start tag <$tag" }) { name, value -> attrs[name] = value }) {
+            return XmlElement(tag, attrs, emptyList(), "")
         }
         val text = StringBuilder()
         val children = ArrayList<XmlElement>()
