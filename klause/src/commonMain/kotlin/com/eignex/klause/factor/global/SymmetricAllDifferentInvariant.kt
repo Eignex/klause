@@ -1,29 +1,15 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.factor.violationChange
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.util.collections.IntArrayList
 
-internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOffset: Int) : Invariant {
+internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOffset: Int) : RescoredInvariant() {
 
     private val indexRange = indexOffset.toLong()..(indexOffset.toLong() + xs.lastIndex)
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        brokenPositions(state, ov = -1, nv = 0L) > 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation(brokenPositions(state, ov = -1, nv = 0L).toLong(), state.violationSoftCap)
-
-    override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val after = brokenPositions(state, ov = intVar, nv = newValue)
-        return state.violationChange(before = brokenPositions(state, ov = -1, nv = 0L).toLong(), after = after.toLong())
-    }
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int = 0
 
     override val providesImplicitNeighbourhood: Boolean get() = true
 
@@ -100,18 +86,19 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOff
         return true
     }
 
-    private fun brokenPositions(state: LocalSearchState, ov: Int, nv: Long): Int {
+    // The positions whose value is not an index or does not map back.
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
         var bad = 0
         for (i in xs.indices) {
-            val v = if (xs[i] == ov) nv else state.assignment.intValue(xs[i])
+            val v = if (xs[i] == changed) value else state.assignment.intValue(xs[i])
             if (v !in indexRange) {
                 bad++
                 continue
             }
             val target = xs[(v - indexRange.first).toInt()]
-            val backVal = if (target == ov) nv else state.assignment.intValue(target)
+            val backVal = if (target == changed) value else state.assignment.intValue(target)
             if (backVal != indexRange.first + i) bad++
         }
-        return bad
+        return compressViolation(bad.toLong(), state.violationSoftCap)
     }
 }

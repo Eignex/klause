@@ -23,11 +23,9 @@ class AbsInvariantTest {
                     val before = state.cost
                     val predicted = state.netDelta(Move.IntSet(0, target))
                     state.assignment.setInt(0, target)
-                    val applied = state.factors[0].applyIntSet(state, 0, 0, old)
                     state.recompute()
 
                     assertEquals(state.cost - before, predicted)
-                    assertEquals(predicted, applied.toLong())
                 }
             }
         }

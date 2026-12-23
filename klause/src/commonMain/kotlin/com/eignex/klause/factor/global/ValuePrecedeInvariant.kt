@@ -1,29 +1,13 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.forEachCandidate
 
-internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, private val xs: IntArray) : Invariant {
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
-        val i = firstStOccurrence(state)
-        return i >= 0 && state.assignment.intValue(xs[i]) == t
-    }
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation(badTCount(state, intVar = -1, newValue = 0).toLong(), state.violationSoftCap)
-
-    override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val cap = state.violationSoftCap
-        val after = compressViolation(badTCount(state, intVar, newValue).toLong(), cap)
-        val before = compressViolation(badTCount(state, -1, 0).toLong(), cap)
-        return after - before
-    }
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int = 0
+internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, private val xs: IntArray) :
+    RescoredInvariant() {
 
     override val providesImplicitNeighbourhood: Boolean get() = true
 
@@ -95,21 +79,14 @@ internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, p
         return true
     }
 
-    private fun firstStOccurrence(state: LocalSearchState): Int {
-        for (i in xs.indices) {
-            val v = state.assignment.intValue(xs[i])
-            if (v == s || v == t) return i
-        }
-        return -1
-    }
-
-    private fun badTCount(state: LocalSearchState, intVar: Int, newValue: Long): Int {
+    // The occurrences of `t` before the first `s`.
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
         var count = 0
         for (i in xs.indices) {
-            val v = if (xs[i] == intVar) newValue else state.assignment.intValue(xs[i])
-            if (v == s && s != t) return count
+            val v = if (xs[i] == changed) value else state.assignment.intValue(xs[i])
+            if (v == s && s != t) break
             if (v == t) count++
         }
-        return count
+        return compressViolation(count.toLong(), state.violationSoftCap)
     }
 }

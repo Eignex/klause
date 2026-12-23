@@ -1,7 +1,7 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
@@ -10,43 +10,12 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.saturatedSub
 
 internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArray, private val strict: Boolean) :
-    Invariant {
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = !satisfied(state)
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int = lexDegree(
-        getX = { state.assignment.intValue(xs[it]) },
-        getY = { state.assignment.intValue(ys[it]) },
-        softCap = state.violationSoftCap,
-    )
-
-    override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val cap = state.violationSoftCap
-        val before = lexDegree(
-            getX = { state.assignment.intValue(xs[it]) },
-            getY = { state.assignment.intValue(ys[it]) },
-            softCap = cap,
-        )
-        val after = lexDegree(
-            getX = {
-                val v = xs[it]
-                if (v == intVar) newValue else state.assignment.intValue(v)
-            },
-            getY = {
-                val v = ys[it]
-                if (v == intVar) newValue else state.assignment.intValue(v)
-            },
-            softCap = cap,
-        )
-        return after - before
-    }
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int = 0
+    RescoredInvariant() {
 
     override val providesImplicitNeighbourhood: Boolean get() = true
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        if (satisfied(state)) return
+        if (score(state) == 0) return
         val len = minOf(xs.size, ys.size)
         var k = -1
         for (i in 0 until len) {
@@ -159,33 +128,13 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
         return true
     }
 
-    private fun satisfied(state: LocalSearchState): Boolean = compare(
-        getX = { state.assignment.intValue(xs[it]) },
-        getY = { state.assignment.intValue(ys[it]) },
-    )
-
-    private inline fun compare(getX: (Int) -> Long, getY: (Int) -> Long): Boolean {
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
         val len = minOf(xs.size, ys.size)
         for (i in 0 until len) {
-            val a = getX(i)
-            val b = getY(i)
-            if (a < b) return true
-            if (a > b) return false
-        }
-        return when {
-            xs.size == ys.size -> !strict
-            xs.size < ys.size -> true
-            else -> false
-        }
-    }
-
-    private inline fun lexDegree(getX: (Int) -> Long, getY: (Int) -> Long, softCap: Int): Int {
-        val len = minOf(xs.size, ys.size)
-        for (i in 0 until len) {
-            val a = getX(i)
-            val b = getY(i)
+            val a = if (xs[i] == changed) value else state.assignment.intValue(xs[i])
+            val b = if (ys[i] == changed) value else state.assignment.intValue(ys[i])
             if (a < b) return 0
-            if (a > b) return compressViolation(saturatedSub(a, b), softCap)
+            if (a > b) return compressViolation(saturatedSub(a, b), state.violationSoftCap)
         }
         return when {
             xs.size == ys.size -> if (strict) 1 else 0
