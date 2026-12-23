@@ -664,4 +664,56 @@ class SpatialBnbTest {
         assertNull(integerSplit(RealBox(9.3e18, Double.POSITIVE_INFINITY), 1.8e19))
         assertNull(integerSplit(RealBox(1.0, 6.0), 6.0))
     }
+
+    @Test
+    fun `integer up branch scales pseudocost by distance to ceiling`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(SpatialColumnSpec("x", BnbColumnKind.INTEGER, 0.0, 10.0)),
+            linearRows = emptyList(),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(1.0)),
+        )
+        val adapter = requireNotNull(
+            SpatialBnbAdapter.open(
+                graph = graph,
+                config = SpatialBnbConfig(numericalMode = true),
+                witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
+            ),
+        )
+        val root = BnbNode(
+            id = 0L,
+            parent = null,
+            depth = 0,
+            boundChanges = emptyList(),
+            localRows = emptyList(),
+            dualBound = 0.0,
+            exactDualBound = null,
+            warmBasis = null,
+            branchColumn = -1,
+            branchUpper = false,
+            branchFraction = Double.NaN,
+            parentLpObjective = Double.NaN,
+            estimate = 0.0,
+        )
+        val lpResult = BnbNodeLpResult.Optimal(
+            objective = 2.25,
+            certifiedBound = 2.25,
+            exactBound = null,
+            primal = doubleArrayOf(2.25),
+            duals = DoubleArray(0),
+            basis = null,
+            iterations = 0,
+        )
+
+        val children = adapter.use {
+            it.createIntegerChildren(root, 0, 2.25, 2L, lpResult, 0.0, 0.0, false)
+        }
+        val store = PseudocostStore()
+        for (child in children) {
+            store.observe(child.branchColumn, child.branchUpper, 3.0, child.branchFraction)
+        }
+
+        assertEquals(12.0, store.pseudocostDown(0), 1e-12)
+        assertEquals(4.0, store.pseudocostUp(0), 1e-12)
+    }
 }
