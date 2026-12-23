@@ -71,25 +71,6 @@ internal fun SmtLibPolynomialProblem.realSource(semantics: EffectiveSourceSemant
 }
 
 internal object SmtLibPolynomial {
-    // Reflection-based diagnostics bind the four-argument source entries.
-    fun parse(
-        text: String,
-        cancellation: ExecutionControl,
-        allowIntegers: Boolean,
-        allowFunctions: Boolean,
-    ): SmtLibPolynomialProblem = parse(
-        text, cancellation, allowIntegers, allowFunctions, smtLibSemantics.resolve(),
-    )
-
-    fun parse(
-        source: CharSource,
-        cancellation: ExecutionControl,
-        allowIntegers: Boolean,
-        allowFunctions: Boolean,
-    ): SmtLibPolynomialProblem = parse(
-        source, cancellation, allowIntegers, allowFunctions, smtLibSemantics.resolve(),
-    )
-
     fun parse(
         text: String,
         cancellation: ExecutionControl = ExecutionControl.Never,

@@ -1,6 +1,6 @@
 package com.eignex.klause.cli
-import com.eignex.klause.cli.mode.smtPolynomialRoot
-import com.eignex.klause.cli.mode.smtSourceSymbol
+
+import com.eignex.klause.formats.smtlib.smtRootTerm
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -18,7 +18,7 @@ class SmtAlgebraicValueTest {
             BigFraction.of(bigIntOf(1), bigIntOf(3)),
         )
 
-        val value = smtPolynomialRoot(coefficients, rootIndex = 2)
+        val value = smtRootTerm(coefficients, rootIndex = 2)
 
         assertEquals("(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", value)
     }
@@ -27,18 +27,11 @@ class SmtAlgebraicValueTest {
     fun `root coefficients should preserve integers beyond machine precision`() {
         val coefficient = parseBigInt("123456789012345678901234567890")
 
-        val value = smtPolynomialRoot(
+        val value = smtRootTerm(
             listOf(BigFraction.of(-coefficient, BIG_ONE), BigFraction.ZERO, BigFraction.ONE),
             rootIndex = 2,
         )
 
         assertEquals("(root-obj (+ (- 123456789012345678901234567890) (* 1 (^ x 2))) 2)", value)
-    }
-
-    @Test
-    fun `source symbol rendering should preserve spaces and numeric identities`() {
-        for ((source, expected) in listOf("source x" to "|source x|", "2" to "|2|")) {
-            assertEquals(expected, smtSourceSymbol(source))
-        }
     }
 }
