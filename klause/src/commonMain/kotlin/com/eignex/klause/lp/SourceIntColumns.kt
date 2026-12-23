@@ -36,7 +36,7 @@ internal fun Problem.statesLowerBoundAtLeast(v: Int, floor: Long): Boolean =
 // A size estimate must decline exactly where the build declines, so the box and the stated-bounds reading
 // travel together. Built once per model and shared across its factors, since the table read copies.
 internal class RootBoxes(
-    private val problem: Problem,
+    val problem: Problem,
     private val domains: Array<IntDomain> = problem.rootDomainsOf(),
 ) {
 
@@ -58,14 +58,6 @@ internal suspend fun SequenceScope<Unit>.prepareRootBoxes(problem: Problem): Roo
     return RootBoxes(problem, domains as Array<IntDomain>)
 }
 
-internal suspend fun SequenceScope<Unit>.prepareStatesBothBounds(boxes: RootBoxes, vars: IntArray): Boolean {
-    for ((position, v) in vars.withIndex()) {
-        if (!boxes.statesBothBounds(v)) return false
-        if ((position + 1) % 256 == 0) yield(Unit)
-    }
-    return true
-}
-
 internal suspend fun SequenceScope<Unit>.prepareStatesBothBounds(problem: Problem, vars: IntArray): Boolean {
     for ((position, v) in vars.withIndex()) {
         if (!problem.statesBothBounds(v)) return false
@@ -76,7 +68,7 @@ internal suspend fun SequenceScope<Unit>.prepareStatesBothBounds(problem: Proble
 
 // How many values the domains of `vars` list together, or null when one is open or the count is outside `1..limit`.
 internal suspend fun SequenceScope<Unit>.prepareValueCells(boxes: RootBoxes, vars: IntArray, limit: Int): Long? {
-    if (!prepareStatesBothBounds(boxes, vars)) return null
+    if (!prepareStatesBothBounds(boxes.problem, vars)) return null
     var cells = 0L
     for ((position, v) in vars.withIndex()) {
         cells += boxes.domain(v).values.size.toLong()

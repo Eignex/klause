@@ -38,14 +38,7 @@ internal fun LinearRow.emitNormalizedExactRow(
     activatorLit: Int = Lit.NONE,
 ) {
     val row = numericalRow() ?: return
-    val columns = IntArray(size) { index ->
-        val reference = ref(index)
-        when {
-            Term.isBool(reference) -> builder.boolColumn(Lit.variable(Term.lit(reference)))
-            Term.isInt(reference) -> builder.intColumn(Term.intVar(reference))
-            else -> builder.realColumn(Term.realVar(reference)).also { if (it < 0) return }
-        }
-    }
+    val columns = IntArray(size) { index -> builder.termColumn(ref(index)) { return } }
     builder.exactRow(columns, row, relation, activatorLit)
 }
 
@@ -74,25 +67,12 @@ internal fun LinearRow.emitExactLpRelaxation(builder: RelaxationBuilder, activat
         for (index in 0 until size) {
             val reference = ref(index)
             val coeff = constants.exactCoeff(index).toLongExact()
-            when {
-                Term.isBool(reference) -> {
-                    val literal = Term.lit(reference)
-                    columns[index] = builder.boolColumn(Lit.variable(literal))
-                    if (Lit.isPositive(literal)) {
-                        coefficients[index] = coeff
-                    } else {
-                        coefficients[index] = subExact(0L, coeff)
-                        bound = subExact(bound, coeff)
-                    }
-                }
-                Term.isInt(reference) -> {
-                    columns[index] = builder.intColumn(Term.intVar(reference))
-                    coefficients[index] = coeff
-                }
-                else -> {
-                    columns[index] = builder.realColumn(Term.realVar(reference)).also { if (it < 0) return }
-                    coefficients[index] = coeff
-                }
+            columns[index] = builder.termColumn(reference) { return }
+            if (Term.isBool(reference) && !Lit.isPositive(Term.lit(reference))) {
+                coefficients[index] = subExact(0L, coeff)
+                bound = subExact(bound, coeff)
+            } else {
+                coefficients[index] = coeff
             }
         }
         if (activatorLit == Lit.NONE) builder.row(columns, coefficients, relation, bound)

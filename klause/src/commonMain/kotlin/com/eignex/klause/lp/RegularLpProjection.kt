@@ -48,7 +48,7 @@ internal fun Regular.emitLpRelaxation(builder: RelaxationBuilder) {
 internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Regular, boxes: RootBoxes): LpSizeEstimate? {
     val seq = factor.seq
 
-    if (!prepareStatesBothBounds(boxes, seq)) return null
+    if (!prepareStatesBothBounds(boxes.problem, seq)) return null
     val reach = prepareForwardReach(factor, boxes::domain) ?: return null
     return LpSizeEstimate(cols = reach.arcCount, rows = reach.arcCount + seq.size + 2L)
 }
