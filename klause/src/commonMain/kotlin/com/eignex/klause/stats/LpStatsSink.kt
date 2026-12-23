@@ -174,8 +174,6 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         }
     }
 
-    fun directionalBranchCount(outcome: String): Long = directionalOutcomes[outcome] ?: 0L
-
     internal fun observeCheckedVariableCommit(outcome: CheckedVariableCommit) {
         when (outcome) {
             CheckedVariableCommit.Changed -> changedCommits++
