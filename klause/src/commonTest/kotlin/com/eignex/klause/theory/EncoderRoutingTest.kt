@@ -40,6 +40,8 @@ import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
@@ -97,16 +99,11 @@ class EncoderRoutingTest {
     @Test
     fun `finite encoder only relations should participate in polynomial completion`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                row,
-                Product.mixed(0, 0, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            row,
+            Product.mixed(0, 0, 1),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
+            intDomains = Array(2) { IntDomain(0, 2) },
             realLower = doubleArrayOf(1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )
@@ -167,15 +164,10 @@ class EncoderRoutingTest {
         val relation = object : Factor by row {
             override val linearForm: LinearForm? = null
         }
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 1)),
-            arrayOf<Factor>(
-                relation,
-                Product.mixed(0, 0, 1),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            relation,
+            Product.mixed(0, 0, 1),
+            intDomains = arrayOf(IntDomain(1, 1)),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -235,12 +227,8 @@ class EncoderRoutingTest {
 
     @Test
     fun `source polynomial work limits should include actual encoder installation`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -281,16 +269,11 @@ class EncoderRoutingTest {
 
     @Test
     fun `polynomial participation should correlate finite propagation with arithmetic relations`() {
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Product.mixed(0, 0, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Product.mixed(0, 0, 1),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
+            intDomains = Array(2) { IntDomain(0, 2) },
             realLower = doubleArrayOf(1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )
@@ -310,15 +293,10 @@ class EncoderRoutingTest {
     fun `unavailable finite encodings should not replace missing polynomial enforcement`() {
         for (support in listOf(EncoderSupport.UNSUPPORTED, EncoderSupport.RELAXATION_ONLY)) {
             val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)
-            val source = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 2)),
-                arrayOf<Factor>(
-                    row,
-                    Product.mixed(0, 0, 1),
-                ),
-                numRealVars = 2,
+            val source = realProblem(
+                row,
+                Product.mixed(0, 0, 1),
+                intDomains = arrayOf(IntDomain(0, 2)),
                 realLower = doubleArrayOf(1.0, 0.0),
                 realUpper = doubleArrayOf(1.0, 0.0),
             )
@@ -344,12 +322,8 @@ class EncoderRoutingTest {
 
     @Test
     fun `normal polynomial routing should expose the callers work meter to installation`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -624,16 +598,11 @@ class EncoderRoutingTest {
     @Test
     fun `real completion should respect holes beside a retained finite global`() {
         val holes = assertNotNull(IntDomain(0, 2).excludeValues(longArrayOf(1)))
-        val source = Problem(
-            0,
-            2,
-            arrayOf(holes, IntDomain(0, 2)),
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
+            intDomains = arrayOf(holes, IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )

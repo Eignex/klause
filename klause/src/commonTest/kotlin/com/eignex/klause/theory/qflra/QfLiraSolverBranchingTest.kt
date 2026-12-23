@@ -8,6 +8,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.openBounds
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.pipeline.componentPlan
 import com.eignex.klause.solver.pipeline.search
 import com.eignex.klause.solver.search.ComponentCheck
@@ -200,23 +204,7 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `a source bound after a root LP witness should retain conflicts and retraction`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = openBounds(0),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-            factors = arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-            ),
-        )
+        val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0), intBounds = openBounds(0))
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
             assertIs<ComponentResult.Consistent>(session.initialize())
@@ -235,24 +223,13 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `root restart should retain conditional reasons and registered atom names`() {
-        val source = Problem(
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 1.0),
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
-            factors = arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 0.0),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(2.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-            ),
         )
         source.componentPlan().search(
             source,
@@ -282,19 +259,15 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `an integer system with a satisfiable equality subset should be refuted`() {
-        val model = Problem(
-            numBoolVars = 0,
+        val model = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            Linear(intArrayOf(5), intArrayOf(0), LinearOp.GE, 1),
+            Linear(intArrayOf(5), intArrayOf(0), LinearOp.LE, 4),
             intBounds = IntBounds.fromModelBounds(LongArray(66), LongArray(66) { 1L }, null, null),
-            numRealVars = 3,
             realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY },
-            factors = arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
-                Linear(intArrayOf(5), intArrayOf(0), LinearOp.GE, 1),
-                Linear(intArrayOf(5), intArrayOf(0), LinearOp.LE, 4),
-            ),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
@@ -311,15 +284,12 @@ class QfLiraSolverBranchingTest {
                 val published = if (upper) 3L - difference else 1L + difference
                 val strongest = if (upper) minOf(3L, published) else maxOf(1L, published)
                 val excluded = strongest + if (upper) 1L else -1L
-                val model = Problem(
+                val model = realProblem(
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, excluded.toInt()),
                     numBoolVars = 1,
                     intBounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(3L), null, null),
-                    numRealVars = 1,
                     realLower = doubleArrayOf(0.0),
                     realUpper = doubleArrayOf(0.0),
-                    factors = arrayOf(
-                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, excluded.toInt()),
-                    ),
                 )
                 ExactLiraSearchComponent(model).use { component ->
                     val session = SearchSession(listOf(component))
@@ -388,24 +358,11 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `a learned strict conflict should backjump to an exact source witness`() {
-        val model = Problem(
-            1,
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0, strict = true),
+            numBoolVars = 1,
             intBounds = openBounds(0),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(1.0),
-            factors = arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                    strict = true,
-                ),
-            ),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component))
@@ -422,33 +379,11 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `strict mixed candidates should use shared integer branching`() {
-        val model = Problem(
-            0,
+        val model = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.5, strict = true),
             intBounds = openBounds(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.0,
-                    strict = true,
-                ),
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    1.5,
-                    strict = true,
-                ),
-            ),
         )
         val stats = SmtStatsSink()
         ExactLiraSearchComponent(model).use { component ->
@@ -467,23 +402,11 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `rejected strict LP evidence should not invoke a private strict fallback`() {
-        val model = Problem(
-            0,
+        val model = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
             intBounds = openBounds(0),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
-            factors = arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.0,
-                    strict = true,
-                ),
-            ),
         )
         val stats = SmtStatsSink()
         ExactLiraSearchComponent(model).use { component ->
@@ -499,41 +422,21 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `permanent term bounds should survive nested scopes and shared restarts`() {
-        val model = Problem(
+        val model = realProblem(
+            realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, -1.0), LinearOp.EQ, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(2), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(
+                Lit.make(1, true),
+                intArrayOf(1, 0),
+                doubleArrayOf(-2.0, -2.0),
+                LinearOp.LE,
+                -2.0,
+                strict = true,
+            ),
             numBoolVars = 3,
             intBounds = openBounds(0),
-            numRealVars = 3,
             realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY },
-            factors = arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0, 1, 2),
-                    doubleArrayOf(1.0, 1.0, -1.0),
-                    LinearOp.EQ,
-                    0.0,
-                ),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(2),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    1.0,
-                ),
-                Linear.reified(
-                    Lit.make(1, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(1, 0),
-                    doubleArrayOf(-2.0, -2.0),
-                    LinearOp.LE,
-                    -2.0,
-                    strict = true,
-                ),
-            ),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component))
@@ -552,23 +455,11 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `a strict all fixed expression should be contradictory after source reconstruction`() {
-        val model = Problem(
-            0,
+        val model = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(2.0), LinearOp.LE, 4.0, strict = true),
             intBounds = openBounds(0),
-            numRealVars = 1,
             realLower = doubleArrayOf(2.0),
             realUpper = doubleArrayOf(2.0),
-            factors = arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(2.0),
-                    LinearOp.LE,
-                    4.0,
-                    strict = true,
-                ),
-            ),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component))
@@ -581,32 +472,19 @@ class QfLiraSolverBranchingTest {
     @Test
     fun `shared signed forms should agree with source exact checks for strict complements`() {
         for (scale in listOf(0.5, -2.0)) {
-            val model = Problem(
-                2,
+            val model = realProblem(
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 3.0),
+                reifiedRealRow(
+                    Lit.make(1, true),
+                    intArrayOf(1, 0),
+                    doubleArrayOf(2.0 * scale, scale),
+                    if (scale > 0) LinearOp.LE else LinearOp.GE,
+                    3.0 * scale,
+                ),
+                numBoolVars = 2,
                 intBounds = openBounds(0),
-                numRealVars = 2,
                 realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
                 realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY },
-                factors = arrayOf(
-                    Linear.reified(
-                        Lit.make(0, true),
-                        intArrayOf(),
-                        doubleArrayOf(),
-                        intArrayOf(0, 1),
-                        doubleArrayOf(1.0, 2.0),
-                        LinearOp.LE,
-                        3.0,
-                    ),
-                    Linear.reified(
-                        Lit.make(1, true),
-                        intArrayOf(),
-                        doubleArrayOf(),
-                        intArrayOf(1, 0),
-                        doubleArrayOf(2.0 * scale, scale),
-                        if (scale > 0) LinearOp.LE else LinearOp.GE,
-                        3.0 * scale,
-                    ),
-                ),
             )
             ExactLiraSearchComponent(model).use { component ->
                 val session = SearchSession(listOf(component))
@@ -622,15 +500,11 @@ class QfLiraSolverBranchingTest {
 
     @Test
     fun `rational canonical mixed terms should retain source integer branching`() {
-        val model = Problem(
-            0,
+        val model = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(2.0), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
             intBounds = openBounds(),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(2.0), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
-            ),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component))
@@ -647,9 +521,4 @@ class QfLiraSolverBranchingTest {
             BigFraction.ZERO,
         ),
     )
-
-    private fun openBounds(size: Int = 1): IntBounds {
-        val open = Bits(size).also { bits -> repeat(size, bits::set) }
-        return IntBounds.fromModelBounds(LongArray(size), LongArray(size), open, open)
-    }
 }

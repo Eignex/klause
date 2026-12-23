@@ -13,6 +13,10 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.constsOf
+import com.eignex.klause.openBounds
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -24,7 +28,6 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.stats.SmtStatsSink
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -78,13 +81,12 @@ class QfLiraSolverConflictTest {
 
     @Test
     fun `a false source clause should conflict despite feasible real bounds`() {
-        val model = Problem(
+        val model = realProblem(
+            Clause(intArrayOf(Lit.make(0, true))),
             numBoolVars = 1,
             intBounds = openBounds(0),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
-            factors = arrayOf(Clause(intArrayOf(Lit.make(0, true)))),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
@@ -166,24 +168,13 @@ class QfLiraSolverConflictTest {
 
     @Test
     fun `a disequality row should cite the source side that directs it`() {
-        val model = Problem(
+        val model = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.NE, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
             numBoolVars = 1,
             intBounds = openBounds(0),
-            numRealVars = 1,
             realLower = doubleArrayOf(-1.0),
             realUpper = doubleArrayOf(1.0),
-            factors = arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.NE, 0.0),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
-            ),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
@@ -274,9 +265,4 @@ class QfLiraSolverConflictTest {
             BigFraction.ZERO,
         ),
     )
-
-    private fun openBounds(size: Int = 1): IntBounds {
-        val open = Bits(size).also { bits -> repeat(size, bits::set) }
-        return IntBounds.fromModelBounds(LongArray(size), LongArray(size), open, open)
-    }
 }

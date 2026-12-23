@@ -2,7 +2,6 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -12,6 +11,7 @@ import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
@@ -41,12 +41,9 @@ class ContinuousProductEncoderTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(1, true)),
         )
-        val source = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 3,
+        val source = realProblem(
+            factor,
+            numBoolVars = 2,
             realLower = doubleArrayOf(0.0, 0.5, 0.0),
             realUpper = doubleArrayOf(1.0, 0.5, 1.0),
         )
@@ -86,12 +83,9 @@ class ContinuousProductEncoderTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(1, true)),
         )
-        val source = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 3,
+        val source = realProblem(
+            factor,
+            numBoolVars = 2,
             realLower = doubleArrayOf(0.0, 0.5, 0.0),
             realUpper = doubleArrayOf(1.0, 0.5, 1.0),
         )
@@ -114,12 +108,9 @@ class ContinuousProductEncoderTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(1, true)),
         )
-        val source = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 3,
+        val source = realProblem(
+            factor,
+            numBoolVars = 2,
             realLower = doubleArrayOf(0.0, 0.5, 0.0),
             realUpper = doubleArrayOf(1.0, 0.5, 1.0),
         )
@@ -158,12 +149,9 @@ class ContinuousProductEncoderTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(0, false)),
         )
-        val source = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 3,
+        val source = realProblem(
+            factor,
+            numBoolVars = 1,
             realLower = doubleArrayOf(0.125, 0.5, 0.0625),
             realUpper = doubleArrayOf(0.125, 0.5, 0.0625),
         )
@@ -179,12 +167,9 @@ class ContinuousProductEncoderTest {
     fun `aliased product coefficients should require an exact representable completion`() {
         for ((value, complete) in listOf(0.125 to true, 0.1 to false)) {
             val factor = Product.real(0, 1, 1, 0, doubleArrayOf(value), intArrayOf(Lit.make(0, true)))
-            val source = Problem(
-                1,
-                0,
-                emptyArray(),
-                arrayOf(factor),
-                numRealVars = 2,
+            val source = realProblem(
+                factor,
+                numBoolVars = 1,
                 realLower = doubleArrayOf(0.0, 0.0),
                 realUpper = doubleArrayOf(1.0, 1.0),
             )
@@ -206,12 +191,9 @@ class ContinuousProductEncoderTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(1, true)),
         )
-        val source = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 3,
+        val source = realProblem(
+            factor,
+            numBoolVars = 2,
             realLower = DoubleArray(3),
             realUpper = DoubleArray(3) { 1.0 },
         )

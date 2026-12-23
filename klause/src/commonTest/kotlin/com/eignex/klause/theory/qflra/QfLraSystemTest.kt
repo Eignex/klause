@@ -17,6 +17,9 @@ import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.reconstructCertificate
 import com.eignex.klause.lp.exactForm
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
@@ -43,13 +46,10 @@ import kotlin.test.assertTrue
 class QfLraSystemTest {
     @Test
     fun `mixed source atoms should preserve typed coordinates in a shared term`() {
-        val source = Problem(
-            0,
+        val source = realProblem(
             intBounds = IntBounds.fromModelBounds(longArrayOf(-10L, -10L), longArrayOf(10L, 10L), null, null),
-            numRealVars = 2,
             realLower = doubleArrayOf(-10.0, -10.0),
             realUpper = doubleArrayOf(10.0, 10.0),
-            factors = arrayOf(),
         )
         for (upper in listOf(true, false)) {
             LpPropagator(object : LpSearchPolicy {}).use { lp ->
@@ -112,8 +112,7 @@ class QfLraSystemTest {
 
     @Test
     fun `affine input sides should omit bounds on direct source columns`() {
-        val factor = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0),
-            doubleArrayOf(1.0), LinearOp.LE, 1.0)
+        val factor = reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0)
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
@@ -490,9 +489,9 @@ class QfLraSystemTest {
     @Test
     fun `sparse shared definitions should preserve exact source equalities`() {
         val factors = arrayOf<Factor>(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 2), doubleArrayOf(0.5, -1.5), LinearOp.EQ, -2.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(2, 3), doubleArrayOf(2.0, 1.0), LinearOp.EQ, 1.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 3), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 4.5),
+            realRow(intArrayOf(0, 2), doubleArrayOf(0.5, -1.5), LinearOp.EQ, -2.0),
+            realRow(intArrayOf(2, 3), doubleArrayOf(2.0, 1.0), LinearOp.EQ, 1.0),
+            realRow(intArrayOf(0, 3), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 4.5),
         )
         val source = Problem(
             0,
@@ -602,7 +601,7 @@ class QfLraSystemTest {
     @Test
     fun `prepared comparisons should match fresh rows for every relation and complement`() {
         for (op in LinearOp.entries) {
-            val factor = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), op, 3.0)
+            val factor = realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), op, 3.0)
             val source = source().withFactors(arrayOf(factor))
             val form = factor.linearRows.single().exactForm(2)
             for (truth in listOf(false, true)) {
@@ -636,7 +635,7 @@ class QfLraSystemTest {
 
     @Test
     fun `a root fixing should bypass cached normalization and retain both fixing premises`() {
-        val factor = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 3.0)
+        val factor = realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 3.0)
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
@@ -820,15 +819,9 @@ class QfLraSystemTest {
 
     @Test
     fun `declared fixed columns should retain exact source values and integer identity`() {
-        val source = Problem(
-            0,
+        val source = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(2.0), intArrayOf(0), doubleArrayOf(-4.0), LinearOp.EQ, 2.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(7), longArrayOf(7), null, null),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(2.0), intArrayOf(0), doubleArrayOf(-4.0), LinearOp.EQ, 2.0),
-            ),
         )
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             val system = LiveQfLraSystem(source, lp)
@@ -877,8 +870,7 @@ class QfLraSystemTest {
 
     @Test
     fun `a deferred definition should retain the numerical row limit across siblings`() {
-        val factor = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-            doubleArrayOf(1.0, 2.0), LinearOp.LE, 3.0)
+        val factor = reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 3.0)
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
         LpPropagator(object : LpSearchPolicy {}, effort = { LpEffortProfile(maxRows = 0) }).use { lp ->
@@ -896,13 +888,11 @@ class QfLraSystemTest {
         }
     }
 
-    private fun source(): Problem = Problem(
-        4,
+    private fun source(): Problem = realProblem(
+        numBoolVars = 4,
         intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-        numRealVars = 2,
         realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
         realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY },
-        factors = arrayOf(),
     )
 
     private fun row(coefficients: List<Int>, rhs: Int): ExactRationalInequality = ExactRationalInequality(

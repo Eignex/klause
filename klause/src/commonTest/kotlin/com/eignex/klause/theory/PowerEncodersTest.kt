@@ -20,6 +20,7 @@ import com.eignex.klause.lowering.powerAsProducts
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
+import com.eignex.klause.realProblem
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.pow
@@ -184,12 +185,10 @@ class PowerEncodersTest {
     @Test
     fun `polynomial completion should preserve finite power choices and holes`() {
         for (value in listOf(3.0, 4.0)) {
-            val source = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(-2, 2).excludeValue(0), IntDomain(0, 4)),
-                arrayOf<Factor>(Power(0, 2, 1), Product.mixed(1, 0, 1)),
-                numRealVars = 2,
+            val source = realProblem(
+                Power(0, 2, 1),
+                Product.mixed(1, 0, 1),
+                intDomains = arrayOf(IntDomain(-2, 2).excludeValue(0), IntDomain(0, 4)),
                 realLower = doubleArrayOf(1.0, value),
                 realUpper = doubleArrayOf(1.0, value),
             )
