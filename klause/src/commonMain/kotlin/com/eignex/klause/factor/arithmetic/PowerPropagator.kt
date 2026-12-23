@@ -28,7 +28,7 @@ internal class PowerPropagator(private val base: Int, private val exponent: Int,
         val lower = if (exponent and 1 == 0 && narrowed.min <= 0 && narrowed.max >= 0) 0L else minOf(first, last)
         if (!state.tightenIntMin(result, lower, premises) ||
             !state.tightenIntMax(result, maxOf(first, last), premises)) return false
-        val span = state.intDomains[base].spanOrNull(MAX_FILTER_VALUES)
+        val span = state.intDomains[base].spanOrNull(POWER_FILTER_LIMIT)
         val values = span?.let { LongArray(it.size) { i -> it.valueAt(i) } }
         if (values != null) for (i in 0 until values.size) {
             state.work++
@@ -40,7 +40,7 @@ internal class PowerPropagator(private val base: Int, private val exponent: Int,
                 if (!state.excludeIntValue(base, value, reason)) return false
             }
         }
-        val resultSpan = state.intDomains[result].spanOrNull(MAX_FILTER_VALUES) ?: return true
+        val resultSpan = state.intDomains[result].spanOrNull(POWER_FILTER_LIMIT) ?: return true
         val results = LongArray(resultSpan.size) { resultSpan.valueAt(it) }
         for (i in 0 until results.size) {
             state.work++
@@ -66,9 +66,5 @@ internal class PowerPropagator(private val base: Int, private val exponent: Int,
         val literal = if (state.undoLogging) state.exclusionLiteral(variable, value, state.undo.size)
         else Lit.make(state.atomVarEq(variable, value), true)
         return if (literal == Lit.NONE) intArrayOf() else intArrayOf(literal)
-    }
-
-    private companion object {
-        const val MAX_FILTER_VALUES = 256L
     }
 }

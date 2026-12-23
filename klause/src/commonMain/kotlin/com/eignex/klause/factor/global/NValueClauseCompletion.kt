@@ -69,7 +69,9 @@ internal class NValueClauseCompletion(
         propagate(initial)
         var position = 0
         var added = 0
-        while (position < pending.size && position < MAX_FACTOR_VISITS && added < MAX_WRITES) {
+        while (position < pending.size && position < NVALUE_COMPLETION_MAX_FACTOR_VISITS &&
+            added < NVALUE_COMPLETION_MAX_WRITES
+        ) {
             val choices = when (val factor = state.problem.factors[pending[position++]]) {
                 is Clause -> {
                     if (factor.literals.any { holds(it) }) continue
@@ -87,7 +89,7 @@ internal class NValueClauseCompletion(
             if (choices.size != 1) continue
             val next = choices[0]
             val writes = if (next is Move.Compound) next.parts else listOf(next)
-            if (added + writes.size > MAX_WRITES) continue
+            if (added + writes.size > NVALUE_COMPLETION_MAX_WRITES) continue
             for (part in writes) {
                 parts += part
                 pin(part)
@@ -110,9 +112,9 @@ internal class NValueClauseCompletion(
             val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
             if (row.activatorBoolVar == b) predicateRepair(row, desired)?.let { return it }
         }
-        if (depth >= MAX_FOLD_DEPTH || foldVisits >= MAX_FOLD_VISITS) return null
+        if (depth >= NVALUE_COMPLETION_MAX_FOLD_DEPTH || foldVisits >= NVALUE_COMPLETION_MAX_FOLD_VISITS) return null
         val fold = folds[b] ?: return null
-        if (fold.isAnd != desired || fold.ins.size > MAX_WRITES) return null
+        if (fold.isAnd != desired || fold.ins.size > NVALUE_COMPLETION_MAX_WRITES) return null
         foldVisits++
         val writes = ArrayList<Move>()
         for (input in fold.ins) {
@@ -120,7 +122,7 @@ internal class NValueClauseCompletion(
             if (holds(required)) continue
             val child = repair(required, depth + 1) ?: return null
             writes += if (child is Move.Compound) child.parts else listOf(child)
-            if (writes.size > MAX_WRITES) return null
+            if (writes.size > NVALUE_COMPLETION_MAX_WRITES) return null
         }
         val distinct = writes.distinct()
         val ints = distinct.filterIsInstance<Move.IntSet>()
@@ -188,7 +190,7 @@ internal class NValueClauseCompletion(
 
     private fun retargetIndex(index: Int): Long? {
         val occurrences = state.projection.intOccurrences[index]
-        if (occurrences.size > MAX_INDEX_OCCURRENCES) return null
+        if (occurrences.size > NVALUE_MAX_INDEX_OCCURRENCES) return null
         val elements = ArrayList<Element>()
         for (fid in occurrences) {
             val element = (state.problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
@@ -196,12 +198,12 @@ internal class NValueClauseCompletion(
         }
         val seen = LongHashSet()
         var target: Long? = null
-        for (i in 0 until minOf(countedInts.size, MAX_INDEX_POSITIONS)) {
+        for (i in 0 until minOf(countedInts.size, NVALUE_COMPLETION_MAX_INDEX_POSITIONS)) {
             val variable = countedInts[i]
             if (variable == count) continue
             val candidate = assignment.intValue(variable)
             if (candidate == assignment.intValue(index) || !seen.add(candidate)) continue
-            if (seen.size > MAX_TARGET_CLASSES) break
+            if (seen.size > NVALUE_COMPLETION_MAX_TARGET_CLASSES) break
             if (candidate !in state.rootDomains[index] || elements.any { !admitsIndex(it, candidate) }) continue
             if (target == null || candidate < target) target = candidate
         }
@@ -238,7 +240,9 @@ internal class NValueClauseCompletion(
     }
 
     private fun normalize(row: Linear): Predicate? {
-        if (row.vars.size > MAX_PREDICATE_TERMS || (row.op != LinearOp.EQ && row.op != LinearOp.NE)) return null
+        if (row.vars.size > NVALUE_COMPLETION_MAX_PREDICATE_TERMS ||
+            (row.op != LinearOp.EQ && row.op != LinearOp.NE)
+        ) return null
         val constants = row.integerConstants ?: return null
         var variable = -1
         var coefficient = 0L
@@ -319,7 +323,7 @@ internal class NValueClauseCompletion(
     }
 
     private fun enqueueFactor(fid: Int) {
-        if (pending.size >= MAX_FACTOR_VISITS) return
+        if (pending.size >= NVALUE_COMPLETION_MAX_FACTOR_VISITS) return
         val factor = state.problem.factors[fid]
         if (factor is Clause || factor is Xor || (factor is Element && !factor.isReal) ||
             (factor is Linear && factor.isReifiedIntegerRow && predicate(factor) != null)
@@ -329,15 +333,4 @@ internal class NValueClauseCompletion(
     }
 
     private fun holds(literal: Int): Boolean = Lit.evaluate(literal, assignment.boolValue(Lit.variable(literal)))
-
-    private companion object {
-        const val MAX_FACTOR_VISITS = 512
-        const val MAX_WRITES = 32
-        const val MAX_FOLD_DEPTH = 4
-        const val MAX_FOLD_VISITS = 32
-        const val MAX_PREDICATE_TERMS = 32
-        const val MAX_INDEX_OCCURRENCES = 256
-        const val MAX_TARGET_CLASSES = 32
-        const val MAX_INDEX_POSITIONS = 256
-    }
 }

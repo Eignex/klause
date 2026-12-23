@@ -138,7 +138,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         }
         proposeSourceSwaps(state, variable, sink)
         val domain = state.rootDomains[variable]
-        val targets = LongArray(AllDifferentInvariant.MAX_REPAIR_TARGETS)
+        val targets = LongArray(ALL_DIFFERENT_REPAIR_TARGETS)
         var filled = 0
         var candidates = 0
         fun consider(source: Long) {
@@ -167,14 +167,14 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         if (!sink.allowsInt(variable)) return
         val before = sink.size
         val start = state.rng.nextInt(sources.size)
-        val attempts = minOf(sources.size, AllDifferentInvariant.MAX_STRUCTURED_SWAPS *
-            AllDifferentInvariant.SWAP_ATTEMPT_STRIDE)
+        val attempts = minOf(sources.size, GLOBAL_STRUCTURED_MOVE_CAP *
+            GLOBAL_MOVE_ATTEMPT_STRIDE)
         for (step in 0 until attempts) {
             val other = sources[(start + step) % sources.size]
             if (!sink.allowsInt(other)) continue
             val move = PairSwap.intSwapMove(state, variable, other, sameShape = false, checkOwner = true) ?: continue
             sink.addCompound(move.parts)
-            if (sink.size - before >= AllDifferentInvariant.MAX_STRUCTURED_SWAPS) break
+            if (sink.size - before >= GLOBAL_STRUCTURED_MOVE_CAP) break
         }
     }
 }

@@ -200,7 +200,7 @@ internal class GlobalCardinalityInvariant(
         val coverVal = cover[over]
         val slack = LongArrayList()
         for (j in cover.indices) if (j != over && counts[j] < upperCounts[j]) slack.add(cover[j])
-        val targets = LongArray(MAX_SLACK_TARGETS)
+        val targets = LongArray(GCC_SLACK_TARGETS)
         for (i in xs.indices) {
             if (!presentGccInvFn(state, i)) continue
             if (state.assignment.intValue(xs[i]) != coverVal) continue
@@ -255,8 +255,8 @@ internal class GlobalCardinalityInvariant(
         state,
         xs,
         sink,
-        STRUCTURED_SWAP_CAP,
-        SWAP_ATTEMPT_STRIDE,
+        GLOBAL_STRUCTURED_MOVE_CAP,
+        GLOBAL_MOVE_ATTEMPT_STRIDE,
     ) { s, idx -> presentGccInvFn(s, idx) }
 
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
@@ -392,10 +392,4 @@ internal class GlobalCardinalityInvariant(
 
     private fun rawDegree(state: LocalSearchState, simCounts: IntArray, ovVar: Int, ovVal: Long): Long =
         saturatedAdd(countsDegree(state, simCounts, ovVar, ovVal), closedDegree(state, ovVar, ovVal))
-
-    companion object {
-        const val STRUCTURED_SWAP_CAP: Int = 4
-        const val SWAP_ATTEMPT_STRIDE: Int = 6
-        const val MAX_SLACK_TARGETS: Int = 4
-    }
 }

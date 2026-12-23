@@ -6,8 +6,6 @@ import com.eignex.klause.propagation.RevIntArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
-private const val REPAIR_POLL_INTERVAL = 1024
-
 // Edges come in forward/reverse pairs: even indices are forward edges, odd ones their residual reverses.
 // Their residual capacities sum to the current capacity, and the reverse capacity is the forward flow.
 //
@@ -120,7 +118,7 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
     private fun prepareRepair(source: Int) {
         var from = 0
         while (from < numNodes) {
-            val count = minOf(numNodes - from, REPAIR_POLL_INTERVAL)
+            val count = minOf(numNodes - from, GCC_REPAIR_POLL_INTERVAL)
             work.checkNow(count)
             parentEdge.fill(-1, from, from + count)
             from += count
@@ -154,7 +152,7 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
             val u = q[h++]
             val neigh = adj[u]
             for (k in 0 until neigh.size) {
-                if (++inspected == REPAIR_POLL_INTERVAL) {
+                if (++inspected == GCC_REPAIR_POLL_INTERVAL) {
                     work.checkNow(inspected)
                     inspected = 0
                 }

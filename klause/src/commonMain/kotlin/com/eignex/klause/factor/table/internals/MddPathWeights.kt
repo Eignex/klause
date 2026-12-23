@@ -109,10 +109,6 @@ internal class MddPathWeights private constructor(
     }
 
     companion object {
-        private const val MAX_STATES = 8192
-        private const val MAX_EDGES = 8192
-        private const val MAX_CELLS = 1_048_576
-
         fun build(
             state: PropagationState,
             seq: IntArray,
@@ -123,20 +119,20 @@ internal class MddPathWeights private constructor(
             accepting: IntArray,
             visit: () -> Boolean,
         ): MddPathWeights? {
-            if (index.hasIntervals || seq.size > MAX_STATES || initial !in 0 until sizes[0]) return null
+            if (index.hasIntervals || seq.size > MDD_PATH_WEIGHT_MAX_STATES || initial !in 0 until sizes[0]) return null
             var states = 0
             var edges = 0
             for (layer in sizes.indices) {
-                if (!visit() || sizes[layer] > MAX_STATES - states) return null
+                if (!visit() || sizes[layer] > MDD_PATH_WEIGHT_MAX_STATES - states) return null
                 states += sizes[layer]
                 if (layer < seq.size) {
                     val count = index.fwdPtr[layer].size
-                    if (count > MAX_EDGES - edges) return null
+                    if (count > MDD_PATH_WEIGHT_MAX_EDGES - edges) return null
                     edges += count
                 }
             }
             val cells = states * 2 + seq.size * 2
-            if (cells > MAX_CELLS - state.mddPathWeightCells) return null
+            if (cells > MDD_PATH_WEIGHT_MAX_CELLS - state.mddPathWeightCells) return null
             val variables = HashSet<Int>()
             for (v in seq) {
                 if (!visit() || !variables.add(v)) return null

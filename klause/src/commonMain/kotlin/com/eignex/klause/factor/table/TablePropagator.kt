@@ -420,7 +420,7 @@ internal class TablePropagator(
         // The bitset support map is sized to the column span; wider columns take the value-keyed path.
         val bitsetEligible = (0 until arity).all { col ->
             val d = state.intDomains[xs[col]]
-            d.min >= Int.MIN_VALUE.toLong() && d.max <= Int.MAX_VALUE.toLong() && d.max - d.min < MAX_BITSET_SPAN
+            d.min >= Int.MIN_VALUE.toLong() && d.max <= Int.MAX_VALUE.toLong() && d.max - d.min < TABLE_MAX_BITSET_SPAN
         }
         // Under full contiguous domains, whether the sweep prunes is a function of (relation, column bounds), so
         // once one row of a group records a no-prune verdict, siblings with the same bounds skip their sweep. A
@@ -525,7 +525,7 @@ internal class TablePropagator(
         val scratch = state.tableBitsetScratch?.takeIf { it.capacity >= arity } ?: BitsetScratch(arity)
         state.tableBitsetScratch = null
         val ok = sweepBitset(state, s, scratch, delta)
-        if (scratch.capacity <= RETAINED_COLUMNS && scratch.allocatedWords <= RETAINED_WORDS) {
+        if (scratch.capacity <= TABLE_RETAINED_COLUMNS && scratch.allocatedWords <= TABLE_RETAINED_WORDS) {
             state.tableBitsetScratch = scratch
         }
         return ok
@@ -824,10 +824,6 @@ internal class TablePropagator(
 
         private fun covers(ranges: List<LongRange>, range: LongRange): Boolean =
             ranges.any { range.first >= it.first && range.last <= it.last }
-
-        const val RETAINED_COLUMNS = 4096
-        const val RETAINED_WORDS = 65536
-        const val MAX_BITSET_SPAN: Long = 1L shl 24
 
         private fun setSupportRange(state: PropagationState, bits: LongArray, first: Int, last: Int) {
             val firstWord = first ushr 6

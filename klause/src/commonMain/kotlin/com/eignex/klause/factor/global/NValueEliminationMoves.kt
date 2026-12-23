@@ -48,8 +48,8 @@ internal class NValueEliminationMoves(
         var coordinator: NValueClauseCompletion? = null
         val canComplete = state.cost == 0L || (state.violated.size == 1 && state.violated.contains(factorId))
         val attempted = HashSet<List<Move.IntSet>>()
-        repeat(MAX_ATTEMPTS) { attempt ->
-            if (emitted >= MAX_MOVES) return@repeat
+        repeat(NVALUE_ELIMINATION_MAX_ATTEMPTS) { attempt ->
+            if (emitted >= NVALUE_ELIMINATION_MAX_MOVES) return@repeat
             val from = representatives[state.rng.nextInt(representatives.size)]
             val old = state.assignment.intValue(from)
             val parts = if (attempt % 2 == 0 && representatives.size > 2) {
@@ -76,7 +76,7 @@ internal class NValueEliminationMoves(
                         clauses.complete(move)
                     }
                     val candidateParts = if (candidate is Move.Compound) candidate.parts else listOf(candidate)
-                    if (candidateParts.size > MAX_COMPLETED_PARTS ||
+                    if (candidateParts.size > NVALUE_ELIMINATION_MAX_COMPLETED_PARTS ||
                         !preservesCount(state, candidateParts, distinct - 1)
                     ) {
                         return@repeat
@@ -144,7 +144,9 @@ internal class NValueEliminationMoves(
         for (i in xs.indices) {
             val variable = xs[i]
             if (!present(state, i) || state.assignment.intValue(variable) != old || !seen.add(variable)) continue
-            if (parts.size >= MAX_COORDINATES || !sink.allowsInt(variable) || target !in state.rootDomains[variable]) {
+            if (parts.size >= NVALUE_ELIMINATION_MAX_COORDINATES || !sink.allowsInt(variable) ||
+                target !in state.rootDomains[variable]
+            ) {
                 return null
             }
             parts += Move.IntSet(variable, target)
@@ -163,9 +165,9 @@ internal class NValueEliminationMoves(
         for (i in xs.indices) {
             val variable = xs[i]
             if (!present(state, i) || state.assignment.intValue(variable) != old || !seen.add(variable)) continue
-            if (parts.size >= MAX_COORDINATES || !sink.allowsInt(variable)) return null
+            if (parts.size >= NVALUE_ELIMINATION_MAX_COORDINATES || !sink.allowsInt(variable)) return null
             val occurrences = state.projection.intOccurrences[variable]
-            if (occurrences.size > MAX_INDEX_OCCURRENCES) return null
+            if (occurrences.size > NVALUE_MAX_INDEX_OCCURRENCES) return null
             val elements = ArrayList<Element>()
             for (fid in occurrences) {
                 val element = (state.problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
@@ -175,10 +177,10 @@ internal class NValueEliminationMoves(
                     elements += element
                 }
             }
-            val candidates = if (representatives.size <= MAX_SPLIT_TARGETS) {
+            val candidates = if (representatives.size <= NVALUE_ELIMINATION_MAX_SPLIT_TARGETS) {
                 representatives
             } else {
-                List(MAX_SPLIT_TARGETS) { representatives[state.rng.nextInt(representatives.size)] }
+                List(NVALUE_ELIMINATION_MAX_SPLIT_TARGETS) { representatives[state.rng.nextInt(representatives.size)] }
             }
             var target: Long? = null
             var eligible = 0
@@ -265,7 +267,9 @@ internal class NValueEliminationMoves(
         allowRepairChain: Boolean,
     ) {
         val firstParts = if (move is Move.Compound) move.parts else listOf(move)
-        if (firstParts.size > MAX_COMPLETED_PARTS || !preservesCount(state, firstParts, expectedDistinct)) return
+        if (firstParts.size > NVALUE_ELIMINATION_MAX_COMPLETED_PARTS ||
+            !preservesCount(state, firstParts, expectedDistinct)
+        ) return
         if (state.netDelta(move) == -state.cost) {
             sink.addCompound(firstParts)
             return
@@ -287,8 +291,10 @@ internal class NValueEliminationMoves(
         val repairs = MoveSink(pins)
         repairs.setInvariants(state.invariants)
         repairs.setOwners(state.seeding.ownerInt)
-        val parts = state.buildRepairChain(move, MAX_REPAIR_DEPTH, repairs) ?: return
-        if (parts.size > MAX_COMPLETED_PARTS || !preservesCount(state, parts, expectedDistinct)) return
+        val parts = state.buildRepairChain(move, NVALUE_ELIMINATION_MAX_REPAIR_DEPTH, repairs) ?: return
+        if (parts.size > NVALUE_ELIMINATION_MAX_COMPLETED_PARTS ||
+            !preservesCount(state, parts, expectedDistinct)
+        ) return
         val candidate = if (parts.size == 1) parts[0] else Move.Compound(parts)
         if (state.netDelta(candidate) == -state.cost) sink.addCompound(parts)
     }
@@ -310,15 +316,5 @@ internal class NValueEliminationMoves(
             NValue.Mode.AtLeast -> values.size.toLong() >= count
             NValue.Mode.AtMost -> values.size.toLong() <= count
         }
-    }
-
-    private companion object {
-        const val MAX_MOVES = 4
-        const val MAX_ATTEMPTS = 24
-        const val MAX_COORDINATES = 32
-        const val MAX_SPLIT_TARGETS = 32
-        const val MAX_INDEX_OCCURRENCES = 256
-        const val MAX_REPAIR_DEPTH = 8
-        const val MAX_COMPLETED_PARTS = 128
     }
 }

@@ -104,7 +104,9 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
         }
         var emitted = 0
         var attempts = 0
-        while (emitted < STRUCTURED_MOVE_CAP && attempts < STRUCTURED_MOVE_CAP * MOVE_ATTEMPT_STRIDE) {
+        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
+            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
+        ) {
             attempts++
             val arr = if (state.rng.nextBoolean()) xs else ys
             if (k + 1 >= arr.size) continue
@@ -210,10 +212,5 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
             }
             if (added) return
         }
-    }
-
-    companion object {
-        const val STRUCTURED_MOVE_CAP: Int = 4
-        const val MOVE_ATTEMPT_STRIDE: Int = 6
     }
 }

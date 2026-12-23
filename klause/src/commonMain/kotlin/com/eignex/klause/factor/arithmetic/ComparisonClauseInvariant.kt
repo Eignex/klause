@@ -58,9 +58,11 @@ internal class ComparisonClauseInvariant(
         val considered = IntHashSet()
         var added = 0
         for (i in vars.indices) {
-            if (added >= MAX_CONDITIONAL_PRODUCT_REPAIRS) break
+            if (added >= COMPARISON_CLAUSE_MAX_PRODUCT_REPAIRS) break
             if (literalShortfall(i, 0L) != 0L || !considered.add(vars[i])) continue
-            added += ConditionalProductRepair(state, sink, vars[i], MAX_CONDITIONAL_PRODUCT_REPAIRS - added).propose()
+            added += ConditionalProductRepair(
+                state, sink, vars[i], COMPARISON_CLAUSE_MAX_PRODUCT_REPAIRS - added,
+            ).propose()
         }
     }
 
@@ -83,9 +85,5 @@ internal class ComparisonClauseInvariant(
             LinearOp.EQ -> saturatedDistance(x, c)
             LinearOp.NE -> if (x != c) 0L else 1L
         }
-    }
-
-    private companion object {
-        const val MAX_CONDITIONAL_PRODUCT_REPAIRS = 2
     }
 }

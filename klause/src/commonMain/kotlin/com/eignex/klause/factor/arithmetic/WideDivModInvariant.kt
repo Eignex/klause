@@ -55,7 +55,7 @@ internal class WideDivModInvariant(private val relation: DivMod) : Invariant {
             residual += constants.exactCoeff(i) *
                 bigIntOf(state.assignment.intValue(identity.vars[i]))
         }
-        for (i in 0 until minOf(identity.vars.size, MAX_REPAIRS)) {
+        for (i in 0 until minOf(identity.vars.size, WIDE_DIV_MOD_MAX_REPAIRS)) {
             val coefficient = constants.exactCoeff(i)
             if (coefficient.isZero()) continue
             val target = bigIntOf(state.assignment.intValue(identity.vars[i])) - residual / coefficient
@@ -67,9 +67,5 @@ internal class WideDivModInvariant(private val relation: DivMod) : Invariant {
                 sink.addChannelingIntSet(state, variable, value)
             }
         }
-    }
-
-    private companion object {
-        const val MAX_REPAIRS = 16
     }
 }

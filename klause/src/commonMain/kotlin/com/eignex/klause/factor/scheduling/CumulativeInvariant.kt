@@ -609,7 +609,7 @@ internal class CumulativeInvariant(
         if (durationVars.isEmpty()) return
         val net = state.invariants ?: return
         var added = 0
-        repeat(CUMULATIVE_MAX_SWAPS * CUMULATIVE_SWAP_ATTEMPT_STRIDE) {
+        repeat(CUMULATIVE_MAX_SWAPS * SCHEDULING_SWAP_ATTEMPT_STRIDE) {
             if (added >= CUMULATIVE_MAX_SWAPS) return
             val i = peakTasks.firstOrNull { it >= repairs.choice } ?: peakTasks[0]
             val j = repairs.choicePartner
@@ -689,8 +689,8 @@ internal class CumulativeInvariant(
         }
         var emitted = 0
         var attempts = 0
-        while (emitted < CUMULATIVE_STRUCTURED_SWAP_CAP &&
-            attempts < CUMULATIVE_STRUCTURED_SWAP_CAP * CUMULATIVE_SWAP_ATTEMPT_STRIDE
+        while (emitted < SCHEDULING_STRUCTURED_SWAP_CAP &&
+            attempts < SCHEDULING_STRUCTURED_SWAP_CAP * SCHEDULING_SWAP_ATTEMPT_STRIDE
         ) {
             attempts++
             val i = state.rng.nextInt(n)
@@ -780,10 +780,3 @@ internal class CumulativeInvariant(
 
 private fun runsAt(start: Long, duration: Long, time: Long): Boolean =
     start <= time && (time - start).toULong() < duration.toULong()
-
-private const val CUMULATIVE_MAX_DENSE_SLOTS: Int = 1 shl 20
-private const val CUMULATIVE_MAX_SWAPS: Int = 4
-private const val CUMULATIVE_MAX_EVENT_SWAP_TRIALS: Int = 16
-private const val CUMULATIVE_MAX_DURATION_REPAIRS: Int = 16
-private const val CUMULATIVE_STRUCTURED_SWAP_CAP: Int = 4
-private const val CUMULATIVE_SWAP_ATTEMPT_STRIDE: Int = 8

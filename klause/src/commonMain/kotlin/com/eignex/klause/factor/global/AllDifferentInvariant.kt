@@ -256,17 +256,17 @@ internal class AllDifferentInvariant(
         }
         if (occupant == -1) return
         val d = state.rootDomains[occupant]
-        val targets = LongArray(MAX_REPAIR_TARGETS) { Long.MIN_VALUE }
+        val targets = LongArray(ALL_DIFFERENT_REPAIR_TARGETS) { Long.MIN_VALUE }
         var filled = 0
         var seenTargets = 0
         d.forEachRepairValue(state) { target ->
             if (target != value && s.counts.getOrDefault(target, 0) == 0) {
                 seenTargets++
-                if (filled < MAX_REPAIR_TARGETS) {
+                if (filled < ALL_DIFFERENT_REPAIR_TARGETS) {
                     targets[filled++] = target
                 } else {
                     val r = state.rng.nextInt(seenTargets)
-                    if (r < MAX_REPAIR_TARGETS) targets[r] = target
+                    if (r < ALL_DIFFERENT_REPAIR_TARGETS) targets[r] = target
                 }
             }
         }
@@ -276,7 +276,7 @@ internal class AllDifferentInvariant(
         }
         var swapsAdded = 0
         for (holder in vars.distinct()) {
-            if (swapsAdded >= MAX_SWAP_CANDIDATES) break
+            if (swapsAdded >= ALL_DIFFERENT_MAX_REPAIR_SWAPS) break
             val wLong = state.assignment.intValue(holder)
             if (wLong == value || wLong !in d || s.counts.getOrDefault(wLong, 0) != 1) continue
             if (holder == occupant) continue
@@ -292,7 +292,7 @@ internal class AllDifferentInvariant(
     }
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        proposeRandomSwaps(state, vars, sink, MAX_STRUCTURED_SWAPS, SWAP_ATTEMPT_STRIDE) { s, idx ->
+        proposeRandomSwaps(state, vars, sink, GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) { s, idx ->
             presentInvFn(s, idx)
         }
     }
@@ -310,10 +310,10 @@ internal class AllDifferentInvariant(
         try {
             sink.proposer = factorId
             if (!allowsSwapCoordinate(state, left, sink)) return
-            val attempts = minOf(vars.size, MAX_STRUCTURED_SWAPS * SWAP_ATTEMPT_STRIDE)
+            val attempts = minOf(vars.size, GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE)
             for (step in 0 until attempts) {
                 proposeSwap(state, left, (start + step) % vars.size, sink)
-                if (sink.size - before >= MAX_STRUCTURED_SWAPS) break
+                if (sink.size - before >= GLOBAL_STRUCTURED_MOVE_CAP) break
             }
         } finally {
             sink.proposer = previous
@@ -361,10 +361,6 @@ internal class AllDifferentInvariant(
 
     companion object {
         val NO_EXCEPT = LongHashSet()
-        const val MAX_STRUCTURED_SWAPS: Int = 4
-        const val SWAP_ATTEMPT_STRIDE: Int = 6
-        const val MAX_REPAIR_TARGETS: Int = 4
-        const val MAX_SWAP_CANDIDATES: Int = 2
     }
 }
 
