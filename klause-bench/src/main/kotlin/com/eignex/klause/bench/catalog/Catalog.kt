@@ -242,9 +242,6 @@ internal object Catalog {
     fun problems(vararg suiteIds: String): List<ProblemRef> =
         (if (suiteIds.isEmpty()) suites.map { it.id } else suiteIds.toList()).flatMap { suite(it).problems }
 
-    fun byCategory(category: Category): List<ProblemRef> =
-        suites.flatMap { it.problems }.filter { it.category == category }
-
     fun byTag(tag: String): List<ProblemRef> = suites.flatMap { it.problems }.filter { tag in it.tags }
 }
 
