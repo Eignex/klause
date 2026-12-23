@@ -7,7 +7,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -106,14 +105,8 @@ private fun Linear.tryEmitLinearRange(
 }
 
 // Null when the builder has no column for a real term.
-private fun Linear.rangeColumns(builder: ExactRelaxationBuilder): IntArray? = IntArray(size) { index ->
-    val reference = ref(index)
-    when {
-        Term.isBool(reference) -> builder.boolColumn(Lit.variable(Term.lit(reference)))
-        Term.isInt(reference) -> builder.intColumn(Term.intVar(reference))
-        else -> builder.realColumn(Term.realVar(reference)).also { if (it < 0) return null }
-    }
-}
+private fun Linear.rangeColumns(builder: ExactRelaxationBuilder): IntArray? =
+    IntArray(size) { index -> builder.termColumn(ref(index)) { return null } }
 
 private fun Linear.numericalRangeOf(iv: LinearRowSet.Interval<BigInt>): NumericalLinearRange? {
     val lower = iv.lower ?: return null

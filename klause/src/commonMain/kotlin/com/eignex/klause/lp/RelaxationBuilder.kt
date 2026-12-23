@@ -2,8 +2,10 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpColumnId
 import com.eignex.klause.propagation.CpIntId
 import com.eignex.util.arrays.emptyIntArray
@@ -177,3 +179,10 @@ fun RelaxationBuilder.boolColumn(variable: SourceBoolId): LpColumnId? =
 /** LP handle for a source continuous variable, or null when this builder declines it. */
 fun RelaxationBuilder.realColumn(variable: SourceRealId): LpColumnId? =
     realColumn(variable.index).takeIf { it >= 0 }?.let(::LpColumnId)
+
+// The LP column of a row term. `missing` leaves the caller when the builder has no column for a real term.
+internal inline fun RelaxationBuilder.termColumn(reference: Int, missing: () -> Nothing): Int = when {
+    Term.isBool(reference) -> boolColumn(Lit.variable(Term.lit(reference)))
+    Term.isInt(reference) -> intColumn(Term.intVar(reference))
+    else -> realColumn(Term.realVar(reference)).also { if (it < 0) missing() }
+}
