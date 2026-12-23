@@ -34,12 +34,6 @@ internal class SimplexBasicValues {
         unpriced = false
     }
 
-    private fun seat(source: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
-        VarStatus.AT_UPPER -> source.upperD(column)
-        VarStatus.AT_LOWER, VarStatus.FIXED -> source.lowerD(column)
-        VarStatus.FREE, VarStatus.BASIC -> 0.0
-    }
-
     fun retain(
         model: LpModel,
         numerical: LpScalingView,
@@ -89,7 +83,7 @@ internal class SimplexBasicValues {
         var changed = false
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
-            val delta = seat(numerical, status[j], j) - seat(previousNumerical, seats[j], j)
+            val delta = numerical.seat(status[j], j) - previousNumerical.seat(seats[j], j)
             if (delta == 0.0) continue
             if (!changed) rhs.fill(0.0)
             changed = true

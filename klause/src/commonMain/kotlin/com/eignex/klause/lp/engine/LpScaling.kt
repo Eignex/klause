@@ -80,6 +80,13 @@ internal class LpScalingView private constructor(
     fun lowerD(column: Int): Double = lower[column]
     fun upperD(column: Int): Double = upper[column]
 
+    // The value a nonbasic column holds at its bound. Basic and free columns have none.
+    fun seat(side: VarStatus, column: Int): Double = when (side) {
+        VarStatus.AT_UPPER -> upperD(column)
+        VarStatus.AT_LOWER, VarStatus.FIXED -> lowerD(column)
+        VarStatus.FREE, VarStatus.BASIC -> 0.0
+    }
+
     fun objectiveCostColumn(): Int {
         var column = NO_OBJECTIVE_COST
         for (j in cost.indices) {

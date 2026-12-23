@@ -34,12 +34,6 @@ internal class PrimalSimplexPhases(
         return PrimalPhaseResult.FAILED
     }
 
-    private fun seat(source: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
-        VarStatus.AT_UPPER -> source.upperD(column)
-        VarStatus.AT_LOWER, VarStatus.FIXED -> source.lowerD(column)
-        VarStatus.FREE, VarStatus.BASIC -> 0.0
-    }
-
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount", "LongMethod")
     suspend fun repair(
         model: LpModel,
@@ -206,7 +200,7 @@ internal class PrimalSimplexPhases(
                 return PrimalPhaseResult.NUMERICAL_FAILURE
             }
             if (phaseOneIncrementalValues) {
-                val enteringValue = seat(numerical, status[q], q) + dir * tMax
+                val enteringValue = numerical.seat(status[q], q) + dir * tMax
                 advancePhaseOneValues(spike, beta, dir * tMax, leaving, enteringValue)
             }
             val evicted = basicVar[leaving]
@@ -529,7 +523,7 @@ internal class PrimalSimplexPhases(
             }
             val carriedValues = valueUpdates < PRIMAL_VALUE_REFRESH_INTERVAL - 1 &&
                 carryPhaseTwoPivotValues(
-                    spike, beta, leaving, seat(numerical, leavingSide, evicted), seat(numerical, status[q], q),
+                    spike, beta, leaving, numerical.seat(leavingSide, evicted), numerical.seat(status[q], q),
                 )
             status[evicted] = leavingSide
             basicVar[leaving] = q

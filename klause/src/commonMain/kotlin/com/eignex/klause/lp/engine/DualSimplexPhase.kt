@@ -370,12 +370,12 @@ internal class DualSimplexPhase(
                 progress.dualStallPressure = maxOf(0, progress.dualStallPressure - DUAL_STALL_RELIEF)
             }
             val canCarryValues = carryValues && (choice.flipCount == 0 || flipDelta != null)
-            val enteringSeat = if (canCarryValues) seat(numerical, status[q], q) else Double.NaN
+            val enteringSeat = if (canCarryValues) numerical.seat(status[q], q) else Double.NaN
             val leavingSide = model.sideStatus(leaving, upper = !belowLower)
             val nextDrift = if (enteringSeat.isFinite()) {
                 carryPivotValues(
                     beta, spike, flipDelta, expectedFlipRow, pivotRowEntry[q], r,
-                    seat(numerical, leavingSide, leaving), enteringSeat, valueDrift,
+                    numerical.seat(leavingSide, leaving), enteringSeat, valueDrift,
                 )
             } else {
                 Double.NaN
@@ -416,12 +416,6 @@ internal class DualSimplexPhase(
         }
         // The completed iterate still bounds, so hand it back rather than discarding the work.
         return stop(LpFloatTermination.PIVOTS, haveBeta)
-    }
-
-    private fun seat(numerical: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
-        VarStatus.AT_UPPER -> numerical.upperD(column)
-        VarStatus.AT_LOWER, VarStatus.FIXED -> numerical.lowerD(column)
-        VarStatus.BASIC, VarStatus.FREE -> 0.0
     }
 
     private fun expectedFlipRowChange(

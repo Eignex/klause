@@ -2078,12 +2078,6 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun seat(source: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
-        VarStatus.AT_UPPER -> source.upperD(column)
-        VarStatus.AT_LOWER, VarStatus.FIXED -> source.lowerD(column)
-        VarStatus.FREE, VarStatus.BASIC -> 0.0
-    }
-
     // Reads an artificial side where one is installed.
     private fun currentSeat(side: VarStatus, column: Int): Double = when (side) {
         VarStatus.AT_UPPER -> upperAt(column)
@@ -2387,7 +2381,7 @@ internal class RevisedSimplex(
         var objective = model.objConstantD
         for (j in 0 until numVars) {
             val c = cost(j)
-            if (c != 0.0 && status[j] != VarStatus.BASIC) objective += c * seat(numerical, status[j], j)
+            if (c != 0.0 && status[j] != VarStatus.BASIC) objective += c * numerical.seat(status[j], j)
         }
         for (i in 0 until m) {
             val c = cost(basicVar[i])
@@ -2399,7 +2393,7 @@ internal class RevisedSimplex(
     private fun sourcePrimalPoint(beta: DoubleArray): DoubleArray {
         val primal = DoubleArray(n)
         for (j in 0 until n) {
-            primal[j] = model.loShiftD(j) + numerical.sourceCoordinate(j, seat(numerical, status[j], j))
+            primal[j] = model.loShiftD(j) + numerical.sourceCoordinate(j, numerical.seat(status[j], j))
         }
         for (i in 0 until m) {
             val v = basicVar[i]
@@ -2428,7 +2422,7 @@ internal class RevisedSimplex(
         val values = DoubleArray(numVars)
         for (j in 0 until numVars) {
             if (status[j] != VarStatus.BASIC) {
-                values[j] = numerical.sourceCoordinate(j, seat(numerical, status[j], j))
+                values[j] = numerical.sourceCoordinate(j, numerical.seat(status[j], j))
             }
         }
         for (i in 0 until m) values[basicVar[i]] = numerical.sourceCoordinate(basicVar[i], beta[i])
@@ -2541,7 +2535,7 @@ internal class RevisedSimplex(
         var objective = 0.0
         for (j in 0 until numVars) {
             if (j % 256 == 0 && token()) return null
-            if (status[j] != VarStatus.BASIC) objective += cost(j) * seat(numerical, status[j], j)
+            if (status[j] != VarStatus.BASIC) objective += cost(j) * numerical.seat(status[j], j)
         }
         for (i in 0 until m) {
             if (i % 256 == 0 && token()) return null
