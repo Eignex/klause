@@ -23,7 +23,6 @@ import com.eignex.klause.formats.smtlib.SmtSessionResult
 import com.eignex.klause.formats.smtlib.SmtSessionSnapshot
 import com.eignex.klause.formats.smtlib.reconstructSessionModel
 import com.eignex.klause.formats.smtlib.smtLibSemantics
-import com.eignex.klause.formats.smtlib.smtRealTerm
 import com.eignex.klause.formats.smtlib.smtRealValue
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
@@ -273,8 +272,6 @@ internal fun renderOpenTheoryModel(
 }
 
 internal fun smtInteger(value: String): String = if (value.startsWith('-')) "(- ${value.drop(1)})" else value
-
-internal fun smtReal(value: String): String = smtRealTerm(value)
 
 internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { null }) : BufferedArithmeticOutput() {
     override fun formatObjective(objective: Long): String =
