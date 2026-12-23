@@ -641,9 +641,6 @@ internal class MatrixColumns private constructor(
             val numInts = problem.numIntVars
             val numReals = problem.numRealVars
             val semantics = problem.semantics
-            val relaxes = semantics.relaxesRows(numReals)
-            val absTol = if (relaxes) semantics.effective.feasibilityTolerance?.absolute?.toDouble() ?: 0.0 else 0.0
-            val relTol = if (relaxes) semantics.effective.feasibilityTolerance?.relative?.toDouble() ?: 0.0 else 0.0
 
             val intBounds = problem.intBounds
             val intLo = LongArray(numInts)
@@ -681,29 +678,7 @@ internal class MatrixColumns private constructor(
 
             val rLo = DoubleArray(numReals) { normalizeZero(problem.realLower[it]) }
             val rHi = DoubleArray(numReals) { normalizeZero(problem.realUpper[it]) }
-            for (r in 0 until numReals) {
-                val lo = rLo[r]
-                val hi = rHi[r]
-                if (lo.isNaN() || hi.isNaN() || lo == Double.POSITIVE_INFINITY || hi == Double.NEGATIVE_INFINITY) {
-                    infeasible = true
-                } else if (lo > hi) {
-                    if (relaxes) {
-                        val sLo = if (lo.isFinite()) maxOf(absTol, relTol * abs(lo)) else 0.0
-                        val sHi = if (hi.isFinite()) maxOf(absTol, relTol * abs(hi)) else 0.0
-                        val feasLo = lo - sLo
-                        val feasHi = hi + sHi
-                        if (feasLo <= feasHi) {
-                            val mid = normalizeZero((0.5 * feasLo + 0.5 * feasHi).coerceIn(feasLo, feasHi))
-                            rLo[r] = mid
-                            rHi[r] = mid
-                        } else {
-                            infeasible = true
-                        }
-                    } else {
-                        infeasible = true
-                    }
-                }
-            }
+            if (!meetCrossedReals(semantics, rLo, rHi)) infeasible = true
 
             return MatrixColumns(
                 numBoolVars = numBools,
@@ -725,14 +700,42 @@ internal class MatrixColumns private constructor(
             )
         }
 
+        // Moves each real column whose bounds cross within the feasibility tolerance to a point inside both relaxed
+        // bounds. False when some column admits no value.
+        private fun meetCrossedReals(
+            semantics: EffectiveSourceSemantics,
+            lower: DoubleArray,
+            upper: DoubleArray,
+        ): Boolean {
+            val tolerance = semantics.effective.feasibilityTolerance?.takeIf { semantics.relaxesRows(lower.size) }
+            val absTol = tolerance?.absolute?.toDouble() ?: 0.0
+            val relTol = tolerance?.relative?.toDouble() ?: 0.0
+            var feasible = true
+            for (r in lower.indices) {
+                val lo = lower[r]
+                val hi = upper[r]
+                if (lo.isNaN() || hi.isNaN() || lo == Double.POSITIVE_INFINITY || hi == Double.NEGATIVE_INFINITY) {
+                    feasible = false
+                } else if (lo > hi) {
+                    val feasLo = if (lo.isFinite()) lo - maxOf(absTol, relTol * abs(lo)) else lo
+                    val feasHi = if (hi.isFinite()) hi + maxOf(absTol, relTol * abs(hi)) else hi
+                    if (feasLo <= feasHi) {
+                        val mid = normalizeZero((0.5 * feasLo + 0.5 * feasHi).coerceIn(feasLo, feasHi))
+                        lower[r] = mid
+                        upper[r] = mid
+                    } else {
+                        feasible = false
+                    }
+                }
+            }
+            return feasible
+        }
+
         fun fromBakedProblem(problem: BakedProblem): MatrixColumns {
             val numBools = problem.numBoolVars
             val numInts = problem.numIntVars
             val numReals = problem.numRealVars
             val semantics = problem.semantics
-            val relaxes = semantics.relaxesRows(numReals)
-            val absTol = if (relaxes) semantics.effective.feasibilityTolerance?.absolute?.toDouble() ?: 0.0 else 0.0
-            val relTol = if (relaxes) semantics.effective.feasibilityTolerance?.relative?.toDouble() ?: 0.0 else 0.0
 
             val rootDomains = problem.rootIntDomainsInPlace
             val intLo = LongArray(numInts) { rootDomains[it].min }
@@ -762,29 +765,7 @@ internal class MatrixColumns private constructor(
 
             val rLo = DoubleArray(numReals) { normalizeZero(problem.realLower[it]) }
             val rHi = DoubleArray(numReals) { normalizeZero(problem.realUpper[it]) }
-            for (r in 0 until numReals) {
-                val lo = rLo[r]
-                val hi = rHi[r]
-                if (lo.isNaN() || hi.isNaN() || lo == Double.POSITIVE_INFINITY || hi == Double.NEGATIVE_INFINITY) {
-                    infeasible = true
-                } else if (lo > hi) {
-                    if (relaxes) {
-                        val sLo = if (lo.isFinite()) maxOf(absTol, relTol * abs(lo)) else 0.0
-                        val sHi = if (hi.isFinite()) maxOf(absTol, relTol * abs(hi)) else 0.0
-                        val feasLo = lo - sLo
-                        val feasHi = hi + sHi
-                        if (feasLo <= feasHi) {
-                            val mid = normalizeZero((0.5 * feasLo + 0.5 * feasHi).coerceIn(feasLo, feasHi))
-                            rLo[r] = mid
-                            rHi[r] = mid
-                        } else {
-                            infeasible = true
-                        }
-                    } else {
-                        infeasible = true
-                    }
-                }
-            }
+            if (!meetCrossedReals(semantics, rLo, rHi)) infeasible = true
 
             return MatrixColumns(
                 numBoolVars = numBools,
