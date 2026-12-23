@@ -40,8 +40,19 @@ internal open class MinimumRowActivity(
 
     // Sum term [term] at its live minimizing bound; false when that bound did not move.
     fun advance(term: Int): Boolean {
-        val domain = state.intDomains[vars[term]]
-        return move(term, minimizingBound(coeffs[term], domain.min, domain.max))
+        val variable = vars[term]
+        val coefficient = coeffs[term]
+        val bound = if (variable >= 0) {
+            val domain = state.intDomains[variable]
+            minimizingBound(coefficient, domain.min, domain.max)
+        } else {
+            when (state.boolValues[rowBoolVar(variable)]) {
+                true -> 1L
+                false -> 0L
+                null -> if (coefficient > 0L) 0L else 1L
+            }
+        }
+        return move(term, bound)
     }
 
     // Sum every term at its live bound. An interrupted sync stays unsynced with each moved term summed exactly.
@@ -103,7 +114,7 @@ internal open class MinimumRowActivity(
             var widest = 0L
             state.work += vars.size.toLong()
             for (index in vars.indices) {
-                val domain = state.rootDomains[vars[index]]
+                val domain = state.rowRootDomain(vars[index])
                 val coefficient = coeffs[index]
                 seen[index] = minimizingBound(coefficient, domain.min, domain.max)
                 minimum += coefficient * seen[index]

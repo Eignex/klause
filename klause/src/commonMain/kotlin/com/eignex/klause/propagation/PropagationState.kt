@@ -172,6 +172,25 @@ class PropagationState private constructor(
 
     internal val intEvents: IntEventMachinery = prepared?.intEvents ?: (IntEventMachinery(projection, incremental))
 
+    // Learned rows with Boolean terms subscribe by falsified literal so [advise] updates activity without queuing.
+    internal var boolRowAdvisors: IntEventOverflow? = null
+
+    internal fun subscribeBoolLearnedRow(falseLit: Int, fid: Int, row: LearnedIntegerPropagator, term: Int): Long {
+        var added = 0L
+        val index = boolRowAdvisors ?: IntEventOverflow().also {
+            boolRowAdvisors = it
+            added += 12L
+        }
+        return added + index.subscribe(falseLit, fid, row, term)
+    }
+
+    internal fun remapBoolLearnedRows(remap: IntArray, base: Int): Long {
+        val previous = boolRowAdvisors ?: return 0L
+        val (replacement, cost) = previous.remap(remap, base)
+        boolRowAdvisors = replacement
+        return cost
+    }
+
     internal fun propEnq(fid: Int) = enqueue(factorQueue, fid)
 
     private fun enqueue(queue: PropagationQueue, fid: Int) {
@@ -1546,8 +1565,20 @@ class PropagationState private constructor(
             work += list.size
             for (i in 0 until list.size) enqueue(queue, list[i])
         }
-        val index = if (staged) watches else initializedWatches ?: return true
         val falseLit = Lit.make(v, !pins.valueAt(v))
+        boolRowAdvisors?.let { advisors ->
+            val posting = advisors[falseLit]
+            work += advisors.lookupWork
+            if (posting != null) {
+                for (i in 0 until posting.size) {
+                    work++
+                    val row = posting.advisor(i) ?: continue
+                    if (row.advise(this, posting.term(i))) enqueue(queue, posting.factor(i))
+                    visit()
+                }
+            }
+        }
+        val index = if (staged) watches else initializedWatches ?: return true
         index.forEach(falseLit, { if (!staged) work += it }) { factor, blocker ->
             if (staged) work++
             // A true blocker proves the clause satisfied without dereferencing it.

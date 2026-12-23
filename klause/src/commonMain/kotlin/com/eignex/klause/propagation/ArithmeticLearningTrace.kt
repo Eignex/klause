@@ -235,7 +235,7 @@ internal class ArithmeticLearningTrace(
         for (index in row.variables.indices) {
             if (!accepting) return
             val variable = row.variables[index]
-            val domain = if (trail == null) state.intDomains[variable] else state.domainAt(variable, trail)
+            val domain = state.rowDomain(variable, trail)
             if (domain.holeCount > 64) {
                 truncationCause = "holes"
                 truncated = true
@@ -243,12 +243,16 @@ internal class ArithmeticLearningTrace(
             }
             val holes = ArrayList<Long>()
             domain.forEachHole {
-                if (trail == null || !state.inDomainAt(variable, it, trail, domain)) {
+                if (trail == null || !state.rowValueInDomainAt(variable, it, trail, domain)) {
                     holes.add(it)
                 }
             }
+            val minReason = if (variable >= 0) state.intMinReason[variable]
+            else state.booleanReasons.factorAt(rowBoolVar(variable))
+            val maxReason = if (variable >= 0) state.intMaxReason[variable]
+            else state.booleanReasons.factorAt(rowBoolVar(variable))
             record("$kind.endpoint", variable.toLong(), row.coefficients[index].toLongExact(), domain.min, domain.max,
-                holes.size.toLong(), state.intMinReason[variable].toLong(), state.intMaxReason[variable].toLong())
+                holes.size.toLong(), minReason.toLong(), maxReason.toLong())
             for (hole in holes) record("$kind.hole", variable.toLong(), hole)
         }
     }

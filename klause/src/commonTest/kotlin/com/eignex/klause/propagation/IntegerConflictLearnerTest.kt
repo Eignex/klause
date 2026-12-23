@@ -6,7 +6,9 @@ import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearPropagator
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
@@ -16,6 +18,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
@@ -558,7 +561,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `an objective cutoff over Boolean and integer terms should fall back from a row seed to a clause`() {
+    fun `an objective cutoff over Boolean and integer terms should derive a mixed row`() {
         val native = PropagationSession(Problem(1, 2, Array(2) { IntDomain(0, 5) }, arrayOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
         )), pbLearning = false).apply { enableIntegerRowLearning() }
@@ -567,7 +570,54 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
 
         val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(0, true))
 
-        assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        native.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))
+        assertEquals(false, native.boolValue(0))
+    }
+
+    @Test
+    fun `Boolean PB and cardinality rows should derive and propagate a learned row`() {
+        val native = PropagationSession(Problem(5, 1, arrayOf(IntDomain(0, 0)), arrayOf(
+            Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), min = 2, max = 3),
+            PseudoBoolean(
+                longArrayOf(3, 3, 2, 2),
+                intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
+                PbOp.LE,
+                7,
+            ),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinBool(3, true))
+        assertIs<PropagationResult.Implied>(native.pinBool(4, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(0, false))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        native.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))
+        assertEquals(true, native.boolValue(0))
+    }
+
+    @Test
+    fun `Boolean clause reason should resolve through a PB conflict into a learned row`() {
+        val native = PropagationSession(Problem(4, 1, arrayOf(IntDomain(0, 0)), arrayOf(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            PseudoBoolean(
+                longArrayOf(3, 3, 3),
+                intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
+                PbOp.LE,
+                7,
+            ),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinBool(3, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(0, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        native.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))
+        assertEquals(false, native.boolValue(0))
     }
 
     @Test

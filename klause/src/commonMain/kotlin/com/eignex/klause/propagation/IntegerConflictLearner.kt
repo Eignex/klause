@@ -128,9 +128,14 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             val levels = row.variables.indices.map { index ->
                 budget.spend()
                 val variable = row.variables[index]
-                val lower = row.coefficients[index] > BIG_ZERO
-                val domain = state.intDomains[variable]
-                state.boundEstablishmentLevel(variable, if (lower) domain.min else domain.max, lower) ?: 0
+                if (isBoolRowVar(variable)) {
+                    val boolVar = rowBoolVar(variable)
+                    if (state.boolAssignedAt(boolVar)) state.booleanReasons.levelAt(boolVar).coerceAtLeast(0) else 0
+                } else {
+                    val lower = row.coefficients[index] > BIG_ZERO
+                    val domain = state.intDomains[variable]
+                    state.boundEstablishmentLevel(variable, if (lower) domain.min else domain.max, lower) ?: 0
+                }
             }.plus(fallback.decisionLevels.toList()).distinct().sorted().toIntArray()
             return ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row, target, levels.size, levels, fallback)
         }
@@ -164,18 +169,34 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             budget.spend()
             val variable = row.variables[index]
             val lower = row.coefficients[index] > BIG_ZERO
-            if (state.bindingTop > 0 &&
-                (if (lower) state.intMinLevel[variable] else state.intMaxLevel[variable]) <= state.bindingTop
-            ) {
-                endpointDecline(IntegerEndpointDecline.BindingFact)
-                continue
+            val trail = if (isBoolRowVar(variable)) {
+                val boolVar = rowBoolVar(variable)
+                if (!state.boolAssignedAt(boolVar) || state.boolValueAt(boolVar) != lower) continue
+                val level = state.booleanReasons.levelAt(boolVar)
+                if (level <= state.bindingTop) {
+                    if (state.bindingTop > 0) endpointDecline(IntegerEndpointDecline.BindingFact)
+                    continue
+                }
+                val factorId = state.booleanReasons.factorAt(boolVar)
+                if (!state.hasIntegerArithmeticSource(factorId) && !state.hasBooleanClauseReason(factorId)) {
+                    endpointDecline(state.nonArithmeticBoolReason(boolVar))
+                    continue
+                }
+                state.booleanReasons.positionAt(boolVar)
+            } else {
+                if (state.bindingTop > 0 &&
+                    (if (lower) state.intMinLevel[variable] else state.intMaxLevel[variable]) <= state.bindingTop
+                ) {
+                    endpointDecline(IntegerEndpointDecline.BindingFact)
+                    continue
+                }
+                val factorId = if (lower) state.intMinReason[variable] else state.intMaxReason[variable]
+                if (!state.hasIntegerArithmeticSource(factorId)) {
+                    endpointDecline(state.nonArithmeticReason(variable, lower))
+                    continue
+                }
+                endpointTrail(variable, lower, factorId) ?: continue
             }
-            val factorId = if (lower) state.intMinReason[variable] else state.intMaxReason[variable]
-            if (!state.hasIntegerArithmeticSource(factorId)) {
-                endpointDecline(state.nonArithmeticReason(variable, lower))
-                continue
-            }
-            val trail = endpointTrail(variable, lower, factorId) ?: continue
             val key = variable to if (lower) trail else trail.inv()
             if (key in used) {
                 endpointDecline(IntegerEndpointDecline.Used)
@@ -287,6 +308,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
 
     private fun qualifiedReason(row: IntegerConflictRow, index: Int, trail: Int): BoundEvent? {
         val variable = row.variables[index]
+        if (isBoolRowVar(variable)) return qualifiedBoolReason(row, index, trail)
         val lower = row.coefficients[index] > BIG_ZERO
         val marker = endpointMarker(row, index, trail) ?: return null
         state.arithmeticLearningTrace?.marker(variable, lower, marker)
@@ -332,6 +354,64 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 domain.min, domain.max, marker[2].toLong())
             return endpointDecline(IntegerEndpointDecline.RawEndpoint)
         }
+        return combineEndpoint(row, sourceRow, variable, factorId, marker[2], key)
+    }
+
+    private fun qualifiedBoolReason(row: IntegerConflictRow, index: Int, trail: Int): BoundEvent? {
+        val variable = row.variables[index]
+        val boolVar = rowBoolVar(variable)
+        val lower = row.coefficients[index] > BIG_ZERO
+        val factorId = state.booleanReasons.factorAt(boolVar)
+        val key = variable to if (lower) trail else trail.inv()
+        val source = sourceFactor(factorId, trail, forBoundReason = true)
+        if (source == null) {
+            state.arithmeticLearningTrace?.record("integer.endpoint-decline.source", factorId.toLong())
+            return endpointDecline(sourceDecline(factorId))
+        }
+        if (row.guard != Lit.NONE && source.guard != Lit.NONE && row.guard != source.guard) {
+            state.arithmeticLearningTrace?.record("integer.endpoint-decline.incompatible-guard")
+            return endpointDecline(IntegerEndpointDecline.Source)
+        }
+        val sourceRow = pickOppositeRow(source, variable, lower)
+            ?: return endpointDecline(IntegerEndpointDecline.SourceShape)
+        state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, trail)
+        val proposed = sourceRow.boundFor(state, variable, trail, budget)
+        if (proposed == null) {
+            state.arithmeticLearningTrace?.record("integer.endpoint-decline.unavailable-bound")
+            return endpointDecline(IntegerEndpointDecline.RawEndpoint)
+        }
+        if (if (lower) proposed < 1L else proposed > 0L) {
+            return endpointDecline(IntegerEndpointDecline.RawEndpoint)
+        }
+        return combineEndpoint(row, sourceRow, variable, factorId, trail, key)
+    }
+
+    private fun pickOppositeRow(source: IntegerSourceRow, variable: Int, lower: Boolean): IntegerConflictRow? {
+        if (source.hasUpper) {
+            val upper = normalizedSource(source, useLo = true)
+            if (upper != null) {
+                val c = upper.coefficient(variable)
+                if (c != BIG_ZERO && (c > BIG_ZERO) != lower) return upper
+            }
+        }
+        if (source.hasLower) {
+            val lowerRow = normalizedSource(source, useLo = false)
+            if (lowerRow != null) {
+                val c = lowerRow.coefficient(variable)
+                if (c != BIG_ZERO && (c > BIG_ZERO) != lower) return lowerRow
+            }
+        }
+        return null
+    }
+
+    private fun combineEndpoint(
+        row: IntegerConflictRow,
+        sourceRow: IntegerConflictRow,
+        variable: Int,
+        factorId: Int,
+        trail: Int,
+        key: Pair<Int, Int>,
+    ): BoundEvent? {
         val exact = row.resolveConflict(sourceRow, variable, state, budget, liveExcess) ?: run {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
             return endpointDecline(IntegerEndpointDecline.CombinationShape)
@@ -358,8 +438,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         if (rounding == 2L) state.integerRowDividedReasons++
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
-            marker[2].toLong(), rounding)
-        return BoundEvent(sourceRow, marker[2], key, combination)
+            trail.toLong(), rounding)
+        return BoundEvent(sourceRow, trail, key, combination)
     }
 
     // The reason divided to a unit pivot, added to the unscaled conflict side, when that sum still conflicts.
@@ -450,6 +530,26 @@ internal fun PropagationState.declineIntegerEndpoints(
     if (pivoted) integerEndpointDeclinesAfterPivot++
     if (unasserted) integerEndpointDeclinesAfterUnasserted++
     if (duplicated) integerEndpointDeclinesAfterDuplicate++
+}
+
+internal fun PropagationState.nonArithmeticBoolReason(boolVar: Int): IntegerEndpointDecline {
+    val factorId = booleanReasons.factorAt(boolVar)
+    val recorded = booleanReasons.antecedentsAt(boolVar)
+    return when {
+        isPremiseReason(recorded) -> IntegerEndpointDecline.RelaxationPremise
+        factorId < 0 -> if (recorded == null) IntegerEndpointDecline.Decision else IntegerEndpointDecline.ExternalReason
+        factorId >= totalFactorCount -> IntegerEndpointDecline.Other
+        factorId < baseFactorCount -> sourceFactorKind(problem.factors[factorId])
+        incremental -> sourceFactorKind(midlife.factors[factorId - baseFactorCount])
+        nativeEngine != null -> IntegerEndpointDecline.LearnedClause
+        else -> when (factorAt(factorId)) {
+            is ClausePropagator -> IntegerEndpointDecline.LearnedClause
+            is PseudoBooleanPropagator, is LearnedExactPbPropagator -> IntegerEndpointDecline.PseudoBoolean
+            is ObjectiveCutoffPropagator -> IntegerEndpointDecline.CutoffBooleanTerms
+            is LearnedIntegerPropagator -> IntegerEndpointDecline.RetainedIneligible
+            else -> IntegerEndpointDecline.Other
+        }
+    }
 }
 
 // The kind of a bound reason that is no arithmetic source. Reads factor types without building a native clause view.

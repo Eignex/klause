@@ -170,7 +170,6 @@ internal fun PropagationState.addLearnedPb(
 }
 
 internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd: Int): Int {
-    check(intEvents.on)
     learned.lifecycle.note(LearnedKind.Integer, LearnedStage.Constructed)
     learned.lifecycle.note(LearnedKind.Integer, LearnedStage.Admitted)
     val propagator = LearnedIntegerPropagator(row, this)
@@ -187,8 +186,14 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     work += rows.admit(propagator)
     arithmeticLearningTrace?.stored(factor, "integer")
 
+    val boolWatches = propagator.boolEventWatches
+    for (term in boolWatches.indices) work += subscribeBoolLearnedRow(boolWatches[term], factor, propagator, term)
     val watches = propagator.initialIntEventWatches
-    for (term in watches.indices) work += intEvents.subscribeLearnedRow(watches[term], factor, propagator, term)
+    if (watches.isNotEmpty()) {
+        intEvents.switchOn()
+        val offset = propagator.boolTermCount
+        for (i in watches.indices) work += intEvents.subscribeLearnedRow(watches[i], factor, propagator, offset + i)
+    }
     if (row.guard != Lit.NONE) installLitWatch(row.guard xor 1, factor)
     return factor
 }
@@ -439,6 +444,9 @@ internal fun PropagationState.forgetLearnedClauses(
     atoms.dirtyFactors.remapFactors(remap, refBase)
     if (intEvents.overflow != null) {
         work += intEvents.remapLearned(remap, refBase)
+    }
+    if (boolRowAdvisors != null) {
+        work += remapBoolLearnedRows(remap, refBase)
     }
 
     // Level-0 reasons survive the restart's pop-to-root and so outlive this renumber; a stale learned fid
