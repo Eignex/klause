@@ -23,7 +23,6 @@ internal fun exactNeighborhoodWorker(
     timeout: ExecutionControl = ExecutionControl.Never,
     exhausted: () -> Boolean,
     declined: () -> Boolean = { false },
-    pendingIncumbentTrial: () -> Boolean = { false },
     open: () -> ExactNeighborhood,
 ): PortfolioWorker {
     fun stop(global: ExecutionControl) = lifetime.includingStop( global) or ExecutionControl(exhausted)
@@ -72,7 +71,6 @@ internal fun exactNeighborhoodWorker(
         resumable = {
             object : InstructionSlicedSearch, ReseedGuard {
                 override val canReseed: Boolean get() = false
-                override val incumbentTrialPending: Boolean get() = pendingIncumbentTrial()
                 private val search = open()
                 private var closed = false
                 private var result: MinimizeResult? = null

@@ -103,13 +103,6 @@ internal class JointLinearRepair(
     private var queryRefutationScope: SourceScope? = null
     private var querySawExternal = false
     private var queryFreedIntegers = 0
-    private var checkedTrialWidth = 0
-    private var checkedTrialCenter: Sample? = null
-    private var enlargedTrialPending = false
-    private var enlargedTrialAfterWitness = false
-    private var enlargedTrialProposal: ExactNeighborhoodCondition? = null
-    var incumbentTrialPending = false
-        private set
     private var closed = false
     private var declined = false
     private var preparationWork = 0L
@@ -264,27 +257,22 @@ internal class JointLinearRepair(
                     focusedRemaining = sourceIntegers?.size ?: model.numIntVars
                     observe("jointRepairSourceInputPasses")
                 }
-                val width = if (enlargedTrialAfterWitness) {
-                    checkedTrialWidth + 1
-                } else if (sourceInputPass && !adaptive && round > 0L && focusedRemaining > 0) {
+                val width = if (sourceInputPass && !adaptive && round > 0L && focusedRemaining > 0) {
                     focusedRemaining--
                     observe("jointRepairSourceInputProposals")
                     minOf(count, 2)
                 } else count
                 if (pooled != null) onIncumbentUse?.invoke()
-                val size = if (enlargedTrialPending && width > checkedTrialWidth)
-                    minOf(width, checkedTrialWidth + 1) else width
                 requireNotNull(selection).propose(
-                    from, pooled?.bools ?: bools, size, round, radius, limit)
+                    from, pooled?.bools ?: bools, width, round, radius, limit)
                     .also { condition ->
                         if (observation != null) {
                             proposalSequence++
                             observationQuery = 0L
                             observation.proposal(proposalSequence, observedOperator, observedSchedulingRound,
-                                round, count, size, if (pooled == null) "stored" else "checked-pooled",
+                                round, count, width, if (pooled == null) "stored" else "checked-pooled",
                                 from, model.numIntVars, sourceIntegers, condition)
                         }
-                        if (enlargedTrialPending && width > checkedTrialWidth) enlargedTrialProposal = condition
                     }
             },
         )
@@ -373,34 +361,8 @@ internal class JointLinearRepair(
                     observe("jointRepairLargerNeighborhoodCheckedIncumbents")
                 }
             }
-            val enlarged = condition === enlargedTrialProposal
-            if (enlarged && (result.result == ExactNeighborhoodResult.Refuted ||
-                    result.result is ExactNeighborhoodResult.Witness)) observe("jointRepairEnlargedTrialCompletions")
-            val continuing = enlargedTrialPending && !enlarged && !exhausted && !stop() &&
-                when (val outcome = result.result) {
-                    ExactNeighborhoodResult.Refuted -> true
-                    is ExactNeighborhoodResult.Witness -> sameDiscreteCenter(outcome.sample).also {
-                        enlargedTrialAfterWitness = it
-                    }
-                    else -> false
-                }
-            if (continuing) observe("jointRepairEnlargedTrialContinuations")
-            else {
-                enlargedTrialPending = false
-                enlargedTrialAfterWitness = false
-                enlargedTrialProposal = null
-                checkedTrialCenter = null
-            }
-            incumbentTrialPending = continuing
         }
         return result
-    }
-
-    private fun sameDiscreteCenter(sample: Sample): Boolean {
-        val center = checkedTrialCenter ?: return false
-        budget.observe(boundCertification = 1L + model.numBoolVars + model.numIntVars)
-        return !stop() && !funding.exhausted && sample.bools.contentEquals(center.bools) &&
-            (0 until model.numIntVars).all { sample.exactIntValue(it) == center.exactIntValue(it) }
     }
 
     private fun advanceAttempt(condition: ExactNeighborhoodCondition,
@@ -452,7 +414,6 @@ internal class JointLinearRepair(
             val freed = (sourceIntegers?.size ?: model.numIntVars) - pinnedIntegers
             queryFreedIntegers = freed
             stages["jointRepairMaxFreedIntegers"] = maxOf(stages["jointRepairMaxFreedIntegers"] ?: 0L, freed.toLong())
-            if (condition === enlargedTrialProposal) observe("jointRepairEnlargedTrialStarts")
             observe("jointRepairCandidates")
         }
         val active = requireNotNull(query)
@@ -632,11 +593,6 @@ internal class JointLinearRepair(
     override fun close() {
         if (closed) return
         closed = true
-        incumbentTrialPending = false
-        enlargedTrialPending = false
-        enlargedTrialAfterWitness = false
-        enlargedTrialProposal = null
-        checkedTrialCenter = null
         refutedConditions.clear()
         queryFreedIntegers = 0
         val resources = SearchInvocationResources()
