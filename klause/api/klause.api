@@ -1635,6 +1635,10 @@ public final class com/eignex/klause/factor/bool/Clause : com/eignex/klause/ir/F
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
 }
 
+public final class com/eignex/klause/factor/bool/ClauseKt {
+	public static final fun isClausal (Lcom/eignex/klause/ir/Problem;)Z
+}
+
 public final class com/eignex/klause/factor/bool/GaussianXor : com/eignex/klause/ir/Factor {
 	public fun <init> (Ljava/util/List;)V
 	public fun canSubstituteAffine (IIII)Z
@@ -11320,7 +11324,6 @@ public final class com/eignex/klause/solver/PreparedFactorProjections {
 
 public final class com/eignex/klause/solver/ProblemProfileKt {
 	public static final fun hasFiniteIntegerRanges (Lcom/eignex/klause/ir/Problem;)Z
-	public static final fun isClausal (Lcom/eignex/klause/ir/Problem;)Z
 	public static final fun problemClassOf (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/stats/ProblemClass;
 	public static final fun problemProfileOf (Lcom/eignex/klause/ir/Problem;Z)Lcom/eignex/klause/stats/ProblemProfile;
 }
