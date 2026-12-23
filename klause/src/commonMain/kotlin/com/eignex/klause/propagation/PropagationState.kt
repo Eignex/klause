@@ -909,12 +909,8 @@ class PropagationState private constructor(
             mixedClauses: MixedClausePreparation? = null,
             nativeWatchProjection: PropagationProblem? = null,
         ): Iterator<PropagationState?> = sequence {
-            var buffers: PropagationBuffers? = null
-            for (next in PropagationBuffers.preparation(projection)) {
-                if (next != null) buffers = next
-                yield(null)
-            }
-            val state = PropagationState(projection, Assumptions.None, false, false, pbLearning, checkNotNull(buffers))
+            val buffers = prepared(PropagationBuffers.preparation(projection))
+            val state = PropagationState(projection, Assumptions.None, false, false, pbLearning, buffers)
             yield(null)
             if (projection.mixedClauseWatches) {
                 val visits = checkNotNull(mixedClauses)
@@ -923,19 +919,10 @@ class PropagationState private constructor(
                     visits.visit()
                     it.readyNativeWatchSeed(problem)
                 }
-                var seed = borrowed
-                if (seed == null) {
-                    for (next in NativeWatchSeed.prepareMixed(problem.factors, 2 * problem.numBoolVars, visits)) {
-                        if (next != null) seed = next
-                        yield(null)
-                    }
-                }
-                var positions: NativeBaseWatchPositions? = null
-                for (next in NativeBaseWatchPositions.prepareMixed(problem.factors, visits)) {
-                    if (next != null) positions = next
-                    yield(null)
-                }
-                state.nativeBaseClauses = NativeSatState(state, checkNotNull(positions), checkNotNull(seed))
+                val seed = borrowed
+                    ?: prepared(NativeWatchSeed.prepareMixed(problem.factors, 2 * problem.numBoolVars, visits))
+                val positions = prepared(NativeBaseWatchPositions.prepareMixed(problem.factors, visits))
+                state.nativeBaseClauses = NativeSatState(state, positions, seed)
                 state.borrowedNativeWatchSeed = borrowed != null
                 yield(null)
             }
