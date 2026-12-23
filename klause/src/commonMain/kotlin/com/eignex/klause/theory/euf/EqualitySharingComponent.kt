@@ -49,7 +49,7 @@ class EqualitySharingComponent(
 
     private val sharedEqLiterals = MutableLongIntMap()
     private val pendingMerges = ArrayList<PendingSharedMerge>()
-    private var pendingSplit: List<SearchDecision>? = null
+    private var pendingSplit: List<SearchDecision.Bool>? = null
     private var context: SearchContext? = null
 
     init {
@@ -165,9 +165,7 @@ class EqualitySharingComponent(
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
         val split = pendingSplit ?: return null
         pendingSplit = null
-        val lit = (split[0] as? SearchDecision.Bool)?.literal ?: return null
-        if (context.boolValue(lit ushr 1) != null) return null
-        return split
+        return split.takeIf { context.boolValue(it[0].literal ushr 1) == null }
     }
 
     override fun check(context: SearchContext): ComponentCheck {

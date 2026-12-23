@@ -1682,7 +1682,7 @@ class SmtTermSession(
         private val nodes = IntArrayList()
         private val lits = IntArrayList()
         private val nodeToLit = MutableIntIntMap()
-        private var pendingSplit: List<SearchDecision>? = null
+        private var pendingSplit: List<SearchDecision.Bool>? = null
 
         fun configure(trueNode: Int, falseNode: Int) {
             ccTrue = trueNode
@@ -1705,9 +1705,7 @@ class SmtTermSession(
         override fun nextBranch(context: SearchContext): List<SearchDecision>? {
             val split = pendingSplit ?: return null
             pendingSplit = null
-            val lit = (split[0] as? SearchDecision.Bool)?.literal ?: return null
-            if (context.boolValue(lit ushr 1) != null) return null
-            return split
+            return split.takeIf { context.boolValue(it[0].literal ushr 1) == null }
         }
 
         override fun check(context: SearchContext): ComponentCheck {
