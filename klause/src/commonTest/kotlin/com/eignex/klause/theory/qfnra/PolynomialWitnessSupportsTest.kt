@@ -176,7 +176,7 @@ class PolynomialWitnessSupportsTest {
         )
 
         assertNull(point)
-        assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, source.boolCount, source.realCount))
+        assertIs<QfNraResult.Satisfiable>(source.solve())
     }
 
     @Test
@@ -344,19 +344,13 @@ class PolynomialWitnessSupportsTest {
         val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
             .conjunctiveAtoms(PolynomialArithmetic(), 128))
         var completed = 0L
-        val counter = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { completed += it }
-        }
+        val counter = ExecutionControl(accounting = WorkMeter { completed += it })
         assertNotNull(PolynomialWitnessSupports(PolynomialArithmetic(counter), 2048, 8, 4096, 4).point(
             atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
         ))
         for (limit in listOf(1L, completed / 2, completed - 1)) {
             var spent = 0L
-            val cancellation = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = spent >= limit
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
+            val cancellation = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
 
             assertFailsWith<PolynomialInterrupted> {
                 PolynomialWitnessSupports(PolynomialArithmetic(cancellation), 2048, 8, 4096, 4).point(

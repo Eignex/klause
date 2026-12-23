@@ -30,8 +30,7 @@ class PolynomialConsequenceRefutationTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 100_000))
+        val result = source.solve(QfNraParams(maximumWork = 100_000))
 
         val refuted = assertIs<QfNraResult.Unsatisfiable>(result)
         assertEquals(0L, refuted.stats.dyadicAttempts)
@@ -72,8 +71,7 @@ class PolynomialConsequenceRefutationTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 100_000))
+        val result = source.solve(QfNraParams(maximumWork = 100_000))
 
         val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ONE, witness.realValue(1).rational)
@@ -134,8 +132,7 @@ class PolynomialConsequenceRefutationTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 1_000_000))
+        val result = source.solve(QfNraParams(maximumWork = 1_000_000))
 
         val refuted = assertIs<QfNraResult.Unsatisfiable>(result)
         assertEquals(0L, refuted.stats.dyadicAttempts)
@@ -331,18 +328,12 @@ class PolynomialConsequenceRefutationTest {
         )
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         var completedWork = 0L
-        val counter = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { completedWork += it }
-        }
+        val counter = ExecutionControl(accounting = WorkMeter { completedWork += it })
         assertTrue(refutePolynomialConsequences(formula, PolynomialArithmetic(counter), 128, 2048, 4096))
 
         for (limit in listOf(1L, completedWork / 2, completedWork - 1)) {
             var spent = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = spent >= limit
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
+            val stop = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
             assertFailsWith<PolynomialInterrupted> {
                 refutePolynomialConsequences(formula, PolynomialArithmetic(stop), 128, 2048, 4096)
             }

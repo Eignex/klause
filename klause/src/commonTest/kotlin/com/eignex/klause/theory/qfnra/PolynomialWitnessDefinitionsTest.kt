@@ -84,7 +84,7 @@ class PolynomialWitnessDefinitionsTest {
         )
         val algebraic = AlgebraicArithmetic()
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         val square = algebraic.power(point.realValue(0), 2)
@@ -103,7 +103,7 @@ class PolynomialWitnessDefinitionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -204,19 +204,13 @@ class PolynomialWitnessDefinitionsTest {
         val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
             .conjunctiveAtoms(PolynomialArithmetic(), 128))
         var completedWork = 0L
-        val counter = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { completedWork += it }
-        }
+        val counter = ExecutionControl(accounting = WorkMeter { completedWork += it })
         assertNotNull(PolynomialWitnessDefinitions(PolynomialArithmetic(counter), 2048, 8, 4096)
             .point(atoms, 2, emptyMap()))
 
         for (limit in listOf(1L, completedWork / 2, completedWork - 1)) {
             var spent = 0L
-            val interrupted = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = spent >= limit
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
+            val interrupted = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
             assertFailsWith<PolynomialInterrupted> {
                 PolynomialWitnessDefinitions(PolynomialArithmetic(interrupted), 2048, 8, 4096)
                     .point(atoms, 2, emptyMap())
@@ -233,7 +227,7 @@ class PolynomialWitnessDefinitionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ONE, point.realValue(0).rational)
@@ -247,7 +241,7 @@ class PolynomialWitnessDefinitionsTest {
         )
         val algebraic = AlgebraicArithmetic()
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.compare(point.realValue(0), algebraic.power(point.realValue(1), 2)))

@@ -29,7 +29,7 @@ class QfNraSolverTest {
             "(declare-const x Real) (assert (and (= (^ x 65536) 2) (> x 0)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount, QfNraParams(maximumWork = 100_000))
+        val result = source.solve(QfNraParams(maximumWork = 100_000))
 
         val root = assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0)
         assertNull(root.rational)
@@ -148,8 +148,7 @@ class QfNraSolverTest {
                 "(not $postcondition)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 5_000_000))
+        val result = source.solve(QfNraParams(maximumWork = 5_000_000))
 
         val point = assertIs<QfNraResult.Satisfiable>(result, result.toString()).assignment
         assertEquals(33, point.realCount)
@@ -195,7 +194,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val value = assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0)
         assertEquals(0, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), value))
@@ -213,7 +212,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val assignment = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.compare(algebraic.power(assignment.realValue(1), 2), assignment.realValue(0)))
@@ -231,7 +230,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -247,7 +246,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val assignment = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.signAt(RationalPolynomial.of(-1, 0, 2), assignment.realValue(0)))
@@ -265,7 +264,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -282,7 +281,7 @@ class QfNraSolverTest {
                 """.trimIndent(),
             )
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+            val result = source.solve()
 
             if (satisfiable) {
                 assertIs<QfNraResult.Satisfiable>(result)
@@ -304,7 +303,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val assignment = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.sign(assignment.realValue(0)))
@@ -323,7 +322,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val assignment = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ONE, assignment.realValue(1).rational)
@@ -340,7 +339,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val assignment = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.sign(assignment.realValue(0)))
@@ -357,7 +356,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -372,7 +371,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val value = assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0)
         assertEquals(-1, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), value))
@@ -389,7 +388,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertEquals(BigFraction.ONE, assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0).rational)
     }
@@ -404,7 +403,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val value = assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0)
         assertEquals(0, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), value))
@@ -421,7 +420,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -444,7 +443,7 @@ class QfNraSolverTest {
                 """.trimIndent(),
             )
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+            val result = source.solve()
 
             if (satisfiable) {
                 assertIs<QfNraResult.Satisfiable>(result)
@@ -466,7 +465,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val assignment = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(1, assignment.boolCount)
@@ -485,7 +484,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val assignment = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(source.realCount > source.sourceRealCount)
@@ -504,7 +503,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val assignment = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, assignment.realCount)
@@ -522,7 +521,7 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val value = assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0)
         assertEquals(BigFraction.of(parseBigInt("18446744073709551617"), bigIntOf(3)), value.rational)
@@ -531,10 +530,10 @@ class QfNraSolverTest {
     @Test
     fun `exhaustion before refutation publication should return unknown`() {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (< (* x x) 0)) (check-sat)")
-        val completed = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val completed = source.solve()
         val limit = assertIs<QfNraResult.Unsatisfiable>(completed).stats.workSpent - 1
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount, QfNraParams(maximumWork = limit))
+        val result = source.solve(QfNraParams(maximumWork = limit))
 
         assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
     }
@@ -549,16 +548,13 @@ class QfNraSolverTest {
             """.trimIndent(),
         )
         val completed = assertIs<QfNraResult.Satisfiable>(
-            solveQfNra(source.formula, source.boolCount, source.realCount),
+            source.solve(),
         )
         val limit = completed.stats.workSpent - 1
         var spent = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= limit
-            override val accounting: WorkMeter get() = WorkMeter { spent += it }
-        }
+        val cancellation = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount, QfNraParams(cancellation))
+        val result = source.solve(QfNraParams(cancellation))
 
         val unknown = assertIs<QfNraResult.Unknown>(result)
         assertEquals(QfNraReason.Interrupted, unknown.reason)
@@ -578,7 +574,7 @@ class QfNraSolverTest {
         )
         val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount, params)
+        val result = source.solve(params)
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -593,12 +589,12 @@ class QfNraSolverTest {
             (check-sat)
             """.trimIndent(),
         )
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
         val assignment = assertIs<QfNraResult.Satisfiable>(result).assignment
 
         assignment.bools[0] = false
         runCatching { (assignment.reals as MutableList<*>).clear() }
-        solveQfNra(source.formula, source.boolCount, source.realCount)
+        source.solve()
 
         assertTrue(assignment.boolValue(0))
         assertEquals(0, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), assignment.realValue(0)))

@@ -163,18 +163,12 @@ class PolynomialBooleanRefutationTest {
         )
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         var completedWork = 0L
-        val counter = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { completedWork += it }
-        }
+        val counter = ExecutionControl(accounting = WorkMeter { completedWork += it })
         assertTrue(formula.refuteBooleans(PolynomialArithmetic(counter), 128, 2048, 4096))
 
         for (limit in listOf(1L, completedWork / 2, completedWork - 1)) {
             var spent = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = spent >= limit
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
+            val stop = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
             assertFailsWith<PolynomialInterrupted> {
                 formula.refuteBooleans(PolynomialArithmetic(stop), 128, 2048, 4096)
             }

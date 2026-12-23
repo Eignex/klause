@@ -526,10 +526,7 @@ class QfNraSolverRepairTest {
 
             assertEquals(listOf(77), indices)
             var spent = 0L
-            val cancellation = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = spent >= 5
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
+            val cancellation = ExecutionControl({ spent >= 5 }, WorkMeter { spent += it })
             assertFailsWith<PolynomialInterrupted> {
                 formula.conjunctiveAtoms(PolynomialArithmetic(cancellation), 128, indices)
             }

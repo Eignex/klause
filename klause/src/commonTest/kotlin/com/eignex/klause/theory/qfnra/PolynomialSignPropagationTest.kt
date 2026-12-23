@@ -76,7 +76,7 @@ class PolynomialSignPropagationTest {
             "$declarations (assert (= x1 (* x0 x0))) (assert (<= x1 0)) (assert (= x0 0))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val algebraic = AlgebraicArithmetic()
@@ -92,7 +92,7 @@ class PolynomialSignPropagationTest {
                 "(assert (= x2 (+ x0 x1))) (assert (= x2 0))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val algebraic = AlgebraicArithmetic()
@@ -108,8 +108,7 @@ class PolynomialSignPropagationTest {
             "$declarations (assert (< x0 0)) (assert (= x1 (- (* x0 x0)))) (assert (>= x1 0))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 50_000))
+        val result = source.solve(QfNraParams(maximumWork = 50_000))
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -122,7 +121,7 @@ class PolynomialSignPropagationTest {
                 "(and (= x0 0) (= x1 0))))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val algebraic = AlgebraicArithmetic()
