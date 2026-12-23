@@ -43,4 +43,17 @@ class ExactBoundRefutationTest {
 
         assertTrue(refuted)
     }
+
+    @Test
+    fun `eliminating an open equality into a contradictory inequality should refute`() {
+        val bounds = arrayOf(OpenIntBounds(null, null), OpenIntBounds(null, null))
+        val equality = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)
+        val cases = listOf(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1) to true,
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0) to false,
+        )
+        for ((inequality, expected) in cases) {
+            assertEquals(expected, exactBoundsInfeasible(bounds, listOf(equality, inequality)))
+        }
+    }
 }
