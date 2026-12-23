@@ -16,3 +16,16 @@ internal inline fun IntDomain.forEachCandidate(rng: Random, action: (Long) -> Un
     action(max)
     repeat(WIDE_DOMAIN_DRAWS) { action(randomValue(rng)) }
 }
+
+// Each candidate that [accept] admits is equally likely, which takes a scan of all of them.
+internal inline fun IntDomain.randomCandidate(rng: Random, accept: (Long) -> Boolean): Long? {
+    var pick: Long? = null
+    var seen = 0
+    forEachCandidate(rng) { candidate ->
+        if (accept(candidate)) {
+            seen++
+            if (rng.nextInt(seen) == 0) pick = candidate
+        }
+    }
+    return pick
+}
