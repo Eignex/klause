@@ -833,7 +833,7 @@ internal object ModelCutSeparator {
                     Relation.LE,
                     rhsX,
                     global = isGlobal,
-                    family = CutFamily.AGGREGATION_MIR,
+                    family = CutFamily.SOURCE_ZERO_HALF,
                 )
                 out.add(
                     ModelCut(
