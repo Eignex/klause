@@ -211,16 +211,18 @@ internal class LpModel(
             dv.cost[col] = unitCost.toDouble()
             dv.objConstant = dv.cost[col] * dv.loShift[col]
         }
-        return LpModel(
-            n = n, m = m, csc = csc, rhs = rhs, cost = cost,
-            upper = upper, hasUpper = hasUpper, loShift = loShift,
-            objConstant = constant, sense = sense, tag = tag,
-            lower = lower, hasLower = hasLower,
-            rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
-            colContinuous = colContinuous,
-            doubleView = dv,
-        )
+        return withCosts(cost, constant, dv)
     }
+
+    private fun withCosts(cost: LongArray, constant: Long, doubleView: LpDoubleView?): LpModel = LpModel(
+        n = n, m = m, csc = csc, rhs = rhs, cost = cost,
+        upper = upper, hasUpper = hasUpper, loShift = loShift,
+        objConstant = constant, sense = sense, tag = tag,
+        lower = lower, hasLower = hasLower,
+        rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
+        colContinuous = colContinuous,
+        doubleView = doubleView,
+    )
 
     // Tests whether a direction aᵢᵀx is bounded. Replaces every structural and logical cost without modifying
     // retained models.
@@ -243,15 +245,7 @@ internal class LpModel(
             }
             dv.objConstant = dc
         }
-        return LpModel(
-            n = n, m = m, csc = csc, rhs = rhs, cost = cost,
-            upper = upper, hasUpper = hasUpper, loShift = loShift,
-            objConstant = constant, sense = sense, tag = tag,
-            lower = lower, hasLower = hasLower,
-            rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
-            colContinuous = colContinuous,
-            doubleView = dv,
-        )
+        return withCosts(cost, constant, dv)
     }
 
     fun slackCol(i: Int): Int = n + i

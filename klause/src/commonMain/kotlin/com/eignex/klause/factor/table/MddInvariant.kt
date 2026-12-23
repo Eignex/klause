@@ -538,6 +538,31 @@ internal class MddInvariant(
 private fun mddRecordHi(transitions: LongArray, symbolHi: LongArray?, recordStride: Int, p: Int): Long =
     symbolHi?.get(p / recordStride) ?: transitions[p + 1]
 
+// The first record of layer [i] leaving [from] on [symbol], or -1.
+private inline fun mddRecordOf(
+    layerStarts: IntArray,
+    transitions: LongArray,
+    recordStride: Int,
+    from: Int,
+    symbol: Long,
+    i: Int,
+    symbolHi: LongArray?,
+    poll: () -> Unit,
+): Int {
+    var p = layerStarts[i]
+    val end = layerStarts[i + 1]
+    while (p < end) {
+        poll()
+        if (transitions[p].toInt() == from &&
+            symbol in transitions[p + 1]..mddRecordHi(transitions, symbolHi, recordStride, p)
+        ) {
+            return p
+        }
+        p += recordStride
+    }
+    return -1
+}
+
 internal fun mddStep(
     layerStarts: IntArray,
     transitions: LongArray,
@@ -548,18 +573,8 @@ internal fun mddStep(
     symbolHi: LongArray? = null,
     poll: () -> Unit = {},
 ): Int {
-    var p = layerStarts[i]
-    val end = layerStarts[i + 1]
-    while (p < end) {
-        poll()
-        if (transitions[p].toInt() == from &&
-            symbol in transitions[p + 1]..mddRecordHi(transitions, symbolHi, recordStride, p)
-        ) {
-            return transitions[p + 2].toInt()
-        }
-        p += recordStride
-    }
-    return -1
+    val record = mddRecordOf(layerStarts, transitions, recordStride, from, symbol, i, symbolHi, poll)
+    return if (record < 0) -1 else transitions[record + 2].toInt()
 }
 
 internal fun mddRecordWeight(
@@ -573,18 +588,8 @@ internal fun mddRecordWeight(
     poll: () -> Unit = {},
 ): Long {
     if (recordStride < 4) return 0L
-    var p = layerStarts[i]
-    val end = layerStarts[i + 1]
-    while (p < end) {
-        poll()
-        if (transitions[p].toInt() == from &&
-            symbol in transitions[p + 1]..mddRecordHi(transitions, symbolHi, recordStride, p)
-        ) {
-            return transitions[p + 3]
-        }
-        p += recordStride
-    }
-    return 0L
+    val record = mddRecordOf(layerStarts, transitions, recordStride, from, symbol, i, symbolHi, poll)
+    return if (record < 0) 0L else transitions[record + 3]
 }
 
 internal fun mddPickAllowed(

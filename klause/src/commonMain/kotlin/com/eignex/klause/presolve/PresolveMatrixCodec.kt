@@ -56,19 +56,7 @@ internal object PresolveMatrixCodec {
         foldSingleVar: Boolean = true,
         seedUnitClauses: Boolean = true,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
-        if (!chargeColumns(problem, scan)) return null
-        val columns = MatrixColumns.fromProblem(problem)
-        val matrix = PresolveMatrix(problem, columns, objective)
-        val mask = problem.impliedFactorMask
-        for (i in problem.factors.indices) {
-            if (scan.poll()) return null
-            val factor = problem.factors[i]
-            val isImplied = mask?.get(i) == true
-            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar, seedUnitClauses) == INGEST_STOPPED) {
-                return null
-            }
-        }
-        matrix
+        ingest(problem, objective, scan, foldSingleVar, seedUnitClauses) { MatrixColumns.fromProblem(problem) }
     }
 
     // Ingests BakedProblem using its root-propagated domains and Boolean pins.
@@ -79,19 +67,29 @@ internal object PresolveMatrixCodec {
         control: ExecutionControl = ExecutionControl.Never,
         foldSingleVar: Boolean = true,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
+        ingest(problem, objective, scan, foldSingleVar) { MatrixColumns.fromBakedProblem(problem) }
+    }
+
+    private inline fun ingest(
+        problem: Problem,
+        objective: LinearObjective?,
+        scan: PresolveScan,
+        foldSingleVar: Boolean,
+        seedUnitClauses: Boolean = true,
+        columns: () -> MatrixColumns,
+    ): PresolveMatrix? {
         if (!chargeColumns(problem, scan)) return null
-        val columns = MatrixColumns.fromBakedProblem(problem)
-        val matrix = PresolveMatrix(problem, columns, objective)
+        val matrix = PresolveMatrix(problem, columns(), objective)
         val mask = problem.impliedFactorMask
         for (i in problem.factors.indices) {
             if (scan.poll()) return null
             val factor = problem.factors[i]
             val isImplied = mask?.get(i) == true
-            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar = foldSingleVar) == INGEST_STOPPED) {
+            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar, seedUnitClauses) == INGEST_STOPPED) {
                 return null
             }
         }
-        matrix
+        return matrix
     }
 
     private fun chargeColumns(problem: Problem, scan: PresolveScan): Boolean {

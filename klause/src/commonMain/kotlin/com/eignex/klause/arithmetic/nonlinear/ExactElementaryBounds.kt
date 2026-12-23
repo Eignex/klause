@@ -556,66 +556,47 @@ internal fun TranscendentalArithmetic.exactConvexEstimators(
     anchor: BigFraction?,
     eval: (BigFraction) -> RationalEnclosure,
     deriv: (BigFraction) -> RationalEnclosure,
-): List<ExactLinearCut> {
-    val domain = box.toEnclosure() ?: return emptyList()
-    if (domain.isPoint) return emptyList()
-    val cuts = ArrayList<ExactLinearCut>(4)
-    val fLo = eval(domain.lower)
-    val fHi = eval(domain.upper)
-    // Secant upper bound: g(x) = f(x) - s*x is convex, so max on [lo, hi] is at endpoints.
-    val span = add(domain.upper, domain.lower.negated())
-    val slope = divide(add(fHi.upper, fLo.upper.negated()), span)
-    val intLo = add(fLo.upper, multiply(slope, domain.lower).negated())
-    val intHi = add(fHi.upper, multiply(slope, domain.upper).negated())
-    val secInt = if (intLo >= intHi) intLo else intHi
-    exactBoundedLine(domain, slope, secInt, upper = true)?.let(cuts::add)
-
-    fun addTangent(at: BigFraction) {
-        val fAt = eval(at)
-        val dAt = deriv(at)
-        val m = dAt.lower
-        val dErr = add(dAt.upper, m.negated())
-        val leftDist = add(at, domain.lower.negated())
-        // For x >= at, dAt.lower*(x-at) <= f'(at)*(x-at); for x < at, error is at most dErr*(at - lo).
-        val baseInt = add(fAt.lower, multiply(m, at).negated())
-        val adjInt = add(baseInt, multiply(dErr, leftDist).negated())
-        exactBoundedLine(domain, m, adjInt, upper = false)?.let(cuts::add)
-    }
-
-    val mid = divide(add(domain.lower, domain.upper), TWO)
-    addTangent(mid)
-    if (anchor != null && domain.contains(anchor) && anchor != mid) addTangent(anchor)
-    return cuts
-}
+): List<ExactLinearCut> = exactCurvedEstimators(box, anchor, convex = true, eval, deriv)
 
 internal fun TranscendentalArithmetic.exactConcaveEstimators(
     box: ExactBox,
     anchor: BigFraction?,
     eval: (BigFraction) -> RationalEnclosure,
     deriv: (BigFraction) -> RationalEnclosure,
+): List<ExactLinearCut> = exactCurvedEstimators(box, anchor, convex = false, eval, deriv)
+
+private fun TranscendentalArithmetic.exactCurvedEstimators(
+    box: ExactBox,
+    anchor: BigFraction?,
+    convex: Boolean,
+    eval: (BigFraction) -> RationalEnclosure,
+    deriv: (BigFraction) -> RationalEnclosure,
 ): List<ExactLinearCut> {
     val domain = box.toEnclosure() ?: return emptyList()
     if (domain.isPoint) return emptyList()
     val cuts = ArrayList<ExactLinearCut>(4)
-    val fLo = eval(domain.lower)
-    val fHi = eval(domain.upper)
+    val fLo = eval(domain.lower).let { if (convex) it.upper else it.lower }
+    val fHi = eval(domain.upper).let { if (convex) it.upper else it.lower }
+    // The secant lies above a convex f and below a concave one: f(x) - s*x takes that extreme at an endpoint.
     val span = add(domain.upper, domain.lower.negated())
-    val slope = divide(add(fHi.lower, fLo.lower.negated()), span)
-    val intLo = add(fLo.lower, multiply(slope, domain.lower).negated())
-    val intHi = add(fHi.lower, multiply(slope, domain.upper).negated())
-    val secInt = if (intLo <= intHi) intLo else intHi
-    exactBoundedLine(domain, slope, secInt, upper = false)?.let(cuts::add)
+    val slope = divide(add(fHi, fLo.negated()), span)
+    val intLo = add(fLo, multiply(slope, domain.lower).negated())
+    val intHi = add(fHi, multiply(slope, domain.upper).negated())
+    val secInt = if (convex == (intLo >= intHi)) intLo else intHi
+    exactBoundedLine(domain, slope, secInt, upper = convex)?.let(cuts::add)
 
     fun addTangent(at: BigFraction) {
         val fAt = eval(at)
         val dAt = deriv(at)
         val m = dAt.lower
         val dErr = add(dAt.upper, m.negated())
-        val rightDist = add(domain.upper, at.negated())
-        // For x <= at, dAt.lower*(x-at) >= f'(at)*(x-at); for x > at, error is at most dErr*(hi - at).
-        val baseInt = add(fAt.upper, multiply(m, at).negated())
-        val adjInt = add(baseInt, multiply(dErr, rightDist))
-        exactBoundedLine(domain, m, adjInt, upper = true)?.let(cuts::add)
+        // The slope dAt.lower errs to the safe side of f'(at) on one side of `at`. Over the distance to the far
+        // endpoint on the other side, the error is at most dErr times that distance.
+        val distance = if (convex) add(at, domain.lower.negated()) else add(domain.upper, at.negated())
+        val baseInt = add(if (convex) fAt.lower else fAt.upper, multiply(m, at).negated())
+        val error = multiply(dErr, distance)
+        val adjInt = add(baseInt, if (convex) error.negated() else error)
+        exactBoundedLine(domain, m, adjInt, upper = !convex)?.let(cuts::add)
     }
 
     val mid = divide(add(domain.lower, domain.upper), TWO)
@@ -633,14 +614,8 @@ internal fun TranscendentalArithmetic.exactSCurveEstimators(
 ): List<ExactLinearCut> {
     val domain = box.toEnclosure() ?: return emptyList()
     if (domain.isPoint) return emptyList()
-    if (domain.upper <= BigFraction.ZERO) {
-        return if (convexBelowZero) exactConvexEstimators(box, anchor, eval, deriv)
-        else exactConcaveEstimators(box, anchor, eval, deriv)
-    }
-    if (domain.lower >= BigFraction.ZERO) {
-        return if (convexBelowZero) exactConcaveEstimators(box, anchor, eval, deriv)
-        else exactConvexEstimators(box, anchor, eval, deriv)
-    }
+    if (domain.upper <= BigFraction.ZERO) return exactCurvedEstimators(box, anchor, convexBelowZero, eval, deriv)
+    if (domain.lower >= BigFraction.ZERO) return exactCurvedEstimators(box, anchor, !convexBelowZero, eval, deriv)
     if (!convexBelowZero) {
         val mirrored = exactSCurveEstimators(
             box, anchor, convexBelowZero = true,

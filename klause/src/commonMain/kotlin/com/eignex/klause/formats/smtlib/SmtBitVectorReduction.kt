@@ -517,50 +517,20 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                             return cached
                         }
                     }
-                    val comparisons = ArrayList<SExpr>()
-                    if (operator == "=") {
-                        for (i in 1 until bits.size) comparisons.add(equalBits(bits[i - 1], bits[i]))
-                    } else {
-                        for (i in bits.indices) {
-                            for (j in i + 1 until bits.size) {
-                                comparisons.add(gates.not(equalBits(bits[i], bits[j])))
-                            }
-                        }
-                    }
-                    val result = bool(comparisons.fold(one, gates::and))
+                    val result = compareWords(operator, bits)
                     record(operator, emptyList(), arguments, result)
                     if (cacheKey != null) wordOpCache[cacheKey] = result
                     result
                 }
                 is Value.FloatingPoint -> {
                     val fps = arguments.map { fpValue(it, first.eb, first.sb) }
-                    val comparisons = ArrayList<SExpr>()
-                    if (operator == "=") {
-                        for (i in 1 until fps.size) comparisons.add(equalBits(fps[i - 1].bits, fps[i].bits))
-                    } else {
-                        for (i in fps.indices) {
-                            for (j in i + 1 until fps.size) {
-                                comparisons.add(gates.not(equalBits(fps[i].bits, fps[j].bits)))
-                            }
-                        }
-                    }
-                    val result = bool(comparisons.fold(one, gates::and))
+                    val result = compareWords(operator, fps.map { it.bits })
                     recordFp(operator, emptyList(), arguments, result)
                     result
                 }
                 is Value.RoundingMode -> {
                     val rms = arguments.map(::rmBits)
-                    val comparisons = ArrayList<SExpr>()
-                    if (operator == "=") {
-                        for (i in 1 until rms.size) comparisons.add(equalBits(rms[i - 1], rms[i]))
-                    } else {
-                        for (i in rms.indices) {
-                            for (j in i + 1 until rms.size) {
-                                comparisons.add(gates.not(equalBits(rms[i], rms[j])))
-                            }
-                        }
-                    }
-                    val result = bool(comparisons.fold(one, gates::and))
+                    val result = compareWords(operator, rms)
                     recordFp(operator, emptyList(), arguments, result)
                     result
                 }
@@ -861,6 +831,19 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                 else -> smtUnsupported("non-scalar sort must be reduced before bitvectors")
             }
         }
+    }
+
+    // `=` holds when neighbours agree, `distinct` when no pair does.
+    private fun compareWords(operator: String, words: List<List<SExpr>>): Value {
+        val comparisons = ArrayList<SExpr>()
+        if (operator == "=") {
+            for (i in 1 until words.size) comparisons.add(equalBits(words[i - 1], words[i]))
+        } else {
+            for (i in words.indices) {
+                for (j in i + 1 until words.size) comparisons.add(gates.not(equalBits(words[i], words[j])))
+            }
+        }
+        return bool(comparisons.fold(one, gates::and))
     }
 
     private fun equalBits(left: List<SExpr>, right: List<SExpr>): SExpr {
