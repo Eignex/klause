@@ -54,6 +54,6 @@ internal class LearnedExactPbPropagator(
         sample.ownedReferences(weights, weights.size.toLong(), protected)
         for (weight in weights) sample.owned(weight, 32L + (weight.magnitudeBitLength().toLong() + 7) / 8, protected)
         sample.owned(degree, 32L + (degree.magnitudeBitLength().toLong() + 7) / 8, protected)
-        sample.owned(literals, literals.size.toLong() * Int.SIZE_BYTES, protected)
+        sample.ownedArray(literals, protected)
     }
 }

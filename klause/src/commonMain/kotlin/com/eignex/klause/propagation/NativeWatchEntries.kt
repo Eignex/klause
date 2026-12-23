@@ -176,7 +176,7 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
         val geometry = logicalPageSizes
         if (geometry != null) {
             sample.ownedPool(this, 24L, if (prefixProtected) 24L else 0L)
-            sample.owned(geometry, geometry.size.toLong() * Int.SIZE_BYTES, prefixProtected)
+            sample.ownedArray(geometry, prefixProtected)
             sample.ownedReferences(this, 2L, prefixProtected)
             return prefixProtected
         }

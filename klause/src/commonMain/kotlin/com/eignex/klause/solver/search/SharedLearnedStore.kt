@@ -476,7 +476,7 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
             anyProtected = anyProtected || retained
             sample.owned(row, 26L, retained)
             sample.ownedReferences(row, 13L, retained)
-            row.literals?.let { sample.owned(it, it.size.toLong() * Int.SIZE_BYTES, retained) }
+            row.literals?.let { sample.ownedArray(it, retained) }
             row.firstWatch?.let { sample.ownedReferences(it, 4L, retained) }
             row.secondWatch?.let { sample.ownedReferences(it, 4L, retained) }
             row = row.next

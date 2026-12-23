@@ -103,7 +103,7 @@ internal class SearchTrail {
             if (value == null) return@forEachValueSlot
             val literals = value.literals
             if (sample.retain(arrays, literals)) payload += literals.size.toLong() * Int.SIZE_BYTES
-            sample.owned(literals, literals.size.toLong() * Int.SIZE_BYTES, protected = true)
+            sample.ownedArray(literals, protected = true)
         }
         sample.record(mapOf(
             "sharedReasonPayloadBytes" to payload,

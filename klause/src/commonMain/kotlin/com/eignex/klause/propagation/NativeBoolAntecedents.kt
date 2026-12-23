@@ -73,7 +73,7 @@ internal class NativeBoolAntecedents(private val size: Int, promotion: Contiguou
     }
 
     fun sharingMemory(sample: SharingMemoryObservation) {
-        sample.owned(live, live.size.toLong() * Int.SIZE_BYTES, true)
+        sample.ownedArray(live, true)
         sample.ownedReferences(pages, pages.size.toLong(), true)
         dense?.let { sample.ownedReferences(it, it.size.toLong(), true) }
         for (page in pages) {

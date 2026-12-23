@@ -42,14 +42,14 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) : Interrupti
         )
 
         fun sharingMemory(sample: SharingMemoryObservation) {
-            sample.owned(rows, rows.size.toLong() * Long.SIZE_BYTES, true)
-            sample.owned(reasons, reasons.size.toLong() * Long.SIZE_BYTES, true)
-            sample.owned(rhs, rhs.size.toLong() * Int.SIZE_BYTES, true)
-            sample.owned(nonzeroWords, nonzeroWords.size.toLong() * Int.SIZE_BYTES, true)
-            sample.owned(facts, facts.size.toLong() * Int.SIZE_BYTES, true)
-            sample.owned(seen, seen.size.toLong() * Int.SIZE_BYTES, true)
-            sample.owned(query, query.size.toLong() * Long.SIZE_BYTES, true)
-            sample.owned(support, support.size.toLong() * Long.SIZE_BYTES, true)
+            sample.ownedArray(rows, true)
+            sample.ownedArray(reasons, true)
+            sample.ownedArray(rhs, true)
+            sample.ownedArray(nonzeroWords, true)
+            sample.ownedArray(facts, true)
+            sample.ownedArray(seen, true)
+            sample.ownedArray(query, true)
+            sample.ownedArray(support, true)
         }
     }
 

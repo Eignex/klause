@@ -7,7 +7,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.storage.borrowBackingArray
 
 // Counter-based trailed-slack propagation for general-lane learned compact pseudo-Boolean rows.
 // Keeps static per-literal postings off the general clause watch index (avoiding overflow-tree churn on wide rows),
@@ -473,9 +472,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
             if (isProt) anyProtected = true
             sample.owned(entry, ENTRY_BYTES, isProt)
         }
-        val slotBytes = slotByLearned.size.toLong() * Int.SIZE_BYTES
-        var bytes = ownColumns(sample, anyProtected) + slotBytes
-        sample.owned(slotByLearned, slotBytes, anyProtected)
+        var bytes = ownColumns(sample, anyProtected) + sample.ownedArray(slotByLearned, anyProtected)
         for (list in watches) {
             if (list == null) continue
             sample.step()
@@ -488,10 +485,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
                     break
                 }
             }
-            val arr = list.borrowBackingArray()
-            val b = arr.size.toLong() * Long.SIZE_BYTES
-            sample.owned(arr, b, listProt)
-            bytes += b
+            bytes += sample.ownedArray(list, listProt)
         }
         return bytes
     }

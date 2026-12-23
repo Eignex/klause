@@ -63,7 +63,7 @@ internal class BooleanReasons private constructor(
         nativeFactors?.sharingMemory(sample)
         nativePositions?.sharingMemory(sample)
         for (array in listOfNotNull(factors, positions)) {
-            sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
+            sample.ownedArray(array, true)
         }
         return (nativeFactors?.primitiveBytes ?: (factors?.size?.toLong() ?: 0L) * Int.SIZE_BYTES) +
             (nativePositions?.primitiveBytes ?: (positions?.size?.toLong() ?: 0L) * Int.SIZE_BYTES)
