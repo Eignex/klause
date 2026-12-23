@@ -86,43 +86,26 @@ class NativeWatchReclamationTest {
     }
 
     @Test
-    fun `four thousand retired rows should release watch capacity under production grants`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
-        val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-        repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-        repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
-        assertEquals(0, session.activeLearnedClauseCount)
+    fun `thousands of retired rows should release watch capacity under production grants`() {
+        for (rows in listOf(4000, 20_000)) {
+            val session = PropagationSession(Problem(6, 0, emptyArray(),
+                arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = true)
+            assertTrue(session.usesNativeSat)
+            val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+            repeat(rows) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
+            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
+            assertEquals(0, session.activeLearnedClauseCount)
 
-        repeat(16) {
-            val before = session.work
-            session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
-            assertTrue(session.work - before <= 65_536L)
+            repeat(16) {
+                val before = session.work
+                session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
+                assertTrue(session.work - before <= 65_536L)
+            }
+            val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+
+            assertEquals(baseline.getValue("sessionWatchCapacityBytes"), after.getValue("sessionWatchCapacityBytes"),
+                "rows=$rows")
         }
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-
-        assertEquals(baseline.getValue("sessionWatchCapacityBytes"), after.getValue("sessionWatchCapacityBytes"))
-    }
-
-    @Test
-    fun `twenty thousand retired rows should release watch capacity under production grants`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
-        val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-        repeat(20_000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-        repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
-        assertEquals(0, session.activeLearnedClauseCount)
-
-        repeat(16) {
-            val before = session.work
-            session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
-            assertTrue(session.work - before <= 65_536L)
-        }
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-
-        assertEquals(baseline.getValue("sessionWatchCapacityBytes"), after.getValue("sessionWatchCapacityBytes"))
     }
 
     @Test
