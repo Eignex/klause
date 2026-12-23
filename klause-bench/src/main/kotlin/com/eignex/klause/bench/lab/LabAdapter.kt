@@ -357,7 +357,7 @@ internal object KlauseLabSuite : BenchSuite {
             }
         }.getOrElse { "CLI adapter failed: ${it.message}" }
         if (case.parameters["harness-jfr"] == "true") HarnessRecording.extract(report)
-        val metrics = record?.let(::metrics).orEmpty() + LabRuntime.resourceMetrics(report)
+        val resources = LabRuntime.resourceMetrics(report)
         val artifacts = context.artifacts() + listOf(
             "input.json",
             "runtime.json",
@@ -366,15 +366,23 @@ internal object KlauseLabSuite : BenchSuite {
             "solve.log",
         )
             .filter { Files.isRegularFile(context.outputDirectory.resolve(it)) }.map { context.artifact(it) }
-        return BenchResult(
-            case.id,
-            if (error == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
-            metrics = metrics,
-            artifacts = artifacts,
-            details = record?.let { Reports.json.encodeToJsonElement(SolveRecord.serializer(), it) as JsonObject },
-            message = error,
-        )
+        return result(case, record, error, resources, artifacts)
     }
+
+    internal fun result(
+        case: BenchCase,
+        record: SolveRecord?,
+        error: String?,
+        resources: List<BenchMetric>,
+        artifacts: List<BenchArtifact>,
+    ): BenchResult = BenchResult(
+        case.id,
+        if (error == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
+        metrics = record?.let(::metrics).orEmpty() + resources,
+        artifacts = artifacts,
+        details = record?.let { Reports.json.encodeToJsonElement(SolveRecord.serializer(), it) as JsonObject },
+        message = error,
+    )
 
     // The result's `details` carry the record, so the hand-off file is removed once read; an unreadable one stays for
     // diagnosis.
