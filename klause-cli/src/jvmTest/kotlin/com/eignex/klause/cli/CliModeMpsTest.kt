@@ -1,6 +1,5 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.mode.LinearSourceOutput
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -10,56 +9,46 @@ class CliModeMpsTest {
 
     @Test
     fun `an MPS objective should be reported in file units`() {
-        val mps = File.createTempFile("cliobjective", ".mps").apply {
-            writeText(
-                """
-                NAME          OBJECTIVE
-                ROWS
-                 N  COST
-                 G  LOWER
-                COLUMNS
-                    MK1       'MARKER'                 'INTORG'
-                    X         COST           0.5
-                    X         LOWER          1.0
-                    MK2       'MARKER'                 'INTEND'
-                RHS
-                    RHS       LOWER          3.0
-                BOUNDS
-                 UP BND       X              10
-                ENDATA
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
+        val out = solveSource(
+            ".mps",
+            """
+            NAME          OBJECTIVE
+            ROWS
+             N  COST
+             G  LOWER
+            COLUMNS
+                MK1       'MARKER'                 'INTORG'
+                X         COST           0.5
+                X         LOWER          1.0
+                MK2       'MARKER'                 'INTEND'
+            RHS
+                RHS       LOWER          3.0
+            BOUNDS
+             UP BND       X              10
+            ENDATA
+            """.trimIndent(),
+        )
 
-        var code = -1
-        val out = captureStdout { code = runCli(arrayOf(mps.absolutePath)) }
-
-        assertEquals(0, code, out)
         assertTrue("o 1.5" in out, out)
     }
 
     @Test
     fun `a rounded MPS source row should be solved within tolerance`() {
-        val mps = File.createTempFile("clisourcereject", ".mps").apply {
-            writeText(
-                """
-                NAME ROUNDEDSOURCE
-                ROWS
-                 N COST
-                 E R
-                COLUMNS
-                 X COST 1 R 3.0000000000000001
-                RHS
-                 RHS R 1
-                ENDATA
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-        val out = captureStdout {
-            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", mps.absolutePath)))
-        }
+        val out = solveSource(
+            ".mps",
+            """
+            NAME ROUNDEDSOURCE
+            ROWS
+             N COST
+             E R
+            COLUMNS
+             X COST 1 R 3.0000000000000001
+            RHS
+             RHS R 1
+            ENDATA
+            """.trimIndent(),
+            "-e", "cp", "-p", "1",
+        )
 
         assertTrue("s OPTIMUM FOUND" in out.lines(), out)
         assertTrue("o 0.3333333333333333" in out.lines(), out)
@@ -88,10 +77,7 @@ class CliModeMpsTest {
              UP BND       J              3
             ENDATA
         """.trimIndent()
-        val mps = File.createTempFile("climaximize", ".mps").apply {
-            writeText(model)
-            deleteOnExit()
-        }
+        val mps = sourceFile(".mps", model)
 
         val out = captureStdout { main(arrayOf(mps.absolutePath)) }
 
@@ -129,16 +115,14 @@ class CliModeMpsTest {
 
     @Test
     fun `open MPS search should optimize when bound closure is disabled`() {
-        val mps = File.createTempFile("cli", ".mps").apply {
-            writeText(
-                "NAME          T\nROWS\n N  COST\n L  R1\nCOLUMNS\n" +
-                    "    MARKER                 'MARKER'                 'INTORG'\n" +
-                    "    x  COST  -1.0   R1  1.0\n" +
-                    "    MARKER                 'MARKER'                 'INTEND'\n" +
-                    "RHS\n    RHS  R1  5.0\nBOUNDS\n LI BND  x  0\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val mps = sourceFile(
+            ".mps",
+            "NAME          T\nROWS\n N  COST\n L  R1\nCOLUMNS\n" +
+                "    MARKER                 'MARKER'                 'INTORG'\n" +
+                "    x  COST  -1.0   R1  1.0\n" +
+                "    MARKER                 'MARKER'                 'INTEND'\n" +
+                "RHS\n    RHS  R1  5.0\nBOUNDS\n LI BND  x  0\nENDATA\n",
+        )
 
         for (exact in listOf(false, true)) {
             val policy = if (exact) arrayOf("--exact") else emptyArray()

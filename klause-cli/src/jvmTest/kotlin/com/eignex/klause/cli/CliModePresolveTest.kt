@@ -81,29 +81,24 @@ class CliModePresolveTest {
     @Test
     fun `an SMT-LIB run should report what presolve did`() {
         // The coefficients share a divisor the bound does not, so `strengthen` divides the row through.
-        val smt = File.createTempFile("cli", ".smt2").apply {
-            writeText(
-                "(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" +
-                    "(assert (>= x 0))\n(assert (>= y 0))\n" +
-                    "(assert (<= (+ (* 2 x) (* 4 y)) 7))\n(check-sat)\n",
-            )
-            deleteOnExit()
-        }
-
-        val out = captureStdout { assertEquals(0, runCli(arrayOf("-s", smt.absolutePath))) }
+        val out = solveSource(
+            ".smt2",
+            "(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" +
+                "(assert (>= x 0))\n(assert (>= y 0))\n" +
+                "(assert (<= (+ (* 2 x) (* 4 y)) 7))\n(check-sat)\n",
+            "-s",
+        )
 
         assertTrue("presolvePasses=" in out, out)
     }
 
     @Test
     fun `the presolve dry run should report an open model instead of solving it`() {
-        val smt = File.createTempFile("cli", ".smt2").apply {
-            writeText(
-                "(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" +
-                    "(assert (<= (+ (* 2 x) (* 4 y)) 7))\n(check-sat)\n",
-            )
-            deleteOnExit()
-        }
+        val smt = sourceFile(
+            ".smt2",
+            "(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" +
+                "(assert (<= (+ (* 2 x) (* 4 y)) 7))\n(check-sat)\n",
+        )
 
         var out = ""
         val err = captureStderr {
@@ -121,18 +116,16 @@ class CliModePresolveTest {
     fun `the lp-harvest presolve pass should report its contribution when enabled`() {
         // The pairwise rows imply x+y+z <= 4.5, so the sum row is redundant; the `>= 1` row keeps
         // dual fixing from emptying the model before the harvest runs.
-        val fzn = File.createTempFile("cli", ".fzn").apply {
-            writeText(
-                "array[1..3] of var 0..10: x;\n" +
-                    "constraint int_lin_le([1,1],[x[1],x[2]],3);\n" +
-                    "constraint int_lin_le([1,1],[x[2],x[3]],3);\n" +
-                    "constraint int_lin_le([1,1],[x[1],x[3]],3);\n" +
-                    "constraint int_lin_le([1,1,1],[x[1],x[2],x[3]],5);\n" +
-                    "constraint int_lin_le([-1,-1,-1],[x[1],x[2],x[3]],-1);\n" +
-                    "solve satisfy;\n",
-            )
-            deleteOnExit()
-        }
+        val fzn = sourceFile(
+            ".fzn",
+            "array[1..3] of var 0..10: x;\n" +
+                "constraint int_lin_le([1,1],[x[1],x[2]],3);\n" +
+                "constraint int_lin_le([1,1],[x[2],x[3]],3);\n" +
+                "constraint int_lin_le([1,1],[x[1],x[3]],3);\n" +
+                "constraint int_lin_le([1,1,1],[x[1],x[2],x[3]],5);\n" +
+                "constraint int_lin_le([-1,-1,-1],[x[1],x[2],x[3]],-1);\n" +
+                "solve satisfy;\n",
+        )
         val off = captureStderr { main(arrayOf("--param", "dry-run-presolve=on", fzn.absolutePath)) }
         assertTrue("lp-harvest:" !in off, off)
         val on = captureStderr {
@@ -300,11 +293,11 @@ class CliModePresolveTest {
 
     @Test
     fun `exhausted optional routing allowance should retain SMT complete admission`() {
-        val source = File.createTempFile("routing-admission", ".smt2").apply {
-            writeText("(declare-const x Int) (declare-const y Int) " +
-                "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)")
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".smt2",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)",
+        )
         val context = RunContext(CliOptions(engineParams = listOf("presolve-work-limit=1")))
 
         val loaded = SmtLibMode.newSession().load(source.absolutePath, context)

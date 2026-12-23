@@ -1,15 +1,11 @@
 package com.eignex.klause.cli
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class DimacsModeTest {
 
-    private fun cnf(text: String): String = File.createTempFile("dimacs", ".cnf").apply {
-        writeText(text)
-        deleteOnExit()
-    }.absolutePath
+    private fun cnf(text: String): String = sourceFile(".cnf", text).absolutePath
 
     @Test
     fun `debug should print runtime counters with a terminal admission result`() {

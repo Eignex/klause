@@ -2,7 +2,6 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.util.ExecutionControl
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -25,10 +24,7 @@ class CliReproducibleTest {
 
     @Test
     fun `reproducible mode should reject parallel lanes and conflicting reproducible engine param`() {
-        val fzn = File.createTempFile("clirepro-err", ".fzn").apply {
-            writeText("var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-            deleteOnExit()
-        }
+        val fzn = sourceFile(".fzn", "var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
         var parallelCode = -1
         val parallelErr = captureStderr {
             parallelCode = runCli(arrayOf("--reproducible", "-p", "2", fzn.absolutePath))

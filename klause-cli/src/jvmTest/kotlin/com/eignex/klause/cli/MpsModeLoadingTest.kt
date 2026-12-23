@@ -23,7 +23,6 @@ import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -36,10 +35,7 @@ import kotlin.test.assertTrue
 class MpsModeLoadingTest {
     @Test
     fun `zero tolerance checking should use exact rational source coordinates when supplied`() {
-        val input = File.createTempFile("mps-zero-rational", ".mps").apply {
-            writeText("ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 0.1\nENDATA\n")
-            deleteOnExit()
-        }
+        val input = sourceFile(".mps", "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 0.1\nENDATA\n")
         val context = RunContext(
             CliOptions(semanticOverrides = SemanticOverrides(feasibilityTolerance = SourceTolerance())),
         )
@@ -54,10 +50,10 @@ class MpsModeLoadingTest {
 
     @Test
     fun `MPS caller declaration defaults should qualify optimum output to the effective source`() {
-        val input = File.createTempFile("mps-effective-defaults", ".mps").apply {
-            writeText("ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\n M1 'MARKER' 'INTEND'\nENDATA")
-            deleteOnExit()
-        }
+        val input = sourceFile(
+            ".mps",
+            "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\n M1 'MARKER' 'INTEND'\nENDATA",
+        )
         val context =
             RunContext(parseSolveOptions(arrayOf("--exact", "--unbounded-int-lo", "2", "--unbounded-int-hi", "3")))
         val session = MpsMode.newSession()
@@ -84,11 +80,11 @@ class MpsModeLoadingTest {
 
     @Test
     fun `MPS caller declaration defaults should qualify source refutations`() {
-        val input = File.createTempFile("mps-effective-refutation", ".mps").apply {
-            writeText("ROWS\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 1\n" +
-                " M1 'MARKER' 'INTEND'\nRHS\n RHS R 1\nENDATA")
-            deleteOnExit()
-        }
+        val input = sourceFile(
+            ".mps",
+            "ROWS\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 1\n" +
+                " M1 'MARKER' 'INTEND'\nRHS\n RHS R 1\nENDATA",
+        )
         val context =
             RunContext(parseSolveOptions(arrayOf("--exact", "--unbounded-int-lo", "2", "--unbounded-int-hi", "open")))
         val session = MpsMode.newSession()
@@ -104,10 +100,7 @@ class MpsModeLoadingTest {
 
     @Test
     fun `MPS real declaration flags should retain exact rational endpoints`() {
-        val input = File.createTempFile("mps-rational-defaults", ".mps").apply {
-            writeText("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA")
-            deleteOnExit()
-        }
+        val input = sourceFile(".mps", "ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA")
         val context = RunContext(
             parseSolveOptions(arrayOf("--exact", "--unbounded-real-lo", "1/3", "--unbounded-real-hi", "1/3")),
         )
@@ -135,10 +128,7 @@ class MpsModeLoadingTest {
 
     @Test
     fun `MPS loading should apply shared absolute relative and zero tolerance overrides`() {
-        val source = File.createTempFile("mps-shared-tolerance", ".mps").apply {
-            writeText("ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 100\nENDATA\n")
-            deleteOnExit()
-        }
+        val source = sourceFile(".mps", "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 100\nENDATA\n")
         val policies = listOf(
             SourceTolerance(absolute = SemanticRational.ONE) to true,
             SourceTolerance(relative = SemanticRational.of(BIG_ONE, bigIntOf(100))) to true,
@@ -161,10 +151,7 @@ class MpsModeLoadingTest {
 
     @Test
     fun `relative tolerance flag should accept a cancelling row the default refuses`() {
-        val source = File.createTempFile("mps-cancelling-row", ".mps").apply {
-            writeText("ROWS\n N COST\n E R\nCOLUMNS\n X R 1\n Y R -1\nRHS\n RHS R 0\nENDATA\n")
-            deleteOnExit()
-        }
+        val source = sourceFile(".mps", "ROWS\n N COST\n E R\nCOLUMNS\n X R 1\n Y R -1\nRHS\n RHS R 0\nENDATA\n")
         val point = listOf(BigFraction.ofLong(1_000_000_000L), BigFraction.ofLong(999_999_850L))
 
         for ((args, accepted) in listOf(emptyArray<String>() to false,
@@ -179,13 +166,11 @@ class MpsModeLoadingTest {
 
     @Test
     fun `MPS caller tolerance and objective publication should retain original source units`() {
-        val source = File.createTempFile("mps-shared-source-units", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n G R\nCOLUMNS\n X COST 0.1 R 0.1\n" +
-                    "RHS\n RHS R 0.3 COST -0.05\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            "ROWS\n N COST\n G R\nCOLUMNS\n X COST 0.1 R 0.1\n" +
+                "RHS\n RHS R 0.3 COST -0.05\nENDATA\n",
+        )
         val context = RunContext(
             CliOptions(
                 semanticOverrides = SemanticOverrides(
@@ -217,10 +202,7 @@ class MpsModeLoadingTest {
 
     @Test
     fun `MPS exact loading should replace the shared tolerance without mutating caller overrides`() {
-        val source = File.createTempFile("mps-shared-exact", ".mps").apply {
-            writeText("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
-            deleteOnExit()
-        }
+        val source = sourceFile(".mps", "ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
         val policy = SourceTolerance(absolute = SemanticRational.ONE)
         val options = CliOptions(
             exact = true,
@@ -238,10 +220,7 @@ class MpsModeLoadingTest {
 
     @Test
     fun `MPS exact loading should reject inapplicable shared overrides`() {
-        val source = File.createTempFile("mps-shared-inapplicable", ".mps").apply {
-            writeText("ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
-            deleteOnExit()
-        }
+        val source = sourceFile(".mps", "ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
         val context = RunContext(
             CliOptions(
                 exact = true,
@@ -254,10 +233,7 @@ class MpsModeLoadingTest {
 
     @Test
     fun `loaded MPS tolerance checks should retain the captured caller policy`() {
-        val source = File.createTempFile("mps-shared-capture", ".mps").apply {
-            writeText("ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 1\nENDATA\n")
-            deleteOnExit()
-        }
+        val source = sourceFile(".mps", "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 1\nENDATA\n")
         val context = RunContext(
             CliOptions(
                 semanticOverrides = SemanticOverrides(
@@ -275,13 +251,11 @@ class MpsModeLoadingTest {
 
     @Test
     fun `numerical MPS publication should apply the captured shared tolerance`() {
-        val source = File.createTempFile("mps-shared-open-tolerance", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -1\n" +
-                    " M1 'MARKER' 'INTEND'\n X COST 1 R 1\nBOUNDS\n LI B I 3\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -1\n" +
+                " M1 'MARKER' 'INTEND'\n X COST 1 R 1\nBOUNDS\n LI B I 3\nENDATA\n",
+        )
         val policies = listOf(SourceTolerance(absolute = SemanticRational.ONE) to true, SourceTolerance() to false)
         val value = BigFraction.ofLong(5L) * BigFraction.ofLong(2L).reciprocal()
         for ((policy, accepted) in policies) {
@@ -319,14 +293,12 @@ class MpsModeLoadingTest {
 
     @Test
     fun `finite MPS execution should retain original open declarations after bound closure`() {
-        val source = File.createTempFile("mps-original-declarations", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                    " I COST 0\n X COST 1 R 1\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\n" +
-                    "BOUNDS\n FX B I 1\n LI B X 0\nINDICATORS\n IF R I 1\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                " I COST 0\n X COST 1 R 1\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\n" +
+                "BOUNDS\n FX B I 1\n LI B X 0\nINDICATORS\n IF R I 1\nENDATA\n",
+        )
         for (exact in listOf(false, true)) {
             val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
 
@@ -339,13 +311,11 @@ class MpsModeLoadingTest {
 
     @Test
     fun `finite MPS maximization should retain its original objective beside the minimized execution goal`() {
-        val source = File.createTempFile("mps-original-objective", ".mps").apply {
-            writeText(
-                "OBJSENSE\n MAX\nROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                    " I COST 1\n M1 'MARKER' 'INTEND'\nBOUNDS\n LI B I 0\n UI B I 2\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            "OBJSENSE\n MAX\nROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                " I COST 1\n M1 'MARKER' 'INTEND'\nBOUNDS\n LI B I 0\n UI B I 2\nENDATA\n",
+        )
         for (exact in listOf(false, true)) {
             val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
 
@@ -362,14 +332,12 @@ class MpsModeLoadingTest {
         for ((realFirst, exact) in listOf(false to false, false to true, true to false, true to true)) {
             val integer = " M0 'MARKER' 'INTORG'\n X DEF -3\n M1 'MARKER' 'INTEND'\n"
             val real = " Z COST 1 DEF 1\n"
-            val source = File.createTempFile("mps-integral-real-definition", ".mps").apply {
-                writeText(
-                    "ROWS\n N COST\n E DEF\nCOLUMNS\n" +
-                        (if (realFirst) real + integer else integer + real) +
-                        "RHS\n RHS DEF 2\nBOUNDS\n BV B X\n FR B Z\nENDATA\n",
-                )
-                deleteOnExit()
-            }
+            val source = sourceFile(
+                ".mps",
+                "ROWS\n N COST\n E DEF\nCOLUMNS\n" +
+                    (if (realFirst) real + integer else integer + real) +
+                    "RHS\n RHS DEF 2\nBOUNDS\n BV B X\n FR B Z\nENDATA\n",
+            )
 
             val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
             val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
@@ -394,14 +362,12 @@ class MpsModeLoadingTest {
 
     @Test
     fun `bounded mixed decimal loading should retain finite execution under default and exact settings`() {
-        val source = File.createTempFile("mps-finite-decimal", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -0.1\n" +
-                    " M1 'MARKER' 'INTEND'\n X COST 0.1 R 1\nRHS\n RHS R 0.2\n" +
-                    "BOUNDS\n LI B I 0\n UI B I 1\n LO B X 0.1\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -0.1\n" +
+                " M1 'MARKER' 'INTEND'\n X COST 0.1 R 1\nRHS\n RHS R 0.2\n" +
+                "BOUNDS\n LI B I 0\n UI B I 1\n LO B X 0.1\nENDATA\n",
+        )
 
         for (exact in listOf(false, true)) {
             val solvable = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
@@ -429,14 +395,12 @@ class MpsModeLoadingTest {
     @Test
     fun `open continuous objectives should retain source sense in either direction`() {
         for (sense in listOf("MIN", "MAX")) {
-            val mps = File.createTempFile("mpsopenobjective", ".mps").apply {
-                writeText(
-                    "NAME T\nOBJSENSE\n $sense\nROWS\n N COST\n G R\nCOLUMNS\n" +
-                        " M0 'MARKER' 'INTORG'\n I R -1\n M1 'MARKER' 'INTEND'\n" +
-                        " X COST 0.5 R 1\nBOUNDS\n LI B I 3\nENDATA\n",
-                )
-                deleteOnExit()
-            }
+            val mps = sourceFile(
+                ".mps",
+                "NAME T\nOBJSENSE\n $sense\nROWS\n N COST\n G R\nCOLUMNS\n" +
+                    " M0 'MARKER' 'INTORG'\n I R -1\n M1 'MARKER' 'INTEND'\n" +
+                    " X COST 0.5 R 1\nBOUNDS\n LI B I 3\nENDATA\n",
+            )
 
             val solvable = MpsMode.newSession().load(mps.absolutePath, RunContext())
 
@@ -449,13 +413,11 @@ class MpsModeLoadingTest {
 
     @Test
     fun `pure continuous decimal lowerings should admit only source tolerance witnesses`() {
-        val mps = File.createTempFile("mpscontinuoustolerance", ".mps").apply {
-            writeText(
-                "NAME T\nROWS\n N COST\nCOLUMNS\n X COST -1\n" +
-                    "BOUNDS\n UP B X 0.1\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val mps = sourceFile(
+            ".mps",
+            "NAME T\nROWS\n N COST\nCOLUMNS\n X COST -1\n" +
+                "BOUNDS\n UP B X 0.1\nENDATA\n",
+        )
         val solvable = MpsMode.newSession().load(mps.absolutePath, RunContext())
         val invocation = assertIs<SourceRendering.LinearSource>(solvable.rendering).invocation
         val source = assertIs<LinearSourceProblem>(invocation.source.originalSource)
@@ -467,14 +429,12 @@ class MpsModeLoadingTest {
 
     @Test
     fun `default open incumbents should report their binary64 objective`() {
-        val mps = File.createTempFile("mpsopentolerance", ".mps").apply {
-            writeText(
-                "NAME T\nROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                    " I COST 1 R -1\n M1 'MARKER' 'INTEND'\n X COST 1.0000000000000000001 R 1\n" +
-                    "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val mps = sourceFile(
+            ".mps",
+            "NAME T\nROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                " I COST 1 R -1\n M1 'MARKER' 'INTEND'\n X COST 1.0000000000000000001 R 1\n" +
+                "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
+        )
         val session = MpsMode.newSession()
         val solvable = session.load(mps.absolutePath, RunContext())
         val pipeline = assertIs<SourceRendering.LinearSource>(solvable.rendering)
@@ -496,14 +456,12 @@ class MpsModeLoadingTest {
 
     @Test
     fun `default open decimal witnesses violating the source should be withheld`() {
-        val mps = File.createTempFile("mpsopenreject", ".mps").apply {
-            writeText(
-                "NAME T\nROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                    " I COST 1 R -1\n M1 'MARKER' 'INTEND'\n X R 1\n" +
-                    "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val mps = sourceFile(
+            ".mps",
+            "NAME T\nROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                " I COST 1 R -1\n M1 'MARKER' 'INTEND'\n X R 1\n" +
+                "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
+        )
         val session = MpsMode.newSession()
         val solvable = session.load(mps.absolutePath, RunContext())
         val pipeline = assertIs<SourceRendering.LinearSource>(solvable.rendering)
@@ -528,14 +486,12 @@ class MpsModeLoadingTest {
     @Test
     fun `retained MPS outputs should keep their source objective scope`() {
         val files = listOf("1.0000000000000000001", "2").map { coefficient ->
-            File.createTempFile("mpsobjectivescope", ".mps").apply {
-                writeText(
-                    "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -1\n" +
-                        " M1 'MARKER' 'INTEND'\n X COST $coefficient R 1\n" +
-                        "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
-                )
-                deleteOnExit()
-            }
+            sourceFile(
+                ".mps",
+                "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -1\n" +
+                    " M1 'MARKER' 'INTEND'\n X COST $coefficient R 1\n" +
+                    "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
+            )
         }
         val session = MpsMode.newSession()
         val original = assertIs<SourceRendering.LinearSource>(

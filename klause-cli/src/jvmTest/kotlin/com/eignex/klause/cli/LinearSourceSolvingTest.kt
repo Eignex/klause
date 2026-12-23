@@ -11,7 +11,6 @@ import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -28,26 +27,24 @@ class LinearSourceSolvingTest(private val engine: String) {
 
     @Test
     fun `finite affine maximization should publish original fractional units`() {
-        val source = File.createTempFile("linear-source-solving", ".mps").apply {
-            writeText(
-                """
-                OBJSENSE
-                 MAX
-                ROWS
-                 N COST
-                COLUMNS
-                 M0 'MARKER' 'INTORG'
-                 n COST 0.7
-                 M1 'MARKER' 'INTEND'
-                RHS
-                 RHS COST -0.1
-                BOUNDS
-                 FX B n 3
-                ENDATA
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            """
+            OBJSENSE
+             MAX
+            ROWS
+             N COST
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             n COST 0.7
+             M1 'MARKER' 'INTEND'
+            RHS
+             RHS COST -0.1
+            BOUNDS
+             FX B n 3
+            ENDATA
+            """.trimIndent(),
+        )
         val context = RunContext(
             CliOptions(
                 engine = this@LinearSourceSolvingTest.engine,
