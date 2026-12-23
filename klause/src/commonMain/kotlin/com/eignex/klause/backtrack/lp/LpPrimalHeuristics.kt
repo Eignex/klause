@@ -24,6 +24,7 @@ import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -44,6 +45,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.round
 import kotlin.random.Random
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 internal fun LpEngine.lpRoundingProbe(
@@ -793,11 +795,27 @@ private fun LpEngine.solvePrimalRelaxation(
     val started = TimeSource.Monotonic.markNow()
     val simplex = newTableauCutSolver(model, cancellation,
         workLimit = workLimit, factory = solveContext.engineFactory, pricing = pricingOptions)
+    return solveAndCloseRoot(relaxation, simplex, started, primal, sameRootScope, cancellation, observeResult) {
+        if (primal) simplex.solvePrimal(warm) else simplex.solve(warm)
+    }
+}
+
+@Suppress("LongParameterList") // Carries the root scope and telemetry identity of one solve.
+private inline fun LpEngine.solveAndCloseRoot(
+    relaxation: LpRelaxation,
+    simplex: TableauCutSolver,
+    started: TimeMark,
+    primal: Boolean,
+    sameRootScope: Boolean,
+    cancellation: ExecutionControl,
+    noinline observeResult: ((FloatLpResult?, LpFloatTermination?) -> Unit)?,
+    solve: () -> FloatLpResult?,
+): FloatLpResult? {
     var outcome = "FAILED"
     try {
-        beginRootPointQuery(model)
-        val result = if (primal) simplex.solvePrimal(warm) else simplex.solve(warm)
-        endRootPointQuery(model, result)
+        beginRootPointQuery(relaxation.model)
+        val result = solve()
+        endRootPointQuery(relaxation.model, result)
         if (sameRootScope && result != null) {
             checkOrdinaryRootBound(relaxation, result, null, cancellation, recordContinued = true)
         }
@@ -844,32 +862,9 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         val fallbackLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L
         val simplex = newTableauCutSolver(model, invocation,
             workLimit = fallbackLimit, factory = solveContext.engineFactory, pricing = pricingOptions)
-        val resumable = simplex as? ResumableLpSolver ?: run {
-            try {
-                beginRootPointQuery(model)
-                val result = simplex.solve(null)
-                endRootPointQuery(model, result)
-                if (sameRootScope && result != null) {
-                    checkOrdinaryRootBound(relaxation, result, null, cancellation, recordContinued = true)
-                }
-                outcome = if (result?.optimal == true) "OPTIMAL" else {
-                    val reason = simplex.lastTermination?.name ?: "OTHER"
-                    if (result == null) "NO_POINT_$reason" else "NON_OPTIMAL_$reason"
-                }
-                observeResult?.invoke(result, simplex.lastTermination)
-                return result?.takeIf { it.optimal }
-            } finally {
-                try {
-                    observeRootSolve(simplex)
-                } finally {
-                    try {
-                        simplex.close()
-                    } finally {
-                        sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", outcome, started.elapsedNow().inWholeNanoseconds)
-                    }
-                }
-            }
-        }
+        val resumable = simplex as? ResumableLpSolver ?: return solveAndCloseRoot(
+            relaxation, simplex, started, primal = false, sameRootScope, cancellation, observeResult,
+        ) { simplex.solve(null) }
         val totalAllowance = rootPrimalWorkBudget()
         (resumable as? RevisedSimplex)?.enableProgressTrace()
         val cursor = try {

@@ -451,10 +451,7 @@ internal class FloatLinearInvariant private constructor(
             val i = if (sampledReals) state.rng.nextInt(rn) else k
             val c = realCoeffs[i]
             if (c == 0.0) return@repeat
-            val r = realVars[i]
-            val cur = state.assignment.realValue(r)
-            val target = (cur + (goal - sum) / c).coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
-            if (target.isFinite() && target != cur) sink.addRealSet(r, target)
+            proposeRealStep(state, realVars[i], c, goal - sum, sink)
         }
         val inN = intVars.size
         val sampledInts = inN > LINEAR_REPAIR_SAMPLE_CAP
@@ -462,75 +459,57 @@ internal class FloatLinearInvariant private constructor(
             val i = if (sampledInts) state.rng.nextInt(inN) else k
             val c = intCoeffs[i]
             if (c == 0.0) return@repeat
-            val v = intVars[i]
-            val cur = state.assignment.intValue(v)
-            val exact = cur + (goal - sum) / c
-            if (!exact.isFinite()) return@repeat
-            // Round so the term overshoots the goal rather than stopping short of it.
-            val rounded = if ((goal >= sum) == (c > 0.0)) ceil(exact) else floor(exact)
-            if (abs(rounded) >= Long.MAX_VALUE.toDouble()) return@repeat
-            val clamped = state.rootDomains[v].clamp(rounded.toLong())
-            if (clamped != cur) sink.addChannelingIntSet(state, v, clamped)
+            proposeIntStep(state, intVars[i], c, goal - sum, sink)
         }
+    }
+
+    private fun proposeRealStep(state: LocalSearchState, r: Int, c: Double, shift: Double, sink: MoveSink) {
+        val cur = state.assignment.realValue(r)
+        val target = (cur + shift / c).coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
+        if (target.isFinite() && target != cur) sink.addRealSet(r, target)
+    }
+
+    private fun proposeIntStep(state: LocalSearchState, v: Int, c: Double, shift: Double, sink: MoveSink) {
+        val cur = state.assignment.intValue(v)
+        val exact = cur + shift / c
+        if (!exact.isFinite()) return
+        // Round so the term overshoots the goal rather than stopping short of it.
+        val rounded = if ((shift >= 0.0) == (c > 0.0)) ceil(exact) else floor(exact)
+        if (abs(rounded) >= Long.MAX_VALUE.toDouble()) return
+        val clamped = state.rootDomains[v].clamp(rounded.toLong())
+        if (clamped != cur) sink.addChannelingIntSet(state, v, clamped)
     }
 
     override fun proposeIntJumps(state: LocalSearchState, factorId: Int, intVar: Int, sink: MoveSink) {
-        val active = isActive(state)
-        if (reification == Linear.Reification.IMPLIED && !active) return
         val c = intCoeff(intVar)
-        if (c == 0.0) return
-        val acc = sumOf(state, factorId)
-        val sum = acc.sum.value()
-        if (!sum.isFinite()) return
-        val want = reification != Linear.Reification.EQUIVALENT || active
-        val cur = state.assignment.intValue(intVar)
-        val dom = state.rootDomains[intVar]
-        fun emitForGoal(goal: Double) {
-            val exact = cur + (goal - sum) / c
-            if (!exact.isFinite()) return
-            val rounded = if ((goal >= sum) == (c > 0.0)) ceil(exact) else floor(exact)
-            if (abs(rounded) >= Long.MAX_VALUE.toDouble()) return
-            val clamped = dom.clamp(rounded.toLong())
-            if (clamped != cur) sink.addChannelingIntSet(state, intVar, clamped)
-        }
-        val bounds = interval
-        if (bounds != null && want) {
-            bounds.lower?.let { low -> if (low.isFinite()) emitForGoal(if (bounds.lowerStrict) low + unit else low) }
-            bounds.upper?.let { high ->
-                if (high.isFinite()) emitForGoal(if (bounds.upperStrict) high - unit else high)
-            }
-            return
-        }
-        val goal = jumpGoal(want, acc.sum.hi, acc.sum.lo) ?: return
-        emitForGoal(goal)
+        if (c != 0.0) forEachJump(state, factorId) { shift -> proposeIntStep(state, intVar, c, shift, sink) }
     }
 
     override fun proposeRealJumps(state: LocalSearchState, factorId: Int, realVar: Int, sink: MoveSink) {
+        val c = realCoeff(realVar)
+        if (c != 0.0) forEachJump(state, factorId) { shift -> proposeRealStep(state, realVar, c, shift, sink) }
+    }
+
+    // Passes on each change of the sum that lands it on a side of the row it should satisfy.
+    private inline fun forEachJump(state: LocalSearchState, factorId: Int, propose: (shift: Double) -> Unit) {
         val active = isActive(state)
         if (reification == Linear.Reification.IMPLIED && !active) return
-        val c = realCoeff(realVar)
-        if (c == 0.0) return
         val acc = sumOf(state, factorId)
         val sum = acc.sum.value()
         if (!sum.isFinite()) return
         val want = reification != Linear.Reification.EQUIVALENT || active
-        val cur = state.assignment.realValue(realVar)
-        val lo = state.problem.realLower[realVar]
-        val hi = state.problem.realUpper[realVar]
-        fun emitForGoal(goal: Double) {
-            val target = (cur + (goal - sum) / c).coerceIn(lo, hi)
-            if (target.isFinite() && target != cur) sink.addRealSet(realVar, target)
-        }
         val bounds = interval
         if (bounds != null && want) {
-            bounds.lower?.let { low -> if (low.isFinite()) emitForGoal(if (bounds.lowerStrict) low + unit else low) }
+            bounds.lower?.let { low ->
+                if (low.isFinite()) propose((if (bounds.lowerStrict) low + unit else low) - sum)
+            }
             bounds.upper?.let { high ->
-                if (high.isFinite()) emitForGoal(if (bounds.upperStrict) high - unit else high)
+                if (high.isFinite()) propose((if (bounds.upperStrict) high - unit else high) - sum)
             }
             return
         }
         val goal = jumpGoal(want, acc.sum.hi, acc.sum.lo) ?: return
-        emitForGoal(goal)
+        propose(goal - sum)
     }
 
     private fun jumpGoal(want: Boolean, hi: Double, lo: Double): Double? {

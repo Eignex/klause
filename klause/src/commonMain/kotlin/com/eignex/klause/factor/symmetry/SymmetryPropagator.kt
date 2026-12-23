@@ -119,75 +119,60 @@ internal class SymmetryPropagator(
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         for (g in generators) {
             val len = g.leftVar.size
-            var a = 0
-            while (a < len) {
-                val lLo = lo(state, g.leftVar[a], g.isBool[a])
-                val lHi = hi(state, g.leftVar[a], g.isBool[a])
-                val rLo = lo(state, g.rightVar[a], g.isBool[a])
-                val rHi = hi(state, g.rightVar[a], g.isBool[a])
-                if (lLo == lHi && rLo == rHi && lLo == rLo) a++ else break
-            }
+            val a = skipFixedEqual(state, g, 0)
             if (a == len) continue
             if (hi(state, g.leftVar[a], g.isBool[a]) < lo(state, g.rightVar[a], g.isBool[a])) continue
-            var i = a
-            var b = -1
-            while (i < len) {
-                val liLo = lo(state, g.leftVar[i], g.isBool[i])
-                val riHi = hi(state, g.rightVar[i], g.isBool[i])
-                if (liLo > riHi) break
-                if (liLo == riHi) {
-                    if (b == -1) b = i
-                } else {
-                    b = -1
-                }
-                i++
-            }
-            val betaInfinite = i == len
-            if (!betaInfinite && b == -1) b = i
-            if (!betaInfinite && b <= a) return reason(state, g, a, i, strictHere = true)
+            val i = firstExceeding(state, g, a)
+            if (i < len && equalRunStart(state, g, a, i) == a) return reason(state, g, a, i, strictHere = true)
         }
         return null
     }
 
-    @Suppress("ReturnCount", "CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod")
+    // The first position from [from] whose sides are not pinned to a common value.
+    private fun skipFixedEqual(state: PropagationState, g: Generator, from: Int): Int {
+        var a = from
+        while (a < g.leftVar.size) {
+            val low = lo(state, g.leftVar[a], g.isBool[a])
+            if (low != hi(state, g.leftVar[a], g.isBool[a]) || low != lo(state, g.rightVar[a], g.isBool[a]) ||
+                low != hi(state, g.rightVar[a], g.isBool[a])
+            ) {
+                break
+            }
+            a++
+        }
+        return a
+    }
+
+    // The first position from [from] whose left side must exceed its right side, or the length when there is none.
+    private fun firstExceeding(state: PropagationState, g: Generator, from: Int): Int {
+        var i = from
+        while (i < g.leftVar.size && lo(state, g.leftVar[i], g.isBool[i]) <= hi(state, g.rightVar[i], g.isBool[i])) i++
+        return i
+    }
+
+    // The most significant position of the run before [end] in which no left side can be below its right side.
+    private fun equalRunStart(state: PropagationState, g: Generator, from: Int, end: Int): Int {
+        for (b in end - 1 downTo from) {
+            if (lo(state, g.leftVar[b], g.isBool[b]) != hi(state, g.rightVar[b], g.isBool[b])) return b + 1
+        }
+        return from
+    }
+
     private fun propagateLexLeader(state: PropagationState, g: Generator): Boolean {
         val len = g.leftVar.size
         var a = 0
         while (true) {
-            // Skip the fixed-equal prefix: positions where both sides are pinned to a common value.
-            while (a < len) {
-                val lLo = lo(state, g.leftVar[a], g.isBool[a])
-                val lHi = hi(state, g.leftVar[a], g.isBool[a])
-                val rLo = lo(state, g.rightVar[a], g.isBool[a])
-                val rHi = hi(state, g.rightVar[a], g.isBool[a])
-                if (lLo == lHi && rLo == rHi && lLo == rLo) a++ else break
-            }
+            a = skipFixedEqual(state, g, a)
             if (a == len) return true // whole sequence forced equal: V = σ(V) satisfies ≤lex
             if (hi(state, g.leftVar[a], g.isBool[a]) < lo(state, g.rightVar[a], g.isBool[a])) return true
 
-            // Scan for β: the most significant index from which the suffix is forced x ≥ y.
-            var i = a
-            var b = -1
-            while (i < len) {
-                val liLo = lo(state, g.leftVar[i], g.isBool[i])
-                val riHi = hi(state, g.rightVar[i], g.isBool[i])
-                if (liLo > riHi) break
-                if (liLo == riHi) {
-                    if (b == -1) b = i
-                } else {
-                    b = -1
-                }
-                i++
-            }
-            val betaInfinite = i == len // equal length, non-strict: the tail may stay equal
-            if (betaInfinite) {
-                b = Int.MAX_VALUE
-            } else if (b == -1) {
-                b = i
-            }
+            // β is the most significant index from which the suffix is forced x ≥ y.
+            val i = firstExceeding(state, g, a)
+            // Equal length, non-strict: without an exceeding position the tail may stay equal.
+            val b = if (i == len) Int.MAX_VALUE else equalRunStart(state, g, a, i)
             if (b <= a) return false
 
-            val strictHere = !betaInfinite && b == a + 1
+            val strictHere = b == a + 1
             val laLo = lo(state, g.leftVar[a], g.isBool[a])
             val raHi = hi(state, g.rightVar[a], g.isBool[a])
             val newLeftHi = if (strictHere) raHi - 1 else raHi
@@ -198,13 +183,8 @@ internal class SymmetryPropagator(
 
             // Re-examine α after the tightening.
             if (hi(state, g.leftVar[a], g.isBool[a]) < lo(state, g.rightVar[a], g.isBool[a])) return true
-            val lFixed = lo(state, g.leftVar[a], g.isBool[a]) == hi(state, g.leftVar[a], g.isBool[a])
-            val rFixed = lo(state, g.rightVar[a], g.isBool[a]) == hi(state, g.rightVar[a], g.isBool[a])
-            if (lFixed && rFixed && lo(state, g.leftVar[a], g.isBool[a]) == lo(state, g.rightVar[a], g.isBool[a])) {
-                a++
-                continue
-            }
-            return true
+            if (skipFixedEqual(state, g, a) == a) return true
+            a++
         }
     }
 
