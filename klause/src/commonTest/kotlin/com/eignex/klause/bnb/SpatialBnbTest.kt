@@ -659,6 +659,31 @@ class SpatialBnbTest {
     }
 
     @Test
+    fun `integer children should record objective gain per unit moved from the split value`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(SpatialColumnSpec("x", BnbColumnKind.INTEGER, 0.0, 10.0)),
+            linearRows = emptyList(),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(1.0)),
+        )
+        val checker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(), checker))
+        val node = BnbNode(
+            id = 1L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
+            dualBound = 0.0, exactDualBound = null, warmBasis = null,
+            branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
+            parentLpObjective = 0.0, estimate = 0.0,
+        )
+        val relaxation = BnbNodeLpResult.Optimal(0.0, 0.0, null, doubleArrayOf(2.25), DoubleArray(0), null, 0)
+        val store = PseudocostStore()
+
+        adapter.use { it.createIntegerChildren(node, 0, 2.25, 2L, relaxation, 0.0, 0.0, false) }
+            .forEach { store.observe(it.branchColumn, it.branchUpper, 3.0, it.branchFraction) }
+
+        assertEquals(listOf(12.0, 4.0), listOf(store.pseudocostDown(0), store.pseudocostUp(0)))
+    }
+
+    @Test
     fun `an integer box should split only where both children are smaller`() {
         assertEquals(3L, integerSplit(RealBox(1.0, 6.0), 3.5))
         assertNull(integerSplit(RealBox(9.3e18, Double.POSITIVE_INFINITY), 1.8e19))

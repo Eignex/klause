@@ -826,7 +826,7 @@ internal class SpatialBnbAdapter(
             preferred = preferUpper,
             branchColumn = column,
             branchUpper = false,
-            branchFraction = 1.0 - frac,
+            branchFraction = frac,
             estimatedBound = upEstimate,
             dualBoundCap = node.dualBoundCap,
         )
