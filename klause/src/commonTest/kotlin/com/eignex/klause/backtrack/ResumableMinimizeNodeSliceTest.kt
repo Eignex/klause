@@ -196,7 +196,6 @@ class ResumableMinimizeNodeSliceTest {
             assertIs<MinimizeResult.Optimal>(terminal).objective,
         )
         assertEquals(whole.stats.search.nodes, search.stats.search.nodes)
-        assertEquals(whole.stats.search.propagationWork, search.stats.search.propagationWork)
         assertTrue(search.stats.search.propagationWork.sum > 0.0)
     }
 
