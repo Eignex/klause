@@ -884,7 +884,14 @@ class SpatialBnbTest {
             SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 1), checker),
         ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
-            val outcome = adapter.checkPrimalPoint(root, satisfied, ExecutionControl { singleRoundPolls++; false })
+            val outcome = adapter.checkPrimalPoint(
+                root,
+                satisfied,
+                ExecutionControl {
+                    singleRoundPolls++
+                    false
+                },
+            )
             assertIs<BnbIncumbentCheck.Feasible>(outcome)
         }
 
@@ -936,7 +943,14 @@ class SpatialBnbTest {
             SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 1), checker),
         ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
-            val outcome = adapter.checkPrimalPoint(root, violated, ExecutionControl { singleRoundPolls++; false })
+            val outcome = adapter.checkPrimalPoint(
+                root,
+                violated,
+                ExecutionControl {
+                    singleRoundPolls++
+                    false
+                },
+            )
             assertIs<BnbIncumbentCheck.Feasible>(outcome)
         }
 
