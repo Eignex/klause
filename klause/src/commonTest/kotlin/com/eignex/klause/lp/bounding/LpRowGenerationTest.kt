@@ -104,8 +104,9 @@ class LpRowGenerationTest {
     @Test
     fun `a row heavy root bound comes from delayed rows`() {
         val sink = SolveStatsSink("row-heavy-root")
-        LpEngine(tradeoffProblem(), LinearObjective(intCoefficients = longArrayOf(-2L, -1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        boundingEngine(
+            tradeoffProblem(), LinearObjective(intCoefficients = longArrayOf(-2L, -1L)), sink,
+        ).use { engine ->
 
             val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
 

@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpEngineFactory
@@ -36,8 +37,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.TimeSource
 
 class LpTreeSearchTest {
-    private fun engine(p: Problem, obj: LinearObjective) =
-        LpEngine(p, obj, LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink(backend = "lbtree"))
+    private fun engine(p: Problem, obj: LinearObjective) = boundingEngine(p, obj, SolveStatsSink(backend = "lbtree"))
 
     @Test
     fun `an unbounded leaf should supply a feasible point without a terminal claim`() {
@@ -134,7 +134,7 @@ class LpTreeSearchTest {
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
         val sink = SolveStatsSink(backend = "lbtree")
-        val lp = LpEngine(p, obj, LpParams(lpPlan = LpPlan(bounding = true)), sink)
+        val lp = boundingEngine(p, obj, sink)
         val sample = lp.lbTreeSearch(obj, ExecutionControl.Never)?.sample
         assertTrue(sample != null)
         assertEquals(2.0, obj.evaluate(sample))
@@ -284,10 +284,9 @@ class LpTreeSearchTest {
             if (certifier == LpCertifier.EXACT_POINT) pointDeclines++
             successful && certifier != LpCertifier.EXACT_POINT
         }
-        val parent = LpEngine(
+        val parent = boundingEngine(
             problem,
             objective,
-            LpParams(lpPlan = LpPlan(bounding = true)),
             SolveStatsSink(backend = "mixed-ordering"),
             LpSolveContext(certificationPolicy = policy),
         )
@@ -310,12 +309,8 @@ class LpTreeSearchTest {
     fun `a failed mixed completion should release every private numerical owner`() {
         val fixture = UnresolvedRealLeafFixture(true)
         fixture.acceptProof = { _, _ -> true }
-        val parent = LpEngine(
-            fixture.problem,
-            fixture.objective,
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "mixed-cleanup"),
-            fixture.context,
+        val parent = boundingEngine(
+            fixture.problem, fixture.objective, SolveStatsSink(backend = "mixed-cleanup"), fixture.context,
         )
 
         assertFailsWith<IllegalStateException> {

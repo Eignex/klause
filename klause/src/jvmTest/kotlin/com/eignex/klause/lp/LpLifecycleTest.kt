@@ -12,6 +12,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
@@ -459,12 +460,8 @@ class LpLifecycleTest {
 
     private fun reifiedEngine(factory: LifecycleFactory): LpEngine {
         val problem = reifiedProblem()
-        return LpEngine(
-            problem,
-            LinearObjective(intCoefficients = longArrayOf(1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink("lifecycle"),
-            context(factory),
+        return boundingEngine(
+            problem, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink("lifecycle"), context(factory),
         )
     }
 

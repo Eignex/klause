@@ -52,11 +52,8 @@ class LpShavingTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
-        val engine = LpEngine(
-            p,
-            LinearObjective(intCoefficients = longArrayOf(1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "shave"),
+        val engine = boundingEngine(
+            p, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "shave"),
         )
         assertEquals(listOf(0), engine.redundantConstraints(ExecutionControl.Never))
     }

@@ -71,31 +71,12 @@ class LpBoundingMixedRowTest {
             val session = PropagationSession(problem)
             session.pinInt(1, 0)
             val sink = SolveStatsSink(backend = "defined-row")
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                val relaxer = assertNotNull(engine.lpRelaxer)
-                engine.sparseSafePrune(
-                    relaxer,
-                    session,
-                    100.0,
-                    sink,
-                    ExecutionControl.Never,
-                    -1,
-                    true,
-                    learn = learn,
-                )
+            boundingEngine(problem, objective, sink).use { engine ->
+                engine.safePrune(session, 100.0, sink, learn = learn)
                 assertEquals(IntDomain(1, 1), session.intDomain(0))
 
                 session.popToLevel(0)
-                val result = engine.sparseSafePrune(
-                    relaxer,
-                    session,
-                    100.0,
-                    sink,
-                    ExecutionControl.Never,
-                    -1,
-                    true,
-                    learn = learn,
-                )
+                val result = engine.safePrune(session, 100.0, sink, learn = learn)
 
                 assertFalse(result.prune)
                 assertEquals(IntDomain(0, 1), session.intDomain(0))
@@ -138,16 +119,7 @@ class LpBoundingMixedRowTest {
             val sink = SolveStatsSink(backend = "row-learning")
             val params = LpParams(lpPlan = LpPlan(bounding = true, learn = learn))
             LpEngine(problem, objective, params, sink).use { engine ->
-                engine.sparseSafePrune(
-                    assertNotNull(engine.lpRelaxer),
-                    session,
-                    100.0,
-                    sink,
-                    ExecutionControl.Never,
-                    -1,
-                    true,
-                    learn = learn,
-                )
+                engine.safePrune(session, 100.0, sink, learn = learn)
                 session.popToLevel(0)
                 assertEquals(IntDomain(0, 1), session.intDomain(0))
                 session.pinInt(1, 1)
@@ -193,17 +165,8 @@ class LpBoundingMixedRowTest {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(0.5, 0.5))
             val session = PropagationSession(problem)
             val sink = SolveStatsSink(backend = "row-follow-up")
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                val result = engine.sparseSafePrune(
-                    assertNotNull(engine.lpRelaxer),
-                    session,
-                    100.0,
-                    sink,
-                    ExecutionControl.Never,
-                    -1,
-                    true,
-                    learn = learn,
-                )
+            boundingEngine(problem, objective, sink).use { engine ->
+                val result = engine.safePrune(session, 100.0, sink, learn = learn)
 
                 assertFalse(result.prune)
                 assertEquals(IntDomain(1, 1), session.intDomain(1))
@@ -245,31 +208,12 @@ class LpBoundingMixedRowTest {
             val session = PropagationSession(problem)
             session.pinInt(2, 0)
             val sink = SolveStatsSink(backend = "row-follow-up")
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                val relaxer = assertNotNull(engine.lpRelaxer)
-                engine.sparseSafePrune(
-                    relaxer,
-                    session,
-                    100.0,
-                    sink,
-                    ExecutionControl.Never,
-                    -1,
-                    true,
-                    learn = learn,
-                )
+            boundingEngine(problem, objective, sink).use { engine ->
+                engine.safePrune(session, 100.0, sink, learn = learn)
                 assertEquals(IntDomain(1, 1), session.intDomain(1))
 
                 session.popToLevel(0)
-                val result = engine.sparseSafePrune(
-                    relaxer,
-                    session,
-                    100.0,
-                    sink,
-                    ExecutionControl.Never,
-                    -1,
-                    true,
-                    learn = learn,
-                )
+                val result = engine.safePrune(session, 100.0, sink, learn = learn)
 
                 assertFalse(result.prune)
                 assertEquals(IntDomain(0, 1), session.intDomain(1))
@@ -304,16 +248,8 @@ class LpBoundingMixedRowTest {
             )
             val session = PropagationSession(problem)
             val sink = SolveStatsSink(backend = "row-feasibility")
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                val result = engine.sparseSafePrune(
-                    assertNotNull(engine.lpRelaxer),
-                    session,
-                    Double.POSITIVE_INFINITY,
-                    sink,
-                    ExecutionControl.Never,
-                    -1,
-                    true,
-                )
+            boundingEngine(problem, objective, sink).use { engine ->
+                val result = engine.safePrune(session, Double.POSITIVE_INFINITY, sink)
 
                 assertFalse(result.prune)
                 val value = if (sign > 0.0) 1L else 0L
@@ -346,17 +282,8 @@ class LpBoundingMixedRowTest {
         val session = PropagationSession(problem)
         session.pinInt(1, 1)
         val sink = SolveStatsSink(backend = "row-feasibility")
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-            val result = engine.sparseSafePrune(
-                assertNotNull(engine.lpRelaxer),
-                session,
-                Double.POSITIVE_INFINITY,
-                sink,
-                ExecutionControl.Never,
-                -1,
-                true,
-                learn = true,
-            )
+        boundingEngine(problem, objective, sink).use { engine ->
+            val result = engine.safePrune(session, Double.POSITIVE_INFINITY, sink, learn = true)
 
             assertFalse(result.prune)
             assertEquals(IntDomain(0, 0), session.intDomain(0))
@@ -387,31 +314,12 @@ class LpBoundingMixedRowTest {
         val session = PropagationSession(problem)
         session.pinInt(1, 1)
         val sink = SolveStatsSink(backend = "row-feasibility")
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-            val relaxer = assertNotNull(engine.lpRelaxer)
-            engine.sparseSafePrune(
-                relaxer,
-                session,
-                Double.POSITIVE_INFINITY,
-                sink,
-                ExecutionControl.Never,
-                -1,
-                true,
-                learn = true,
-            )
+        boundingEngine(problem, objective, sink).use { engine ->
+            engine.safePrune(session, Double.POSITIVE_INFINITY, sink, learn = true)
             assertEquals(IntDomain(0, 0), session.intDomain(0))
 
             session.popToLevel(0)
-            val result = engine.sparseSafePrune(
-                relaxer,
-                session,
-                Double.POSITIVE_INFINITY,
-                sink,
-                ExecutionControl.Never,
-                -1,
-                true,
-                learn = true,
-            )
+            val result = engine.safePrune(session, Double.POSITIVE_INFINITY, sink, learn = true)
 
             assertFalse(result.prune)
             assertEquals(IntDomain(0, 1), session.intDomain(0))
@@ -441,16 +349,8 @@ class LpBoundingMixedRowTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(2L))
         val sink = SolveStatsSink(backend = "integral-cutoff")
         val session = PropagationSession(problem)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-            val result = engine.sparseSafePrune(
-                assertNotNull(engine.lpRelaxer),
-                session,
-                4.0,
-                sink,
-                ExecutionControl.Never,
-                -1,
-                true,
-            )
+        boundingEngine(problem, objective, sink).use { engine ->
+            val result = engine.safePrune(session, 4.0, sink)
 
             assertFalse(result.prune)
             assertEquals(IntDomain(0, 1), session.intDomain(0))
@@ -480,16 +380,8 @@ class LpBoundingMixedRowTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(2L))
         val sink = SolveStatsSink(backend = "integral-cutoff")
         val session = PropagationSession(problem)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-            val result = engine.sparseSafePrune(
-                assertNotNull(engine.lpRelaxer),
-                session,
-                2.0,
-                sink,
-                ExecutionControl.Never,
-                -1,
-                true,
-            )
+        boundingEngine(problem, objective, sink).use { engine ->
+            val result = engine.safePrune(session, 2.0, sink)
 
             assertTrue(result.prune)
         }
@@ -516,16 +408,8 @@ class LpBoundingMixedRowTest {
                 )
                 val sink = SolveStatsSink(backend = "endpoint-admission")
                 val session = PropagationSession(problem)
-                LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                    val result = engine.sparseSafePrune(
-                        assertNotNull(engine.lpRelaxer),
-                        session,
-                        cutoff,
-                        sink,
-                        ExecutionControl.Never,
-                        -1,
-                        true,
-                    )
+                boundingEngine(problem, objective, sink).use { engine ->
+                    val result = engine.safePrune(session, cutoff, sink)
 
                     assertFalse(result.prune)
                     assertEquals(IntDomain(0, 3), session.intDomain(0))
@@ -554,16 +438,8 @@ class LpBoundingMixedRowTest {
                 )
                 val sink = SolveStatsSink(backend = "endpoint-admission")
                 val session = PropagationSession(problem)
-                LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                    val result = engine.sparseSafePrune(
-                        assertNotNull(engine.lpRelaxer),
-                        session,
-                        cutoff,
-                        sink,
-                        ExecutionControl.Never,
-                        -1,
-                        true,
-                    )
+                boundingEngine(problem, objective, sink).use { engine ->
+                    val result = engine.safePrune(session, cutoff, sink)
 
                     assertFalse(result.prune)
                     assertEquals(if (sign > 0L) IntDomain(0, 2) else IntDomain(1, 3), session.intDomain(0))
@@ -596,16 +472,8 @@ class LpBoundingMixedRowTest {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(sign))
             val sink = SolveStatsSink(backend = "objective-equality-fixing")
             val session = PropagationSession(problem)
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                val result = engine.sparseSafePrune(
-                    assertNotNull(engine.lpRelaxer),
-                    session,
-                    2.0,
-                    sink,
-                    ExecutionControl.Never,
-                    -1,
-                    true,
-                )
+            boundingEngine(problem, objective, sink).use { engine ->
+                val result = engine.safePrune(session, 2.0, sink)
 
                 assertFalse(result.prune)
                 assertEquals(IntDomain(0, 0), session.intDomain(0))
@@ -641,16 +509,8 @@ class LpBoundingMixedRowTest {
                 val objective = LinearObjective(realCoefficients = doubleArrayOf(sign))
                 val sink = SolveStatsSink(backend = "objective-ceiling")
                 val session = PropagationSession(problem)
-                LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                    val result = engine.sparseSafePrune(
-                        assertNotNull(engine.lpRelaxer),
-                        session,
-                        Double.POSITIVE_INFINITY,
-                        sink,
-                        ExecutionControl.Never,
-                        -1,
-                        true,
-                    )
+                boundingEngine(problem, objective, sink).use { engine ->
+                    val result = engine.safePrune(session, Double.POSITIVE_INFINITY, sink)
 
                     assertFalse(result.prune)
                     assertEquals(IntDomain(0, if (coefficient == 3.0) 1 else 0), session.intDomain(0))
@@ -682,16 +542,8 @@ class LpBoundingMixedRowTest {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val sink = SolveStatsSink(backend = "absent-ceiling")
         val session = PropagationSession(problem)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-            engine.sparseSafePrune(
-                assertNotNull(engine.lpRelaxer),
-                session,
-                Double.POSITIVE_INFINITY,
-                sink,
-                ExecutionControl.Never,
-                -1,
-                true,
-            )
+        boundingEngine(problem, objective, sink).use { engine ->
+            engine.safePrune(session, Double.POSITIVE_INFINITY, sink)
 
             assertEquals(IntDomain(0, 10), session.intDomain(0))
         }
@@ -722,16 +574,8 @@ class LpBoundingMixedRowTest {
                 val objective = LinearObjective(realCoefficients = doubleArrayOf(coefficient))
                 val sink = SolveStatsSink(backend = "mixed-integral-prune")
                 val session = PropagationSession(problem)
-                LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                    val result = engine.sparseSafePrune(
-                        assertNotNull(engine.lpRelaxer),
-                        session,
-                        cutoff,
-                        sink,
-                        ExecutionControl.Never,
-                        -1,
-                        true,
-                    )
+                boundingEngine(problem, objective, sink).use { engine ->
+                    val result = engine.safePrune(session, cutoff, sink)
 
                     assertEquals(cutoff <= minimum, result.prune)
                 }
@@ -759,16 +603,8 @@ class LpBoundingMixedRowTest {
                 )
                 val sink = SolveStatsSink(backend = "mixed-rational-prune")
                 val session = PropagationSession(problem)
-                LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                    val result = engine.sparseSafePrune(
-                        assertNotNull(engine.lpRelaxer),
-                        session,
-                        cutoff,
-                        sink,
-                        ExecutionControl.Never,
-                        -1,
-                        true,
-                    )
+                boundingEngine(problem, objective, sink).use { engine ->
+                    val result = engine.safePrune(session, cutoff, sink)
 
                     assertEquals(cutoff < minimum, result.prune)
                 }
