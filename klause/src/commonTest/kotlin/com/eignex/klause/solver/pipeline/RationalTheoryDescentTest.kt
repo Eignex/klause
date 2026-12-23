@@ -6,12 +6,12 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
@@ -25,7 +25,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -127,10 +126,9 @@ class RationalTheoryDescentTest {
 
     @Test
     fun `closing a paused descent should preserve its typed partial source result`() {
-        val open = Bits(1).also { it.set(0) }
         val source = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            intBounds = openBounds(),
             factors = arrayOf(
                 ExactSearchRow.of(
                     intArrayOf(Term.ofIntVar(0)),

@@ -535,16 +535,7 @@ class QfLiraSolverTest {
     fun `strict affine ray should be refuted without exhausting the split budget`() {
         val model = realProblem(
             Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
-            Linear.reified(
-                activatorLit = Lit.make(1, true),
-                intVars = intArrayOf(),
-                intCoeffs = doubleArrayOf(),
-                realVars = intArrayOf(0),
-                realCoeffs = doubleArrayOf(1.0),
-                op = LinearOp.GE,
-                bound = 0.0,
-                strict = true,
-            ),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
             numBoolVars = 3,
             intBounds = openBounds(2),
         )
@@ -636,15 +627,7 @@ class QfLiraSolverTest {
     @Test
     fun `prepared real source should preserve strict bounds on fresh openings`() {
         val source = realProblem(
-            Linear(
-                intVars = intArrayOf(),
-                intCoeffs = doubleArrayOf(),
-                realVars = intArrayOf(0),
-                realCoeffs = doubleArrayOf(1.0),
-                op = LinearOp.GE,
-                bound = 0.0,
-                strict = true,
-            ),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
             intBounds = openBounds(0),
             realUpper = doubleArrayOf(1.0),
         )

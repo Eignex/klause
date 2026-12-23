@@ -13,6 +13,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.RebuildStep
@@ -164,10 +165,9 @@ class OpenTheorySolverTest {
 
     @Test
     fun `integer difference openings should publish a shared linear witness`() {
-        val open = Bits.full(2)
         val model = Problem(
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
@@ -185,10 +185,9 @@ class OpenTheorySolverTest {
 
     @Test
     fun `a signed integer path reason should retract before the opposite sibling`() {
-        val open = Bits.full(3)
         val model = Problem(
             numBoolVars = 3,
-            intBounds = IntBounds.fromModelBounds(LongArray(3), LongArray(3), open, open),
+            intBounds = openBounds(3),
             factors = arrayOf(
                 Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
                 Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
@@ -260,10 +259,9 @@ class OpenTheorySolverTest {
 
     @Test
     fun `transient integer bounds should not prevent a sibling witness`() {
-        val open = Bits.full(1)
         val model = Problem(
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            intBounds = openBounds(),
             factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
         )
         model.componentPlan().search(model, emptyMap()).use { planned ->
@@ -285,10 +283,9 @@ class OpenTheorySolverTest {
     @Test
     fun `settled Boolean sources should complete relative graphs without arithmetic decisions`() {
         for (width in listOf(1L, 256L)) {
-            val open = Bits.full(2)
             val model = Problem(
                 numBoolVars = 0,
-                intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+                intBounds = openBounds(2),
                 factors = arrayOf(
                     Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, width),
                     Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
@@ -430,10 +427,9 @@ class OpenTheorySolverTest {
 
     @Test
     fun `the open route should replan after a source factor rewrite`() {
-        val open = Bits(3).also { bits -> repeat(3) { bits.set(it) } }
         val model = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(LongArray(3), LongArray(3), open, open.copy()),
+            intBounds = openBounds(3),
             factors = arrayOf(
                 Linear(longArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
                 Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 4),

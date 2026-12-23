@@ -5,8 +5,8 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -34,10 +34,9 @@ class TranscendentalOptimizationTest {
         ).source.originalSource)
 
         private fun finiteInvocation(): PreparedSourceInvocation {
-            val factors = Problem(
-                0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 1)), arrayOf(AllDifferent(intArrayOf(0, 1), 0, 2)),
-                numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            val factors = realProblem(
+                AllDifferent(intArrayOf(0, 1), 0, 2),
+                intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 1)),
             )
             val source = objectiveSource("(declare-const i Int) (declare-const j Int)").withFactors(factors)
             return prepareSource(SourceAttachment(source, factors.settings), ExecutionOperation.OPTIMIZE)

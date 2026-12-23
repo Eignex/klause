@@ -41,6 +41,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -484,11 +485,7 @@ class PreparedFactorProjectionsTest {
         )
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The original source relation is checked at a complete point.",
-                ) { NoPropagator }
+                inertPropagation("The original source relation is checked at a complete point.")
             },
         )
 
@@ -503,11 +500,7 @@ class PreparedFactorProjectionsTest {
         val source = Problem(2, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(0, 2))))
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The original source relation is checked at a complete point.",
-                ) { NoPropagator }
+                inertPropagation("The original source relation is checked at a complete point.")
             },
         )
         val selection = providers.prepare(source)
@@ -531,11 +524,7 @@ class PreparedFactorProjectionsTest {
         val source = Problem(1, 0, emptyArray(), arrayOf<Factor>(factor))
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "No complete original-source checker is available.",
-                ) { NoPropagator }
+                inertPropagation("No complete original-source checker is available.")
             },
         )
 

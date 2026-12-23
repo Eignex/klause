@@ -7,10 +7,10 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSolveParams
-import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -87,14 +87,11 @@ class OpenTheorySolverHintTest {
         }
     }
 
-    private fun clausedModel(numBoolVars: Int, vararg clauses: Clause): Problem {
-        val open = Bits(2).also { bits -> repeat(2) { bits.set(it) } }
-        return Problem(
-            numBoolVars = numBoolVars,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open.copy()),
-            factors = arrayOf<Factor>(Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3), *clauses),
-        )
-    }
+    private fun clausedModel(numBoolVars: Int, vararg clauses: Clause): Problem = Problem(
+        numBoolVars = numBoolVars,
+        intBounds = openBounds(2),
+        factors = arrayOf<Factor>(Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3), *clauses),
+    )
 
     private fun satisfiesClauses(model: Problem, assignment: OpenTheoryAssignment): Boolean =
         model.factors.filterIsInstance<Clause>().all { clause ->

@@ -25,6 +25,7 @@ import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
@@ -53,7 +54,6 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -192,13 +192,9 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `learned transformed and free source bounds should replay after restart and extend a witness`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
                 Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.LE, 3),
@@ -341,12 +337,7 @@ class QfLiraSolverLpTest {
         val limit = parseBigInt("18446744073709551617")
         val source = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1).also { it.set(0) },
-                Bits(1).also { it.set(0) },
-            ),
+            intBounds = openBounds(),
             factors = emptyArray(),
         )
         ExactLiraSearchComponent(source).use { component ->
@@ -368,18 +359,9 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `unbounded integer sources should split a bounded transformed coordinate and extend a witness`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0, 0),
-                longArrayOf(0, 0),
-                open,
-                open,
-            ),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
                 Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.LE, 3),
@@ -402,18 +384,9 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `a required transformed split should decline when its source registry is full`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0, 0),
-                longArrayOf(0, 0),
-                open,
-                open,
-            ),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
                 Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.LE, 3),
@@ -616,13 +589,9 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `a free coordinate restriction should replace a retained reduction before shared branching`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.GE, 1),
                 Linear(intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.LE, 3),
@@ -707,13 +676,9 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `pure integer open Boolean branches should keep full complete witness checks`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             2,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
                 Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
@@ -735,13 +700,9 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `pure integer partial conflict only checks should still refute infeasible branches`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             3,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
                 Linear.reified(Lit.make(1, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
@@ -766,13 +727,9 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `integer only complete leaves should recover a checked witness when exact LP reconstruction declines`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 3),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
@@ -826,13 +783,9 @@ class QfLiraSolverLpTest {
 
     @Test
     fun `a fractional integer leaf should branch from a recovered point when exact LP reconstruction declines`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear.reified(Lit.make(0, true), intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
@@ -920,9 +873,7 @@ class QfLiraSolverLpTest {
         bound,
         reifiedRealRow(Lit.make(2, true), intArrayOf(3), doubleArrayOf(1.0), LinearOp.GE, 1.0),
         numBoolVars = 3,
-        intBounds = IntBounds.fromModelBounds(
-            longArrayOf(0), longArrayOf(0), Bits(1).also { it.set(0) }, Bits(1).also { it.set(0) },
-        ),
+        intBounds = openBounds(),
         realLower = DoubleArray(4) { 0.0 },
         realUpper = DoubleArray(4) { 8.0 },
     )

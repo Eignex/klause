@@ -5,18 +5,14 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
-import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -24,6 +20,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.realProblem
@@ -92,11 +89,7 @@ class RootBakerTest {
                 if (factor is Propagator) {
                     BuiltInPropagationProjectionProvider.select(factor)
                 } else {
-                    PropagationProjection(
-                        PropagationCapability.INERT,
-                        AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "Original finite factors are checked at complete points.",
-                    ) { NoPropagator }
+                    inertPropagation("Original finite factors are checked at complete points.")
                 }
             },
         )
@@ -196,11 +189,7 @@ class RootBakerTest {
     fun `a materialized contradiction should remain infeasible with inert deduction`() {
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "Original finite factors are checked at complete points.",
-                ) { NoPropagator }
+                inertPropagation("Original finite factors are checked at complete points.")
             },
         )
         val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0)))).bake(providers)

@@ -7,11 +7,14 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.SourceRebuilds
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodedTheoryFactor
@@ -37,7 +40,7 @@ class OpenSourcePreparationTest {
 
     @Test
     fun `certified deletion should retain immutable rows with reduced source attribution`() {
-        val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
+        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
         val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(row, row, Abs.real(0, 1)),
             numRealVars = 2, realLower = doubleArrayOf(-2.0, 0.0), realUpper = doubleArrayOf(2.0, 2.0))
         val projections = FactorProjectionProviders.Default.prepare(model)
@@ -91,9 +94,8 @@ class OpenSourcePreparationTest {
 
     @Test
     fun `certified deletion with custom providers should reinstall retained rows`() {
-        val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(row, row), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
+        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
+        val model = realProblem(row, row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         var installations = 0
         val projections = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
             val selected = BuiltInEncoderProvider.select(factor, target)
@@ -115,9 +117,8 @@ class OpenSourcePreparationTest {
 
     @Test
     fun `uncertified deletion should prepare fresh rows`() {
-        val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(row, row), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
+        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
+        val model = realProblem(row, row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val reduced = model.withFactors(arrayOf(row))
         val projections = FactorProjectionProviders.Default.prepare(model)
         val captured = model.componentPlan(projections)
@@ -131,9 +132,8 @@ class OpenSourcePreparationTest {
 
     @Test
     fun `deletion after resource declined capture should prepare complete rows`() {
-        val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(row, row), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
+        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
+        val model = realProblem(row, row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val projections = FactorProjectionProviders.Default.prepare(model)
         val captured = model.componentPlan(projections, cancellation = ExecutionControl { true })
 
@@ -198,7 +198,7 @@ class OpenSourcePreparationTest {
     @Test
     fun `captured satisfaction plans should install once across independent executions`() {
         val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
         ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         var installations = 0
         val projections = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
@@ -235,14 +235,11 @@ class OpenSourcePreparationTest {
         )
     }
 
-    private fun refutable(): Problem {
-        val open = Bits(2).also { bits -> repeat(2) { bits.set(it) } }
-        return Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
-            factors = arrayOf<Factor>(Linear(longArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3L)),
-        )
-    }
+    private fun refutable(): Problem = Problem(
+        numBoolVars = 0,
+        intBounds = openBounds(2),
+        factors = arrayOf<Factor>(Linear(longArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3L)),
+    )
 
     @Test
     fun `a source rewrite should move factor ownership with the factors`() {

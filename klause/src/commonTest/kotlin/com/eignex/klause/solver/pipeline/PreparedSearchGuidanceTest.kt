@@ -8,6 +8,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.openBounds
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchCandidateHints
@@ -24,7 +28,6 @@ import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.plus
@@ -71,24 +74,13 @@ class PreparedSearchGuidanceTest {
     @Test
     fun `default LP guidance should use source cardinalities kept by their finite owner`() {
         for (minimum in listOf(0, 1)) {
-            val source = Problem(
+            val source = realProblem(
+                Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), minimum, 1),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
                 numBoolVars = 3,
                 intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-                numRealVars = 1,
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(0.0),
-                factors = arrayOf(
-                    Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), minimum, 1),
-                    Linear.reified(
-                        Lit.make(0, true),
-                        intArrayOf(),
-                        doubleArrayOf(),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.LE,
-                        0.0,
-                    ),
-                ),
             )
             val stats = SmtStatsSink()
             val plan = source.componentPlan()
@@ -111,23 +103,12 @@ class PreparedSearchGuidanceTest {
 
     @Test
     fun `real LP openings should use default point guidance`() {
-        val source = Problem(
+        val source = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
-            factors = arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
-            ),
         )
         for (callerWins in listOf(false, true)) {
             val stats = SmtStatsSink()
@@ -157,13 +138,9 @@ class PreparedSearchGuidanceTest {
 
     @Test
     fun `default integer openings should guide polarity and keep a conflicting caller alternative`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 0),
                 Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
@@ -196,13 +173,9 @@ class PreparedSearchGuidanceTest {
 
     @Test
     fun `default integer openings without an active arithmetic row should keep ordinary traversal`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)),
         )
         val plan = source.componentPlan()
@@ -252,23 +225,12 @@ class PreparedSearchGuidanceTest {
     @Test
     fun `interrupted default primitive registration should keep its debit without a callback`() {
         for (integerCount in listOf(0, 1)) {
-            val source = Problem(
+            val source = realProblem(
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
                 numBoolVars = 1,
                 intBounds = IntBounds.fromModelBounds(LongArray(integerCount), LongArray(integerCount), null, null),
-                numRealVars = 1,
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(0.0),
-                factors = arrayOf(
-                    Linear.reified(
-                        Lit.make(0, true),
-                        intArrayOf(),
-                        doubleArrayOf(),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.LE,
-                        0.0,
-                    ),
-                ),
             )
             val prepared = kotlin.test.assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
             var stopped = false
@@ -342,28 +304,12 @@ class PreparedSearchGuidanceTest {
         realUpper = DoubleArray(if (integerCount == 0) 2 else 1),
         factors = if (integerCount == 0) {
             arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0, 1),
-                    doubleArrayOf(1.0, 2.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0),
             )
         } else {
             arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
                 Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
             )
         },

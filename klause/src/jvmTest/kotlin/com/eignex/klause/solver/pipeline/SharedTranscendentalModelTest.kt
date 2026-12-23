@@ -8,7 +8,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.json.ProblemJson
-import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
@@ -18,7 +17,6 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
@@ -27,9 +25,8 @@ import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.FactorProjectionProviders
@@ -88,11 +85,11 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `symbolic real factors should retain native globals through ordinary source setup`() {
-        val factors = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)), arrayOf(
+        val factors = realProblem(
             AllDifferent(intArrayOf(0, 1), 0, 2),
-            ExactRealEquality(SourceRealId(0), ExactRealValue(ExactRealExpression.Pi))),
-            numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
+            ExactRealEquality(SourceRealId(0), ExactRealValue(ExactRealExpression.Pi)),
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+        )
         val invocation = prepareSource(SourceAttachment(factors), engine = FiniteEngine.FIXED)
 
         val execution = assertIs<SourceExecutionResult.Transcendental>(
@@ -252,8 +249,7 @@ class SharedTranscendentalModelTest {
             LinearOp.GE, BigFraction.ZERO)
         val other = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.LE, BigFraction.ONE)
-        val model = Problem(0, 0, emptyArray(), arrayOf(row, other), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val model = realProblem(row, other, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         var installed = 0
         val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, _ ->
             if (factor === other) Encoder(EncoderSupport.UNSUPPORTED)
@@ -283,10 +279,7 @@ class SharedTranscendentalModelTest {
             mapOf("u" to 0), emptyMap(), mapOf("gate" to 0))
             .withFactors(Problem(1, 1, arrayOf(IntDomain(1, 1)), arrayOf(factor), openIntHi = booleanArrayOf(true)))
         val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider {
-                PropagationProjection(PropagationCapability.INERT, AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The source encoding checks the point.") { NoPropagator }
-            },
+            propagation = PropagationProjectionProvider { inertPropagation("The source encoding checks the point.") },
             encoder = EncoderProvider { _, target ->
                 val selected = BuiltInEncoderProvider.select(clause, target)
                 Encoder(selected.support) { _, receiver -> selected.install(clause, receiver) }

@@ -22,7 +22,6 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceIntId
@@ -39,10 +38,9 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.schema.FloatHandle
@@ -177,11 +175,7 @@ class EncoderRoutingTest {
                 if (factor !== relation) {
                     BuiltInPropagationProjectionProvider.select(factor)
                 } else {
-                    PropagationProjection(
-                        PropagationCapability.INERT,
-                        AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The required arithmetic peer supplies whole-relation enforcement.",
-                    ) { NoPropagator }
+                    inertPropagation("The required arithmetic peer supplies whole-relation enforcement.")
                 }
             },
             scoring = ScoringProjectionProvider { factor ->
@@ -492,11 +486,7 @@ class EncoderRoutingTest {
         )
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The selected arithmetic peer and original point check enforce the relation.",
-                ) { NoPropagator }
+                inertPropagation("The selected arithmetic peer and original point check enforce the relation.")
             },
         )
         val plan = assertNotNull(source.prepareExecutionPlan(providers).componentPlan)
@@ -526,11 +516,7 @@ class EncoderRoutingTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), arrayOf(relation))
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The mandatory arithmetic peer enforces the complete source relation.",
-                ) { NoPropagator }
+                inertPropagation("The mandatory arithmetic peer enforces the complete source relation.")
             },
         )
         val prepared = source.prepareExecutionPlan(providers)
