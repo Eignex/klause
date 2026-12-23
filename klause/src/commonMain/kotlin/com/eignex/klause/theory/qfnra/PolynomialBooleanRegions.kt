@@ -69,16 +69,7 @@ internal class PolynomialBooleanRegions(
     private fun initialize(): Boolean {
         if (!state.initialize()) return false
         if (!arithmeticPruning) return true
-        // Constant predicates have the same truth in every cell of this conditioned query.
-        for ((index, node) in nodes.withIndex()) {
-            arithmetic.step()
-            if (node !is FormulaNode.Atom) continue
-            val atom = atoms[node.atom]
-            if (atom.polynomial.mainVariable != null) continue
-            val sign = atom.polynomial.terms.firstOrNull()?.coefficient?.signum() ?: 0
-            if (!state.assign(index, if (atom.holds(sign)) TRUE else FALSE)) return false
-        }
-        return true
+        return state.assignConstantAtoms(atoms)
     }
 
     private fun propagate(): Boolean {
