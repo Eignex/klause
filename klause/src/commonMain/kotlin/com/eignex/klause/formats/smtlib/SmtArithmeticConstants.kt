@@ -118,7 +118,8 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
                 val lower = floor(enclosure.lower)
                 val upper = floor(enclosure.upper)
                 if (lower == upper) return if (operator == "to_int") literal(BigFraction.of(lower, BIG_ONE))
-                else if (arithmetic.compare(exact, arithmetic.rational(BigFraction.of(lower, BIG_ONE))) == 0)
+                else if (arithmetic.compare(exact, arithmetic.rational(BigFraction.of(lower, BIG_ONE)),
+                        maximumTerms = terms) == 0)
                     SExpr.Atom("true") else if (enclosure.lower > BigFraction.of(lower, BIG_ONE))
                     SExpr.Atom("false")
                 else null

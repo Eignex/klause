@@ -831,7 +831,7 @@ internal class SmtFixedModel(
             val high = interval.upper.floorInteger()
             if (low == high) return low
             val endpoint = arithmetic.rational(BigFraction.of(high, BIG_ONE))
-            if (arithmetic.compare(value, endpoint) == 0) return high
+            if (arithmetic.compare(value, endpoint, maximumTerms = terms) == 0) return high
             if (terms > 16_384) unavailable("floor certification resource limit")
             terms *= 2
         }

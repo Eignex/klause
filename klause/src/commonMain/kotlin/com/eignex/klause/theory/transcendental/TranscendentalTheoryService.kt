@@ -124,12 +124,19 @@ internal class TranscendentalTheoryService(
         condition: TranscendentalCondition = TranscendentalCondition(),
         cancellation: ExecutionControl = ExecutionControl.Never,
         maximumProposals: Int = 8,
+        comparisonPrecision: TranscendentalComparisonPrecision? = null,
     ): TranscendentalCheckResult {
         require(maximumProposals >= 0)
         worker = cancellation
         return try {
             transcendental.step()
-            query(condition, maximumProposals)
+            if (comparisonPrecision != null) {
+                arithmetic.withComparisonLimit(comparisonPrecision.limit, comparisonPrecision::recordTruncation) {
+                    query(condition, maximumProposals)
+                }
+            } else {
+                query(condition, maximumProposals)
+            }
         } catch (_: TranscendentalInterrupted) {
             TranscendentalCheckResult.Unknown
         } catch (_: PolynomialInterrupted) {

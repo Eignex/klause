@@ -25,6 +25,7 @@ import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceFiniteControls
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.pipelineRequest
 import com.eignex.klause.solver.pipeline.prepareSource
@@ -539,6 +540,50 @@ class SmtLibAdmissionTest {
         val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
 
         assertTrue(assertIs<OpenTheoryResult.Sat>(result).assignment.boolValue(0))
+    }
+
+    @Test
+    fun `transcendental inequality beyond fixed precision should solve under deepening`() {
+        val input = admitSmt(
+            "(set-logic QF_NRAT) " +
+                "(assert (> (exp 1.0) 2.718281828459045235360287471352662497757247093699959574966967)) " +
+                "(check-sat)",
+        )
+        val source = assertIs<TranscendentalProblem>(input.source.originalSource)
+
+        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
+
+        assertIs<OpenTheoryResult.Sat>(result)
+    }
+
+    @Test
+    fun `unrecognized transcendental equality should not starve a simpler witness`() {
+        val input = admitSmt(
+            "(set-logic QF_NRAT) (declare-const x Real) " +
+                "(assert (and (>= x 0.0) (<= x 2.0) (= (sin (* 2.0 x)) (* 2.0 (sin x) (cos x))))) " +
+                "(check-sat)",
+        )
+        val source = assertIs<TranscendentalProblem>(input.source.originalSource)
+
+        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
+
+        assertIs<OpenTheoryResult.Sat>(result)
+    }
+
+    @Test
+    fun `unrecognized transcendental equality should stop cleanly when budget ends`() {
+        val input = admitSmt(
+            "(set-logic QF_NRAT) (assert (= (exp 1.0) (* (exp 0.5) (exp 0.5)))) (check-sat)",
+        )
+        val source = assertIs<TranscendentalProblem>(input.source.originalSource)
+
+        val result = OpenTheoryPipeline.execute(
+            source.pipelineRequest(),
+            TranscendentalTheoryParams(maximumWork = 10_000L),
+            engine = FiniteEngine.BACKTRACK,
+        ).result
+
+        assertIs<OpenTheoryResult.Unknown>(result)
     }
 
     @Test

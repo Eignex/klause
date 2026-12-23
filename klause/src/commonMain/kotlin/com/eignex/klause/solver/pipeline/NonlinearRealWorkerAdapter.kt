@@ -78,6 +78,7 @@ import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.theory.transcendental.TranscendentalCheckResult
+import com.eignex.klause.theory.transcendental.TranscendentalComparisonPrecision
 import com.eignex.klause.theory.transcendental.TranscendentalCondition
 import com.eignex.klause.theory.transcendental.TranscendentalSearchComponent
 import com.eignex.klause.theory.transcendental.TranscendentalSplitDepth
@@ -842,9 +843,17 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             check(!closed) { "transcendental worker is closed" }
             finiteCompletion?.let { return it.completeHandle(condition, controls, capture) }
             val depth = TranscendentalSplitDepth(params.maximumDepth)
+            val precision = TranscendentalComparisonPrecision()
+            var recheckRoot = true
             return DeepeningSolve(minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE),
-                stopped = { stop() || controls.cancellation() }, deepen = depth::deepen) { decisions ->
-                traversal(condition, controls.copy(maxDecisions = decisions), capture, depth)
+                stopped = { stop() || controls.cancellation() },
+                deepen = {
+                    val deepenedDepth = depth.deepen()
+                    val deepenedPrecision = precision.deepen()
+                    recheckRoot = deepenedPrecision
+                    deepenedDepth || deepenedPrecision
+                }) { decisions ->
+                traversal(condition, controls.copy(maxDecisions = decisions), capture, depth, precision, recheckRoot)
             }
         }
 
@@ -853,6 +862,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             controls: BacktrackParams,
             capture: (TranscendentalWitness) -> Sample,
             depth: TranscendentalSplitDepth,
+            precision: TranscendentalComparisonPrecision,
+            recheckRoot: Boolean,
         ): ResumableSolve {
             val startingDecisions = decisions
             val startingWork = nativeWork
@@ -870,8 +881,9 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 private var run: SearchRun? = null
 
                 private fun openTraversal(rootUnknown: Boolean = false) {
-                    component =
-                        TranscendentalSearchComponent(source, service, condition, depth, rootUnknown)
+                    component = TranscendentalSearchComponent(
+                        source, service, condition, depth, rootUnknown, precision = precision,
+                    )
                     session = SearchSession(listOf(requireNotNull(component)),
                         cancellation = lifetime, branchers = listOf(requireNotNull(component)))
                     run = requireNotNull(session).openRun(
@@ -919,9 +931,9 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                     end = if (sliceNodes < 0) Long.MAX_VALUE else work + minOf(sliceNodes, Long.MAX_VALUE - work)
                     return try {
                         if (run == null) {
-                            if (depth.deepened) openTraversal(rootUnknown = source.boolCount == 0)
+                            if (depth.deepened && !recheckRoot) openTraversal(rootUnknown = source.boolCount == 0)
                             else if (source.boolCount == 0) {
-                                val checked = service.check(condition, lifetime)
+                                val checked = service.check(condition, lifetime, comparisonPrecision = precision)
                                 when (checked) {
                                     is TranscendentalCheckResult.Witness -> return finish(SolveResult.Sat(
                                         capture(checked.value), stats))
