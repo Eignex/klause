@@ -1839,7 +1839,7 @@ internal class RevisedSimplex(
         val sameObjective = before?.model?.objective == after?.model?.objective
         val sameSeats = basicValueCache.status?.contentEquals(status) == true
         var dualRepair = (observations.warmStarted || after != null || !coldDualFeasible || !reset) &&
-            (!kept || !sameObjective || !sameSeats) && !dualFeasible()
+            (!kept || !sameObjective || !sameSeats || basicValueCache.unpriced) && !dualFeasible()
         if (dualRepair && enforced == null) {
             val pivotsBeforeOpening = observations.pivots
             when (trySingletonStart(kept, progress)) {
@@ -1918,12 +1918,13 @@ internal class RevisedSimplex(
                 null
             }
             DualPhaseResult.INFEASIBLE -> {
+                val unpriced = costPerturbation.active
                 costPerturbation.clear()
                 infeasibleBasis = captureBasis(captureEligible = basisCaptureEligible)
                 infeasibleRow = dualPhase.infeasibleRow
                 infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, pivotEtaVec[it]) }
                 basisLifecycle.kept = !feasibilityOnly
-                basicValueCache.retain(model, numerical, status, beta)
+                basicValueCache.retain(model, numerical, status, beta, unpriced = unpriced)
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.INFEASIBLE_CANDIDATE)
             }
@@ -3105,7 +3106,7 @@ internal class RevisedSimplex(
                         infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, workspace.phaseOneDuals[it]) }
                         solvedExactState = model.exactState
                         basisLifecycle.kept = true
-                        basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta)
+                        basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta, unpriced = true)
                     }
                     IterationResult.FAILED
                 }

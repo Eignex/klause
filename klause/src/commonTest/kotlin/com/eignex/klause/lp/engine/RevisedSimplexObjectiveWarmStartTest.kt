@@ -11,6 +11,31 @@ import kotlin.test.assertTrue
 
 class RevisedSimplexObjectiveWarmStartTest {
     @Test
+    fun `a basis kept from an infeasible repair should be priced before reporting an optimum`() {
+        val builder = LpBuilder()
+        val x = builder.addOpenAboveVar(0, cost = -1)
+        val y = builder.addOpenAboveVar(0)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.EQ, 1)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
+            assertNull(solver.solvePrimal())
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(x, true, ExactLpSide(ExactLpNumber.of(0L)), 0L))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+            assertNull(solver.resolveBounds())
+            assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
+            assertTrue(trail.pop(0))
+            assertTrue(trail.assertBound(x, true, ExactLpSide(ExactLpNumber.of(3L)), 1L))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+
+            val result = assertNotNull(solver.resolveBounds())
+
+            assertEquals(-3.0, result.objective)
+            assertEquals(2.0, result.primal[y])
+        }
+    }
+
+    @Test
     fun `unbounded objective candidates should reuse feasible factors after objective adoption`() {
         val builder = LpBuilder()
         val x = builder.addOpenAboveVar(0, cost = -1)
