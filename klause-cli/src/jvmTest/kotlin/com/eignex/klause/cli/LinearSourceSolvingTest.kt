@@ -30,9 +30,21 @@ class LinearSourceSolvingTest(private val engine: String) {
     fun `finite affine maximization should publish original fractional units`() {
         val source = File.createTempFile("linear-source-solving", ".mps").apply {
             writeText(
-                "OBJSENSE\n MAX\nROWS\n N COST\nCOLUMNS\n" +
-                    " M0 'MARKER' 'INTORG'\n n COST 0.7\n M1 'MARKER' 'INTEND'\n" +
-                    "RHS\n RHS COST -0.1\nBOUNDS\n FX B n 3\nENDATA\n",
+                """
+                OBJSENSE
+                 MAX
+                ROWS
+                 N COST
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 n COST 0.7
+                 M1 'MARKER' 'INTEND'
+                RHS
+                 RHS COST -0.1
+                BOUNDS
+                 FX B n 3
+                ENDATA
+                """.trimIndent(),
             )
             deleteOnExit()
         }
