@@ -66,6 +66,9 @@ internal const val PROBE_SOURCE_VISITS_PER_ROW: Long = 8L
 // Work units per implication edge or graph node visited, relative to one simplex operation.
 internal const val IMPLICATION_GRAPH_WORK_WEIGHT: Long = 10L
 
+// Clause slots or literals blocked clause and bounded variable elimination visit between cancellation polls.
+internal const val CLAUSE_SCAN_POLL_MASK: Int = 0xFF
+
 // Blocked clause elimination. The occurrence cap bounds the blocked check so a high-degree literal cannot
 // make it quadratic. The weight is work units per clause, candidate, occurrence or literal visited, relative
 // to one simplex operation.
@@ -79,7 +82,6 @@ internal const val BCE_WORK_WEIGHT: Long = 10L
 internal const val BVE_RESOLVENT_PRODUCT_CAP: Int = 4_096
 internal const val BVE_RESOLVENT_WIDTH_CAP: Int = 64
 internal const val BVE_PIVOT_WORK_CAP: Int = 65_536
-internal const val BVE_CANCEL_POLL_MASK: Int = 0xFF
 internal const val BVE_WORK_WEIGHT: Long = 10L
 
 // Original clause subsumption.
