@@ -165,8 +165,8 @@ private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
 private fun JsonObject.flag(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull == true
 
 private const val NO_GUARD = -1
-private val NON_INTEGER_TERM_KEYS = listOf("realVars", "boolLits", "boolCoefficients")
-private val FLOAT_LINEAR_KEYS = listOf("intCoefficients", "realCoefficients", "realBound", "realLower", "realUpper")
+private val FLOAT_LINEAR_KEYS =
+    listOf("boolCoefficients", "intCoefficients", "realCoefficients", "realBound", "realLower", "realUpper")
 private val ROW_SUMMARY_KEYS =
     setOf(
         "session", "id", "factor", "rederived", "laterUse", "novel", "cutoffFree", "qualifies", "failure", "rules",
@@ -344,15 +344,23 @@ internal class ModelRows(model: JsonObject) {
         val ints = model["ints"]?.jsonArray ?: JsonArray(emptyList())
         val bools = model["bools"]?.jsonPrimitive?.int ?: 0
         columns = ints.size
-        fun side(key: String) = ints.map { column ->
-            column.jsonObject[key]?.takeIf { it !is JsonNull }?.let(::bigInteger)
+        fun side(key: String, valueIndex: Int) = ints.map { column ->
+            val obj = column.jsonObject
+            val runs = obj["values"]?.takeIf { it !is JsonNull }?.jsonArray?.takeIf { it.isNotEmpty() }
+            if (runs != null) {
+                runs.map { bigInteger(it.jsonArray[valueIndex]) }.reduce { acc, v ->
+                    if ((valueIndex == 0 && v < acc) || (valueIndex == 1 && v > acc)) v else acc
+                }
+            } else {
+                obj[key]?.takeIf { it !is JsonNull }?.let(::bigInteger)
+            }
         }
-        box = DeclaredBox(side("lower"), side("upper"), bools)
+        box = DeclaredBox(side("lower", 0), side("upper", 1), bools)
         val payloads = factors.map { it.jsonObject["linear"] as? JsonObject }
         val stated = factors.indices.map { index ->
             val factor = factors[index].jsonObject
             when {
-                payloads[index] != null -> linearRows(checkNotNull(payloads[index]))
+                payloads[index] != null -> linearRows(checkNotNull(payloads[index]), bools)
                 factor["pseudoBoolean"] is JsonObject ->
                     pseudoBooleanRows(factor.getValue("pseudoBoolean").jsonObject, bools)
                 factor["reifiedPseudoBoolean"] is JsonObject ->
@@ -365,7 +373,10 @@ internal class ModelRows(model: JsonObject) {
         }
         rows = stated.map { it.orEmpty() }
         opaque = payloads.indices.filter { payloads[it] != null && stated[it] == null }.mapNotNull { index ->
-            payloads[index]?.get("vars")?.jsonArray?.map { it.jsonPrimitive.int }?.sorted()?.distinct()?.toIntArray()
+            val payload = payloads[index] ?: return@mapNotNull null
+            val boolCoords = payload["boolLits"]?.jsonArray?.map { (it.jsonPrimitive.int ushr 1).inv() }.orEmpty()
+            val intCoords = payload["vars"]?.jsonArray?.map { it.jsonPrimitive.int }.orEmpty()
+            (boolCoords + intCoords).sorted().distinct().toIntArray()
         }
         elements = factors.withIndex().mapNotNull { (index, factor) ->
             (factor.jsonObject["element"] as? JsonObject)?.let { index to it }
@@ -374,23 +385,30 @@ internal class ModelRows(model: JsonObject) {
 
     fun element(factor: Int): JsonObject? = elements[factor]
 
-    // The rows of an integer linear payload, none for a row over real or Boolean terms, or null when the checker
-    // cannot state an integer row.
-    private fun linearRows(payload: JsonObject): List<ReplayRow>? {
+    // The rows of an exact linear payload over Boolean and integer terms, none for a row with real terms,
+    // or null when the checker cannot state a discrete row.
+    private fun linearRows(payload: JsonObject, boolCount: Int): List<ReplayRow>? {
         fun present(key: String): Boolean {
             val value = payload[key]
             return (value as? JsonArray)?.isNotEmpty() == true || (value is JsonPrimitive && value !is JsonNull)
         }
-        if (NON_INTEGER_TERM_KEYS.any(::present)) return emptyList()
-        // A binary64-backed row over integer columns can state the same row; the checker reads only exact rows.
+        if (present("realVars")) return emptyList()
+        // A binary64-backed row over discrete columns can state the same row; the checker reads only exact rows.
         if (FLOAT_LINEAR_KEYS.any(::present)) return null
+        val boolLits = payload["boolLits"]?.jsonArray?.map { it.jsonPrimitive.int }.orEmpty()
         val vars = payload["vars"]?.jsonArray?.map { it.jsonPrimitive.int } ?: return null
         val coefficients = (payload["coefficients"] ?: payload["wideCoefficients"])?.jsonArray?.map(::bigInteger)
-        if (coefficients == null || coefficients.size != vars.size) return null
-        val upper = vars.indices.map { vars[it] to coefficients[it] }
-        val lower = vars.indices.map { vars[it] to -coefficients[it] }
-        fun le(bound: BigInt, guard: Int) = ReplayRow.of(upper, bound, guard)
-        fun ge(bound: BigInt, guard: Int) = ReplayRow.of(lower, -bound, guard)
+        if (coefficients == null || coefficients.size != boolLits.size + vars.size) return null
+        val (boolTerms, negShift) = if (boolLits.isEmpty()) {
+            emptyList<Pair<Int, BigInt>>() to ZERO
+        } else {
+            booleanTerms(boolLits, coefficients.subList(0, boolLits.size), boolCount) ?: return null
+        }
+        val intTerms = vars.indices.map { vars[it] to coefficients[boolLits.size + it] }
+        val upper = boolTerms + intTerms
+        val lower = upper.map { (v, c) -> v to -c }
+        fun le(bound: BigInt, guard: Int) = ReplayRow.of(upper, bound - negShift, guard)
+        fun ge(bound: BigInt, guard: Int) = ReplayRow.of(lower, negShift - bound, guard)
         val reification = payload.string("reification") ?: "NONE"
         val activator = payload["activatorLit"]?.jsonPrimitive?.int ?: NO_GUARD
         val op = payload.string("op") ?: return intervalRows(payload, reification, ::le, ::ge)
