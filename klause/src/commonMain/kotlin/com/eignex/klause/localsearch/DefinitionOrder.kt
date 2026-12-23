@@ -29,27 +29,23 @@ internal fun orderedDefinitions(
     val pending = IntArray(nodes.size)
     val followers = arrayOfNulls<IntArrayList>(nodes.size)
     val ready = IntArrayDeque()
+    fun follow(parent: Int, node: Int) {
+        if (parent < 0) return
+        pending[node]++
+        val children = followers[parent] ?: IntArrayList().also { followers[parent] = it }
+        children.add(node)
+    }
     for (i in nodes.indices) {
         if (stopped()) return emptyList()
         val node = nodes[i]
         if ((if (node.outIsBool) boolOutputs else intOutputs)[node.out] != i) continue
         for (input in node.intInputs) {
             if (stopped()) return emptyList()
-            val parent = intOutputs[input]
-            if (parent >= 0) {
-                pending[i]++
-                val children = followers[parent] ?: IntArrayList().also { followers[parent] = it }
-                children.add(i)
-            }
+            follow(intOutputs[input], i)
         }
         node.forEachBooleanInput { input ->
             if (stopped()) return emptyList()
-            val parent = boolOutputs[input]
-            if (parent >= 0) {
-                pending[i]++
-                val children = followers[parent] ?: IntArrayList().also { followers[parent] = it }
-                children.add(i)
-            }
+            follow(boolOutputs[input], i)
         }
         if (pending[i] == 0) ready.addLast(i)
     }
