@@ -7,6 +7,8 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 
 // Bound consistency after K. Mehlhorn and S. Thiel, "Faster Algorithms for Bound-Consistency of the
 // Sortedness and the Alldifferent Constraint", CP 2000, https://doi.org/10.1007/3-540-45349-0_23: normalize
@@ -356,15 +358,10 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         fun isEmpty() = size == 0
 
         fun add(elem: Int, key: Long) {
-            var i = size++
-            elems[i] = elem
-            keys[i] = key
-            while (i > 0) {
-                val parent = (i - 1) / 2
-                if (keys[parent] <= keys[i]) break
-                swap(parent, i)
-                i = parent
-            }
+            val added = size++
+            elems[added] = elem
+            keys[added] = key
+            siftHeapUp(added, { a, b -> keys[a] < keys[b] }, { a, b -> swap(a, b) })
         }
 
         fun pop(): Int {
@@ -373,17 +370,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
             if (size > 0) {
                 elems[0] = elems[size]
                 keys[0] = keys[size]
-                var i = 0
-                while (true) {
-                    val l = 2 * i + 1
-                    val r = 2 * i + 2
-                    var smallest = i
-                    if (l < size && keys[l] < keys[smallest]) smallest = l
-                    if (r < size && keys[r] < keys[smallest]) smallest = r
-                    if (smallest == i) break
-                    swap(i, smallest)
-                    i = smallest
-                }
+                siftHeapDown(0, size, { a, b -> keys[a] < keys[b] }, { a, b -> swap(a, b) })
             }
             return top
         }

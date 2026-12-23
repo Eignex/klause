@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -51,13 +52,8 @@ internal class BoundHistory private constructor(
 
     fun firstMoveAtOrAfter(v: Int, atTrail: Int): Int {
         val moves = boundMoves[v] ?: return -1
-        var lo = 0
-        var hi = moves.size
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (moves[mid] >= atTrail) hi = mid else lo = mid + 1
-        }
-        return if (lo < moves.size) lo else -1
+        val first = partitionPoint(0, moves.size) { moves[it] < atTrail }
+        return if (first < moves.size) first else -1
     }
 
     // The number of `v`'s logged bound moves that came before its lower (`lower`) or upper bound reached `k`. The
@@ -66,15 +62,11 @@ internal class BoundHistory private constructor(
     // live one.
     inline fun movesBefore(v: Int, k: Long, lower: Boolean, visit: () -> Unit = {}): Int {
         val priors = (if (lower) boundMovePriorMin[v] else boundMovePriorMax[v]) ?: return 0
-        var lo = 0
-        var hi = priors.size
-        while (lo < hi) {
+        return partitionPoint(0, priors.size) { index ->
             visit()
-            val mid = (lo + hi) ushr 1
-            val prior = priors[mid]
-            if (if (lower) prior >= k else prior <= k) hi = mid else lo = mid + 1
+            val prior = priors[index]
+            if (lower) prior < k else prior > k
         }
-        return lo
     }
 
     fun endpointTrail(v: Int, lower: Boolean, live: Long, budget: ArithmeticLearningBudget): Int? {
@@ -335,13 +327,5 @@ internal class RootHoleHistory {
         }
     }
 
-    private fun insertionPoint(value: Long): Int {
-        var low = 0
-        var high = runs.size / 2
-        while (low < high) {
-            val middle = (low + high) ushr 1
-            if (runs[middle * 2] <= value) low = middle + 1 else high = middle
-        }
-        return low
-    }
+    private fun insertionPoint(value: Long): Int = partitionPoint(0, runs.size / 2) { runs[it * 2] <= value }
 }

@@ -4,6 +4,8 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveScan
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 
@@ -186,13 +188,7 @@ internal object AffinePivotOrders {
 
         fun push(cost: Long, id: Int) {
             entries.add(pack(cost, id))
-            var i = entries.size - 1
-            while (i > 0) {
-                val parent = (i - 1) / 2
-                if (entries[parent] <= entries[i]) break
-                swap(i, parent)
-                i = parent
-            }
+            siftHeapUp(entries.size - 1, { a, b -> entries[a] < entries[b] }, { a, b -> swap(a, b) })
         }
 
         fun peekCost(): Long = entries[0] ushr ID_BITS
@@ -202,21 +198,8 @@ internal object AffinePivotOrders {
             val last = entries.size - 1
             entries[0] = entries[last]
             entries.truncateTo(last)
-            siftDown()
+            siftHeapDown(0, last, { a, b -> entries[a] < entries[b] }, { a, b -> swap(a, b) })
             return (top and ID_MASK).toInt()
-        }
-
-        private fun siftDown() {
-            var i = 0
-            while (true) {
-                val left = 2 * i + 1
-                if (left >= entries.size) break
-                val right = left + 1
-                val child = if (right < entries.size && entries[right] < entries[left]) right else left
-                if (entries[i] <= entries[child]) break
-                swap(i, child)
-                i = child
-            }
         }
 
         private fun swap(a: Int, b: Int) {

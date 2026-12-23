@@ -18,6 +18,7 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
@@ -215,20 +216,10 @@ internal class ProductChoices private constructor(
 
     fun nearest(value: Double): Double {
         if (!value.isFinite() || captured.isEmpty()) return Double.NaN
-        var lo = 0
-        var hi = captured.size - 1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val current = captured[mid]
-            when {
-                current < value -> lo = mid + 1
-                current > value -> hi = mid - 1
-                else -> return current
-            }
-        }
-        if (lo == 0) return captured.first()
-        if (lo == captured.size) return captured.last()
-        return if (value - captured[lo - 1] <= captured[lo] - value) captured[lo - 1] else captured[lo]
+        val above = partitionPoint(0, captured.size) { captured[it] < value }
+        if (above == 0) return captured.first()
+        if (above == captured.size) return captured.last()
+        return if (value - captured[above - 1] <= captured[above] - value) captured[above - 1] else captured[above]
     }
 
     companion object {

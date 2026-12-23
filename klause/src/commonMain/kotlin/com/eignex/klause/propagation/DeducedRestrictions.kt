@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyIntArray
@@ -151,20 +152,11 @@ class DeducedRestrictions internal constructor(
     }
 
     private fun holeIndex(id: Int, value: Long): Int {
-        var lo = 0
-        var hi = intHoleVarIds.size
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            val midId = intHoleVarIds[mid]
-            val midVal = intHoleValues[mid]
-            val cmp = if (midId != id) midId - id else midVal.compareTo(value)
-            when {
-                cmp < 0 -> lo = mid + 1
-                cmp > 0 -> hi = mid
-                else -> return mid
-            }
+        val index = partitionPoint(0, intHoleVarIds.size) {
+            intHoleVarIds[it] < id || (intHoleVarIds[it] == id && intHoleValues[it] < value)
         }
-        return -lo - 1
+        val present = index < intHoleVarIds.size && intHoleVarIds[index] == id && intHoleValues[index] == value
+        return if (present) index else -index - 1
     }
 
     // Mins take the max, maxes the min, holes union, set-restrictions take `other` on overlap; deductions on a
