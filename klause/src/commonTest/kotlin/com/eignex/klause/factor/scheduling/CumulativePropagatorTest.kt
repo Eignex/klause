@@ -4,6 +4,7 @@ import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -42,10 +43,7 @@ class CumulativePropagatorTest {
             capacity = 7,
             capacityVar = 3,
         )
-        val problem = Problem(
-            0, 4, arrayOf(IntDomain(5, 7), IntDomain(5, 7), IntDomain(5, 15), IntDomain(3, 7)),
-            arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(5, 7), IntDomain(5, 7), IntDomain(5, 15), IntDomain(3, 7))
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
         val root = state.mark()
@@ -333,19 +331,15 @@ class CumulativePropagatorTest {
     @Test
     fun `energetic reasoning should cap a resource height that cannot fit the shared window`() {
         // Window energy 3 * 3 minus task 0's 2 * 2 leaves 5 over 3 units, so height1 <= 1.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Cumulative(
-                    starts = intArrayOf(0, 1),
-                    durations = longArrayOf(2, 3),
-                    resources = longArrayOf(2, 3),
-                    capacity = 3,
-                    resourceVars = intArrayOf(2, 3),
-                ),
+        val problem = intProblem(
+            Cumulative(
+                starts = intArrayOf(0, 1),
+                durations = longArrayOf(2, 3),
+                resources = longArrayOf(2, 3),
+                capacity = 3,
+                resourceVars = intArrayOf(2, 3),
             ),
+            IntDomain(0, 0), IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 3),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -357,28 +351,16 @@ class CumulativePropagatorTest {
     @Test
     fun `profile height pruning should beat the energetic area bound at a compulsory peak`() {
         // A height-3 peak under capacity 5 caps height0 at 2; the energetic bound alone gives 4.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 8,
-            intDomains = arrayOf(
-                IntDomain(0, 0),
-                IntDomain(0, 0),
-                IntDomain(0, 0),
-                IntDomain(0, 0),
-                IntDomain(0, 5),
-                IntDomain(1, 1),
-                IntDomain(1, 1),
-                IntDomain(1, 1),
+        val problem = intProblem(
+            Cumulative(
+                starts = intArrayOf(0, 1, 2, 3),
+                durations = longArrayOf(4, 1, 1, 1),
+                resources = longArrayOf(5, 1, 1, 1),
+                capacity = 5,
+                resourceVars = intArrayOf(4, 5, 6, 7),
             ),
-            factors = arrayOf<Factor>(
-                Cumulative(
-                    starts = intArrayOf(0, 1, 2, 3),
-                    durations = longArrayOf(4, 1, 1, 1),
-                    resources = longArrayOf(5, 1, 1, 1),
-                    capacity = 5,
-                    resourceVars = intArrayOf(4, 5, 6, 7),
-                ),
-            ),
+            IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0),
+            IntDomain(0, 5), IntDomain(1, 1), IntDomain(1, 1), IntDomain(1, 1),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -390,27 +372,23 @@ class CumulativePropagatorTest {
     @Test
     fun `cumulative deductions over variable demands and capacity should be implied by their reasons`() {
         val n = 2
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3 * n + 1,
-            intDomains = Array(3 * n + 1) {
+        val problem = intProblem(
+            Cumulative(
+                starts = IntArray(n) { it },
+                durations = LongArray(n) { 1L },
+                resources = LongArray(n) { 1L },
+                capacity = 3,
+                durationVars = IntArray(n) { n + it },
+                resourceVars = IntArray(n) { 2 * n + it },
+                capacityVar = 3 * n,
+            ),
+            *Array(3 * n + 1) {
                 when {
                     it < n -> IntDomain(0, 3)
                     it < 2 * n -> IntDomain(1, 3)
                     else -> IntDomain(1, 2)
                 }
             },
-            factors = arrayOf<Factor>(
-                Cumulative(
-                    starts = IntArray(n) { it },
-                    durations = LongArray(n) { 1L },
-                    resources = LongArray(n) { 1L },
-                    capacity = 3,
-                    durationVars = IntArray(n) { n + it },
-                    resourceVars = IntArray(n) { 2 * n + it },
-                    capacityVar = 3 * n,
-                ),
-            ),
         )
         assertEquals(
             Outcome.DEDUCTION,
@@ -433,19 +411,15 @@ class CumulativePropagatorTest {
 
     @Test
     fun `a height bound should cite only the compulsory parts stacked on its peak`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 8,
-            intDomains = Array(8) { if (it < 4) IntDomain(0, 9) else IntDomain(1, 5) },
-            factors = arrayOf<Factor>(
-                Cumulative(
-                    starts = intArrayOf(0, 1, 2, 3),
-                    durations = longArrayOf(4, 1, 1, 1),
-                    resources = longArrayOf(1, 1, 1, 1),
-                    capacity = 5,
-                    resourceVars = intArrayOf(4, 5, 6, 7),
-                ),
+        val problem = intProblem(
+            Cumulative(
+                starts = intArrayOf(0, 1, 2, 3),
+                durations = longArrayOf(4, 1, 1, 1),
+                resources = longArrayOf(1, 1, 1, 1),
+                capacity = 5,
+                resourceVars = intArrayOf(4, 5, 6, 7),
             ),
+            *Array(8) { if (it < 4) IntDomain(0, 9) else IntDomain(1, 5) },
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -463,18 +437,14 @@ class CumulativePropagatorTest {
 
     @Test
     fun `time table domain wipeout should cite the tasks blocking every start`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 4), IntDomain(0, 6), IntDomain(0, 6)),
-            factors = arrayOf<Factor>(
-                Cumulative(
-                    starts = intArrayOf(0, 1, 2),
-                    durations = longArrayOf(5, 1, 1),
-                    resources = longArrayOf(2, 3, 3),
-                    capacity = 4,
-                ),
+        val problem = intProblem(
+            Cumulative(
+                starts = intArrayOf(0, 1, 2),
+                durations = longArrayOf(5, 1, 1),
+                resources = longArrayOf(2, 3, 3),
+                capacity = 4,
             ),
+            IntDomain(0, 4), IntDomain(0, 6), IntDomain(0, 6),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
@@ -499,12 +469,7 @@ class CumulativePropagatorTest {
             resources = longArrayOf(2, 2, 2),
             capacity = 2,
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10))
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
         state.currentLevel = 1
@@ -528,12 +493,7 @@ class CumulativePropagatorTest {
             resources = longArrayOf(1, 1, 1),
             capacity = 1,
         )
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val p = intProblem(factor, IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3))
         val baked = p.propagate()
         assertTrue(baked is PropagationResult.Unsat, "$baked")
     }
@@ -546,12 +506,7 @@ class CumulativePropagatorTest {
             resources = longArrayOf(1, 1),
             capacity = 1,
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 4)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 0), IntDomain(0, 4))
         val result = problem.propagate()
         assertTrue(result is PropagationResult.Implied, "$result")
         assertEquals(4, result.ints[1])
@@ -565,10 +520,7 @@ class CumulativePropagatorTest {
             resources = longArrayOf(2, 0, 2, 3),
             capacity = 3,
         )
-        val problem = Problem(
-            0, 4, arrayOf(IntDomain(0, 2), IntDomain(0, 10), IntDomain(0, 2), IntDomain(0, 10)),
-            arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 10), IntDomain(0, 2), IntDomain(0, 10))
 
         val result = assertIs<PropagationResult.Implied>(problem.propagate())
 
@@ -585,12 +537,7 @@ class CumulativePropagatorTest {
             resources = longArrayOf(2, 2, 3),
             capacity = 3,
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 10))
         val result = problem.propagate()
         assertTrue(result is PropagationResult.Implied, "$result")
         assertEquals(3, result.intMinOrNullCompat(2))
@@ -598,18 +545,14 @@ class CumulativePropagatorTest {
 
     @Test
     fun `edge-finding should tighten a latest start without compulsory parts`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(8, 10), IntDomain(8, 10), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(
-                Cumulative(
-                    starts = intArrayOf(0, 1, 2),
-                    durations = longArrayOf(2, 2, 2),
-                    resources = longArrayOf(2, 2, 3),
-                    capacity = 3,
-                ),
+        val problem = intProblem(
+            Cumulative(
+                starts = intArrayOf(0, 1, 2),
+                durations = longArrayOf(2, 2, 2),
+                resources = longArrayOf(2, 2, 3),
+                capacity = 3,
             ),
+            IntDomain(8, 10), IntDomain(8, 10), IntDomain(0, 10),
         )
 
         val result = problem.propagate()
@@ -626,12 +569,7 @@ class CumulativePropagatorTest {
             resources = longArrayOf(1, 1),
             capacity = 1,
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(1, 1), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(1, 1), IntDomain(0, 3))
         val ok = problem.propagate(Assumptions(ints = mapOf(1 to 0)))
         assertTrue(ok is PropagationResult.Implied, "$ok")
     }
@@ -644,12 +582,7 @@ class CumulativePropagatorTest {
             resources = longArrayOf(2, 10, 11),
             capacity = 13,
         )
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(1, 30), IntDomain(1, 30), IntDomain(1, 30)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(1, 30), IntDomain(1, 30), IntDomain(1, 30))
 
         val result = problem.propagate(Assumptions(ints = mapOf(1 to 5L, 2 to 1L)))
 
