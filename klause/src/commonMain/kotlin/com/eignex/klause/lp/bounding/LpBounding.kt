@@ -1030,11 +1030,6 @@ private fun numericalPruneBound(
     return if (full >= bound.nextUp()) full else null
 }
 
-private fun numericalCutoff(bound: Double, integral: Boolean): BigFraction? {
-    if (!bound.isFinite()) return null
-    return if (integral) enclosingCutoff(bound) else BigFraction.ofDouble(bound.nextUp())
-}
-
 internal fun numericalSourceLowerBound(lower: Double, objectiveConstant: Long): Double {
     if (objectiveConstant == 0L) return lower
     val constant = lowerBoundAsDouble(objectiveConstant)
