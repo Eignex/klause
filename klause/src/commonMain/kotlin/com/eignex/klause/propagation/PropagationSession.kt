@@ -880,7 +880,6 @@ class PropagationSession private constructor(
             state.levelToDecisionVar.add(encInt(variable))
             state.currentLevel = state.levelToDecisionVar.size
             state.currentFactor = -1
-            state.lastDecisionConflictVar = -1
             apply()
         }
         if (applied == false) return revertAndUnsat(state.conflictLevels ?: emptyIntArray())
@@ -1356,8 +1355,6 @@ class PropagationSession private constructor(
         state.currentFactor = -1
         state.currentLevel = decisionLevel
         if (!apply()) {
-            // No CP factor ran, so its last fire cannot supply this external deduction's conflict clause.
-            state.lastDecisionConflictVar = -1
             return revertAndUnsat(state.conflictLevels ?: emptyIntArray())
         }
         val conflict = state.runToFixpoint(allFactors = false, cancellation = cancellation)
@@ -1806,7 +1803,6 @@ class PropagationSession private constructor(
         "learningAnalysisArithmeticSeeds" to state.analysisArithmeticSeeds,
         "learningAnalysisFactorSeeds" to state.analysisFactorSeeds,
         "learningAnalysisClauseSeeds" to state.analysisClauseSeeds,
-        "learningAnalysisDecisionSeeds" to state.analysisDecisionSeeds,
         "learningPbAttempted" to state.pbDerivationsAttempted,
         "learningPbDerived" to state.pbDerivations,
         "learningPbDeclinedFailed" to state.pbDeclinesFailed,
@@ -2095,8 +2091,8 @@ class PropagationSession private constructor(
     private fun revertAndUnsat(levels: IntArray, integerProbe: Boolean = false): PropagationResult.Unsat {
         // Must extract factors *before* restoring — restore wipes the seed + reason arrays.
         val factors = state.extractConflictFactors()
-        // Analysis also runs before the restore, which rewinds the antecedents and trail it walks. A seed
-        // assumption conflict has no clause-form antecedent to seed it.
+        // Analysis also runs before the restore, which rewinds the antecedents and trail it walks. A decision or
+        // assumption against an earlier pin yields only the clause that made the pin, so it teaches nothing.
         val learned: ConflictAnalyzer.AnalysisResult? = run {
             val nativeReason = state.nativeConflictReason
             val failingFid = state.currentFactor
@@ -2112,9 +2108,6 @@ class PropagationSession private constructor(
                 nativeReason != null -> state.conflictAnalyzer.analyzeConflictClause(nativeReason)
 
                 failingFid >= 0 -> state.conflictAnalyzer.analyze(failingFid, integerProbe = integerProbe)
-
-                state.lastDecisionConflictVar >= 0 ->
-                    state.conflictAnalyzer.analyzeDecisionConflict(state.lastDecisionConflictVar)
 
                 else -> null
             }

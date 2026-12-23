@@ -192,29 +192,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return max
     }
 
-    // A decision contradicting a prior pin: no factor fired, and the violated clause is
-    // `(prior pin's antecedents) ∨ ¬decision`. The conflict level is the attempted decision level rather than the
-    // seed's maximum, which is the prior pin's level; holding it above the seed also lets the minimizer resolve
-    // the decision literal away.
-    fun analyzeDecisionConflict(conflictedVar: Int): AnalysisResult = boundedAnalysis {
-        beginAnalysis()
-        val priorValue = state.boolValues[conflictedVar] ?: return@boundedAnalysis AnalysisResult.NotApplicable
-        val priorAnt = state.reasonOf(booleanReasons.antecedentsAt(conflictedVar))
-        if (state.cutoffReasonDeclined) return@boundedAnalysis AnalysisResult.NotApplicable
-        // False because the prior pin still holds.
-        val decisionLit = Lit.make(conflictedVar, !priorValue)
-        val seed = if (priorAnt == null) {
-            intArrayOf(decisionLit)
-        } else {
-            IntArray(priorAnt.size + 1).also {
-                for (i in priorAnt.indices) it[i] = priorAnt[i]
-                it[priorAnt.size] = decisionLit
-            }
-        }
-        state.analysisDecisionSeeds++
-        return@boundedAnalysis analyzeFromSeed(seed, state.currentLevel)
-    }
-
     // A failed PB resolution (unsupported reason or overflow) re-runs the conflict through the always-sound
     // clause resolvent. `seedFactorId` is -1 for an external clause seed.
     private fun analyzeFromSeed(seedReason: IntArray, currentLevel: Int, seedFactorId: Int = -1,
