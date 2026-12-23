@@ -44,6 +44,7 @@ internal object FloatDependentEqualities {
     private const val PIVOT_THRESHOLD = 0.1
     private const val MARKOWITZ_SEARCH_LIMIT = 8
     private const val MACHINE_EPS = 1.1102230246251565e-16
+    private const val CONVERSION_EPS = 4.0 * MACHINE_EPS
     private const val STEP_EPS = 8.0 * MACHINE_EPS
     private const val CANCEL_EPS = 16.0 * MACHINE_EPS
     private const val MAX_COEFF_ERR = 1e-10
@@ -58,7 +59,7 @@ internal object FloatDependentEqualities {
     private const val MIN_NORMAL_EXP = -1022
     private const val MAX_NORMAL_EXP = 1023
     private const val DEKKER_SPLIT = 134217729.0
-    private const val DEKKER_MIN = 1e-140
+    private const val DEKKER_MIN = 1e-130
     private const val DEKKER_MAX = 1e140
     private const val MIN_NORMAL_MAG = 2.2250738585072014e-308
     private const val SIGNIFICAND_MASK = 0x000F_FFFF_FFFF_FFFFL
@@ -181,13 +182,13 @@ internal object FloatDependentEqualities {
                 }
             }
 
-            var coeffErr = if (raw.roundedCoeffs) MACHINE_EPS * normMaxAbs else 0.0
-            val rhsErr = (if (raw.roundedBound) MACHINE_EPS * abs(normBound) else 0.0) + raw.extraRhsErr * initScale
+            var coeffErr = if (raw.roundedCoeffs) CONVERSION_EPS * normMaxAbs else 0.0
+            val rhsErr = (if (raw.roundedBound) CONVERSION_EPS * abs(normBound) else 0.0) + raw.extraRhsErr * initScale
             var droppedCoeff = raw.droppedCoeffNorm * initScale
             var droppedAct = raw.droppedActivity * initScale
             if (raw.roundedCoeffs) {
                 for (k in 0 until n) {
-                    val termErr = 0.5 * MACHINE_EPS * abs(normVals[k])
+                    val termErr = CONVERSION_EPS * abs(normVals[k])
                     droppedCoeff += termErr
                     val vBound = maxAbsVarBound(colRefs[cols[k]], columns)
                     droppedAct = if (!vBound.isFinite() || !droppedAct.isFinite()) {
@@ -243,10 +244,14 @@ internal object FloatDependentEqualities {
                     if (!isFloatTarget) continue
                     val slack = columns.rowSlack(raw.bound, 0.0)
                     val mag = abs(raw.bound)
-                    if (raw.droppedCoeffNorm <= MAX_DROPPED_COEFF && raw.droppedActivity.isFinite()) {
-                        if (mag + raw.extraRhsErr + raw.droppedActivity <= 0.5 * slack) {
+                    val bErr = raw.extraRhsErr + if (raw.roundedBound) CONVERSION_EPS * mag else 0.0
+                    if (raw.droppedCoeffNorm <= MAX_DROPPED_COEFF &&
+                        raw.droppedActivity.isFinite() &&
+                        bErr.isFinite()
+                    ) {
+                        if (mag + bErr + raw.droppedActivity <= 0.5 * slack) {
                             constantDrops.add(slot)
-                        } else if (mag - raw.extraRhsErr - raw.droppedActivity > slack) {
+                        } else if (mag - bErr - raw.droppedActivity > slack) {
                             return FloatDependentResult(IntArrayList(), infeasible = true, interrupted = false)
                         }
                     }
@@ -282,9 +287,12 @@ internal object FloatDependentEqualities {
                     if (raw.refs.isEmpty()) {
                         if (!isFloatTarget) continue
                         val slack = columns.rowSlack(raw.bound, 0.0)
+                        val mag = abs(raw.bound)
+                        val bErr = raw.extraRhsErr + if (raw.roundedBound) CONVERSION_EPS * mag else 0.0
                         if (raw.droppedCoeffNorm <= MAX_DROPPED_COEFF &&
                             raw.droppedActivity.isFinite() &&
-                            abs(raw.bound) - raw.extraRhsErr - raw.droppedActivity > slack
+                            bErr.isFinite() &&
+                            mag - bErr - raw.droppedActivity > slack
                         ) {
                             return FloatDependentResult(IntArrayList(), infeasible = true, interrupted = false)
                         }
@@ -614,7 +622,9 @@ internal object FloatDependentEqualities {
     private fun twoSumError(a: Double, b: Double, sum: Double): Double {
         if (!sum.isFinite()) return Double.POSITIVE_INFINITY
         val bv = sum - a
-        return abs((a - (sum - bv)) + (b - bv))
+        if (!bv.isFinite()) return Double.POSITIVE_INFINITY
+        val err = abs((a - (sum - bv)) + (b - bv))
+        return if (err.isFinite()) err else Double.POSITIVE_INFINITY
     }
 
     // Exact magnitude of `a * b - fl(a * b)` in the Dekker split range, or a conservative upper bound outside it.
@@ -646,7 +656,8 @@ internal object FloatDependentEqualities {
         val pErr = prodErrorBound(mult, pivVal, prod)
         val diff = valQC - prod
         val sErr = twoSumError(valQC, -prod, diff)
-        return abs(diff) + pErr + sErr
+        val total = abs(diff) + pErr + sErr
+        return if (total.isFinite()) total else Double.POSITIVE_INFINITY
     }
 
     private class SparseFloatEliminator(
@@ -949,6 +960,10 @@ internal object FloatDependentEqualities {
                 }
                 val nextRhsErr = rhsErr[q] + absMult * pRhsErr +
                     prodErrorBound(mult, pRhs, rhsProd) + twoSumError(rhs[q], -rhsProd, nextRhs)
+                if (!nextRhsErr.isFinite()) {
+                    retireRow(q)
+                    continue
+                }
                 val nextCombSlack = combSlack[q] + absMult * pCombSlack
                 var nextDroppedCoeff = droppedCoeffNorm[q] + absMult * pDroppedCoeff
                 var nextDroppedAct = if (!droppedActivity[q].isFinite() || !pDroppedAct.isFinite()) {
@@ -1102,11 +1117,12 @@ internal object FloatDependentEqualities {
 
                 val scaledRescale = rowRescale[q] * rescaleFactor
                 val scaledCoeffErr = nextCoeffErr * rescaleFactor
+                val scaledRhsErr = nextRhsErr * rescaleFactor
                 val scaledCombNorm = nextCombNorm * rescaleFactor
                 val scaledRhs = nextRhs * rescaleFactor
                 val scaledDroppedAct = nextDroppedAct * rescaleFactor
                 if (!scaledRescale.isFinite() || scaledRescale <= 0.0 ||
-                    !scaledRhs.isFinite() || !scaledCoeffErr.isFinite() ||
+                    !scaledRhs.isFinite() || !scaledCoeffErr.isFinite() || !scaledRhsErr.isFinite() ||
                     scaledCoeffErr > MAX_COEFF_ERR ||
                     !scaledDroppedAct.isFinite() ||
                     !scaledCombNorm.isFinite() || scaledCombNorm > MAX_MULTIPLIER_NORM * scaledRescale
@@ -1150,11 +1166,11 @@ internal object FloatDependentEqualities {
                 rowMaxAbs[q] = newMaxAbs * rescaleFactor
                 rowRescale[q] = scaledRescale
                 coeffErr[q] = scaledCoeffErr
-                rhsErr[q] = nextRhsErr * rescaleFactor
+                rhsErr[q] = scaledRhsErr
                 combSlack[q] = nextCombSlack * rescaleFactor
                 combNorm[q] = scaledCombNorm
                 droppedCoeffNorm[q] = nextDroppedCoeff * rescaleFactor
-                droppedActivity[q] = nextDroppedAct * rescaleFactor
+                droppedActivity[q] = scaledDroppedAct
                 if (outSize == 1) {
                     if (droppableSlotOf[q] < 0) nonDroppableSingletons.addLast(q) else droppableSingletons.addLast(q)
                 } else {
