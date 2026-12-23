@@ -715,7 +715,7 @@ internal class LpCounterResults {
         // Immutable state identity already covers all source rows, premises, bounds and objective authority.
         // Reserve the retained vectors and support separately from that shared authority.
         val units = model.m.toLong() * 2L + model.numVars.toLong() * 4L + (result.witness?.primal?.size ?: 0)
-        if (units > MAX_COUNTER_KEY_VALUES) return false
+        if (units > MAX_EXACT_STATE_KEY_VALUES) return false
         var bytes = units * 8L
         fun admits(value: BigFraction): Boolean {
             bytes += (value.numeratorBitLength().toLong() + value.denominatorBitLength() + 7L) / 8L
@@ -739,16 +739,14 @@ internal fun exactLpStateKey(model: LpModel): ByteArray? {
             size += premises.vars.size.toLong() * 3 + premises.boolLits.size
         }
     }
-    if (size > MAX_COUNTER_KEY_VALUES) return null
+    if (size > MAX_EXACT_STATE_KEY_VALUES) return null
     val captured = LpCapturedModel.captureOrNull(model) ?: return null
     return LpCapture(LP_CAPTURE_VERSION, LpReplaySettings("exact-counter", 0L), captured, emptyList()).encode()
 }
 
 internal fun exactLpStateKey(model: ExactLpModel): ByteArray? {
-    if (model.keySize > MAX_COUNTER_KEY_VALUES) return null
+    if (model.keySize > MAX_EXACT_STATE_KEY_VALUES) return null
     val state = LpExactState(model)
     if (state.toWorkingModel() == null) return null
     return LpExactCapture.stateKey(state)
 }
-
-private const val MAX_COUNTER_KEY_VALUES = 4096L

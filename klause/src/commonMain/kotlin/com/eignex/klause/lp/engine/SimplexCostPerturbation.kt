@@ -28,7 +28,7 @@ internal class SimplexCostPerturbation(
         pricing: SimplexPhasePricing,
         work: LpWork,
     ): Boolean {
-        if (rounds >= MAX_ROUNDS) return false
+        if (rounds >= PERTURBATION_MAX_ROUNDS) return false
         val numVars = model.numVars
         val products = pricing.columnProducts(pricing.objectiveDuals())
         work.add(numVars.toLong())
@@ -109,7 +109,6 @@ internal class SimplexCostPerturbation(
     }
 
     private companion object {
-        const val MAX_ROUNDS: Int = 3
         const val ROUND_STRIDE: Long = 1_000_003L
         const val GOLDEN_GAMMA: Long = -7046029254386353131L
         const val MIX_MULTIPLIER_1: Long = -4658895280553007687L

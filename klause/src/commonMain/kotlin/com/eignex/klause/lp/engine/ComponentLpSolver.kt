@@ -13,8 +13,6 @@ import com.eignex.util.numbers.BigFraction
 // preferred bound makes the LP unbounded, reported as a null result with an unbounded-candidate termination.
 // External warm-start handles are not split across blocks. Retained children keep their own bases; compatible
 // unchanged blocks also keep their result authority.
-private const val MAX_UNADMITTED_COMPONENT_OWNERS = 128
-
 internal class ComponentLpSolver(
     private var model: LpModel,
     private var parts: List<LpNeighborhood>,

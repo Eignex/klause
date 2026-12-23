@@ -203,8 +203,3 @@ private fun content(row: SparseIntRow, extra: BigInt?): BigInt {
 
 private fun divide(row: SparseIntRow, by: BigInt): SparseIntRow =
     SparseIntRow(row.index, Array(row.index.size) { row.value[it] / by })
-
-// Work units per big-integer entry an elimination step touches, relative to one simplex operation.
-internal const val LATTICE_WORK_WEIGHT = 1500L
-
-private const val SUPPORT_WORK_CHUNK = 64L

@@ -3,8 +3,6 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 
-private const val COMPACT_AUTHORITY_SCALAR_RADIUS = 8
-
 // Stored normalized Long/IEEE data is authoritative; probe sides are absent, origins stay finite.
 internal fun LpModel.authoritativeModel(): ExactLpModel? = authoritativeModel(null)
 

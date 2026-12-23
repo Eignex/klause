@@ -19,6 +19,9 @@ internal const val ROUNDING_MARGIN: Double = 1.0e-14
 
 internal const val MIN_CRASH_PIVOT_RATIO: Double = 1e-7
 
+// Smallest steepest-edge weight; an update below it, or not finite, takes this value.
+internal const val DSE_MIN_WEIGHT: Double = 1e-4
+
 // Cost perturbation: its base size relative to a cost, its smallest size, and the share of a perturbed
 // objective a heal may move.
 internal const val PERTURBATION_BASE_SCALE: Double = 1e-5
@@ -59,6 +62,14 @@ internal const val RECONSTRUCTION_TOLERANCE: Double = 1e-9
 // Decides only whether the exact solve is worth trying; the certified value decides the claim.
 internal const val BOUND_TARGET_TOLERANCE: Double = 1e-6
 internal const val CLEANUP_PRICING_TOLERANCE: Double = 1e-12
+
+// Exact duals: the floor of a basic equation's terms relative to the largest row, below which the row reads against
+// the largest instead.
+internal const val EXACT_DUAL_TERMS_FLOOR: Double = 5.421010862427522e-20
+
+// Error-free transformations: below this magnitude the error terms of a product may underflow, so it counts as
+// rounded.
+internal const val ERROR_FREE_PRODUCT_FLOOR: Double = 1e-250
 
 // Tableau cuts. A basic LP value within the first of an integer carries no Gomory cut.
 internal const val TABLEAU_FRAC_TOL: Double = 1e-6

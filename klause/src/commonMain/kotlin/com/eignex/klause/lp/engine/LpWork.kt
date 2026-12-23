@@ -24,11 +24,6 @@ internal class LpWork {
         ops = 0L
         this.limit = limit
     }
-
-    companion object {
-        // Scales an operation count to the order of a second.
-        const val SECONDS_PER_OP: Double = 2e-9
-    }
 }
 
 internal class LpWorkExhausted : RuntimeException()

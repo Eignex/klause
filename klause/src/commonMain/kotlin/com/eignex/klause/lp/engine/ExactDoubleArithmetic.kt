@@ -28,7 +28,7 @@ internal class ExactDoubleArithmetic {
             val (ah, al) = split(a) ?: return p.also { rounded = true }
             val (bh, bl) = split(b) ?: return p.also { rounded = true }
             // Near the bottom of the range the error terms themselves underflow, so a tiny product is not trusted.
-            if (!p.isFinite() || kotlin.math.abs(p) < TINY ||
+            if (!p.isFinite() || kotlin.math.abs(p) < ERROR_FREE_PRODUCT_FLOOR ||
                 ((ah * bh - p) + ah * bl + al * bh) + al * bl != 0.0
             ) {
                 rounded = true
@@ -46,6 +46,5 @@ internal class ExactDoubleArithmetic {
 
     private companion object {
         const val VELTKAMP = 134_217_729.0 // 2^27 + 1
-        const val TINY = 1e-250
     }
 }

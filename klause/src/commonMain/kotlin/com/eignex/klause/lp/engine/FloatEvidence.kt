@@ -434,8 +434,6 @@ internal class RowView(private val exact: FloatEvidenceModel, keepMembers: Boole
 
 private const val NONE_CITED: Int = -1
 
-// Exact folds one Farkas ray may take before its check; each scales the ray, so more rarely settle within a Long.
-private const val MAX_EXACT_FOLDS: Int = 8
 private const val CITED_ALL: Int = -2
 
 // An unrounded source projection has the same numeric data as its exact working model. Rounded bounds or shifts
@@ -975,7 +973,7 @@ private fun LpModel.farkasScanWork(): Long =
 
 // Row initialization, pricing, open-column collection and floating folding, and the final box check.
 // Each exact fold can scan the model and rescale the row weights once.
-internal fun LpModel.farkasWorkBound(): Long = (5L + MAX_EXACT_FOLDS) * (farkasScanWork() + m)
+internal fun LpModel.farkasWorkBound(): Long = (5L + MAX_EXACT_FARKAS_FOLDS) * (farkasScanWork() + m)
 
 private fun LpModel.reportFarkasScan(onScanWork: ((Long) -> Unit)?) {
     onScanWork?.invoke(farkasScanWork())
@@ -1016,7 +1014,7 @@ private fun foldExactly(
 ): LongArray? {
     var current = ray
     val accumulator = Int128()
-    repeat(MAX_EXACT_FOLDS) {
+    repeat(MAX_EXACT_FARKAS_FOLDS) {
         if (cancellation()) return null
         model.reportFarkasScan(onScanWork)
         var column = -1
@@ -1166,7 +1164,6 @@ private fun farkasSign(
 
 // Largest binary64 magnitude that still resolves fractional bits; above 2^52 every representable double is an integer.
 private const val INTEGRAL_DOUBLE_LIMIT: Double = 4503599627370496.0
-private const val MAX_INTEGRAL_OBJECTIVE_ROWS: Int = 8
 private val EMPTY_INTEGRAL_ROWS = IntArray(0)
 
 private fun exactFloatInteger(value: Double): Boolean =

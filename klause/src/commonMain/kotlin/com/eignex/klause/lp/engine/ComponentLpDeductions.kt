@@ -114,7 +114,7 @@ internal class ComponentLpDeductionCache(size: Int) {
                 val deductions = ComponentLpDeductions(primary, alternatives)
                 val bytes = meter.allocation - beforeAllocation
                 val retained = retainedBytes - (entries[index]?.bytes ?: 0L)
-                if (bytes <= MAX_CACHE_BYTES - retained) {
+                if (bytes <= MAX_COMPONENT_DEDUCTION_CACHE_BYTES - retained) {
                     entries[index] = Entry(result, policy, scaleBits, withAlternatives, deductions, bytes)
                     retainedBytes = retained + bytes
                 }
@@ -172,10 +172,6 @@ internal class ComponentLpDeductionCache(size: Int) {
             observer?.observe(LpCertifier.INTEGER, accepted,
                 LpCertifierCost.Metered(meter.work - initialWork - childWork))
         }
-    }
-
-    private companion object {
-        const val MAX_CACHE_BYTES = 8L * 1024L * 1024L
     }
 }
 

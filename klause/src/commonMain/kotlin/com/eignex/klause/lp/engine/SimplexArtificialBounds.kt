@@ -184,11 +184,4 @@ internal class SimplexArtificialBounds(
         if (!finiteLowerAt(model, column) || !finiteUpperAt(model, column)) return Double.MAX_VALUE
         return upperAt(numerical, column) - lowerAt(numerical, column)
     }
-
-    private companion object {
-        const val ARTIFICIAL_BOUND_FACTOR: Double = 1e3
-        const val ARTIFICIAL_BOUND_FLOOR: Double = 1e6
-        const val ARTIFICIAL_BOUND_CEILING: Double = 1e9
-        const val ARTIFICIAL_BOUND_WIDENING: Double = 1e3
-    }
 }
