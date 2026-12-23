@@ -455,22 +455,13 @@ class LpSolveSessionTest {
             assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
             assertNotNull(result.float)
         }
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                    feasibilityTolerance,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override val solvedExactState: LpExactState? get() = model.exactState
-                    override fun solve(warm: Basis?): FloatLpResult = optimal
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult = optimal
-                    override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = 50L)
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override val solvedExactState: LpExactState? get() = request.model.exactState
+                override fun solve(warm: Basis?): FloatLpResult = optimal
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult = optimal
+                override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = 50L)
             }
         }
 

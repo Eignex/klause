@@ -82,3 +82,36 @@ internal fun persistentEngineFactory(create: (PersistentSolverRequest) -> Persis
             ),
         )
     }
+
+// The production engines, with `wrap` around every tableau solver they create.
+internal fun tableauEngineFactory(wrap: (TableauCutSolver) -> TableauCutSolver): LpEngineFactory =
+    object : LpEngineFactory by ProductionLpEngineFactory {
+        override fun newTableauSolver(
+            model: LpModel,
+            cancellation: ExecutionControl,
+            iterationLimit: Int,
+            workLimit: Long,
+            trackDegeneracy: Boolean,
+            pricing: LpPricingOptions,
+            feasibilityTolerance: Double,
+        ): TableauCutSolver = wrap(
+            ProductionLpEngineFactory.newTableauSolver(
+                model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
+            ),
+        )
+    }
+
+// The production engines, with `create` answering every request for a general solver. It receives the cancellation
+// of the request and a call that builds the production solver for it.
+internal fun generalEngineFactory(create: (ExecutionControl, () -> LpSolver) -> LpSolver): LpEngineFactory =
+    object : LpEngineFactory by ProductionLpEngineFactory {
+        override fun newGeneralSolver(
+            model: LpModel,
+            cancellation: ExecutionControl,
+            workLimit: Long,
+            pricing: LpPricingOptions,
+            feasibilityTolerance: Double,
+        ): LpSolver = create(cancellation) {
+            ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
+        }
+    }

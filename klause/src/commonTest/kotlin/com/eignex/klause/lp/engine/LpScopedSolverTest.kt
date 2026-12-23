@@ -1120,27 +1120,18 @@ class LpScopedSolverTest {
         }
         val optimal = assertNotNull(full.float)
         val spent = 10_000L
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                    feasibilityTolerance,
-                )
-                val solved = FloatLpResult(
-                    optimal.basis, optimal.objective, optimal.duals, optimal.primal,
-                    optimal = true, exactState = model.exactState,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override val solvedExactState: LpExactState? get() = model.exactState
-                    override val lastTermination: LpFloatTermination get() = LpFloatTermination.OPTIMAL_CANDIDATE
-                    override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = spent)
-                    override fun solve(warm: Basis?): FloatLpResult = solved
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult = solved
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            val solved = FloatLpResult(
+                optimal.basis, optimal.objective, optimal.duals, optimal.primal,
+                optimal = true, exactState = request.model.exactState,
+            )
+            object : PersistentLpSolver by delegate {
+                override val solvedExactState: LpExactState? get() = request.model.exactState
+                override val lastTermination: LpFloatTermination get() = LpFloatTermination.OPTIMAL_CANDIDATE
+                override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = spent)
+                override fun solve(warm: Basis?): FloatLpResult = solved
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult = solved
             }
         }
 

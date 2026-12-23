@@ -174,19 +174,11 @@ class LpSolverTest {
         val second = IllegalStateException("second close")
         var created = 0
         var closed = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): LpSolver {
-                val failure = if (created++ == 0) first else second
-                return closeTrackingSolver {
-                    closed++
-                    throw failure
-                }
+        val factory = generalEngineFactory { _, _ ->
+            val failure = if (created++ == 0) first else second
+            closeTrackingSolver {
+                closed++
+                throw failure
             }
         }
         val solver = newLpSolver(twoComponentModel(), factory = factory)
@@ -205,18 +197,10 @@ class LpSolverTest {
         val model = twoComponentModel()
         var construction = 0
         var closed = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): LpSolver {
-                construction++
-                if (construction == 2) error("injected construction failure")
-                return closeTrackingSolver { closed++ }
-            }
+        val factory = generalEngineFactory { _, _ ->
+            construction++
+            if (construction == 2) error("injected construction failure")
+            closeTrackingSolver { closed++ }
         }
 
         assertFailsWith<IllegalStateException> { newLpSolver(model, factory = factory) }
@@ -237,17 +221,9 @@ class LpSolverTest {
                 closed = true
             }
         }
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): LpSolver {
-                assertSame(token, cancellation)
-                return solver
-            }
+        val factory = generalEngineFactory { cancellation, _ ->
+            assertSame(token, cancellation)
+            solver
         }
 
         assertFailsWith<IllegalStateException> {
