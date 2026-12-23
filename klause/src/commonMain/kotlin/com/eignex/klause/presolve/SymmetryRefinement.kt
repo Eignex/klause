@@ -3,9 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.baked
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -92,23 +89,10 @@ private fun activeColumnsWithin(problem: Problem, columns: SymmetryColumns,
     return ActiveSymmetryColumns(columns, readInts, readBools)
 }
 
-// A root-fixed Boolean may no longer be read by any factor, so only its seed keeps it from being swapped
-// with a free or oppositely fixed one.
-internal class FiniteSymmetryColumns(private val problem: BakedProblem) : SymmetryColumns {
-    private val root = problem.baked as? PropagationResult.Implied
-
-    override fun finite(v: Int): IntDomain = problem.rootIntDomain(v)
-
-    override fun contains(v: Int, value: Long): Boolean = value in problem.rootIntDomain(v)
-
-    override fun seed(v: Int): RefineKey = domainSeed(problem.rootIntDomain(v))
-
-    override fun boolSeed(v: Int): RefineKey = fixedBoolSeed(root?.boolValueOrNull(v))
-}
-
 private val FREE_BOOL_SEED = RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL))
 
-// The seed of a Boolean fixed to [value], or of a free one when it is null.
+// The seed of a Boolean fixed to [value], or of a free one when it is null. No factor may read a fixed Boolean any
+// more, so only its seed keeps it from being swapped with a free or oppositely fixed one.
 internal fun fixedBoolSeed(value: Boolean?): RefineKey =
     if (value == null) FREE_BOOL_SEED else RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_FIXED, if (value) 1L else 0L))
 
@@ -142,25 +126,6 @@ internal fun domainSeed(d: IntDomain): RefineKey {
 // Each objective variable is its own colour.
 internal fun objectiveSeed(space: Long, v: Int): RefineKey =
     RefineKey(longArrayOf(space, SEED_OBJECTIVE, v.toLong()))
-
-// Colour refinement seeding symmetry candidates: interchangeable variables share a colour, so colour
-// classes are the candidate groups. Seeds separate kinds, domains and each objective variable. Soundness
-// never rests on this: every candidate is re-verified against the factors, so a wrong colouring can only
-// miss symmetries. Returns `(intColour, boolColour)`.
-internal fun refineColours(
-    problem: Problem,
-    columns: SymmetryColumns,
-    objectiveIntVars: Set<Int>,
-    objectiveBoolVars: Set<Int>,
-): Pair<IntArray, IntArray> {
-    val seedInt = Array(problem.numIntVars) { v ->
-        if (v in objectiveIntVars) objectiveSeed(SPACE_INT, v) else columns.seed(v)
-    }
-    val seedBool = Array(problem.numBoolVars) { v ->
-        if (v in objectiveBoolVars) objectiveSeed(SPACE_BOOL, v) else columns.boolSeed(v)
-    }
-    return equitablePartition(problem, seedInt, seedBool)
-}
 
 internal class SymmetryIncidence(val problem: Problem) {
     val ints = Array(problem.numIntVars) { IntArrayList() }
