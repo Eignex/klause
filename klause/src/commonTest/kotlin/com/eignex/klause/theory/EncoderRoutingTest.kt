@@ -80,6 +80,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.skema.SchemaDef
@@ -236,10 +237,7 @@ class EncoderRoutingTest {
             for (allowance in listOf(0L, 3L)) {
                 var installations = 0
                 var charged = 0L
-                val caller = object : ExecutionControl() {
-                    override fun isCancelled(): Boolean = false
-                    override val accounting: WorkMeter get() = WorkMeter { charged += it }
-                }
+                val caller = ExecutionControl(accounting = WorkMeter { charged += it })
                 val providers = FactorProjectionProviders(
                     encoder = EncoderProvider { factor, target ->
                         val selected = BuiltInEncoderProvider.select(factor, target)
@@ -328,10 +326,7 @@ class EncoderRoutingTest {
             realUpper = doubleArrayOf(1.0, 1.0),
         )
         var spent = 0L
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 4
-            override val accounting: WorkMeter get() = WorkMeter { spent += it }
-        }
+        val token = ExecutionControl(Cancellation { spent >= 4 }, WorkMeter { spent += it })
         val providers = FactorProjectionProviders(
             encoder = EncoderProvider { factor, target ->
                 val selected = BuiltInEncoderProvider.select(factor, target)
@@ -705,10 +700,7 @@ class EncoderRoutingTest {
             var cancelled = false
             var installations = 0
             var charged = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = cancelled
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
-            }
+            val stop = ExecutionControl(Cancellation { cancelled }, WorkMeter { charged += it })
             val providers = FactorProjectionProviders(
                 encoder = EncoderProvider { factor, target ->
                     val selected = BuiltInEncoderProvider.select(factor, target)

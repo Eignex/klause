@@ -22,6 +22,7 @@ import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
@@ -80,10 +81,7 @@ class SharedPolynomialModelTest {
         }, numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         var installed = 0
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 2
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 2 }, WorkMeter { charged += it })
         val projections = FactorProjectionProviders(encoder = EncoderProvider { _, _ ->
             Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->
                 installed++

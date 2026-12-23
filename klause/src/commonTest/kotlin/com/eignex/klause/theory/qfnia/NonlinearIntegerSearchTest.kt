@@ -112,10 +112,7 @@ class NonlinearIntegerSearchTest {
         val source = SmtLibPolynomial.parse("(declare-const x Int) (assert (= (* x x x) 2))", allowIntegers = true)
         val problem = source.integerSource(defaultIrSemantics)
         var charged = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val cancellation = ExecutionControl(accounting = WorkMeter { charged += it })
 
         val execution = solveNonlinearIntegers(
             problem,

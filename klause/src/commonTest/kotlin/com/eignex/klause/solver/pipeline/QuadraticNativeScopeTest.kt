@@ -187,10 +187,7 @@ class QuadraticNativeScopeTest {
     @Test
     fun `worker native charges should reach the containing meter once`() {
         var forwarded = 0L
-        val lifetime = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { forwarded += it }
-        }
+        val lifetime = ExecutionControl(accounting = WorkMeter { forwarded += it })
         val scope = QuadraticNativeScope(PolynomialTheoryParams(cancellation = lifetime))
         val complete = scope.worker(0)
         val heuristic = scope.worker(1)

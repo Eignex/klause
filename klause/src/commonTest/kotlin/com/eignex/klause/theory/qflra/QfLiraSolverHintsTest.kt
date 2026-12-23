@@ -57,10 +57,7 @@ class QfLiraSolverHintsTest {
         )
         for (defaultOpening in listOf(false, true)) {
             var charged = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = false
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
-            }
+            val stop = ExecutionControl(accounting = WorkMeter { charged += it })
             ExactLiraSearchComponent(model).use { component ->
                 val hints = assertNotNull(component.partialPointHints(stop, defaultOpening)).second
                 val registrationWork = charged

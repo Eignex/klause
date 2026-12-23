@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -37,11 +38,7 @@ class LinearOperationCancellationTest {
     @Test
     fun `accounting should retain every charge with bounded numerical polls`() {
         var charged = 0L
-        val meter = WorkMeter { charged += it }
-        val source = object : ExecutionControl() {
-            override fun isCancelled() = charged >= 3L
-            override val accounting get() = meter
-        }
+        val source = ExecutionControl(Cancellation { charged >= 3L }, WorkMeter { charged += it })
         val token = LinearOperationCancellation({ source }) { false }
         token.begin()
 

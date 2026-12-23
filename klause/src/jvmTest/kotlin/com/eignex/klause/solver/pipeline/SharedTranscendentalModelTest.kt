@@ -37,6 +37,7 @@ import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
@@ -317,10 +318,7 @@ class SharedTranscendentalModelTest {
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val source = functions(TranscendentalFormula.Constant(true)).withFactors(model)
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 1
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 1 }, WorkMeter { charged += it })
 
         val plan = source.prepareExecutionPlan(cancellation = stop)
 

@@ -153,10 +153,7 @@ class OpenSourcePreparationTest {
         val captured = model.componentPlan(projections)
         val budget = PresolveBudget(0L)
         var work = 0L
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
+        val token = ExecutionControl(accounting = WorkMeter { work += it })
 
         val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
             config = PresolveConfig.NONE, projections = projections, capturedPlan = captured,

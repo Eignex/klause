@@ -33,6 +33,7 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -562,11 +563,7 @@ class QfLiraSolverTest {
     @Test
     fun `stopped exact source preparation should withhold the factory and retain its charge`() {
         var charged = 0L
-        val meter = WorkMeter { charged += it }
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 20L
-            override val accounting: WorkMeter get() = meter
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 20L }, WorkMeter { charged += it })
 
         assertNull(prepareExactLiraSource(partialModel(), stop))
         val stoppedCharge = charged

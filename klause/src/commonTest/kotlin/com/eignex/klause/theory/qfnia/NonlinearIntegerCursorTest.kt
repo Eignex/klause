@@ -195,10 +195,7 @@ class NonlinearIntegerCursorTest {
         val parsed = SmtLibPolynomial.parse("(declare-const x Int) (assert (= (* x x) 4))", allowIntegers = true)
         val source = parsed.integerSource(defaultIrSemantics)
         var charged = 0L
-        val lifetime = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val lifetime = ExecutionControl(accounting = WorkMeter { charged += it })
         val cursor = NonlinearIntegerCursor(
             source,
             NonlinearIntegerParams(

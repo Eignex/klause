@@ -27,6 +27,7 @@ import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.polynomialRequest
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -174,10 +175,7 @@ class DivModEncoderTest {
             arrayOf<Factor>(DivMod(0, bigIntOf(3), 1, 2)),
         )
         var work = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work > 0L
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
+        val stop = ExecutionControl(Cancellation { work > 0L }, WorkMeter { work += it })
         var decline: EncoderDecline? = null
         val prepared = FactorProjectionProviders.Default.prepare(source)
 

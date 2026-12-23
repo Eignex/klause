@@ -14,6 +14,7 @@ import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.preparePolynomialExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -29,10 +30,7 @@ class AllDifferentEncoderTest {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 2) },
             arrayOf(AllDifferent(intArrayOf(0, 1, 2))))
         var charged = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged > 1
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val cancellation = ExecutionControl(Cancellation { charged > 1 }, WorkMeter { charged += it })
         val declines = mutableListOf<EncoderDecline>()
 
         val installed = FactorProjectionProviders.Default.prepare(source).installLinearFactor(0,

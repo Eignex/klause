@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.WorkMeter
@@ -130,10 +131,7 @@ class SearchLearningTest {
     fun `one work resumed slices should progress after cancelled optional reclamation`() {
         var limited = false
         var spent = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = limited && spent >= 1L
-            override val accounting: WorkMeter get() = WorkMeter { spent += it }
-        }
+        val cancellation = ExecutionControl(Cancellation { limited && spent >= 1L }, WorkMeter { spent += it })
         val session = SearchSession(emptyList(), cancellation = cancellation,
             learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
         session.initialize()
@@ -158,10 +156,7 @@ class SearchLearningTest {
     @Test
     fun `unchanged shared ownership should reuse its completed reclamation attempt`() {
         var charged = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val cancellation = ExecutionControl(accounting = WorkMeter { charged += it })
         val session = SearchSession(emptyList(), cancellation = cancellation,
             learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
         val first = session.reclaimLearningMemory()
