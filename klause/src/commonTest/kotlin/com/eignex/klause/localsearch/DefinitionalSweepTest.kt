@@ -17,6 +17,7 @@ import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.random.Random
@@ -103,10 +104,7 @@ class DefinitionalSweepTest {
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(10, 20)),
             arrayOf(Element(0, 1, longArrayOf(10, 20), arrIsVars = false, indexOffset = 0)))
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 23
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 23 }, WorkMeter { charged += it })
 
         val view = DefinitionalSweep.infer(problem, intArrayOf(1), emptyList(), stop)
 
@@ -135,10 +133,7 @@ class DefinitionalSweepTest {
     fun `interrupted definition inference should discard the view without poisoning a fresh call`() {
         val problem = Problem(0, 5, Array(5) { IntDomain(0, 16) }, labsShapedFactors())
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 8
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 8 }, WorkMeter { charged += it })
 
         val interrupted = DefinitionalSweep.infer(problem, intArrayOf(2, 3, 4), emptyList(), stop)
         val fresh = DefinitionalSweep.infer(problem, intArrayOf(2, 3, 4), emptyList(), ExecutionControl.Never)
@@ -154,10 +149,7 @@ class DefinitionalSweepTest {
         val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3, 4)))
         val canonical = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 0, 1))
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 8
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 8 }, WorkMeter { charged += it })
 
         val objective = sweep.functionalObjective(canonical, stop)
 

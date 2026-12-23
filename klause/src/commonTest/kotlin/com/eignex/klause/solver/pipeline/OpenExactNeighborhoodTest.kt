@@ -438,14 +438,8 @@ class OpenExactNeighborhoodTest {
         val adapter = OpenExactNeighborhood(model, TheoryParams())
         var firstWork = 0L
         var siblingWork = 0L
-        val first = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { firstWork += it }
-        }
-        val sibling = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { siblingWork += it }
-        }
+        val first = ExecutionControl(accounting = WorkMeter { firstWork += it })
+        val sibling = ExecutionControl(accounting = WorkMeter { siblingWork += it })
         val zero = mapOf(0 to BigFraction.ZERO)
         val half = mapOf(0 to BigFraction.ofLong(2).reciprocal())
 

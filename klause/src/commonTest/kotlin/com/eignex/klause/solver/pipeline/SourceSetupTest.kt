@@ -304,10 +304,7 @@ class SourceSetupTest {
             shape.problem, FiniteEngine.BACKTRACK, null, PresolveConfig.NONE, preparedPlan = shape.preparedPlan,
         ))
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(accounting = WorkMeter { charged += it })
 
         val view = invocation.heuristicHints(
             preparation.problem, null, preparation.sourceMapping, stop,

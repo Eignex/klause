@@ -20,6 +20,7 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -204,10 +205,7 @@ class CumulativePropagatorTest {
         state.currentLevel = 1
         check((0 until 3).all { state.tightenIntMax(it, 4) })
         state.beginSeedFixpoint().forEach { }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = state.intDomains[3].min == 6L
-            override val accounting: WorkMeter get() = WorkMeter { }
-        }
+        val token = ExecutionControl(Cancellation { state.intDomains[3].min == 6L }, WorkMeter { })
 
         assertNull(state.advanceRootFixpoint(token))
 
@@ -286,10 +284,7 @@ class CumulativePropagatorTest {
         check(state.tightenIntMax(0, 0))
         check(state.tightenIntMax(1, 0))
         state.beginSeedFixpoint().forEach { }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = state.intDomains[2].min == 2L
-            override val accounting: WorkMeter get() = WorkMeter { }
-        }
+        val token = ExecutionControl(Cancellation { state.intDomains[2].min == 2L }, WorkMeter { })
 
         assertNull(state.advanceRootFixpoint(token))
 

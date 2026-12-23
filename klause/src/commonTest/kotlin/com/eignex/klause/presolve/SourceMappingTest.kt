@@ -23,6 +23,7 @@ import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.pipeline.remapped
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
@@ -206,10 +207,7 @@ class SourceMappingTest {
         val source = Problem(0, 4, Array(4) { IntDomain(0, 2) }, emptyArray())
         val mapping = SourceMapping(source, source, TransformationGuarantees.IDENTITY)
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 2
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 2 }, WorkMeter { charged += it })
 
         val coordinates = mapping.retainedCoordinates(stop)
 
@@ -224,10 +222,7 @@ class SourceMappingTest {
         val mapping = SourceMapping(source, target, TransformationGuarantees.IDENTITY,
             SourceRebuilds(listOf(RebuildStep.IntegerFromLiteral(0, Lit.make(1, true))), sourceBoolVars = 1))
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 5
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 5 }, WorkMeter { charged += it })
 
         val coordinates = mapping.retainedCoordinates(stop)
 

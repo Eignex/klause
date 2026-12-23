@@ -212,10 +212,7 @@ class NonlinearIntegerTheoryRequestTest {
             allowIntegers = true,
         ).integerSource()
         var charged = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val cancellation = ExecutionControl(accounting = WorkMeter { charged += it })
 
         val execution = OpenTheoryPipeline.execute(
             source.pipelineRequest(),
