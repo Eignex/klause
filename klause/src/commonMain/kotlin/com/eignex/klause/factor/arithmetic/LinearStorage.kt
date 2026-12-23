@@ -19,12 +19,13 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
+import com.eignex.klause.ir.coalesceMappedLongPairs
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.constsOf
+import com.eignex.klause.ir.forEachEqualTermGroup
 import com.eignex.klause.ir.singleBound
 import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.ir.singleStrict
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE
@@ -642,12 +643,6 @@ private class NormalizedTerms(
     val denominator: BigInt,
 )
 
-private fun termCanonicalRank(ref: Int): Long = when {
-    Term.isBool(ref) -> Lit.variable(Term.lit(ref)).toLong()
-    Term.isInt(ref) -> (1L shl 32) or Term.intVar(ref).toLong()
-    else -> (2L shl 32) or Term.realVar(ref).toLong()
-}
-
 private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>): NormalizedTerms {
     val n = refs.size
     var shift = BigFraction.ZERO
@@ -665,14 +660,6 @@ private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>)
             rawCoeffs.add(c)
         }
     }
-    var firstInversion = 1
-    while (firstInversion < n &&
-        termCanonicalRank(canonical[firstInversion - 1]) <= termCanonicalRank(canonical[firstInversion])) {
-        firstInversion++
-    }
-    val order = if (firstInversion < n) {
-        argsortBy(n) { a, b -> termCanonicalRank(canonical[a]).compareTo(termCanonicalRank(canonical[b])) }
-    } else null
     val boolOut = IntArray(n)
     val intOut = IntArray(n)
     val realOut = IntArray(n)
@@ -681,18 +668,8 @@ private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>)
     var realCount = 0
     val terms = ArrayList<BigFraction>(n)
     var denominator = BIG_ONE
-    var i = 0
-    while (i < n) {
-        val idx = order?.get(i) ?: i
-        val ref = canonical[idx]
-        var sum = rawCoeffs[idx]
-        var j = i + 1
-        while (j < n) {
-            val nextIdx = order?.get(j) ?: j
-            if (canonical[nextIdx] != ref) break
-            sum += rawCoeffs[nextIdx]
-            j++
-        }
+    var sum = BigFraction.ZERO
+    forEachEqualTermGroup(canonical, { sum = rawCoeffs[it] }, { sum += rawCoeffs[it] }) { ref ->
         if (!sum.isZero) {
             when {
                 Term.isBool(ref) -> boolOut[boolCount++] = Term.lit(ref)
@@ -702,7 +679,6 @@ private fun normalizeExactTerms(refs: IntArray, coefficients: List<BigFraction>)
             terms.add(sum)
             denominator = lcmBig(denominator, sum.den)
         }
-        i = j
     }
     return NormalizedTerms(
         boolLits = if (boolCount == 0) emptyIntArray() else boolOut.copyOf(boolCount),
@@ -832,14 +808,6 @@ private fun emitFloat64BoundsKey(sink: KeySink, storage: LinearStorage.Float64) 
     }
 }
 
-private class CoalescedLongPairs(
-    val count: Int,
-    val imgs: IntArray,
-    val sums: LongArray,
-)
-
-private val EMPTY_LONG_PAIRS = CoalescedLongPairs(0, emptyIntArray(), longArrayOf())
-
 private fun emitMultiNamespaceLongTerms(
     sink: KeySink,
     boolLits: IntArray,
@@ -870,50 +838,9 @@ private fun emitMultiNamespaceLongTerms(
         sink.pairsByVarKeyCoalescing(vars) { coefficients.at(intBase + it) }
         return
     }
-    emitCoalescedLongPairs(sink, mappedBools)
+    mappedBools.emitTo(sink)
     sink.pairsByVarKeyCoalescing(vars) { coefficients.at(intBase + it) }
-    emitCoalescedLongPairs(sink, mappedReals)
-}
-
-// A structural remapping may merge aliases or assign synthetic full-width column IDs.
-// Sort by the image and coalesce exact contributions so equivalent mapped rows share a key.
-private fun coalesceMappedLongPairs(
-    vars: IntArray,
-    mapVar: (Int) -> Int,
-    valueOf: (Int) -> Long,
-): CoalescedLongPairs {
-    val n = vars.size
-    if (n == 0) return EMPTY_LONG_PAIRS
-    val packed = LongArray(n) { (mapVar(vars[it]).toLong() shl Int.SIZE_BITS) or (it.toLong() and 0xFFFF_FFFFL) }
-    packed.sort()
-    val keptImg = IntArray(n)
-    val keptSum = LongArray(n)
-    var distinct = 0
-    var i = 0
-    while (i < n) {
-        val img = (packed[i] shr Int.SIZE_BITS).toInt()
-        var sum = 0L
-        var j = i
-        while (j < n && (packed[j] shr Int.SIZE_BITS).toInt() == img) {
-            sum += valueOf((packed[j] and 0xFFFF_FFFFL).toInt())
-            j++
-        }
-        if (sum != 0L) {
-            keptImg[distinct] = img
-            keptSum[distinct] = sum
-            distinct++
-        }
-        i = j
-    }
-    return CoalescedLongPairs(distinct, keptImg, keptSum)
-}
-
-private fun emitCoalescedLongPairs(sink: KeySink, pairs: CoalescedLongPairs) {
-    sink.int(pairs.count)
-    for (k in 0 until pairs.count) {
-        sink.int(pairs.imgs[k])
-        sink.long(pairs.sums[k])
-    }
+    mappedReals.emitTo(sink)
 }
 
 private fun emitMultiNamespaceWideTerms(

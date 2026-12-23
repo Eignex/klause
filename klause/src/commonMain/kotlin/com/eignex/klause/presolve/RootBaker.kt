@@ -76,27 +76,11 @@ object RootBaker {
         factors: Array<Factor> = problem.factors,
         impliedFactorMask: BooleanArray? = problem.impliedFactorMask,
         cancellation: ExecutionControl = problem.cancellation,
-    ): BakedProblem = BakedProblem(
-        settings = problem.settings,
-        semantics = problem.semantics,
-        numBoolVars = problem.numBoolVars,
-        numIntVars = problem.numIntVars,
-        intDomains = problem.rootIntDomains(),
-        factors = factors,
+    ): BakedProblem = BakedProblem.overSameColumns(
+        problem, problem.rootIntDomains(), factors,
         seedDeductions = seedDeductions,
-        cancellation = cancellation,
         impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = problem.hasSymmetryBreaking,
-        numRealVars = problem.numRealVars,
-        realLower = problem.realLower,
-        realUpper = problem.realUpper,
-        // See PresolveShared.rebuildProblem: the open-side marks address a namespace presolve keeps.
-        packedOpenIntLo = problem.intBounds.openLowerBits,
-        packedOpenIntHi = problem.intBounds.openUpperBits,
-        projectionProviders = problem.projectionProviders,
-        projectionSelection = problem.factorProjections?.let { captured ->
-            { view -> captured.forEngineView(view) }
-        },
+        cancellation = cancellation,
     )
 
     /**

@@ -3,10 +3,11 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.forEachEqualTermGroup
+import com.eignex.klause.ir.termOrderKey
 import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.floorDivOrNull
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -317,11 +318,7 @@ internal sealed class MatrixRow(
         fun canonicalRef(ref: Int): Int =
             if (Term.isBool(ref)) Term.ofLit(Lit.make(Lit.variable(Term.lit(ref)), true)) else ref
 
-        internal fun canonicalOrderKey(ref: Int): Long = when {
-            Term.isBool(ref) -> Lit.variable(Term.lit(ref)).toLong()
-            Term.isInt(ref) -> (1L shl 32) or Term.intVar(ref).toLong()
-            else -> (2L shl 32) or Term.realVar(ref).toLong()
-        }
+        internal fun canonicalOrderKey(ref: Int): Long = termOrderKey(ref)
 
         fun ofLong(
             refs: IntArray,
@@ -395,33 +392,23 @@ internal sealed class MatrixRow(
                 0L
             }
 
-            val order = sortedOrderOrNull(rawCanonical)
             val outRefs = IntArray(n)
             val outCoeffs = LongArray(n)
             var outSize = 0
             var hasReal = false
-            var i = 0
-            while (i < n) {
-                val idx = order?.get(i) ?: i
-                val ref = rawCanonical[idx]
-                var sum = rawCoeffs[idx]
-                var j = i + 1
-                while (j < n) {
-                    val nextIdx = order?.get(j) ?: j
-                    if (rawCanonical[nextIdx] != ref) break
-                    sum = addExactOrNull(sum, rawCoeffs[nextIdx]) ?: return promoteLongToWide(
-                        refs, coeffs, hasLower, lower, hasUpper, upper,
-                        lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                    )
-                    j++
-                }
+            var sum = 0L
+            forEachEqualTermGroup(rawCanonical, { sum = rawCoeffs[it] }, {
+                sum = addExactOrNull(sum, rawCoeffs[it]) ?: return promoteLongToWide(
+                    refs, coeffs, hasLower, lower, hasUpper, upper,
+                    lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
+                )
+            }) { ref ->
                 if (sum != 0L) {
                     outRefs[outSize] = ref
                     outCoeffs[outSize] = sum
                     outSize++
                     if (Term.isReal(ref)) hasReal = true
                 }
-                i = j
             }
 
             var finalLower = shiftedLower
@@ -518,28 +505,16 @@ internal sealed class MatrixRow(
                     rawCoeffs[k] = c
                 }
             }
-            val order = sortedOrderOrNull(rawCanonical)
             val outRefs = IntArray(n)
             val outCoeffs = ArrayList<BigInt>(n)
             var hasReal = false
-            var i = 0
-            while (i < n) {
-                val idx = order?.get(i) ?: i
-                val ref = rawCanonical[idx]
-                var sum = rawCoeffs[idx]
-                var j = i + 1
-                while (j < n) {
-                    val nextIdx = order?.get(j) ?: j
-                    if (rawCanonical[nextIdx] != ref) break
-                    sum += rawCoeffs[nextIdx]
-                    j++
-                }
+            var sum = BIG_ZERO
+            forEachEqualTermGroup(rawCanonical, { sum = rawCoeffs[it] }, { sum += rawCoeffs[it] }) { ref ->
                 if (!sum.isZero()) {
                     outRefs[outCoeffs.size] = ref
                     outCoeffs.add(sum)
                     if (Term.isReal(ref)) hasReal = true
                 }
-                i = j
             }
             var finalLower = lower?.let { it - shift }
             var finalUpper = if (excluded) null else upper?.let { it - shift }
@@ -616,28 +591,16 @@ internal sealed class MatrixRow(
                     rawCoeffs[k] = MatrixColumns.normalizeZero(c)
                 }
             }
-            val order = sortedOrderOrNull(rawCanonical)
             val outRefs = IntArray(n)
             val outCoeffs = DoubleArray(n)
             var outSize = 0
-            var i = 0
-            while (i < n) {
-                val idx = order?.get(i) ?: i
-                val ref = rawCanonical[idx]
-                var sum = rawCoeffs[idx]
-                var j = i + 1
-                while (j < n) {
-                    val nextIdx = order?.get(j) ?: j
-                    if (rawCanonical[nextIdx] != ref) break
-                    sum += rawCoeffs[nextIdx]
-                    j++
-                }
+            var sum = 0.0
+            forEachEqualTermGroup(rawCanonical, { sum = rawCoeffs[it] }, { sum += rawCoeffs[it] }) { ref ->
                 if (sum != 0.0) {
                     outRefs[outSize] = ref
                     outCoeffs[outSize] = MatrixColumns.normalizeZero(sum)
                     outSize++
                 }
-                i = j
             }
             val finalLower = if (excluded || lower.isFinite()) {
                 MatrixColumns.normalizeZero(lower - shift)
@@ -659,19 +622,6 @@ internal sealed class MatrixRow(
                 excluded = excluded,
                 activator = activator,
             )
-        }
-
-        private fun sortedOrderOrNull(refs: IntArray): IntArray? {
-            var sorted = true
-            for (k in 1 until refs.size) {
-                if (canonicalOrderKey(refs[k - 1]) > canonicalOrderKey(refs[k])) {
-                    sorted = false
-                    break
-                }
-            }
-            return if (sorted) null else argsortBy(refs.size) { a, b ->
-                canonicalOrderKey(refs[a]).compareTo(canonicalOrderKey(refs[b]))
-            }
         }
     }
 }
