@@ -292,7 +292,6 @@ class DatatypeTheoryComponent(
         if (userTerm) registerTerm(arg, sortId, userTerm = true)
         val existing = selectorIntern.getOrDefault(key, -1)
         if (existing >= 0) {
-            onNewTerm?.invoke(existing, fieldSort)
             if (userTerm && sorts[fieldSort] != null) registerTerm(existing, fieldSort, userTerm = true)
             return existing
         }
