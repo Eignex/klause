@@ -1,6 +1,6 @@
 package com.eignex.klause.localsearch.acceptance
 
-import com.eignex.klause.localsearch.Move
+import com.eignex.klause.solution.Move
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.random.Random

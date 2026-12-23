@@ -1,8 +1,8 @@
 package com.eignex.klause.factor
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.predictAndApply
+import com.eignex.klause.solution.Move
 import kotlin.test.assertEquals
 
 // Applies [move] and checks both its predicted delta and the maintained cost against a full regrade.

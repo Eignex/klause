@@ -10,11 +10,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.objective.LinearObjective

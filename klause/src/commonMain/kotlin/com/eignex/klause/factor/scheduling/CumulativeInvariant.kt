@@ -21,11 +21,11 @@ import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.ConditionalProductRepair
 import com.eignex.klause.localsearch.LiteralIntDefinition
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.OptionalPresence
 import com.eignex.klause.localsearch.positiveScaledBinaryDefinition
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Move.IntSet
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray

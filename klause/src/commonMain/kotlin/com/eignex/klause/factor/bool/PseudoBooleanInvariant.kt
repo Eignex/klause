@@ -8,9 +8,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move.BoolFlip
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.solution.Move.BoolFlip
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongObjectMap

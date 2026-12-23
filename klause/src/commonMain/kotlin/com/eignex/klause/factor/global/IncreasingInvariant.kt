@@ -7,8 +7,8 @@ import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedSub
 

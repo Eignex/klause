@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch.strategy
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.acceptance.AcceptanceRule
 import com.eignex.klause.localsearch.movesource.ArgminJump
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
@@ -9,6 +8,7 @@ import com.eignex.klause.localsearch.schedule.ProgressWindow
 import com.eignex.klause.localsearch.schedule.ScheduleBundle
 import com.eignex.klause.localsearch.schedule.WeightSchedule
 import com.eignex.klause.localsearch.scoring.MoveScoring
+import com.eignex.klause.solution.Move
 
 /**
  * Feasibility-Jump / ViolationLS strategy as a [SourceDrivenStrategy] recipe pinned to the

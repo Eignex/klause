@@ -3,8 +3,8 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.factor.bool.internals.signedFlipDelta
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move.BoolFlip
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move.BoolFlip
 
 internal class ReifiedCardinalityInvariant(
     auxBoolVar: Int,

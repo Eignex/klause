@@ -7,8 +7,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move.BoolFlip
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move.BoolFlip
 import com.eignex.util.collections.IntLongMap
 
 internal class CardinalityInvariant(

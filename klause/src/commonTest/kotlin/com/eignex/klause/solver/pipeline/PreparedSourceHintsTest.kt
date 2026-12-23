@@ -9,10 +9,10 @@ import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf

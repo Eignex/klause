@@ -5,9 +5,9 @@ import com.eignex.klause.factor.bool.internals.pbHolds
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConsts
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move.BoolFlip
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.solution.Move.BoolFlip
 
 internal class ReifiedPseudoBooleanInvariant(
     auxBoolVar: Int,

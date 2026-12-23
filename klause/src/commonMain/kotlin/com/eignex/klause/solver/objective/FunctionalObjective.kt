@@ -4,10 +4,10 @@ import com.eignex.klause.factor.arithmetic.saturatedIntegerPower
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.definitionOutputSlots
 import com.eignex.klause.localsearch.objectiveValue
 import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray

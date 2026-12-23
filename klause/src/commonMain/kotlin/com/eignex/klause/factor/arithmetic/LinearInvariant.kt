@@ -11,10 +11,10 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.DegreeUpdatingInvariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move.BoolFlip
-import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
+import com.eignex.klause.solution.Move.BoolFlip
+import com.eignex.klause.solution.Move.IntSet
 
 // A wide row is sampled afresh each pick: enumerating it floods one pick with more candidates than the
 // deadline can score, while successive samples still cover different slices of the row.

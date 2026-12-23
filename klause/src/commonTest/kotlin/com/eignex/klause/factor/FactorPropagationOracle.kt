@@ -5,11 +5,11 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import kotlin.random.Random
 import kotlin.test.assertEquals

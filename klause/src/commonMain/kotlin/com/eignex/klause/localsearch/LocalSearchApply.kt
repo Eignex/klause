@@ -1,5 +1,7 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.solution.Move
+
 internal fun LocalSearchState.addAllBreakMake() {
     for (id in 0 until problem.numFactors) adjustBoolBreakMake(id, +1)
 }

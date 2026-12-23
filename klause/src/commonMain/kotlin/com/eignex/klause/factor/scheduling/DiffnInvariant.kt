@@ -6,9 +6,9 @@ import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Move.IntSet
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.saturatedAdd
 

@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.localsearch.scoring.MoveScoring
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective

@@ -16,6 +16,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 
 internal data class LocalSearchStateCase(val name: String, val problem: Problem)

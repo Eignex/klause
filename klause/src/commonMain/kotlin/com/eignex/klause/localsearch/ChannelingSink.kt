@@ -3,7 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.localsearch.Invariant
-import com.eignex.klause.localsearch.Move
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntHashSet
 
 /**

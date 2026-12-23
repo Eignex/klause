@@ -1,8 +1,8 @@
-package com.eignex.klause.localsearch
+package com.eignex.klause.solution
 
 /**
  * A change to the assignment: a primitive single-variable move, or a [Compound] of them. Strategies
- * enumerate moves, score each via factor delta methods, then commit one through [LocalSearchState.apply].
+ * enumerate moves, score each via factor delta methods, then commit one to the search state.
  */
 sealed interface Move {
     /** Flip a Boolean variable's current value. */

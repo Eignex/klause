@@ -17,12 +17,12 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetwork
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.localsearch.assignInts
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Move.IntSet
 import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
