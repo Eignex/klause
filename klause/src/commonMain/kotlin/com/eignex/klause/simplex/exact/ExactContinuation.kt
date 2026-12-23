@@ -604,32 +604,26 @@ private class RationalContinuationLane(
         return null
     }
 
-    private fun values(budget: ContinuationBudget): List<BigFraction> {
-        budget.step(bytes = input.total * 8L)
-        val result = seats.toMutableList()
-        for (row in headings.indices) {
-            var value = table[row][width - 1]
-            for (j in 0 until input.total) {
-                budget.step()
-                if (statuses[j] != ContinuationStatus.BASIC && !seats[j].isZero) {
-                    value = subtract(value, multiply(table[row][j], seats[j], budget), budget)
-                }
-            }
-            result[headings[row]] = value
-        }
-        return result
-    }
+    private fun values(budget: ContinuationBudget): List<BigFraction> =
+        rowValues(seats, budget) { table[it][width - 1] }
 
-    private fun epsilonValues(budget: ContinuationBudget): List<BigFraction>? {
-        val epsilon = seatEpsilon ?: return null
+    private fun epsilonValues(budget: ContinuationBudget): List<BigFraction>? =
+        seatEpsilon?.let { epsilon -> rowValues(epsilon, budget) { BigFraction.ZERO } }
+
+    // Basic columns read off their rows, with every other column at its seat.
+    private inline fun rowValues(
+        seated: List<BigFraction>,
+        budget: ContinuationBudget,
+        constant: (Int) -> BigFraction,
+    ): List<BigFraction> {
         budget.step(bytes = input.total * 8L)
-        val result = epsilon.toMutableList()
+        val result = seated.toMutableList()
         for (row in headings.indices) {
-            var value = BigFraction.ZERO
+            var value = constant(row)
             for (j in 0 until input.total) {
                 budget.step()
-                if (statuses[j] != ContinuationStatus.BASIC && !epsilon[j].isZero) {
-                    value = subtract(value, multiply(table[row][j], epsilon[j], budget), budget)
+                if (statuses[j] != ContinuationStatus.BASIC && !seated[j].isZero) {
+                    value = subtract(value, multiply(table[row][j], seated[j], budget), budget)
                 }
             }
             result[headings[row]] = value

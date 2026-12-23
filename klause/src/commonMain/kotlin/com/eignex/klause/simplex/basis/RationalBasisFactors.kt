@@ -414,22 +414,19 @@ private fun solveBig(
         val value = rhs[if (transpose) layout.columns[i] else layout.rows[i]]
         meter.visit(value)
     }
+    fun eliminate(i: Int, j: Int) {
+        meter.step()
+        val entry = values[if (transpose) layout.index(j, i) else layout.index(i, j)]
+        if (!entry.isZero && !x[j].isZero) x[i] = arithmetic.minus(x[i], arithmetic.times(entry, x[j]))
+    }
     for (i in 0 until n) {
         meter.step()
-        for (j in 0 until i) {
-            meter.step()
-            val entry = values[if (transpose) layout.index(j, i) else layout.index(i, j)]
-            if (!entry.isZero && !x[j].isZero) x[i] = arithmetic.minus(x[i], arithmetic.times(entry, x[j]))
-        }
+        for (j in 0 until i) eliminate(i, j)
         if (transpose) x[i] = arithmetic.times(x[i], arithmetic.reciprocal(values[layout.index(i, i)]))
     }
     for (i in n - 1 downTo 0) {
         meter.step()
-        for (j in i + 1 until n) {
-            meter.step()
-            val entry = values[if (transpose) layout.index(j, i) else layout.index(i, j)]
-            if (!entry.isZero && !x[j].isZero) x[i] = arithmetic.minus(x[i], arithmetic.times(entry, x[j]))
-        }
+        for (j in i + 1 until n) eliminate(i, j)
         if (!transpose) x[i] = arithmetic.times(x[i], arithmetic.reciprocal(values[layout.index(i, i)]))
     }
     meter.array(n)
