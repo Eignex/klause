@@ -11273,12 +11273,6 @@ final class com.eignex.klause.localsearch/MoveSink { // com.eignex.klause.locals
     }
 }
 
-final class com.eignex.klause.localsearch/MoveSizeDistribution { // com.eignex.klause.localsearch/MoveSizeDistribution|null[0]
-    constructor <init>(kotlin/IntArray, kotlin/Int = ...) // com.eignex.klause.localsearch/MoveSizeDistribution.<init>|<init>(kotlin.IntArray;kotlin.Int){}[0]
-
-    final fun nextSize(kotlin.random/Random): kotlin/Int // com.eignex.klause.localsearch/MoveSizeDistribution.nextSize|nextSize(kotlin.random.Random){}[0]
-}
-
 final class com.eignex.klause.localsearch/ObjectiveShaping { // com.eignex.klause.localsearch/ObjectiveShaping|null[0]
     constructor <init>() // com.eignex.klause.localsearch/ObjectiveShaping.<init>|<init>(){}[0]
 
