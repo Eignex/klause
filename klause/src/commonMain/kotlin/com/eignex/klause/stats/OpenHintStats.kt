@@ -158,14 +158,6 @@ internal class OpenHintUsageSink {
     private var earlyPointUnavailable = 0L
     private var forwardUncovered = 0L
     private var primitiveProviderNone = 0L
-    private var sourceBooleansMax: Long? = null
-    private var sourceClausesMax: Long? = null
-    private var sourcePrimitiveEntriesMax: Long? = null
-    private var rawClausesMax: Long? = null
-    private var rawLiteralsMax: Long? = null
-    private var rawIncidencesMax: Long? = null
-    private var rawVariablesMax: Long? = null
-    private var rawLedgerDebits: Long? = null
 
     fun index(outcome: HintIndexOutcome) {
         val before = indexes[outcome.ordinal]
@@ -210,20 +202,6 @@ internal class OpenHintUsageSink {
         primitiveProviderNone += minOf(1L, Long.MAX_VALUE - primitiveProviderNone)
     }
 
-    fun sourceDimensions(booleans: Int, clauses: Int, primitives: Int) {
-        sourceBooleansMax = maxHintObservation(sourceBooleansMax, booleans.toLong())
-        sourceClausesMax = maxHintObservation(sourceClausesMax, clauses.toLong())
-        sourcePrimitiveEntriesMax = maxHintObservation(sourcePrimitiveEntriesMax, primitives.toLong())
-    }
-
-    fun rawConstruction(clauses: Long, literals: Long, incidences: Long, variables: Long, debits: Long) {
-        rawClausesMax = maxHintObservation(rawClausesMax, clauses)
-        rawLiteralsMax = maxHintObservation(rawLiteralsMax, literals)
-        rawIncidencesMax = maxHintObservation(rawIncidencesMax, incidences)
-        rawVariablesMax = maxHintObservation(rawVariablesMax, variables)
-        rawLedgerDebits = sumHintObservation(rawLedgerDebits, debits)
-    }
-
     fun snapshot(): OpenHintUsageStats = OpenHintUsageStats(
         noProvider = indexes[HintIndexOutcome.NO_PROVIDER.ordinal],
         indexesAdmitted = indexes[HintIndexOutcome.ADMITTED.ordinal],
@@ -247,14 +225,6 @@ internal class OpenHintUsageSink {
         earlyPointUnavailable = earlyPointUnavailable,
         forwardUncovered = forwardUncovered,
         primitiveProviderNone = primitiveProviderNone,
-        sourceBooleansMax = sourceBooleansMax,
-        sourceClausesMax = sourceClausesMax,
-        sourcePrimitiveEntriesMax = sourcePrimitiveEntriesMax,
-        rawClausesMax = rawClausesMax,
-        rawLiteralsMax = rawLiteralsMax,
-        rawIncidencesMax = rawIncidencesMax,
-        rawVariablesMax = rawVariablesMax,
-        rawLedgerDebits = rawLedgerDebits,
     )
 }
 
