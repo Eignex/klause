@@ -12209,11 +12209,7 @@ public final class com/eignex/klause/solver/pipeline/EngineParams {
 
 public final class com/eignex/klause/solver/pipeline/EngineParamsKt {
 	public static final field NODE_LIMIT_KEY Ljava/lang/String;
-	public static final fun applyBacktrackParams (Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/solver/pipeline/EngineParams;)Lcom/eignex/klause/backtrack/BacktrackParams;
 	public static final fun autoArms (I)I
-	public static final fun backtrackOverride (Lcom/eignex/klause/solver/pipeline/EngineParams;Z)Lkotlin/jvm/functions/Function1;
-	public static final fun buildPortfolioScenario (Lcom/eignex/klause/solver/pipeline/EngineParams;Ljava/lang/Long;ILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;ILcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/backtrack/NodeBudget;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/portfolio/PortfolioScenario;
-	public static synthetic fun buildPortfolioScenario$default (Lcom/eignex/klause/solver/pipeline/EngineParams;Ljava/lang/Long;ILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;ILcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/backtrack/NodeBudget;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioScenario;
 	public static final fun getBACKTRACK_OVERRIDE_KEYS ()Ljava/util/List;
 	public static final fun ineffectiveNumerics (Ljava/lang/String;Ljava/util/Set;Ljava/util/List;)Ljava/util/List;
 	public static final fun pipelineConfigError (Ljava/lang/String;)Ljava/lang/Void;

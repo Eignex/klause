@@ -49,13 +49,13 @@ class PortfolioPlanTest {
 
     @Test
     fun `diagnostic work should require a single lane`() {
-        val params = EngineParams(listOf("portfolio-work=1000"))
+        val params = listOf("portfolio-work=1000")
 
-        val scenario = buildPortfolioScenario(params, 17L, 1, Kind.COP, EngineMix.MIXED, 6)
+        val scenario = buildPortfolioScenario(EngineParams(params).reader(), 17L, 1, Kind.COP, EngineMix.MIXED, 6)
 
         assertEquals(1000L, scenario.diagnosticWorkLimit)
         assertFailsWith<PipelineConfigException> {
-            buildPortfolioScenario(EngineParams(listOf("portfolio-work=1000")), 17L, 2, Kind.COP, EngineMix.MIXED, 6)
+            buildPortfolioScenario(EngineParams(params).reader(), 17L, 2, Kind.COP, EngineMix.MIXED, 6)
         }
     }
 
@@ -144,7 +144,7 @@ class PortfolioPlanTest {
             listOf("slice-work=20000", "slice-max-work=60000", "slice-growth=2") to Triple(20_000L, 60_000L, 2.0),
         )
         for ((params, expected) in controls) {
-            val scenario = buildPortfolioScenario(EngineParams(params), 1L, 1, Kind.COP, EngineMix.MIXED, 6)
+            val scenario = buildPortfolioScenario(EngineParams(params).reader(), 1L, 1, Kind.COP, EngineMix.MIXED, 6)
 
             assertEquals(expected, Triple(scenario.sliceWork, scenario.maxSliceWork, scenario.sliceGrowth))
             val copied = scenario.copy(seed = 7L)
@@ -166,7 +166,7 @@ class PortfolioPlanTest {
             listOf("sharing-memory-bytes=-1"),
         )) {
             assertFailsWith<PipelineConfigException> {
-                buildPortfolioScenario(EngineParams(params), 1L, 1, Kind.COP, EngineMix.MIXED, 6)
+                buildPortfolioScenario(EngineParams(params).reader(), 1L, 1, Kind.COP, EngineMix.MIXED, 6)
             }
         }
     }
@@ -288,7 +288,7 @@ class PortfolioPlanTest {
             listOf("reseed-stale-threshold=2") to 2,
             listOf("reseed-stale-threshold=4") to 4,
         )) {
-            val scenario = buildPortfolioScenario(EngineParams(params), 1L, 1, Kind.COP, EngineMix.MIXED, 6)
+            val scenario = buildPortfolioScenario(EngineParams(params).reader(), 1L, 1, Kind.COP, EngineMix.MIXED, 6)
 
             assertEquals(expected, scenario.reseedStaleThreshold)
         }
