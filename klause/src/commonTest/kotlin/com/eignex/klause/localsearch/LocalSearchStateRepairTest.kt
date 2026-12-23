@@ -46,8 +46,7 @@ class LocalSearchStateRepairTest {
 
             state.moveSink.addChannelingIntSet(state, 0, 1)
             val coordinated = state.moveSink.list.filterIsInstance<Move.Compound>().single()
-            val predicted = state.netDelta(coordinated)
-            state.apply(coordinated)
+            val predicted = state.predictAndApply(coordinated)
 
             assertEquals(-1L, predicted)
             assertEquals(1L, state.assignment.intValue(5))
@@ -295,15 +294,12 @@ class LocalSearchStateRepairTest {
                     )
                     val assumptions = Assumptions.None.withBool(0, indicator)
                     val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
-                    state.assignment.setInt(0, 3L - target)
-                    state.assignment.setBool(0, indicator)
-                    state.recompute()
+                    state.assignAndRecompute(3L - target, bools = booleanArrayOf(indicator))
                     val before = state.cost
 
                     state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
                     val move = state.moveSink.list.single() as Move.IntSet
-                    val predicted = state.netDelta(move)
-                    state.apply(move)
+                    val predicted = state.predictAndApply(move)
 
                     assertEquals(target, move.newValue, "$op $coefficient $indicator")
                     assertEquals(indicator, state.assignment.boolValue(0))
@@ -345,16 +341,13 @@ class LocalSearchStateRepairTest {
                         ),
                     )
                     val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-                    state.assignment.setInt(0, if (decreasing) 0L else 12L)
-                    state.assignment.setBool(0, indicator)
-                    state.recompute()
+                    state.assignAndRecompute(if (decreasing) 0L else 12L, bools = booleanArrayOf(indicator))
                     val before = state.cost
 
                     state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
                     val move = state.moveSink.list.filterIsInstance<Move.Compound>().single()
                     val coordinate = move.parts.filterIsInstance<Move.IntSet>().single()
-                    val predicted = state.netDelta(move)
-                    state.apply(move)
+                    val predicted = state.predictAndApply(move)
 
                     assertEquals(target, coordinate.newValue, "$op $coefficient $indicator")
                     assertEquals(desiredTruth, state.assignment.boolValue(0))
@@ -379,10 +372,7 @@ class LocalSearchStateRepairTest {
             arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 19)),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setInt(0, 12L)
-        state.assignment.setInt(1, 12L)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(12L, 12L, bools = booleanArrayOf(true))
 
         state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
         val moves = state.moveSink.list.toList()
@@ -398,13 +388,9 @@ class LocalSearchStateRepairTest {
             moves,
         )
         for (move in moves) {
-            state.assignment.setInt(0, 12L)
-            state.assignment.setInt(1, 12L)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(12L, 12L, bools = booleanArrayOf(true))
             val before = state.cost
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(-before, predicted)
             assertEquals(0L, state.cost)
@@ -422,8 +408,7 @@ class LocalSearchStateRepairTest {
             )
             val state = LocalSearchState(problem.bake(), Random(1))
             state.violationSoftCap = 4
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(bools = booleanArrayOf(true))
             val moves = listOf(
                 Move.BoolFlip(0),
                 Move.IntSet(0, 3),
@@ -434,8 +419,7 @@ class LocalSearchStateRepairTest {
 
             for (move in moves) {
                 val before = state.cost
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                val predicted = state.predictAndApply(move)
                 val cost = state.cost
                 val degree = state.factorDegree[0]
                 val breaks = state.breakScore(Move.BoolFlip(0))

@@ -102,9 +102,7 @@ class LocalSearchResidualRecorderTest {
                 state.assignment.setInt(32 + i, if (inactive == "duration" && i < 30) 0L else 1L)
                 state.assignment.setInt(64 + i, if (inactive == "resource" && i < 30) 0L else 1L)
             }
-            state.assignment.setBool(0, !positive)
-            state.assignment.setBool(1, positive)
-            state.recompute()
+            state.assignAndRecompute(bools = booleanArrayOf(!positive, positive))
             val recorder = LocalSearchResidualRecorder()
 
             recorder.observe(state)
@@ -171,8 +169,7 @@ class LocalSearchResidualRecorderTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.recompute()
+        state.assignAndRecompute(0)
         val recorder = LocalSearchResidualRecorder()
 
         recorder.observe(state)

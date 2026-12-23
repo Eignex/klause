@@ -48,9 +48,7 @@ class LiteralDefinitionTest {
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(0))).network(1, 1)
-            state.assignment.setBool(0, false)
-            state.assignment.setInt(0, if (bound == 1) 0L else 1L)
-            state.recompute()
+            state.assignAndRecompute(if (bound == 1) 0L else 1L, bools = booleanArrayOf(false))
 
             val predicted = state.netDelta(Move.BoolFlip(0))
             state.apply(Move.BoolFlip(0))
@@ -103,15 +101,11 @@ class LiteralDefinitionTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 1)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(0, 1, bools = booleanArrayOf(true))
 
         state.moveSink.addBoolFlip(0)
         val move = state.moveSink.list.single()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(0L, state.assignment.intValue(1))
         assertTrue(state.factorDegree[0] > 0)

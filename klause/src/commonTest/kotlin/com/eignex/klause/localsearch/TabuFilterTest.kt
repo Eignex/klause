@@ -107,8 +107,7 @@ class TabuFilterTest {
         )) {
             val problem = Problem(1, 1, arrayOf(IntDomain(before, after)), emptyArray())
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-            state.assignment.setInt(0, before)
-            state.recompute()
+            state.assignAndRecompute(before)
             state.apply(Move.IntSet(0, after))
             state.apply(Move.IntSet(0, before))
             state.shaping.objective = LinearObjective(intCoefficients = longArrayOf(coefficient))

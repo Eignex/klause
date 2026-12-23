@@ -21,8 +21,7 @@ class InvariantTest {
             factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 4)
-        state.recompute()
+        state.assignAndRecompute(4)
         val sink = MoveSink()
 
         object : Invariant {}.proposeRepairMoves(state, 0, sink)

@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,8 +39,7 @@ class GreedyInitTest {
             listOf(DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(0), 0L, LinearOp.EQ)),
         ).network(problem.numIntVars, problem.numBoolVars)
         state.assumptions = Assumptions(bools = mapOf(1 to false, 2 to false), ints = mapOf(0 to 1L))
-        state.assignment.setInt(0, 1L)
-        state.recompute()
+        state.assignAndRecompute(1L)
 
         GreedyInit().run(state)
 
@@ -86,8 +86,7 @@ class GreedyInitTest {
         val state = freshState(problem, 7L)
         state.seedImplicitFeasible()
         state.assumptions = Assumptions(bools = mapOf(0 to true))
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(bools = booleanArrayOf(true))
         val seeded = state.assignment.snapshot()
 
         GreedyInit().run(state)

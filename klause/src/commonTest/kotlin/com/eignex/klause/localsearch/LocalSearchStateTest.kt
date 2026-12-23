@@ -257,9 +257,7 @@ class LocalSearchStateTest {
         val first = LocalSearchState(model, Random(1), projection = projection)
         val second = LocalSearchState(model, Random(2), projection = projection)
         for (state in listOf(first, second)) {
-            state.assignment.setInt(0, 0)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, bools = booleanArrayOf(true))
         }
         val cost = second.cost
         val delta = second.netDelta(Move.IntSet(0, 1))

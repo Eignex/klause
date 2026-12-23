@@ -26,9 +26,7 @@ class AbsResultRepairTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         state.invariants = assertNotNull(DefinitionalSweep.infer(source)).network(2, 0)
-        state.assignment.setInt(0, 3)
-        state.assignment.setInt(1, 3)
-        state.recompute()
+        state.assignAndRecompute(3, 3)
         val sink = MoveSink().also { it.setInvariants(state.invariants) }
 
         source.factors[1].invariantProjection().proposeRepairMoves(state, 1, sink)
@@ -71,9 +69,7 @@ class AbsResultRepairTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         state.invariants = assertNotNull(DefinitionalSweep.infer(source)).network(2, 0)
-        state.assignment.setInt(0, 3)
-        state.assignment.setInt(1, 3)
-        state.recompute()
+        state.assignAndRecompute(3, 3)
         val sink = MoveSink().also { it.setInvariants(state.invariants) }
         sink.addChannelingIntSet(state, 1, 2)
         assertEquals(listOf(Move.IntSet(0, -2)), sink.list)
