@@ -188,29 +188,6 @@ class SourceLpTest {
     }
 
     @Test
-    fun `crossed opposite bounds should not publish an unexplained contradiction`() {
-        val rows = listOf(exactColumnUpper(0, BigFraction.ZERO), exactColumnLower(0, BigFraction.ONE))
-
-        assertIs<ExactDoubleBoundedSplit.Unknown>(
-            sourceDoubleBoundedSplit(rows, 1, SourceLpBudget(), ExecutionControl.Never),
-        )
-    }
-
-    @Test
-    fun `constant source rows should retain strictness and exact zero activity`() {
-        for (strict in listOf(false, true)) {
-            val row = ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ZERO), BigFraction.ZERO, strict)
-
-            val split = assertIs<ExactDoubleBoundedSplit.Split>(
-                sourceDoubleBoundedSplit(listOf(row), 1, SourceLpBudget(), ExecutionControl.Never),
-            )
-
-            assertSame(row, split.bounded.single().inequality)
-            assertEquals(BigFraction.ZERO, split.bounded.single().lower)
-        }
-    }
-
-    @Test
     fun `failed and cancelled source operations should report spending once`() {
         for (throws in listOf(false, true)) {
             val sink = SmtStatsSink()

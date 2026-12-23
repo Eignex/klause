@@ -115,8 +115,8 @@ their own. The new coordinate has a finite range, so branching on it terminates.
 example the range is empty and the contradiction is immediate. Variables that remain
 unbounded are filled in afterwards, using the freedom they have.
 
-The reduction is used where its size is acceptable. Larger cases continue with plain
-splitting, which is sound but may run until the budget ends.
+On a large model the reduction can cost much more than a split, so it may spend only about
+as much work as the search around it. Plain splitting continues until that is enough.
 
 ### Difference constraints
 

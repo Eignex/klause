@@ -6,7 +6,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.ExactRowTermPool
-import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
@@ -30,13 +29,8 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.exactMixedEchelonHermite
-import com.eignex.klause.lp.exactMixedTriangularBounds
-import com.eignex.klause.lp.sourceDoubleBoundedSplit
-import com.eignex.klause.lp.sourceEqualityRows
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
-import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -127,6 +121,10 @@ class IncrementalLiraComponent :
     private var latticeInfeasible = false
     private var candidatePoint: List<BigFraction>? = null
 
+    private val latticeFunding = LatticeReductionFunding({ LpSolveContext.Production }) { stats ->
+        lpStop.charge(stats.preparationWork + stats.floatWork + stats.continuationWork)
+    }
+
     private val lp: LpPropagator = LpPropagator(
         policy = object : LpSearchPolicy {
             override val eagerAssertionScopes: Boolean get() = false
@@ -140,21 +138,21 @@ class IncrementalLiraComponent :
         cancellation = lpStop,
         certificationObserver = object : LpCertificationObserver {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                if (cost is LpCertifierCost.Metered) lpStop.charge(cost.work)
+                if (cost is LpCertifierCost.Metered) chargeRelaxation(cost.work)
             }
 
             override fun observeExactInput(accepted: Boolean) = Unit
 
             override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) {
-                lpStop.charge(metrics.workOps)
+                chargeRelaxation(metrics.workOps)
             }
 
             override fun observeBasisVerification(metrics: ExactBasisMetrics) {
-                lpStop.charge(metrics.work)
+                chargeRelaxation(metrics.work)
             }
 
             override fun observeContinuation(metrics: ExactContinuationMetrics) {
-                lpStop.charge(metrics.work)
+                chargeRelaxation(metrics.work)
             }
         },
         onEdit = { work -> lpStop.charge(work) },
@@ -929,26 +927,25 @@ class IncrementalLiraComponent :
         data object Unavailable : LatticeOutcome
     }
 
+    private fun chargeRelaxation(work: Long) {
+        lpStop.charge(work)
+        latticeFunding.observeSearch(work)
+    }
+
     private fun tryLatticeReduction(context: SearchContext): LatticeOutcome {
         val totalReals = realColumns.size
         val totalInts = intColumns.size
-        val totalCols = totalReals + totalInts
-        if (totalInts == 0 || totalCols > MAX_LATTICE_COLUMNS) return LatticeOutcome.Unavailable
+        if (totalInts == 0) return LatticeOutcome.Unavailable
         val colToCompact = IntArray(declaredBounds.size) { -1 }
         for (r in 0 until totalReals) colToCompact[realColumns[r]] = r
         for (i in 0 until totalInts) colToCompact[intColumns[i]] = totalReals + i
         val rows = collectActiveInequalities(colToCompact) ?: return LatticeOutcome.Unavailable
-        if (rows.isEmpty() || rows.size > MAX_LATTICE_ROWS) return LatticeOutcome.Unavailable
-        val budget = SourceLpBudget(
-            solveContext = { LpSolveContext.Production },
-            onWork = { stats -> lpStop.charge(stats.preparationWork + stats.floatWork + stats.continuationWork) },
-        )
-        val reduction = reduceInequalities(rows, totalReals, totalInts, budget, lpStop)
-        return when (reduction) {
+        if (rows.isEmpty()) return LatticeOutcome.Unavailable
+        return when (val reduction = reduceToBounded(rows, totalReals, totalInts, latticeFunding, lpStop)) {
             ExactLiraReduction.Infeasible -> LatticeOutcome.Infeasible
             ExactLiraReduction.Interrupted -> LatticeOutcome.Unavailable
             is ExactLiraReduction.Bounded -> try {
-                when (val solved = reduction.solver.solve(SearchNode(), emptyList(), lpStop)) {
+                when (val solved = reduction.solver.solve(SearchNode(), lpStop)) {
                     ExactReducedSearchResult.Infeasible -> LatticeOutcome.Infeasible
                     ExactReducedSearchResult.Interrupted -> LatticeOutcome.Unavailable
                     is ExactReducedSearchResult.Found -> {
@@ -984,56 +981,6 @@ class IncrementalLiraComponent :
             }
         }
     }
-
-    private fun reduceInequalities(
-        rows: List<ExactRationalInequality>,
-        realCols: Int,
-        intCols: Int,
-        budget: SourceLpBudget,
-        stop: ExecutionControl,
-    ): ExactLiraReduction {
-        val total = realCols + intCols
-        val primary = reduceInequalitySubset(rows, realCols, intCols, budget, stop)
-        if (primary != ExactLiraReduction.Interrupted) return primary
-        val equalities = budget.run(rows, total, stop) { token ->
-            sourceEqualityRows(rows, total, budget, token)
-        }
-        if (equalities != null && equalities.isNotEmpty() && equalities.size < rows.size) {
-            val subset = reduceInequalitySubset(equalities, realCols, intCols, budget, stop)
-            if (subset == ExactLiraReduction.Infeasible) return subset
-            (subset as? ExactLiraReduction.Bounded)?.close()
-        }
-        return ExactLiraReduction.Interrupted
-    }
-
-    private fun reduceInequalitySubset(
-        rows: List<ExactRationalInequality>,
-        realCols: Int,
-        intCols: Int,
-        budget: SourceLpBudget,
-        stop: ExecutionControl,
-    ): ExactLiraReduction = budget.run(rows, realCols + intCols, stop) { token ->
-        when (val split = sourceDoubleBoundedSplit(rows, realCols + intCols, budget, token)) {
-            ExactDoubleBoundedSplit.Infeasible -> ExactLiraReduction.Infeasible
-            ExactDoubleBoundedSplit.Unknown -> ExactLiraReduction.Interrupted
-            is ExactDoubleBoundedSplit.Split -> {
-                val transformed = exactMixedEchelonHermite(split.bounded, realCols, intCols, token)
-                    ?: return@run ExactLiraReduction.Interrupted
-                val bounds = exactMixedTriangularBounds(transformed)
-                if (bounds.inconsistent) {
-                    ExactLiraReduction.Infeasible
-                } else {
-                    ExactLiraReduction.Bounded(
-                        transformed,
-                        bounds,
-                        split.unbounded.map(rows::get),
-                        rows,
-                        budget,
-                    )
-                }
-            }
-        }
-    } ?: ExactLiraReduction.Interrupted
 
     private fun collectActiveInequalities(colToCompact: IntArray): List<ExactRationalInequality>? {
         val rows = ArrayList<ExactRationalInequality>()
@@ -1260,7 +1207,5 @@ class IncrementalLiraComponent :
     private companion object {
         const val MARGIN_COLUMN = 0
         const val LATTICE_REDUCTION_THRESHOLD = 4
-        const val MAX_LATTICE_COLUMNS = 128
-        const val MAX_LATTICE_ROWS = 256
     }
 }
