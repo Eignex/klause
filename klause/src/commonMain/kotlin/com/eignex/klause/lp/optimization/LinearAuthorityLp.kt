@@ -56,7 +56,6 @@ internal class LinearAuthorityLpGuidance(
     val phase: LpRootGuidancePhase? = null,
     val termination: LpFloatTermination? = null,
     val nativePointPresent: Boolean? = null,
-    val recognizedBound: Boolean = false,
 )
 
 internal fun ExactLpBounds.projectGuidance(value: Double): BigFraction? {
@@ -221,7 +220,6 @@ internal class LinearAuthorityLp(
         cancellation: ExecutionControl,
         inactive: Set<Int>,
         unconditionalRows: Boolean,
-        checkedLower: BigFraction? = null,
     ): LinearAuthorityLpGuidance? {
         val retained = session ?: LinearAuthoritySession(budget, onCutMetric).also { session = it }
         if (cancellation()) {
@@ -246,7 +244,7 @@ internal class LinearAuthorityLp(
         val policy = if (unconditionalRows) guidancePolicy else
             guidancePolicy.copy(rowPolicy = SparseSourceLpRowPolicy.IDENTITY)
         return retained.advance(
-            packed, costs, constant, scope, cancellation, policy, observer, checkedLower,
+            packed, costs, constant, scope, cancellation, policy, observer,
         ) guideResult@{ guide, prepared, token ->
             guide.maxLuFill?.let {
                 onCutMetric("QueryFillSamples", 1L)
@@ -274,7 +272,7 @@ internal class LinearAuthorityLp(
             }
             LinearAuthorityLpGuidance(LinearAuthorityLpResult(result, weights, conflictWeights), point,
                 workingRows, guide.paused, phase = guide.phase, termination = guide.termination,
-                nativePointPresent = raw != null, recognizedBound = guide.recognizedBound != null)
+                nativePointPresent = raw != null)
         }.also {
             onShape(LinearAuthorityLpShape(rows.size, workingRows, costs.size, it != null,
                 sparse = true, phase = phase))
