@@ -252,7 +252,7 @@ class MatrixSessionTest {
             numBoolVars = 2,
             numIntVars = 0,
             intDomains = emptyArray(),
-            factors = listOf(
+            factors = arrayOf(
                 PseudoBoolean(longArrayOf(1L, 1L), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.GE, 1L),
                 PseudoBoolean(longArrayOf(1L, 1L), intArrayOf(Lit.make(0, true), Lit.make(1, false)), PbOp.GE, 1L),
             ),

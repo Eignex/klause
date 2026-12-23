@@ -42,7 +42,9 @@ class SingletonInequalityProjectionTest {
                     return row.linearForm
                 }
             }
-            val problem = BakedProblem(0, 2, Array(2) { IntDomain(0, 10) }, List(4096) { factor }, alreadyFolded = true)
+            val problem = BakedProblem(
+                0, 2, Array(2) { IntDomain(0, 10) }, Array(4096) { factor }, alreadyFolded = true,
+            )
             val token = ExecutionControl(Cancellation { rows >= 8 }, WorkMeter { work += it })
             val config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1)
             rows = 0
@@ -72,7 +74,7 @@ class SingletonInequalityProjectionTest {
             val factor = object : Factor by linear, Propagator by linear.propagatorProjection() {
                 override val linearForm = LinearForm.Conjunction(listOf(row))
             }
-            val problem = BakedProblem(0, 4096, Array(4096) { IntDomain(0, 10) }, listOf(factor), alreadyFolded = true)
+            val problem = BakedProblem(0, 4096, Array(4096) { IntDomain(0, 10) }, arrayOf(factor), alreadyFolded = true)
             val config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1)
             val token = ExecutionControl { refs >= 32 }
             refs = 0
@@ -91,7 +93,7 @@ class SingletonInequalityProjectionTest {
     fun `cancellation before publication should retain only completed rows and their reconstruction`() {
         for (lane in PresolveLane.entries) {
             for (openBelow in listOf(false, true)) {
-                val factors = List(2) { index ->
+                val factors = Array<Factor>(2) { index ->
                     Linear(longArrayOf(1, 1), intArrayOf(index, 2), LinearOp.LE, 10)
                 }
                 val problem = BakedProblem(

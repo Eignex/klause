@@ -49,7 +49,7 @@ class DuplicateColumnsTest {
                     }
             }
             val problem = BakedProblem(
-                0, 2, Array(2) { IntDomain(0, 2) }, List(4) { factor },
+                0, 2, Array(2) { IntDomain(0, 2) }, Array(4) { factor },
                 openIntHi = booleanArrayOf(true, false), alreadyFolded = true,
             )
             // Interrupt during matrix load.
@@ -100,7 +100,7 @@ class DuplicateColumnsTest {
     fun `declining every unrepresentable merge should keep the model and its coordinates`() {
         val top = 1L shl 62
         val problem = BakedProblem(0, 2, Array(2) { IntDomain(0, top) },
-            listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, -1L)), alreadyFolded = true)
+            arrayOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, -1L)), alreadyFolded = true)
         val budget = PresolveBudget(Long.MAX_VALUE)
 
         val result = Presolver.run(problem, PresolveConfig.parse("off,+dup-columns"),
@@ -120,7 +120,7 @@ class DuplicateColumnsTest {
         val wide = Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, -1L)
         val narrow = Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 7)
         val domains = arrayOf(IntDomain(0, top), IntDomain(0, top), IntDomain(0, 5), IntDomain(0, 5))
-        val problem = BakedProblem(0, 4, domains, listOf(wide, narrow), alreadyFolded = true)
+        val problem = BakedProblem(0, 4, domains, arrayOf(wide, narrow), alreadyFolded = true)
 
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
         val res = DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true)
@@ -147,7 +147,7 @@ class DuplicateColumnsTest {
             numBoolVars = 0,
             numIntVars = 3,
             intDomains = domains,
-            factors = listOf(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 100)),
+            factors = arrayOf(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 100)),
             alreadyFolded = true,
         )
 

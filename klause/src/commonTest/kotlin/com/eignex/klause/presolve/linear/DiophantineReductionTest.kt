@@ -160,7 +160,7 @@ class DiophantineReductionTest {
     fun `a wide finite domain should tighten to its in-class endpoints`() {
         val problem = BakedProblem(
             0, 2, arrayOf(IntDomain(0, 10_000), IntDomain(0, 10_000)),
-            listOf(Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 10_001)),
+            arrayOf(Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 10_001)),
             alreadyFolded = true,
         )
 
