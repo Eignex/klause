@@ -106,23 +106,6 @@ private fun orientedVariableBound(ceilMin: Long, maximize: Boolean): Long? = if 
     ceilMin
 }
 
-// Both sides are valid, so the tighter wins; the exact side is sharper on free columns. Null only when neither is
-// available.
-internal fun LpModel.tightVariableBound(
-    result: FloatLpResult,
-    maximize: Boolean,
-    observer: LpCertificationObserver? = null,
-): Long? {
-    val safe = safeVariableBound(result, maximize, observer)
-    val exact = exactVariableBound(result, maximize, observer)
-    return when {
-        safe == null -> exact
-        exact == null -> safe
-        maximize -> minOf(safe, exact)
-        else -> maxOf(safe, exact)
-    }
-}
-
 // ⌈L⌉ from approximate duals `y`, evaluated exactly by `integerDualLowerBoundCeil`, or with continuous columns by
 // `rationalizedDualLowerBoundCeil`. Declines without a verified integer source objective lattice, since a ceiling
 // may exceed a continuous optimum. Null on 128-bit overflow or a model that does not rationalize.
