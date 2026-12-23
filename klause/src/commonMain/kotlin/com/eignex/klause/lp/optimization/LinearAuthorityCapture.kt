@@ -25,9 +25,8 @@ internal data class LinearAuthorityCapturedCut(
     val ownerActive: Boolean,
     val checked: Boolean,
     val violation: BigFraction?,
-    val owners: Set<Int> = setOf(owner),
-    val family: CutFamily? = null,
-    val mixed: Boolean = false,
+    val family: CutFamily,
+    val mixed: Boolean,
 )
 
 internal data class LinearAuthorityCapturedQuery(
@@ -220,17 +219,15 @@ internal class LinearAuthorityCapture(
         }
         val candidates = ArrayList<LinearAuthorityCapturedCut>()
         for ((id, cut) in template?.cuts?.rows.orEmpty().withIndex()) {
-            val ownerActive = query != null && cut.owners.none { it in query.inactive }
-            val extraOwners = (cut.owners.size - 1).toLong()
-            if (!spend(1L + extraOwners, 144L + extraOwners * 32L)) return
-            if (!row(cut.inequality) || !proof(cut.derivation)) return
+            val ownerActive = query != null && cut.owner !in query.inactive
+            val checked = query != null && id in query.checkedCuts
+            if (!spend(1L, 144L) || !row(cut.inequality) || !proof(cut.derivation)) return
             var violation: BigFraction? = null
             if (point != null && cut.inequality.coefficients.keys.all { it in point }) {
                 violation = violation(point, cut.inequality) ?: return
             }
             candidates += LinearAuthorityCapturedCut(id, cut.owner, cut.inequality, cut.derivation,
-                query != null && id in query.installedCuts, ownerActive,
-                query != null && id in query.checkedCuts, violation, cut.owners, cut.family, cut.mixed)
+                installed = checked, ownerActive, checked, violation, cut.family, cut.mixed)
         }
         val refutation = result.evidence?.takeIf { it.claim == SourceClaim.Refutation }
         for (evidence in listOfNotNull(result.bound, refutation)) {

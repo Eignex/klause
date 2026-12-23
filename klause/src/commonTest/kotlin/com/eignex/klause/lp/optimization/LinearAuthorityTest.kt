@@ -54,9 +54,9 @@ class LinearAuthorityTest {
             val exact = LinearAuthorityResult(bound = weaker, split = integer to BigFraction.ZERO,
                 cutBoundFamilies = setOf(CutFamily.SOURCE_ROUNDING))
 
-            val retained = exact.retainingBound(previous, setOf(CutFamily.SOURCE_AGGREGATION))
+            val retained = exact.retainingBound(previous, setOf(CutFamily.SOURCE_MIXED_ROUNDING))
 
-            assertEquals(exact.copy(bound = previous, cutBoundFamilies = setOf(CutFamily.SOURCE_AGGREGATION)),
+            assertEquals(exact.copy(bound = previous, cutBoundFamilies = setOf(CutFamily.SOURCE_MIXED_ROUNDING)),
                 retained)
         }
     }
@@ -67,7 +67,7 @@ class LinearAuthorityTest {
             SourceDerivation.Premise("previous bound"))
         val tighter = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ofLong(2)),
             SourceDerivation.Premise("fallback bound"))
-        val exact = LinearAuthorityResult(bound = tighter, cutBoundFamilies = setOf(CutFamily.SOURCE_AGGREGATION))
+        val exact = LinearAuthorityResult(bound = tighter, cutBoundFamilies = setOf(CutFamily.SOURCE_MIXED_ROUNDING))
 
         val retained = exact.retainingBound(previous, setOf(CutFamily.SOURCE_ROUNDING))
 
