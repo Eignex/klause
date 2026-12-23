@@ -56,6 +56,9 @@ internal sealed interface SpatialWitnessOutcome {
     ) : SpatialWitnessOutcome
 
     data object Rejected : SpatialWitnessOutcome
+
+    // The checker decided every constraint, and the point violates one or improves nothing.
+    data object Refuted : SpatialWitnessOutcome
 }
 
 internal fun interface SpatialWitnessChecker {
@@ -64,6 +67,16 @@ internal fun interface SpatialWitnessChecker {
         exactPoint: List<BigFraction>?,
         stop: ExecutionControl,
     ): SpatialWitnessOutcome
+}
+
+// Half the Long range, which keeps both sides of a split representable.
+private const val MAX_INTEGER_PIVOT = 4611686018427387904.0
+
+// The largest value of the lower child, or null when no Long split leaves both children smaller than [box].
+internal fun integerSplit(box: RealBox, pivot: Double): Long? {
+    if (abs(pivot) >= MAX_INTEGER_PIVOT) return null
+    val below = floor(pivot).toLong()
+    return below.takeIf { it.toDouble() < box.upper && (it + 1L).toDouble() > box.lower }
 }
 
 internal data class SpatialBnbConfig(
@@ -75,6 +88,8 @@ internal data class SpatialBnbConfig(
     val relativeGap: Double = 0.0,
     val integralityTolerance: Double = 1e-6,
     val satisfactionOnly: Boolean = false,
+    // The source has no real variables, so fixing every discrete column leaves one point to check.
+    val discreteSource: Boolean = false,
     val maxTangentRoundsPerNode: Int = 3,
     val maxObbtColumnsPerNode: Int = 8,
     val obbtIterationLimit: Int = 250,
@@ -525,8 +540,9 @@ internal class SpatialBnbAdapter(
             if (box.isBounded) continue
             val pivot = chooseOpenSplitPoint(box, result.primal.getOrElse(col) { 0.0 }) ?: continue
             if (graph.columns[col].kind == BnbColumnKind.INTEGER) {
+                val below = integerSplit(box, pivot) ?: continue
                 return BnbBranch(
-                    children = splitInteger(node, col, pivot, floor(pivot).toLong(), node.dualBound, node.dualBound,
+                    children = splitInteger(node, col, pivot, below, node.dualBound, node.dualBound,
                         preferUpper = false),
                     source = BnbBranchSource.ADAPTER,
                     column = col,
@@ -564,6 +580,7 @@ internal class SpatialBnbAdapter(
         stop: ExecutionControl,
     ): BnbIncumbentCheck {
         if (stop()) return BnbIncumbentCheck.Indeterminate(TerminationReason.Cancelled)
+        checkFixedDiscretePoint(stop)?.let { return it }
         var currentRes = result
         var currentPrimal = currentRes.primal
         var currentExactPrimal =
@@ -690,6 +707,32 @@ internal class SpatialBnbAdapter(
         return unresolvedLeaf(node, currentRes)
     }
 
+    // Relaxation slack and rounding can keep the bound of a single remaining point below its value, or keep a point
+    // that a constraint outside the relaxation forbids. The source check settles both.
+    private fun checkFixedDiscretePoint(stop: ExecutionControl): BnbIncumbentCheck? {
+        if (!config.discreteSource) return null
+        val point = DoubleArray(graph.numColumns)
+        for (col in 0 until graph.numColumns) {
+            val box = nodeBoxes[col]
+            if (graph.columns[col].kind == BnbColumnKind.REAL) {
+                point[col] = if (box.isBounded) box.midpoint() else 0.0
+            } else {
+                if (!box.isPoint || abs(box.lower) > MAX_EXACT_INTEGER) return null
+                point[col] = box.lower
+            }
+        }
+        return when (val outcome = witnessChecker.check(point, null, stop)) {
+            is SpatialWitnessOutcome.Accepted -> BnbIncumbentCheck.Feasible(
+                objective = outcome.objective,
+                exactObjective = outcome.exactObjective,
+                witness = outcome.witness,
+                canCloseLeaf = true,
+            )
+            SpatialWitnessOutcome.Refuted -> BnbIncumbentCheck.Infeasible
+            SpatialWitnessOutcome.Rejected -> null
+        }
+    }
+
     private fun unresolvedLeaf(node: BnbNode, result: BnbNodeLpResult.Optimal) = BnbIncumbentCheck.UnresolvedLeaf(
         bound = maxOf(node.dualBound, result.certifiedBound),
         exactBound = result.exactBound ?: node.exactDualBound,
@@ -711,7 +754,7 @@ internal class SpatialBnbAdapter(
             val box = nodeBoxes[col]
             if (!box.isBounded) {
                 val pivot = chooseOpenSplitPoint(box, result.primal.getOrElse(col) { 0.0 }) ?: continue
-                val fl = floor(pivot).toLong()
+                val fl = integerSplit(box, pivot) ?: continue
                 return BnbBranch(
                     children = createIntegerChildren(
                         node, col, pivot, fl, result, node.dualBound, node.dualBound, false,
@@ -721,7 +764,7 @@ internal class SpatialBnbAdapter(
                 )
             }
             if (box.upper - box.lower >= 1.0 - config.integralityTolerance) {
-                val mid = floor(box.midpoint()).toLong().coerceIn(box.lower.toLong(), box.upper.toLong() - 1L)
+                val mid = integerSplit(box, box.midpoint()) ?: continue
                 return BnbBranch(
                     children = createIntegerChildren(
                         node, col, mid + 0.5, mid, result, node.dualBound, node.dualBound, false,
@@ -1266,8 +1309,9 @@ internal class SpatialBnbAdapter(
         val lpInterior = lpPoint.isFinite() &&
             (!lo.isFinite() || lpPoint >= lo + loMargin) &&
             (!hi.isFinite() || lpPoint <= hi - hiMargin)
+        val near = lpPoint.coerceIn(-1e6, 1e6)
         val candidate = when {
-            lpInterior -> lpPoint.coerceIn(-1e6, 1e6)
+            lpInterior && near > lo && near < hi -> near
             !lo.isFinite() && !hi.isFinite() -> 0.0
             !lo.isFinite() -> if (hi > 0.0) 0.0 else hi - maxOf(1.0, abs(hi))
             !hi.isFinite() -> if (lo < 0.0) 0.0 else lo + maxOf(1.0, abs(lo))
@@ -2166,6 +2210,9 @@ internal class SpatialBnbAdapter(
 
     companion object {
         private const val MAX_LP_BITS = 4096
+
+        // Doubles hold every integer up to this magnitude, so a point box names one value.
+        private const val MAX_EXACT_INTEGER = 9007199254740992.0
 
         @Suppress("LongParameterList")
         fun open(
