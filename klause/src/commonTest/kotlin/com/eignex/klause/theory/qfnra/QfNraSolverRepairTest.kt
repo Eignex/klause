@@ -5,7 +5,6 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
@@ -20,23 +19,6 @@ import kotlin.test.assertTrue
 
 class QfNraSolverRepairTest {
     private val algebraic = AlgebraicArithmetic()
-
-    // A witness probe over a normalized formula, whose conjunctive atoms guide the proposal and whose seed is zero
-    // outside the fixed coordinates.
-    private class CoupledProbe(
-        source: SmtLibPolynomialProblem,
-        private val fixed: Map<Int, BigFraction> = emptyMap(),
-        work: QfNraWork? = null,
-    ) {
-        private val arithmetic = PolynomialArithmetic(work ?: ExecutionControl.Never)
-        private val formula = PolynomialFormula.normalize(source.formula, arithmetic, fixed)
-        private val guides = requireNotNull(formula.conjunctiveAtoms(arithmetic, 128))
-        private val seed = List(source.realCount) { fixed[it] ?: BigFraction.ZERO }
-        val probe = WitnessProbe(formula, source.boolCount, arithmetic, AlgebraicArithmetic(arithmetic), work)
-
-        fun propose(): QfNraAssignment? =
-            probe.coupled(guides, seed, fixed, atomTermCounts = guides.map { it.polynomial.terms.size })
-    }
 
     @Test
     fun `successive scalar equality repairs should retain the positive completed point within caller work`() {
