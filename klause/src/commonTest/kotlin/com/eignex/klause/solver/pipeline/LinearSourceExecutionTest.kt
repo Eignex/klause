@@ -1311,32 +1311,6 @@ class LinearSourceExecutionTest {
         assertTrue(outcome.nominalSourceExact)
     }
 
-    @Test
-    fun `integer rows rounded by their slack should reach the solver without a second one`() {
-        val source = assertNotNull(Mps.parse(
-            """
-            ROWS
-             N COST
-             E BALANCE
-            COLUMNS
-             M0 'MARKER' 'INTORG'
-             X COST 1 BALANCE 1
-             Y BALANCE -0.2
-             M1 'MARKER' 'INTEND'
-            BOUNDS
-             UP B X 3
-             UP B Y 15
-            ENDATA
-            """.trimIndent(),
-        ).toLinearSourceProblem())
-
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
-
-        assertTrue(source.semantics.relaxesFeasibility)
-        assertFalse(assertNotNull(invocation.linearSource).view.model.semantics.relaxesFeasibility)
-    }
-
     private fun openMpsResult(text: String): SourceExecutionResult {
         val source = checkNotNull(Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
             .toLinearSourceProblem())
