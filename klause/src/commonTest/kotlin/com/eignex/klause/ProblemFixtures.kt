@@ -38,6 +38,14 @@ internal fun realProblem(
     )
 }
 
+// One factor over integer columns alone, one column per domain.
+internal fun intProblem(factor: Factor, vararg domains: IntDomain): Problem = Problem(
+    numBoolVars = 0,
+    numIntVars = domains.size,
+    intDomains = arrayOf(*domains),
+    factors = arrayOf(factor),
+)
+
 // A row over real columns alone.
 internal fun realRow(vars: IntArray, coeffs: DoubleArray, op: LinearOp, bound: Double, strict: Boolean = false) =
     Linear(intArrayOf(), doubleArrayOf(), vars, coeffs, op, bound, strict)
