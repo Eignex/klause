@@ -109,13 +109,16 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 fallbackClause: Learned? = null,
             ) : this(weights, literals, degree, backjumpLevel, lbd, decisionLevels, asserting, fallbackClause, null, 0L)
 
+            private var cachedWeights: Array<com.eignex.util.numbers.BigInt>? = exactWeights
+            private var cachedDegree: com.eignex.util.numbers.BigInt? = exactDegree
+
             val weights: Array<com.eignex.util.numbers.BigInt>
-                get() = exactWeights ?: Array(compactWeights!!.size) {
+                get() = cachedWeights ?: Array(compactWeights!!.size) {
                     com.eignex.util.numbers.bigIntOf(compactWeights[it])
-                }
+                }.also { cachedWeights = it }
 
             val degree: com.eignex.util.numbers.BigInt
-                get() = exactDegree ?: com.eignex.util.numbers.bigIntOf(compactDegree)
+                get() = cachedDegree ?: com.eignex.util.numbers.bigIntOf(compactDegree).also { cachedDegree = it }
 
             fun copy(fallbackClause: Learned? = this.fallbackClause): LearnedPb = LearnedPb(
                 exactWeights, literals, exactDegree, backjumpLevel, lbd, decisionLevels, asserting, fallbackClause,

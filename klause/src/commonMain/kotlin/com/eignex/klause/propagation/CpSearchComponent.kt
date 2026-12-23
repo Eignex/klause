@@ -200,6 +200,29 @@ class CpSearchComponent(
             }
         }
         val state = session.explanationState
+        val compact = learned.compactWeights
+        if (compact != null) {
+            var available = 0L
+            var maxFree = 0L
+            for (i in learned.literals.indices) {
+                if (context.cancelled()) return false
+                val literal = learned.literals[i]
+                val variable = Lit.variable(literal)
+                val sharedValue = context.boolValue(variable)
+                if (sharedValue != null &&
+                    !context.supportsNativeBooleanAnalysis(variable, this, session.problem.numBoolVars)
+                ) {
+                    return false
+                }
+                val freed = !state.boolAssignedAt(variable) || state.booleanReasons.levelAt(variable) > nativeTarget
+                val w = compact[i]
+                if (freed || state.boolValueAt(variable) == Lit.isPositive(literal)) available += w
+                if (freed && w > maxFree) maxFree = w
+            }
+            val slack = available - learned.compactDegree
+            return slack >= 0L && maxFree > slack
+        }
+        val exactWeights = learned.weights
         var available = BIG_ZERO
         var maxFree = BIG_ZERO
         for (i in learned.literals.indices) {
@@ -213,8 +236,8 @@ class CpSearchComponent(
                 return false
             }
             val freed = !state.boolAssignedAt(variable) || state.booleanReasons.levelAt(variable) > nativeTarget
-            if (freed || state.boolValueAt(variable) == Lit.isPositive(literal)) available += learned.weights[i]
-            if (freed) maxFree = maxOf(maxFree, learned.weights[i])
+            if (freed || state.boolValueAt(variable) == Lit.isPositive(literal)) available += exactWeights[i]
+            if (freed) maxFree = maxOf(maxFree, exactWeights[i])
         }
         val slack = available - learned.degree
         return slack >= BIG_ZERO && maxFree > slack

@@ -1371,7 +1371,7 @@ class PropagationState private constructor(
                 drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
             }
             if (pbRows != null && (pbRows.hasPending || pbRows.bcpHead < boolPinOrder.size) && !runCancelled) {
-                val conflict = pbRows.propagate(cancellation)
+                val conflict = pbRows.propagate(cancellation, floor)
                 if (conflict != null) return conflict
                 if (runCancelled) return null
                 drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)

@@ -135,9 +135,9 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         }
     }
 
-    fun propagate(cancellation: ExecutionControl): IntArray? {
+    fun propagate(cancellation: ExecutionControl, floor: Int): IntArray? {
         if (pendingChecks.size > 0) {
-            val conflict = checkPending(cancellation)
+            val conflict = checkPending(cancellation, floor)
             if (conflict != null || state.runCancelled) return conflict
         }
         val trail = state.boolPinOrder
@@ -148,13 +148,13 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
             if (v >= numBools) continue
             val assigned = values[v] ?: continue
             val falseLit = Lit.make(v, !assigned)
-            val conflict = propagateFalse(falseLit, cancellation)
+            val conflict = propagateFalse(falseLit, cancellation, floor)
             if (conflict != null || state.runCancelled) return conflict
         }
         return null
     }
 
-    private fun checkPending(cancellation: ExecutionControl): IntArray? {
+    private fun checkPending(cancellation: ExecutionControl, floor: Int): IntArray? {
         var i = 0
         while (i < pendingChecks.size) {
             val slot = pendingChecks[i++]
@@ -162,7 +162,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
             entry.inPendingCheck = false
             if (entry.retired) continue
             state.noteLearnedAssertion(entry.factorId)
-            val conflict = checkEntryImmediate(slot, entry, cancellation)
+            val conflict = checkEntryImmediate(slot, entry, cancellation, floor)
             if (conflict != null || state.runCancelled) {
                 if (state.runCancelled) {
                     // Re-queue this entry and all remaining entries so the next pass completes them.
@@ -188,7 +188,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         val entry = entries[slot]
         if (entry.retired) return true
         state.noteLearnedAssertion(factorId)
-        val conflict = checkEntryImmediate(slot, entry, ExecutionControl.Never)
+        val conflict = checkEntryImmediate(slot, entry, ExecutionControl.Never, Int.MAX_VALUE)
         if (conflict != null) {
             state.conflictLevels = conflict
             return false
@@ -196,13 +196,13 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         return true
     }
 
-    private fun checkEntryImmediate(slot: Int, entry: Entry, cancellation: ExecutionControl): IntArray? {
+    private fun checkEntryImmediate(slot: Int, entry: Entry, cancellation: ExecutionControl, floor: Int): IntArray? {
         val slack = entry.slack
         if (slack < 0L) return recordConflict(entry, -slack - 1L)
         if (entry.size > 0 && entry.maxWeight > slack) {
             val startUndo = undoSlotId.size
             try {
-                pinHeavierThan(slot, entry, slack, cancellation)
+                pinHeavierThan(slot, entry, slack, cancellation, floor)
             } finally {
                 commitUndoFrame(startUndo)
             }
@@ -210,7 +210,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         return null
     }
 
-    private fun propagateFalse(falseLit: Int, cancellation: ExecutionControl): IntArray? {
+    private fun propagateFalse(falseLit: Int, cancellation: ExecutionControl, floor: Int): IntArray? {
         val list = watches[falseLit] ?: return null
         if (watchHasRetired[falseLit]) dropRetiredPostings(falseLit, list)
         val size = list.size
@@ -241,7 +241,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
                 if (prefix < weights.size && weights[prefix] > newSlack) {
                     state.work += work
                     work = 0L
-                    if (!pinHeavierThan(slot, entry, newSlack, cancellation)) return null
+                    if (!pinHeavierThan(slot, entry, newSlack, cancellation, floor)) return null
                 }
             }
             state.work += work
@@ -256,6 +256,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         entry: Entry,
         slack: Long,
         cancellation: ExecutionControl,
+        floor: Int,
     ): Boolean {
         val prop = entry.propagator ?: return true
         val lits = prop.literals
@@ -269,7 +270,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         while (next < weights.size) {
             val w = weights[next]
             if (w <= slack) break
-            if (stopRequested(cancellation, visited++)) {
+            if (stopRequested(cancellation, visited++, floor)) {
                 if (next != oldPrefix) {
                     logPrefix(slot, oldPrefix)
                     entry.prefix = next
@@ -686,8 +687,8 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         return bytes
     }
 
-    private fun stopRequested(cancellation: ExecutionControl, count: Int): Boolean {
-        if (cancellation === ExecutionControl.Never) return false
+    private fun stopRequested(cancellation: ExecutionControl, count: Int, floor: Int): Boolean {
+        if (cancellation === ExecutionControl.Never || count < floor) return false
         val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CANCEL_POLL_MASK) == 0)
         return due && cancellation()
     }
