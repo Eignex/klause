@@ -21,7 +21,7 @@ class SourceEvidenceVerifierTest {
             ObjectiveSense.MINIMIZE,
         ),
     )
-    private val lower = SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)
+    private val lower = inequality(-1L, x to -1L)
     private val premises = mapOf("lower" to SourcePremise(lower))
     private val context = SourceProofContext(scope, setOf(x), premises, mapOf(x to BigFraction.ONE))
 
@@ -62,7 +62,7 @@ class SourceEvidenceVerifierTest {
     @Test
     fun `refutation imports should cover an objective bound at the original leaf depth`() {
         val split = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
-        val contradiction = SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE))
+        val contradiction = premise(-1L)
         val source = SourceProofContext(scope, setOf(x, split), mapOf("conflict" to contradiction),
             mapOf(x to BigFraction.ONE))
         val retained = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
@@ -90,8 +90,7 @@ class SourceEvidenceVerifierTest {
     fun `context should reject an undeclared inequality coordinate`() {
         for (kind in SourceCoordinate.Kind.entries) {
             val undeclared = SourceCoordinate(kind, 1)
-            val row = SourceInequality(mapOf(x to BigFraction.ONE, undeclared to BigFraction.ONE),
-                BigFraction.ONE)
+            val row = inequality(1L, x to 1L, undeclared to 1L)
 
             assertFailsWith<IllegalArgumentException> {
                 SourceProofContext(scope, setOf(x), mapOf("row" to SourcePremise(row)))
@@ -101,7 +100,7 @@ class SourceEvidenceVerifierTest {
 
     @Test
     fun `premise traversal should retain captured source order after external mutation`() {
-        val upper = SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ofLong(2)))
+        val upper = premise(2L, x to 1L)
         val original = linkedMapOf("lower" to SourcePremise(lower), "upper" to upper)
         val source = SourceProofContext(scope, setOf(x), original)
         val snapshot = source.premises as MutableMap<String, SourcePremise>
@@ -188,7 +187,7 @@ class SourceEvidenceVerifierTest {
             SourceInequality(mapOf(integer to BigFraction.ONE), BigFraction.ofLong(2).reciprocal()),
             mapOf(0 to true))))
         val evidence = SourceEvidence(scope,
-            SourceClaim.Consequence(SourceInequality(mapOf(integer to BigFraction.ONE), BigFraction.ZERO)),
+            SourceClaim.Consequence(inequality(0L, integer to 1L)),
             SourceDerivation.IntegerRounding(SourceDerivation.Premise("row")))
 
         assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source).verify(evidence))
@@ -246,8 +245,8 @@ class SourceEvidenceVerifierTest {
         val rows = mapOf(
             "zero" to SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ZERO)),
             "one" to SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ONE)),
-            "low" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "high" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ONE), BigFraction.ONE)),
+            "low" to premise(0L, integer to -1L),
+            "high" to premise(1L, integer to 1L),
         )
         val context = SourceProofContext(scope, setOf(x, integer), rows, mapOf(x to BigFraction.ONE))
         val proof = SourceDerivation.IntegerSplit(
@@ -282,7 +281,7 @@ class SourceEvidenceVerifierTest {
         for ((rhs, strict) in listOf(BigFraction.ofLong(2).reciprocal() to false, BigFraction.ONE to true)) {
             val rows = mapOf(
                 "guarded" to SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ZERO)),
-                "low" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+                "low" to premise(0L, integer to -1L),
                 "high" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ONE), rhs, strict)),
             )
             val context = SourceProofContext(scope, setOf(x, integer), rows, mapOf(x to BigFraction.ONE))
@@ -302,12 +301,8 @@ class SourceEvidenceVerifierTest {
         val pin = mapOf(integer to BigFraction.ZERO)
         val rows = mapOf(
             "guarded" to SourcePremise(lower, emptyMap(), pin),
-            "low" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "high" to SourcePremise(
-                SourceInequality(mapOf(integer to BigFraction.ONE), BigFraction.ZERO),
-                emptyMap(),
-                pin,
-            ),
+            "low" to premise(0L, integer to -1L),
+            "high" to premise(0L, integer to 1L, pins = pin),
         )
         val context = SourceProofContext(scope, setOf(x, integer), rows, mapOf(x to BigFraction.ONE))
 
@@ -323,8 +318,8 @@ class SourceEvidenceVerifierTest {
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val rows = mapOf(
             "guarded" to SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ZERO)),
-            "low" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "high" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ONE), BigFraction.ZERO)),
+            "low" to premise(0L, integer to -1L),
+            "high" to premise(0L, integer to 1L),
         )
         val context = SourceProofContext(scope, setOf(x, integer), rows, mapOf(x to BigFraction.ONE))
         var polls = 0
@@ -374,7 +369,7 @@ class SourceEvidenceVerifierTest {
 
     @Test
     fun `an exact Farkas combination should refute original premises`() {
-        val upper = SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ZERO)
+        val upper = inequality(0L, x to 1L)
         val context = SourceProofContext(scope, setOf(x), premises + ("upper" to SourcePremise(upper)))
         val proof = SourceDerivation.Combination(
             listOf(
@@ -393,13 +388,7 @@ class SourceEvidenceVerifierTest {
 
     @Test
     fun `zero weight should not preserve strict contradiction`() {
-        val context = SourceProofContext(
-            scope,
-            emptySet(),
-            mapOf(
-                "strict" to SourcePremise(SourceInequality(emptyMap(), BigFraction.ZERO, strict = true)),
-            ),
-        )
+        val context = SourceProofContext(scope, emptySet(), mapOf("strict" to premise(0L, strict = true)))
         val proof = SourceDerivation.Combination(
             listOf(
                 SourceDerivation.Combination.Term(BigFraction.ZERO, SourceDerivation.Premise("strict")),
@@ -416,7 +405,7 @@ class SourceEvidenceVerifierTest {
     @Test
     fun `Boolean coverage should check both guarded source branches`() {
         val b = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
-        val impossible = SourceInequality(emptyMap(), BigFraction.MINUS_ONE)
+        val impossible = inequality(-1L)
         val context = SourceProofContext(
             scope,
             setOf(b),
@@ -451,7 +440,7 @@ class SourceEvidenceVerifierTest {
             scope,
             setOf(b),
             mapOf(
-                "false" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE), mapOf(0 to false)),
+                "false" to premise(-1L, guards = mapOf(0 to false)),
             ),
         )
         val proof = SourceDerivation.BooleanSplit(
@@ -568,7 +557,7 @@ class SourceEvidenceVerifierTest {
     fun `an imported refutation should require an objective scope for a bound`() {
         val unscoped = scope.copy(objective = null)
         val source = SourceProofContext(unscoped, setOf(x), mapOf(
-            "conflict" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE))))
+            "conflict" to premise(-1L)))
         val refutation = SourceEvidence(unscoped, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
 
         val checked = SourceEvidenceVerifier(source).verify(SourceEvidence(unscoped,
@@ -580,7 +569,7 @@ class SourceEvidenceVerifierTest {
     @Test
     fun `an imported refutation should not establish a witness or attainment`() {
         val source = SourceProofContext(scope, setOf(x), mapOf(
-            "conflict" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE))),
+            "conflict" to premise(-1L)),
             mapOf(x to BigFraction.ONE))
         val refutation = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0),
@@ -628,8 +617,7 @@ class SourceEvidenceVerifierTest {
     @Test
     fun `fresh refutation checking should reject removal of an implicit integer activation restriction`() {
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val guarded = SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE), emptyMap(),
-            mapOf(integer to BigFraction.ZERO))
+        val guarded = premise(-1L, pins = mapOf(integer to BigFraction.ZERO))
         val restricted = scope.copy(condition = SourceCondition(
             lower = mapOf(integer to BigFraction.ZERO), upper = mapOf(integer to BigFraction.ZERO)))
         val proof = SourceDerivation.Premise("guarded")
@@ -669,7 +657,7 @@ class SourceEvidenceVerifierTest {
 
     @Test
     fun `refutation imports should reject changed source semantics and objectives`() {
-        val contradiction = SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE))
+        val contradiction = premise(-1L)
         val imported = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
         val consumers = listOf(
             scope.copy(revision = revision.copy(identity = "edited-source")),
@@ -690,7 +678,7 @@ class SourceEvidenceVerifierTest {
     @Test
     fun `refutation imports should recheck rows sharing the same premise identifier`() {
         val imported = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
-        val changed = SourcePremise(SourceInequality(emptyMap(), BigFraction.ZERO))
+        val changed = premise(0L)
         val source = SourceProofContext(scope, setOf(x), mapOf("conflict" to changed))
         for (claim in listOf(SourceClaim.Refutation, SourceClaim.Bound(BigFraction.ofLong(2)))) {
             val evidence = SourceEvidence(scope, claim, SourceDerivation.Import(imported))
@@ -703,7 +691,7 @@ class SourceEvidenceVerifierTest {
     fun `guarded refutation imports should reject retracted and opposite Boolean pins`() {
         val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val restricted = scope.copy(condition = SourceCondition(bools = mapOf(0 to true)))
-        val guarded = SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE), mapOf(0 to true))
+        val guarded = premise(-1L, guards = mapOf(0 to true))
         val imported = SourceEvidence(restricted, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
 
         for (pins in listOf(emptyMap(), mapOf(0 to false))) {
@@ -720,8 +708,7 @@ class SourceEvidenceVerifierTest {
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val restricted = scope.copy(condition = SourceCondition(
             lower = mapOf(integer to BigFraction.ZERO), upper = mapOf(integer to BigFraction.ZERO)))
-        val changed = SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE), emptyMap(),
-            mapOf(integer to BigFraction.ONE))
+        val changed = premise(-1L, pins = mapOf(integer to BigFraction.ONE))
         val source = SourceProofContext(restricted, setOf(integer), mapOf("conflict" to changed))
         val imported = SourceEvidence(restricted, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
         val evidence = SourceEvidence(restricted, SourceClaim.Refutation, SourceDerivation.Import(imported))
@@ -731,7 +718,7 @@ class SourceEvidenceVerifierTest {
 
     @Test
     fun `cancelled refutation import checking should remain unavailable`() {
-        val contradiction = SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE))
+        val contradiction = premise(-1L)
         val source = SourceProofContext(scope, setOf(x), mapOf("conflict" to contradiction))
         val imported = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
         val evidence = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Import(imported))
@@ -836,7 +823,7 @@ class SourceEvidenceVerifierTest {
             scope,
             setOf(b),
             mapOf(
-                "false" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE), mapOf(0 to false)),
+                "false" to premise(-1L, guards = mapOf(0 to false)),
             ),
         )
         val conditional = scope.copy(condition = SourceCondition(bools = mapOf(0 to false)))
@@ -857,7 +844,7 @@ class SourceEvidenceVerifierTest {
             scope,
             setOf(b, x),
             mapOf(
-                "false" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE), mapOf(0 to false)),
+                "false" to premise(-1L, guards = mapOf(0 to false)),
             ),
         )
         val conditional = scope.copy(
@@ -883,7 +870,7 @@ class SourceEvidenceVerifierTest {
             scope,
             setOf(b),
             mapOf(
-                "true" to SourcePremise(SourceInequality(emptyMap(), BigFraction.ONE), mapOf(0 to true)),
+                "true" to premise(1L, guards = mapOf(0 to true)),
             ),
         )
         val conditional = scope.copy(condition = SourceCondition(bools = mapOf(0 to true)))

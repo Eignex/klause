@@ -13,12 +13,7 @@ class SourceMappingEvidenceTest {
     private val source = SourceScope(SourceRevision("source", "affine-exact"))
     private val target = SourceScope(SourceRevision("target", "affine-exact"))
     private val context = SourceProofContext(
-        source,
-        setOf(x),
-        mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
-            "upper" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ZERO)),
-        ),
+        source, setOf(x), mapOf("lower" to premise(-1L, x to -1L), "upper" to premise(0L, x to 1L)),
     )
     private val proof = SourceDerivation.Combination(
         listOf(
@@ -83,8 +78,8 @@ class SourceMappingEvidenceTest {
             source,
             setOf(x),
             mapOf(
-                "lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-                "upper" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ONE)),
+                "lower" to premise(0L, x to -1L),
+                "upper" to premise(1L, x to 1L),
             ),
         )
         val payload = SourceResultEvidence(target, listOf(SourceEvidence(target, SourceClaim.Refutation, proof)))
@@ -152,8 +147,7 @@ class SourceMappingEvidenceTest {
             sourceGoal,
             setOf(x),
             mapOf(
-                "lower" to
-                    SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+                "lower" to premise(-1L, x to -1L),
             ),
             objective = mapOf(x to BigFraction.ofLong(2)),
             objectiveConstant = BigFraction.ofLong(7),
@@ -243,8 +237,7 @@ class SourceMappingEvidenceTest {
             sourceGoal,
             setOf(x),
             mapOf(
-                "lower" to
-                    SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+                "lower" to premise(-1L, x to -1L),
             ),
             objective = mapOf(x to BigFraction.ONE),
         )

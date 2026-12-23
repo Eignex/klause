@@ -6,7 +6,6 @@ import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
@@ -14,6 +13,8 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
@@ -43,8 +44,8 @@ class PreparedLinearSourceTest(private val sense: ObjectiveSense) {
     fun `finite backtracking should solve an absolute envelope with a source objective gap`() {
         val source = LinearSourceProblem(
             listOf(
-                LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("r", false, SemanticRational.ONE, SemanticRational.ofLong(2)),
+                sourceVariable("x", true, 0L, 1L),
+                sourceVariable("r", false, 1L, 2L),
             ),
             emptyList(),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(BIG_ONE, bigIntOf(2))),
@@ -69,8 +70,8 @@ class PreparedLinearSourceTest(private val sense: ObjectiveSense) {
         val sign = if (sense == ObjectiveSense.MINIMIZE) 1L else -1L
         val policy = OptimalityTolerance(SemanticRational.of(BIG_ONE, bigIntOf(20)))
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ONE)),
+            listOf(sourceVariable("x", true, 0L)),
+            listOf(LinearSourceRow(sourceTerms(0 to 1L),
                 lower = SemanticRational.of(BIG_ONE, bigIntOf(2)))),
             LinearSourceObjective(listOf(LinearSourceTerm(0,
                 SemanticRational.of(bigIntOf(sign), bigIntOf(10)))),

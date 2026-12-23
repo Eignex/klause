@@ -9,17 +9,18 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.integerSource
+import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
@@ -27,6 +28,8 @@ import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentResult
@@ -127,12 +130,9 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `linear theory preference should preserve finite mixed product completion`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 2)),
-            arrayOf(Product.mixed(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.mixed(0, 0, 1),
+            intDomains = arrayOf(IntDomain(1, 2)),
             realLower = doubleArrayOf(1.0, 4.0),
             realUpper = doubleArrayOf(4.0, 4.0),
         )
@@ -180,15 +180,10 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `bounded mixed products should keep finite completion under default routing`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
-            arrayOf(
-                Product.mixed(0, 0, 1),
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.mixed(0, 0, 1),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -208,12 +203,9 @@ class PreparedSourcePlanTest {
     fun `selected complete linear encoding should override a nonlinear factor representation`() {
         for (support in listOf(EncoderSupport.DIRECT, EncoderSupport.EQUIVALENT)) {
             val product = Product.real(0, 0, 0)
-            val source = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 2)),
-                arrayOf(product),
-                numRealVars = 1,
+            val source = realProblem(
+                product,
+                intDomains = arrayOf(IntDomain(0, 2)),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.0),
             )
@@ -349,15 +341,12 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `finite ownership selection should decline when the containing stop follows bound publication`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear.exact(
+        val source = realProblem(
+            Linear.exact(
                 intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.GE, BigFraction.ONE,
-            )),
-            numRealVars = 1,
+            ),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -646,21 +635,8 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `unchanged routing should keep completed encoder work and source objective`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.EQ,
-                    bound = 1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -808,22 +784,10 @@ class PreparedSourcePlanTest {
     @Test
     fun `objective and conditioned plans should keep selected finite deduction`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(
-                row,
-                Linear(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.EQ,
-                    bound = 1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            row,
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -854,12 +818,10 @@ class PreparedSourcePlanTest {
     @Test
     fun `polynomial finite views should select by original factor identity`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Product.real(0, 0, 1), row),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
+            row,
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(2.0, 4.0),
         )
@@ -888,16 +850,11 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `polynomial decomposition should keep original factor indices and integer embedding`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(
-                Product.real(0, 0, 2),
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Product.mixed(1, 0, 1),
-            ),
-            numRealVars = 3,
+        val source = realProblem(
+            Product.real(0, 0, 2),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            Product.mixed(1, 0, 1),
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0, Double.NEGATIVE_INFINITY, 2.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, 2.0),
         )
@@ -934,15 +891,7 @@ class PreparedSourcePlanTest {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const b Bool) (assert (= (* (ite b x 1) x) 2))",
         )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        )
+        val source = parsed.realSource(defaultIrSemantics)
 
         val request = source.pipelineRequest()
         val plan = request.preparedPlan
@@ -956,15 +905,10 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `conditioned linear preparation should preserve finite owners beside exact real completion`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )

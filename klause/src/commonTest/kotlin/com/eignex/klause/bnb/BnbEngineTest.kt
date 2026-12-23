@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.evidence.premise
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
@@ -1019,30 +1020,10 @@ class BnbEngineTest {
             scope,
             setOf(x, y),
             linkedMapOf(
-                "r1" to com.eignex.klause.evidence.SourcePremise(
-                    com.eignex.klause.evidence.SourceInequality(
-                        mapOf(x to BigFraction.ofLong(2L), y to BigFraction.ONE),
-                        BigFraction.ofLong(4L),
-                    ),
-                ),
-                "r2" to com.eignex.klause.evidence.SourcePremise(
-                    com.eignex.klause.evidence.SourceInequality(
-                        mapOf(x to BigFraction.ONE, y to BigFraction.ofLong(2L)),
-                        BigFraction.ofLong(4L),
-                    ),
-                ),
-                "x0" to com.eignex.klause.evidence.SourcePremise(
-                    com.eignex.klause.evidence.SourceInequality(
-                        mapOf(x to BigFraction.MINUS_ONE),
-                        BigFraction.ZERO,
-                    ),
-                ),
-                "y0" to com.eignex.klause.evidence.SourcePremise(
-                    com.eignex.klause.evidence.SourceInequality(
-                        mapOf(y to BigFraction.MINUS_ONE),
-                        BigFraction.ZERO,
-                    ),
-                ),
+                "r1" to premise(4L, x to 2L, y to 1L),
+                "r2" to premise(4L, x to 1L, y to 2L),
+                "x0" to premise(0L, x to -1L),
+                "y0" to premise(0L, y to -1L),
             ),
             mapOf(x to BigFraction.ofLong(3L), y to BigFraction.ofLong(4L)),
         )

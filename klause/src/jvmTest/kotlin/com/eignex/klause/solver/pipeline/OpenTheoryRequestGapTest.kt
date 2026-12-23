@@ -2,12 +2,11 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceObjective
-import com.eignex.klause.evidence.SourcePremise
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -47,8 +46,7 @@ class OpenTheoryRequestGapTest(private val policy: OptimalityTolerance?) {
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val context = SourceProofContext(SourceScope(SourceRevision("gap-policy", "exact-affine"),
             objective = SourceObjective("cost", ObjectiveSense.MINIMIZE)), setOf(integer),
-            mapOf("lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)),
-                BigFraction.MINUS_ONE))), mapOf(integer to BigFraction.ONE),
+            mapOf("lower" to premise(-1L, integer to -2L)), mapOf(integer to BigFraction.ONE),
             semantics = semantics.copy(optimalityTolerance = policy).resolve())
         val request = OpenTheoryRequest(model, LinearObjective(intCoefficients = longArrayOf(1)))
             .withLinearAuthority(context).withPresolve(PresolveConfig.NONE)

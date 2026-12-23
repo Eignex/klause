@@ -19,6 +19,8 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.TerminationReason
@@ -56,7 +58,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     fun `a checked terminal optimum should retain its source units under the selected policy`() {
         val tenth = BigFraction.ofLong(10).reciprocal()
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ONE, SemanticRational.ofLong(2))),
+            listOf(sourceVariable("x", false, 1L, 2L)),
             emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0,
                 SemanticRational.of(tenth.num, tenth.den)))),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance, optimalityTolerance = gap).resolve(),
@@ -81,8 +83,8 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     @Test
     fun `a rejected terminal optimum should retain only an earlier accepted incumbent`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ONE, SemanticRational.ofLong(2))),
-            emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
+            listOf(sourceVariable("x", false, 1L, 2L)),
+            emptyList(), LinearSourceObjective(sourceTerms(0 to 1L)),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance, optimalityTolerance = gap).resolve(),
         )
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
@@ -108,8 +110,8 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     @Test
     fun `an inconsistent terminal cost should withhold source optimality under either policy`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ONE, SemanticRational.ofLong(2))),
-            emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
+            listOf(sourceVariable("x", false, 1L, 2L)),
+            emptyList(), LinearSourceObjective(sourceTerms(0 to 1L)),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance, optimalityTolerance = gap).resolve(),
         )
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
@@ -131,7 +133,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
         val value = billion + BigFraction.ofLong(1_000).reciprocal()
 
         val conclusion = gapConclusion(listOf(real("x", billion, billion * BigFraction.ofLong(2))),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))), listOf(value), billion)
+            LinearSourceObjective(sourceTerms(0 to 1L)), listOf(value), billion)
 
         assertEquals(numericalOnly, conclusion)
     }
@@ -141,7 +143,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
         val billion = BigFraction.ofLong(1_000_000_000)
 
         val conclusion = gapConclusion(listOf(real("x", billion, billion * BigFraction.ofLong(2))),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
+            LinearSourceObjective(sourceTerms(0 to 1L)),
             listOf(BigFraction.ofLong(1_000_200_000)), billion)
 
         assertEquals(LinearSourceConclusion.SATISFIABLE, conclusion)
@@ -150,7 +152,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     @Test
     fun `an objective offset should not widen the numerical gap`() {
         val offset = BigFraction.ofLong(1_000_000_000)
-        val objective = LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)),
+        val objective = LinearSourceObjective(sourceTerms(0 to 1L),
             SemanticRational.ofLong(1_000_000_000))
 
         val conclusion = gapConclusion(listOf(real("x", BigFraction.ZERO, BigFraction.ofLong(2))), objective,
@@ -163,8 +165,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     fun `cancelling objective terms should agree within their term magnitudes`() {
         val large = BigFraction.ofLong(100_000_000_000)
         val hundredth = BigFraction.ofLong(100).reciprocal()
-        val objective = LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE),
-            LinearSourceTerm(1, SemanticRational.ofLong(-1))))
+        val objective = LinearSourceObjective(sourceTerms(0 to 1L, 1 to -1L))
         val range = listOf("x", "y").map { real(it, BigFraction.ZERO, large * BigFraction.ofLong(2)) }
 
         val conclusion = gapConclusion(range, objective, listOf(large + hundredth, large),
@@ -176,8 +177,8 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     @Test
     fun `an objective over integer columns should agree with the native value exactly`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("n", true, SemanticRational.ZERO, SemanticRational.ofLong(10))),
-            emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))), semantics(),
+            listOf(sourceVariable("n", true, 0L, 10L)),
+            emptyList(), LinearSourceObjective(sourceTerms(0 to 1L)), semantics(),
         )
         val point = Sample(booleanArrayOf(), longArrayOf(3L), doubleArrayOf())
         val optimum = BigFraction.ofLong(3) - BigFraction.ofLong(1_000_000_000).reciprocal()
@@ -190,7 +191,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
         val point = BigFraction.ofLong(100_000_000).reciprocal()
 
         val conclusion = gapConclusion(listOf(real("x", BigFraction.MINUS_ONE, BigFraction.ONE)),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))), listOf(point), BigFraction.ZERO)
+            LinearSourceObjective(sourceTerms(0 to 1L)), listOf(point), BigFraction.ZERO)
 
         assertEquals(numericalOnly, conclusion)
     }
@@ -198,7 +199,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     @Test
     fun `a negative maximized optimum should agree within the numerical gap`() {
         val billion = BigFraction.ofLong(1_000_000_000)
-        val objective = LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ofLong(-1))),
+        val objective = LinearSourceObjective(sourceTerms(0 to -1L),
             sense = ObjectiveSense.MAXIMIZE)
 
         val conclusion = gapConclusion(listOf(real("x", billion, billion * BigFraction.ofLong(2))), objective,
@@ -211,10 +212,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     fun `a decimal cost over integers should keep its proved optimum in a numerical solve`() {
         val tenth = BigFraction.ofLong(10).reciprocal()
         val objective = LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(tenth.num, tenth.den))))
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", true, SemanticRational.ONE, SemanticRational.ofLong(9))),
-            emptyList(), objective, semantics(),
-        )
+        val source = LinearSourceProblem(listOf(sourceVariable("x", true, 1L, 9L)), emptyList(), objective, semantics())
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val scale = assertNotNull(invocation.linearSource).view.objectiveScale
         val native = OpenTheoryExecution.Optimize(OpenTheoryOptimum.Optimal(
@@ -230,7 +228,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
 
     @Test
     fun `an incumbent better than the proved optimum should be optimal in a numerical solve`() {
-        val objective = LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)))
+        val objective = LinearSourceObjective(sourceTerms(0 to 1L))
         val proved = BigFraction.ofLong(20_001)
 
         val conclusion = gapConclusion(listOf(real("x", BigFraction.ZERO, BigFraction.ofLong(30_000))), objective,
@@ -243,9 +241,9 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     fun `a native ray claim should report unbounded once the source ray proves recession`() {
         val tenth = BigFraction.ofLong(10).reciprocal()
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, lower = SemanticRational.ZERO)),
-            emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0,
-                SemanticRational.of(tenth.num.negate(), tenth.den)))),
+            listOf(sourceVariable("x", false, 0L)),
+            emptyList(),
+            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(tenth.num.negate(), tenth.den)))),
             semantics(),
         )
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
@@ -315,8 +313,8 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     @Test
     fun `a source better incumbent should retain numerical optimality at a tied native cost`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ONE, SemanticRational.ofLong(2))),
-            emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
+            listOf(sourceVariable("x", false, 1L, 2L)),
+            emptyList(), LinearSourceObjective(sourceTerms(0 to 1L)),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance, optimalityTolerance = gap).resolve(),
         )
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
@@ -344,7 +342,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     @Test
     fun `a restricted native refutation should withhold an original source refutation`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ONE)), emptyList(),
+            listOf(sourceVariable("x", false, 0L, 1L)), emptyList(),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
         )
         val invocation = prepareSource(source, engine = FiniteEngine.FIXED)
@@ -362,7 +360,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     @Test
     fun `a native refutation should report under the selected certification policy`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ONE)),
+            listOf(sourceVariable("x", false, 0L, 1L)),
             listOf(LinearSourceRow(emptyList(), lower = SemanticRational.of(BIG_ONE, bigIntOf(100_000_000)))),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
         )
@@ -409,7 +407,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     private fun finiteGapOutcome(bound: BigFraction, maximize: Boolean): LinearSourceOutcome {
         val sense = if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
         val source = LinearSourceProblem(listOf(real("x", BigFraction.ONE, BigFraction.ofLong(2))), emptyList(),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)), sense = sense), semantics())
+            LinearSourceObjective(sourceTerms(0 to 1L), sense = sense), semantics())
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = maximize)
         val value = BigFraction.of(bigIntOf(3), bigIntOf(2))
         val completed = FiniteSolveOutcome.Completed(FiniteSolveVerdict.OPTIMAL, SolveStats.EMPTY, 1L,
