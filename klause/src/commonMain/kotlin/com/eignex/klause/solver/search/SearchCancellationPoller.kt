@@ -27,7 +27,7 @@ class SearchCancellationPoller(private val timeSource: TimeSource.WithComparable
     /** Record a non-cancelled poll and schedule the next one. */
     fun rearm() {
         if (fixedCadence) {
-            countdown = FIXED_INTERVAL
+            countdown = CANCELLATION_POLL_FIXED_INTERVAL
             return
         }
         val now = timeSource.markNow()
@@ -35,8 +35,8 @@ class SearchCancellationPoller(private val timeSource: TimeSource.WithComparable
         lastMark = now
         val elapsedMillis = if (previous == null) 0L else (now - previous).inWholeMilliseconds
         interval = when {
-            elapsedMillis > TARGET_MILLIS -> maxOf(1, interval / 2)
-            interval < MAX_INTERVAL -> minOf(MAX_INTERVAL, interval * 2)
+            elapsedMillis > CANCELLATION_POLL_TARGET_MILLIS -> maxOf(1, interval / 2)
+            interval < CANCELLATION_POLL_MAX_INTERVAL -> minOf(CANCELLATION_POLL_MAX_INTERVAL, interval * 2)
             else -> interval
         }
         countdown = interval
@@ -47,12 +47,5 @@ class SearchCancellationPoller(private val timeSource: TimeSource.WithComparable
         countdown = 0
         interval = 1
         lastMark = null
-    }
-
-    private companion object {
-        const val MAX_INTERVAL = 256
-
-        const val FIXED_INTERVAL = 16
-        const val TARGET_MILLIS = 5L
     }
 }

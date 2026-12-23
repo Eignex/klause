@@ -47,5 +47,3 @@ internal class MixedPointArithmetic(private val stop: ExecutionControl) {
         return (value - product).takeIf(::admitted)
     }
 }
-
-internal const val MAX_POINT_BITS = 4096

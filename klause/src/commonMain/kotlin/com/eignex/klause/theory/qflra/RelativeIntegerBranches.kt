@@ -73,8 +73,8 @@ internal class RelativeIntegerBranches private constructor(
         context: SearchContext,
         stop: ExecutionControl,
     ): SearchTheoryAtom? {
-        if (graph.edges.size > MAX_EDGES - 2) return null
-        stop.charge(graph.edges.size * 4L + graph.numNodes * GRAPH_NODE_UNITS + 2L)
+        if (graph.edges.size > MAX_DIFFERENCE_INDEX_EDGES - 2) return null
+        stop.charge(graph.edges.size * 4L + graph.numNodes * RELATIVE_BRANCH_GRAPH_NODE_UNITS + 2L)
         if (stopped(context, stop)) return null
         val atom = SourceBoundAtom.integerSplit(context, listOf(
             SourceBoundTerm(SearchIntValue(interval.to), BigFraction.ONE),
@@ -130,16 +130,12 @@ internal class RelativeIntegerBranches private constructor(
     )
 
     companion object {
-        private const val MAX_EDGES = 65_536
-        private const val GRAPH_NODE_UNITS = 32L
-        private const val MAX_INTERVAL_WIDTH = 255L
-
         fun create(
             source: DifferenceFragment,
             sourceBools: Int,
             stop: ExecutionControl,
         ): RelativeIntegerBranches? {
-            if (source.edges.size > MAX_EDGES || !source.carriesAPotential() || stop()) return null
+            if (source.edges.size > MAX_DIFFERENCE_INDEX_EDGES || !source.carriesAPotential() || stop()) return null
             val bounds = HashMap<Pair<Int, Int>, Long>()
             for (edge in source.edges) {
                 stop.charge(1)
@@ -158,7 +154,7 @@ internal class RelativeIntegerBranches private constructor(
                 if (from >= to) continue
                 val opposite = bounds[to to from] ?: continue
                 val width = addExactOrNull(upper, opposite) ?: continue
-                if (width !in 1..MAX_INTERVAL_WIDTH || opposite == Long.MIN_VALUE) continue
+                if (width !in 1..RELATIVE_BRANCH_MAX_INTERVAL_WIDTH || opposite == Long.MIN_VALUE) continue
                 intervals += Interval(from, to, -opposite, upper)
             }
             val orderingVisits = (Int.SIZE_BITS - intervals.size.countLeadingZeroBits()).coerceAtLeast(1)

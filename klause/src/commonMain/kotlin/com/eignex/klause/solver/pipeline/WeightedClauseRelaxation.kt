@@ -33,7 +33,7 @@ internal class WeightedClauseRelaxation private constructor(
         var pending = 0L
         for (variable in values.indices) {
             values[variable] = sample.boolValue(variable)
-            if (++pending == PROJECTION_BATCH) {
+            if (++pending == CLAUSE_PROJECTION_BATCH) {
                 cancellation.charge(pending)
                 pending = 0L
                 if (cancellation()) return null
@@ -123,8 +123,6 @@ internal class WeightedClauseRelaxation private constructor(
     }
 
     companion object {
-        private const val PROJECTION_BATCH = 1_024L
-
         fun prepare(
             hard: BakedProblem,
             sourceObjective: WeightedClauseObjective,

@@ -28,22 +28,17 @@ internal data class TranscendentalSplit(
  * passes; without any limit a depth-first search would refine one region forever and never reach its sibling.
  */
 internal class TranscendentalSplitDepth(private val maximum: Int? = null) {
-    private var limit = maximum ?: INITIAL_DEPTH
+    private var limit = maximum ?: INITIAL_SPLIT_DEPTH
     private var truncated = false
-    val deepened: Boolean get() = maximum == null && limit > INITIAL_DEPTH
+    val deepened: Boolean get() = maximum == null && limit > INITIAL_SPLIT_DEPTH
 
     fun admits(depth: Int): Boolean = (depth < limit).also { if (!it) truncated = true }
 
     fun deepen(): Boolean {
         if (maximum != null || !truncated) return false
-        limit += DEPTH_STEP
+        limit += SPLIT_DEPTH_STEP
         truncated = false
         return true
-    }
-
-    private companion object {
-        const val INITIAL_DEPTH = 2
-        const val DEPTH_STEP = 2
     }
 }
 

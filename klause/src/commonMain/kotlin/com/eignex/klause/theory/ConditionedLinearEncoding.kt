@@ -17,8 +17,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 
-private const val MAX_CONDITIONED_LINEAR_CASES = 4096
-
 internal fun PreparedFactorProjections.conditionedLinearSupported(
     index: Int,
     cancellation: ExecutionControl = ExecutionControl.Never,

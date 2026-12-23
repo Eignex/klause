@@ -595,8 +595,6 @@ private fun ContinuationDecline.realStop(): RealOptimizationStop? = when (this) 
     else -> null
 }
 
-private const val CELL_EXACT_ALLOCATION = 256L * 1024L * 1024L
-
 private val CELL_REFINEMENT = LpRefinementLimits(
     maxRounds = 64,
     maxCoordinates = Int.MAX_VALUE,

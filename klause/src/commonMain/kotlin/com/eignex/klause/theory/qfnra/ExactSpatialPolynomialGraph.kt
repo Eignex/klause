@@ -23,8 +23,6 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.util.numbers.BigFraction
 
-private const val MAX_EXACT_LP_BITS = 4096
-
 internal sealed interface ExactPolynomialGraphBuild {
     data class Ready(val graph: SpatialExpressionGraph) : ExactPolynomialGraphBuild
     data object Infeasible : ExactPolynomialGraphBuild
@@ -366,4 +364,4 @@ private fun exactRootNode(): BnbNode = BnbNode(
     estimate = Double.NEGATIVE_INFINITY,
 )
 
-private fun BigFraction.fitsExactSpatialLp(): Boolean = maxBitLength() <= MAX_EXACT_LP_BITS
+private fun BigFraction.fitsExactSpatialLp(): Boolean = maxBitLength() <= MAX_EXACT_SPATIAL_LP_BITS

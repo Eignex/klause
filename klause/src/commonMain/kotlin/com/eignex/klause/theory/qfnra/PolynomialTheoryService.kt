@@ -13,8 +13,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
-private const val INITIAL_BOUND_WORK = 65_536L
-
 internal class PolynomialCondition(
     bools: Map<Int, Boolean> = emptyMap(),
     lower: Map<Int, BigFraction> = emptyMap(),
@@ -117,7 +115,7 @@ internal class PolynomialTheoryInvocation(
         try {
             if (work()) return PolynomialLpBounds(stopped = true)
             // Bound discovery is optional; reserve most of the remaining invocation for exact completion.
-            val allowance = minOf(INITIAL_BOUND_WORK, workAllowance ?: Long.MAX_VALUE,
+            val allowance = minOf(INITIAL_POLYNOMIAL_BOUND_WORK, workAllowance ?: Long.MAX_VALUE,
                 remaining?.div(4) ?: Long.MAX_VALUE,
                 work.admission.quotaAvailable?.div(4) ?: Long.MAX_VALUE)
             return work.envelope(allowance) {

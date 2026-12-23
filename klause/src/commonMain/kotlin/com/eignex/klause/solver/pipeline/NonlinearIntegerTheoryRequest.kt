@@ -107,9 +107,6 @@ fun OpenTheoryPipeline.execute(
         .withSourceSemantics(request.preparedPlan.sourceSemantics)
 }
 
-// Bounds one neighborhood completion, so an undecidable one yields to the next move.
-private const val NEIGHBORHOOD_CANDIDATES = 16L
-
 /** Projection searched over floating-point boxes, or null when the source keeps exact semantics. */
 internal val NonlinearIntegerTheoryRequest.numericalProjection: FactorPolynomialProjection?
     get() = (preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection?.takeIf {
@@ -336,7 +333,8 @@ internal class NonlinearIntegerInvocation(
             intersect(remap(condition.lower), pins.lower, true),
             intersect(remap(condition.upper), pins.upper, false),
         )
-        val checked = query(constrained, minOf(params.maximumCandidates, NEIGHBORHOOD_CANDIDATES), cancellation)
+        val checked =
+            query(constrained, minOf(params.maximumCandidates, NONLINEAR_NEIGHBORHOOD_CANDIDATES), cancellation)
         return when (val result = checked) {
             is QfNraResult.Satisfiable -> ExactNeighborhoodResult.Witness(sample(result.assignment))
             is QfNraResult.Unsatisfiable -> ExactNeighborhoodResult.Refuted

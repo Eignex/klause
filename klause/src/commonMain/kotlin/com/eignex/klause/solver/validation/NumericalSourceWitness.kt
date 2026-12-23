@@ -421,7 +421,3 @@ private class NumericalSourcePoint(
 
     private fun decline(): Nothing = throw NumericalCheckEnded(LinearSourceCheck.Declined)
 }
-
-private const val NUMERICAL_POINT_POLL_BATCH = 64
-private const val SHORT_EXPONENT_BITS = 6
-private const val MAX_OBJECTIVE_ERROR = 1e-9

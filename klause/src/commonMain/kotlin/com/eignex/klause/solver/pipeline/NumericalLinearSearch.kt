@@ -866,5 +866,3 @@ internal class NumericalLinearSearch(
 
     override fun close() = lp.close()
 }
-
-internal const val REPAIR_INTEGRALITY_TOL = 1e-6

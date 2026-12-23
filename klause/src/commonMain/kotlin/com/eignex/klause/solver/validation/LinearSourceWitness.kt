@@ -236,8 +236,6 @@ private fun minimumMagnitude(lower: BigFraction, upper: BigFraction): BigFractio
     else -> BigFraction.ZERO
 }
 
-private const val SOURCE_POINT_POLL_BATCH = 64
-
 private fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this
 
 private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

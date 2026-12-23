@@ -3246,8 +3246,6 @@ class ExactLiraSearchComponent internal constructor(
 
 private const val UNASSIGNED = -1
 private const val DECLINED_HINT = -2
-private const val MAX_POINT_HINT_ENTRIES = 65_536
-private const val MAX_POINT_HINT_BITS = 4096
 private val SOURCE_POLARITY_HINTS = intArrayOf()
 private val EMPTY_INT_ARRAY = intArrayOf()
 private val ALL_SOURCE_ROWS = intArrayOf()

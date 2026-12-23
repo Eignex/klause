@@ -111,12 +111,12 @@ private fun collectTightEqualities(
             scale += abs(term)
         }
         // The float engine admits this slack on a seated row; large terms add their own rounding error.
-        if (!slack.isFinite() || abs(slack) > TIGHT_ABSOLUTE + TIGHT_RELATIVE * scale) continue
+        if (!slack.isFinite() || abs(slack) > TIGHT_ROW_ABSOLUTE + TIGHT_ROW_RELATIVE * scale) continue
         val reversed = row.isReversed() ?: continue
         val key = row.equalityKey(reversed)
         val entry = seen.getOrPut(key) { TightEquality(PairedEquality(key)).also { tight += it } }
         entry.equality.cite(index, reversed)
-        entry.doubt = minOf(entry.doubt, if (abs(slack) <= SEATED_RELATIVE * scale) 0.0 else abs(slack))
+        entry.doubt = minOf(entry.doubt, if (abs(slack) <= SEATED_ROW_RELATIVE * scale) 0.0 else abs(slack))
     }
     stop.charge(tight.size.toLong() * sortLogWeight(tight.size) + 1L)
     if (stop()) return null
@@ -129,8 +129,3 @@ private fun collectTightEqualities(
 private class TightEquality(val equality: PairedEquality) {
     var doubt = Double.POSITIVE_INFINITY
 }
-
-// The primal feasibility tolerance of the float simplex.
-private const val TIGHT_ABSOLUTE = 1e-6
-private const val TIGHT_RELATIVE = 1e-12
-private const val SEATED_RELATIVE = 1e-9

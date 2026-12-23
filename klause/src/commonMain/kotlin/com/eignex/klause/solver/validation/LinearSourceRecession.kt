@@ -112,8 +112,6 @@ private class Poll(private val stop: ExecutionControl) {
     }
 }
 
-private const val RECESSION_POLL_BATCH = 64
-
 private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
 
 private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

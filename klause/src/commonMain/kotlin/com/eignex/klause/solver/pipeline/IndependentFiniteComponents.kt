@@ -27,14 +27,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
-private const val MAX_INDIVIDUAL_OUTCOMES = 64
-private const val INITIAL_SLICE_NODES = 64L
-private const val MIN_WORK_SLICE_NODES = 512L
-private const val MAX_SLICE_NODES = 150_000L
-private const val INITIAL_SLICE_MS = 250L
-private const val MAX_SLICE_MS = 5_000L
-private const val MIN_DEADLINE_SLICE_MS = 50L
-
 internal fun FinitePipeline.executeIndependent(
     layout: IndependentLayout?,
     request: FiniteExecutionRequest,
@@ -325,8 +317,8 @@ internal fun FinitePipeline.executeIndependent(
     // Feasibility-only blocks run as satisfaction: any single point proves a zero objective contribution.
     if (satStates.size >= 2 && !request.optimize) {
         var satRefuted = false
-        var phaseNodes = INITIAL_SLICE_NODES
-        var phaseMillis = INITIAL_SLICE_MS
+        var phaseNodes = COMPONENT_INITIAL_SLICE_NODES
+        var phaseMillis = COMPONENT_INITIAL_SLICE_MS
         try {
             while (!satRefuted && !stop() && request.nodeBudget?.exhausted() != true) {
                 val pending = satStates.filter { !it.finished }
@@ -411,8 +403,8 @@ internal fun FinitePipeline.executeIndependent(
                         }
                     }
                 }
-                phaseNodes = growSlice(phaseNodes, MAX_SLICE_NODES)
-                phaseMillis = growSlice(phaseMillis, MAX_SLICE_MS)
+                phaseNodes = growSlice(phaseNodes, COMPONENT_MAX_SLICE_NODES)
+                phaseMillis = growSlice(phaseMillis, COMPONENT_MAX_SLICE_MS)
             }
         } finally {
             for (state in satStates) {
@@ -641,7 +633,7 @@ internal fun FinitePipeline.executeIndependent(
                 val sliceNodes = when {
                     decisionCap < 0L -> -1L
                     resumable.boundsDecisionsDirectly -> decisionCap
-                    request.nodeBudget != null -> maxOf(decisionCap, MIN_WORK_SLICE_NODES)
+                    request.nodeBudget != null -> maxOf(decisionCap, COMPONENT_MIN_WORK_SLICE_NODES)
                     else -> decisionCap
                 }
                 if (decisionCap < 0L && sliceMillis == Long.MAX_VALUE && !yieldOnPoint) {
@@ -670,8 +662,8 @@ internal fun FinitePipeline.executeIndependent(
 
         try {
             // Phase 1: give blocks without a point the first slices and pause upon landing a point.
-            var phaseNodes = INITIAL_SLICE_NODES
-            var phaseMillis = INITIAL_SLICE_MS
+            var phaseNodes = COMPONENT_INITIAL_SLICE_NODES
+            var phaseMillis = COMPONENT_INITIAL_SLICE_MS
             while (!refuted && !stop() && request.nodeBudget?.exhausted() != true) {
                 val unpointed = optStates.filter { !it.finished && !it.hasPoint }
                 if (unpointed.isEmpty()) break
@@ -701,14 +693,14 @@ internal fun FinitePipeline.executeIndependent(
                     }
                 }
                 if (!progressed) break
-                phaseNodes = growSlice(phaseNodes, MAX_SLICE_NODES)
-                phaseMillis = growSlice(phaseMillis, MAX_SLICE_MS)
+                phaseNodes = growSlice(phaseNodes, COMPONENT_MAX_SLICE_NODES)
+                phaseMillis = growSlice(phaseMillis, COMPONENT_MAX_SLICE_MS)
             }
 
             // Phase 2: resume unfinished blocks with their own cutoffs to improve incumbents and prove optimality.
             if (!refuted && coveredCount == states.size) {
-                phaseNodes = INITIAL_SLICE_NODES
-                phaseMillis = INITIAL_SLICE_MS
+                phaseNodes = COMPONENT_INITIAL_SLICE_NODES
+                phaseMillis = COMPONENT_INITIAL_SLICE_MS
                 while (!refuted && direction == null && !stop() && request.nodeBudget?.exhausted() != true) {
                     if (parentGapClosed()) break
                     val pending = optStates.filter { !it.finished }
@@ -739,8 +731,8 @@ internal fun FinitePipeline.executeIndependent(
                         }
                     }
                     if (!progressed) break
-                    phaseNodes = growSlice(phaseNodes, MAX_SLICE_NODES)
-                    phaseMillis = growSlice(phaseMillis, MAX_SLICE_MS)
+                    phaseNodes = growSlice(phaseNodes, COMPONENT_MAX_SLICE_NODES)
+                    phaseMillis = growSlice(phaseMillis, COMPONENT_MAX_SLICE_MS)
                 }
             }
         } finally {
@@ -861,7 +853,7 @@ private fun deadlineSliceMillis(stop: ExecutionControl, parts: Int): Long {
     val end = stop.deadline() ?: return Long.MAX_VALUE
     val remaining = (-end.elapsedNow()).inWholeMilliseconds
     if (remaining <= 0L) return 1L
-    return maxOf(MIN_DEADLINE_SLICE_MS, remaining / parts.coerceAtLeast(1))
+    return maxOf(COMPONENT_MIN_DEADLINE_SLICE_MS, remaining / parts.coerceAtLeast(1))
 }
 
 private fun growSlice(current: Long, cap: Long): Long =

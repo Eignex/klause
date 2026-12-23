@@ -108,10 +108,6 @@ internal class TranscendentalObjectiveQuery(
     } catch (_: RealCertificationUnavailable) {
         null
     }
-
-    companion object {
-        const val INTERPOLATION_STEPS = 8
-    }
 }
 
 // Keep the checked value's structure so the relaxation can share applications and reduce monotone comparisons.

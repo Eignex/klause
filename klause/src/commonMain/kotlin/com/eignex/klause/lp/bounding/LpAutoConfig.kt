@@ -1,6 +1,6 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.bound.CumulativeEnergeticBound
+import com.eignex.klause.bound.ENERGETIC_MAX_TASKS
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -194,7 +194,7 @@ object LpAutoConfig {
                     completionCuts = completionCuts || f.starts.size >= 2
                     // The scan skips factors above its own task cap.
                     val t = f.starts.size.toLong()
-                    if (t <= CumulativeEnergeticBound.MAX_TASKS) energeticOps += t * t * t
+                    if (t <= ENERGETIC_MAX_TASKS) energeticOps += t * t * t
                 }
 
                 is PseudoBoolean -> {
