@@ -65,5 +65,6 @@ internal const val DECLINE_CENSUS_KINDS: Int = 64
 internal const val DECLINE_CENSUS_NAME_LENGTH: Int = 96
 internal const val TRACE_ATTACHMENT_COORDINATE_LIMIT: Int = 1024
 internal const val TRACE_ATTACHMENT_JOURNAL_LIMIT: Int = 4096
+
 // Cap on admitted row lineages retained in one capture; later windows record only uses of earlier rows.
 internal const val TRACE_STORED_IDENTITY_LIMIT: Int = 64
