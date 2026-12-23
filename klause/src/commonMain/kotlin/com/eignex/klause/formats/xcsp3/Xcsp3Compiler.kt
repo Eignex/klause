@@ -20,7 +20,6 @@ import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.absBounds
 import com.eignex.klause.lowering.constProduct
-import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.exactLinearBounds
 import com.eignex.klause.lowering.intAbs
 import com.eignex.klause.lowering.intVariableTerm
@@ -304,20 +303,12 @@ internal object Compiler {
 
         // A constant relation posts a contradiction clause when false and nothing when true.
         internal fun postRel(r: RelParts) {
+            val constant = r.constantOutcome()
+            if (constant == false) factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+            if (constant != null) return
             when (val rel = r.rel) {
-                is LinRelation.LongRel ->
-                    if (rel.vars.isNotEmpty()) {
-                        factors.add(Linear(rel.coeffs, rel.vars, r.op, rel.bound))
-                    } else if (!constRelationHolds(r.op, rel.bound)) {
-                        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
-                    }
-
-                is LinRelation.WideRel ->
-                    if (rel.vars.isNotEmpty()) {
-                        factors.add(Linear(rel.vars, rel.coeffs, r.op, rel.bound))
-                    } else if (!constRelationHolds(r.op, rel.bound)) {
-                        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
-                    }
+                is LinRelation.LongRel -> factors.add(Linear(rel.coeffs, rel.vars, r.op, rel.bound))
+                is LinRelation.WideRel -> factors.add(Linear(rel.vars, rel.coeffs, r.op, rel.bound))
             }
         }
 
