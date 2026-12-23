@@ -531,90 +531,89 @@ class FactorPolynomialProjectionTest {
         assertSame(objective, invocation.sourceObjective)
     }
 
-    private fun numericalSumOfSquares(target: Long): Problem = Problem(
-        0,
-        2,
-        arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
-        arrayOf(
-            Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
-            Linear(longArrayOf(1), intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), LinearOp.EQ, 0),
-            Product.real(0, 0, 2),
-            Product.real(1, 1, 3),
-            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0), intArrayOf(2, 3), LinearOp.EQ, target),
-        ),
-        openIntLo = booleanArrayOf(false, false),
-        openIntHi = booleanArrayOf(true, true),
-        numRealVars = 4,
-        realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0),
-        realUpper = doubleArrayOf(
-            Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY,
-        ),
-        semantics = flatZincSemantics.resolve(),
-    )
-
-    private fun numericalLimitCases(limit: Long): List<NonlinearIntegerTheoryParams> = listOf(
-        NonlinearIntegerTheoryParams(maximumCandidates = limit),
-        NonlinearIntegerTheoryParams(
-            polynomial = PolynomialTheoryParams(
-                strategy = PolynomialStrategyParams(backtrack = BacktrackParams(maxDecisions = limit)),
-            ),
-        ),
-        NonlinearIntegerTheoryParams(
-            polynomial = PolynomialTheoryParams(
-                strategy = PolynomialStrategyParams(backtrack = BacktrackParams(maxInstructions = limit)),
-            ),
-        ),
-    )
-
     @Test
     fun `numerical nonlinear integer search should honour candidate decision and instruction limits`() {
-        val satInvocation = prepareSource(SourceAttachment(numericalSumOfSquares(13L)))
-        val unlimitedSat = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(SourceExecutionRequest(satInvocation)),
+        val openBounds = doubleArrayOf(
+            Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY,
         )
-        assertIs<OpenTheoryResult.Sat>(unlimitedSat.result.result)
-
-        val branchInvocation = prepareSource(SourceAttachment(numericalSumOfSquares(6L)))
-        val unlimitedBranch = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(SourceExecutionRequest(branchInvocation)),
+        val semantics = flatZincSemantics.resolve()
+        val satProblem = Problem(
+            0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
+            arrayOf(
+                Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
+                Linear(longArrayOf(1), intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), LinearOp.EQ, 0),
+                Product.real(0, 0, 2),
+                Product.real(1, 1, 3),
+                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0), intArrayOf(2, 3), LinearOp.EQ, 13L),
+            ),
+            openIntLo = booleanArrayOf(false, false), openIntHi = booleanArrayOf(true, true),
+            numRealVars = 4, realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0), realUpper = openBounds,
+            semantics = semantics,
+        )
+        val branchProblem = Problem(
+            0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
+            arrayOf(
+                Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
+                Linear(longArrayOf(1), intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), LinearOp.EQ, 0),
+                Product.real(0, 0, 2),
+                Product.real(1, 1, 3),
+                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0), intArrayOf(2, 3), LinearOp.EQ, 6L),
+            ),
+            openIntLo = booleanArrayOf(false, false), openIntHi = booleanArrayOf(true, true),
+            numRealVars = 4, realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0), realUpper = openBounds,
+            semantics = semantics,
+        )
+        val satInvocation = prepareSource(SourceAttachment(satProblem))
+        val branchInvocation = prepareSource(SourceAttachment(branchProblem))
+        assertIs<OpenTheoryResult.Sat>(
+            assertIs<SourceExecutionResult.Polynomial>(
+                SourceSetup.execute(SourceExecutionRequest(satInvocation)),
+            ).result.result,
         )
         assertEquals(
             TerminationReason.RepresentationDeclined,
-            assertIs<OpenTheoryResult.Unknown>(unlimitedBranch.result.result).reason,
+            assertIs<OpenTheoryResult.Unknown>(
+                assertIs<SourceExecutionResult.Polynomial>(
+                    SourceSetup.execute(SourceExecutionRequest(branchInvocation)),
+                ).result.result,
+            ).reason,
         )
 
-        val zeroCases = numericalLimitCases(0L)
-        val oneCases = numericalLimitCases(1L)
-        for ((invocation, cases) in listOf(satInvocation to zeroCases, branchInvocation to oneCases)) {
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
+        val optSat = prepareSource(SourceAttachment(satProblem), ExecutionOperation.OPTIMIZE, objective = objective)
+        val optBranch = prepareSource(
+            SourceAttachment(branchProblem), ExecutionOperation.OPTIMIZE, objective = objective,
+        )
+        for ((limit, satisfy, optimize) in listOf(
+            Triple(0L, satInvocation, optSat),
+            Triple(1L, branchInvocation, optBranch),
+        )) {
+            val cases = listOf(
+                NonlinearIntegerTheoryParams(maximumCandidates = limit),
+                NonlinearIntegerTheoryParams(
+                    polynomial = PolynomialTheoryParams(
+                        strategy = PolynomialStrategyParams(backtrack = BacktrackParams(maxDecisions = limit)),
+                    ),
+                ),
+                NonlinearIntegerTheoryParams(
+                    polynomial = PolynomialTheoryParams(
+                        strategy = PolynomialStrategyParams(backtrack = BacktrackParams(maxInstructions = limit)),
+                    ),
+                ),
+            )
             for (params in cases) {
-                val execution = assertIs<SourceExecutionResult.Polynomial>(
-                    SourceSetup.execute(SourceExecutionRequest(invocation, params)),
+                val satExec = assertIs<SourceExecutionResult.Polynomial>(
+                    SourceSetup.execute(SourceExecutionRequest(satisfy, params)),
                 )
                 assertEquals(
                     TerminationReason.BudgetExhausted,
-                    assertIs<OpenTheoryResult.Unknown>(execution.result.result).reason,
+                    assertIs<OpenTheoryResult.Unknown>(satExec.result.result).reason,
                 )
-            }
-        }
-
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
-        val optSat = prepareSource(
-            SourceAttachment(numericalSumOfSquares(13L)),
-            ExecutionOperation.OPTIMIZE,
-            objective = objective,
-        )
-        val optBranch = prepareSource(
-            SourceAttachment(numericalSumOfSquares(6L)),
-            ExecutionOperation.OPTIMIZE,
-            objective = objective,
-        )
-        for ((invocation, cases) in listOf(optSat to zeroCases, optBranch to oneCases)) {
-            for (params in cases) {
-                val execution = assertIs<SourceExecutionResult.Linear>(
-                    SourceSetup.execute(SourceExecutionRequest(invocation, params)),
+                val optExec = assertIs<SourceExecutionResult.Linear>(
+                    SourceSetup.execute(SourceExecutionRequest(optimize, params)),
                 )
                 val bounded = assertIs<OpenTheoryOptimum.Bounded>(
-                    assertIs<OpenTheoryExecution.Optimize>(execution.result).result,
+                    assertIs<OpenTheoryExecution.Optimize>(optExec.result).result,
                 )
                 assertNull(bounded.value)
                 assertEquals(TerminationReason.BudgetExhausted, bounded.reason)
