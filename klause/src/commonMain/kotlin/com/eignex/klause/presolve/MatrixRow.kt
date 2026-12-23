@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
@@ -636,6 +637,62 @@ internal sealed class MatrixRow(
                 activator = activator,
             )
         }
+
+        // A row `terms relation bound`. An equality or an exclusion has no strict form, so it ignores [strict].
+        fun ofRelation(
+            refs: IntArray,
+            coeffs: LongArray,
+            relation: LinearOp,
+            bound: Long,
+            strict: Boolean = false,
+            activator: Int = LinearRow.ALWAYS,
+            lowerDivisor: BigInt = BIG_ONE,
+            upperDivisor: BigInt = BIG_ONE,
+        ): MatrixRow {
+            val hasUpper = relation == LinearOp.LE || relation == LinearOp.EQ
+            return ofLong(
+                refs, coeffs,
+                hasLower = relation == LinearOp.GE || relation == LinearOp.EQ,
+                lower = if (relation == LinearOp.LE) 0L else bound,
+                hasUpper = hasUpper, upper = if (hasUpper) bound else 0L,
+                lowerStrict = strict && relation == LinearOp.GE, upperStrict = strict && relation == LinearOp.LE,
+                excluded = relation == LinearOp.NE, activator = activator,
+                lowerDivisor = lowerDivisor, upperDivisor = upperDivisor,
+            )
+        }
+
+        fun ofRelation(
+            refs: IntArray,
+            coeffs: Array<BigInt>,
+            relation: LinearOp,
+            bound: BigInt?,
+            strict: Boolean = false,
+            activator: Int = LinearRow.ALWAYS,
+            lowerDivisor: BigInt = BIG_ONE,
+            upperDivisor: BigInt = BIG_ONE,
+        ): MatrixRow = ofWide(
+            refs, coeffs,
+            lower = if (relation == LinearOp.LE) null else bound,
+            upper = if (relation == LinearOp.LE || relation == LinearOp.EQ) bound else null,
+            lowerStrict = strict && relation == LinearOp.GE, upperStrict = strict && relation == LinearOp.LE,
+            excluded = relation == LinearOp.NE, activator = activator,
+            lowerDivisor = lowerDivisor, upperDivisor = upperDivisor,
+        )
+
+        fun ofRelation(
+            refs: IntArray,
+            coeffs: DoubleArray,
+            relation: LinearOp,
+            bound: Double,
+            strict: Boolean = false,
+            activator: Int = LinearRow.ALWAYS,
+        ): DoubleRow = ofDouble(
+            refs, coeffs,
+            lower = if (relation == LinearOp.LE) Double.NEGATIVE_INFINITY else bound,
+            upper = if (relation == LinearOp.LE || relation == LinearOp.EQ) bound else Double.POSITIVE_INFINITY,
+            lowerStrict = strict && relation == LinearOp.GE, upperStrict = strict && relation == LinearOp.LE,
+            excluded = relation == LinearOp.NE, activator = activator,
+        )
     }
 }
 

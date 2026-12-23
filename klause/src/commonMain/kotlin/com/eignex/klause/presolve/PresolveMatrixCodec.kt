@@ -398,44 +398,12 @@ internal object PresolveMatrixCodec {
     ): MatrixRow = when (constants) {
         is IntegerConstants -> {
             val coeffs = LongArray(refs.size) { constants.coeff(it) }
-            val b = constants.bound
-            when (op) {
-                LinearOp.LE -> MatrixRow.ofLong(
-                    refs, coeffs, hasLower = false, lower = 0L, hasUpper = true, upper = b,
-                    upperStrict = strict, activator = activator,
-                )
-                LinearOp.GE -> MatrixRow.ofLong(
-                    refs, coeffs, hasLower = true, lower = b, hasUpper = false, upper = 0L,
-                    lowerStrict = strict, activator = activator,
-                )
-                LinearOp.EQ -> MatrixRow.ofLong(
-                    refs, coeffs, hasLower = true, lower = b, hasUpper = true, upper = b,
-                    activator = activator,
-                )
-                LinearOp.NE -> MatrixRow.ofLong(
-                    refs, coeffs, hasLower = false, lower = b, hasUpper = false, upper = 0L,
-                    excluded = true, activator = activator,
-                )
-            }
+            MatrixRow.ofRelation(refs, coeffs, op, constants.bound, strict, activator)
         }
 
         is WideConstants -> {
             val coeffs = Array(refs.size) { constants.exactCoeff(it) }
-            val b = constants.bound
-            when (op) {
-                LinearOp.LE -> MatrixRow.ofWide(
-                    refs, coeffs, lower = null, upper = b, upperStrict = strict, activator = activator,
-                )
-                LinearOp.GE -> MatrixRow.ofWide(
-                    refs, coeffs, lower = b, upper = null, lowerStrict = strict, activator = activator,
-                )
-                LinearOp.EQ -> MatrixRow.ofWide(
-                    refs, coeffs, lower = b, upper = b, activator = activator,
-                )
-                LinearOp.NE -> MatrixRow.ofWide(
-                    refs, coeffs, lower = b, upper = null, excluded = true, activator = activator,
-                )
-            }
+            MatrixRow.ofRelation(refs, coeffs, op, constants.bound, strict, activator)
         }
 
         is RealConstants -> {
@@ -443,24 +411,7 @@ internal object PresolveMatrixCodec {
             val coeffs = DoubleArray(refs.size) { k ->
                 if (k < intSize) constants.intCoefficients.at(k) else constants.realCoefficients.at(k - intSize)
             }
-            val b = constants.bound
-            when (op) {
-                LinearOp.LE -> MatrixRow.ofDouble(
-                    refs, coeffs, lower = Double.NEGATIVE_INFINITY, upper = b,
-                    upperStrict = strict, activator = activator,
-                )
-                LinearOp.GE -> MatrixRow.ofDouble(
-                    refs, coeffs, lower = b, upper = Double.POSITIVE_INFINITY,
-                    lowerStrict = strict, activator = activator,
-                )
-                LinearOp.EQ -> MatrixRow.ofDouble(
-                    refs, coeffs, lower = b, upper = b, activator = activator,
-                )
-                LinearOp.NE -> MatrixRow.ofDouble(
-                    refs, coeffs, lower = b, upper = Double.POSITIVE_INFINITY,
-                    excluded = true, activator = activator,
-                )
-            }
+            MatrixRow.ofRelation(refs, coeffs, op, constants.bound, strict, activator)
         }
     }
 

@@ -5,7 +5,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.StructuralKey
@@ -420,13 +419,7 @@ internal class MatrixParallelRows {
                     if (scan.poll()) return null
                     coeffs[k] = constants.coeff(k)
                 }
-                val b = constants.bound
-                when (row.relation) {
-                    LinearOp.LE -> MatrixRow.ofLong(refs, coeffs, false, 0L, true, b, upperStrict = row.strict)
-                    LinearOp.GE -> MatrixRow.ofLong(refs, coeffs, true, b, false, 0L, lowerStrict = row.strict)
-                    LinearOp.EQ -> MatrixRow.ofLong(refs, coeffs, true, b, true, b)
-                    LinearOp.NE -> MatrixRow.ofLong(refs, coeffs, false, b, false, 0L, excluded = true)
-                }
+                MatrixRow.ofRelation(refs, coeffs, row.relation, constants.bound, row.strict)
             }
             is IntegralConstants -> {
                 val coeffs = Array(n) { k ->
@@ -434,13 +427,7 @@ internal class MatrixParallelRows {
                     if (scan.poll()) return null
                     constants.exactCoeff(k)
                 }
-                val b = constants.exactBound
-                when (row.relation) {
-                    LinearOp.LE -> MatrixRow.ofWide(refs, coeffs, null, b, upperStrict = row.strict)
-                    LinearOp.GE -> MatrixRow.ofWide(refs, coeffs, b, null, lowerStrict = row.strict)
-                    LinearOp.EQ -> MatrixRow.ofWide(refs, coeffs, b, b)
-                    LinearOp.NE -> MatrixRow.ofWide(refs, coeffs, b, null, excluded = true)
-                }
+                MatrixRow.ofRelation(refs, coeffs, row.relation, constants.exactBound, row.strict)
             }
             is RealConstants -> {
                 val intSize = constants.intCoefficients.size
@@ -449,17 +436,7 @@ internal class MatrixParallelRows {
                     if (scan.poll()) return null
                     if (k < intSize) constants.intCoefficients.at(k) else constants.realCoefficients.at(k - intSize)
                 }
-                val b = constants.bound
-                when (row.relation) {
-                    LinearOp.LE -> MatrixRow.ofDouble(
-                        refs, coeffs, Double.NEGATIVE_INFINITY, b, upperStrict = row.strict,
-                    )
-                    LinearOp.GE -> MatrixRow.ofDouble(
-                        refs, coeffs, b, Double.POSITIVE_INFINITY, lowerStrict = row.strict,
-                    )
-                    LinearOp.EQ -> MatrixRow.ofDouble(refs, coeffs, b, b)
-                    LinearOp.NE -> MatrixRow.ofDouble(refs, coeffs, b, Double.POSITIVE_INFINITY, excluded = true)
-                }
+                MatrixRow.ofRelation(refs, coeffs, row.relation, constants.bound, row.strict)
             }
         }
     }

@@ -3,6 +3,7 @@ package com.eignex.klause.presolve.linear
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.linearRows
@@ -406,31 +407,13 @@ private fun domainBoundsOnTerms(columns: MatrixColumns, c: AffineCandidate): Lis
     if (columns.hasIntUpper(c.x)) {
         val bound = columns.intUpper(c.x) - c.constTerm
         if (termActivity(columns, c, upper = true)?.let { it > bound } != false) {
-            rows.add(
-                MatrixRow.ofLong(
-                    refs = refs.copyOf(),
-                    coeffs = c.termCoeffs.copyOf(),
-                    hasLower = false,
-                    lower = 0L,
-                    hasUpper = true,
-                    upper = bound,
-                ),
-            )
+            rows.add(MatrixRow.ofRelation(refs.copyOf(), c.termCoeffs.copyOf(), LinearOp.LE, bound))
         }
     }
     if (columns.hasIntLower(c.x)) {
         val bound = columns.intLower(c.x) - c.constTerm
         if (termActivity(columns, c, upper = false)?.let { it < bound } != false) {
-            rows.add(
-                MatrixRow.ofLong(
-                    refs = refs.copyOf(),
-                    coeffs = c.termCoeffs.copyOf(),
-                    hasLower = true,
-                    lower = bound,
-                    hasUpper = false,
-                    upper = 0L,
-                ),
-            )
+            rows.add(MatrixRow.ofRelation(refs.copyOf(), c.termCoeffs.copyOf(), LinearOp.GE, bound))
         }
     }
     return rows
