@@ -201,11 +201,15 @@ class StructuredOutputTest {
     @Test
     fun `every structured output reports overridden declaration bounds beside the verdict`() {
         val fzn = File.createTempFile("bounds-override", ".fzn").apply {
-            writeText("var int: x :: output_var;\nconstraint int_le(5, x);\nsolve satisfy;\n")
+            writeText(
+                "var int: x :: output_var;\n" +
+                    "constraint int_le(5, x);\n" +
+                    "solve satisfy;\n",
+            )
             deleteOnExit()
         }
         val expected = mapOf(
-            "json" to listOf("\"status\": \"unsatisfiable\"", "\"unbounded-int-hi\": 3"),
+            "json" to listOf(""""status": "unsatisfiable"""", """"unbounded-int-hi": 3"""),
             "human" to listOf("status: unsatisfiable", "source-semantics: ", "unbounded-int-hi=3"),
             "status" to listOf("status: unsatisfiable", "source-semantics: ", "unbounded-int-hi=3"),
         )
