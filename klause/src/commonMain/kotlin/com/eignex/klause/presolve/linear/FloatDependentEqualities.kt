@@ -64,18 +64,13 @@ internal object FloatDependentEqualities {
     private const val MIN_NORMAL_MAG = 2.2250738585072014e-308
     private const val SIGNIFICAND_MASK = 0x000F_FFFF_FFFF_FFFFL
 
-    fun isUnconditionalNumericalEquality(row: MatrixRow): Boolean = when (row) {
-        is MatrixRow.LongRow -> row.isUnconditional && !row.excluded &&
-            row.hasLower && row.hasUpper && row.lower == row.upper &&
-            !row.lowerStrict && !row.upperStrict &&
-            row.lowerDivisor == row.upperDivisor
-        is MatrixRow.WideRow -> row.isUnconditional && !row.excluded &&
-            row.lower != null && row.upper != null && row.lower == row.upper &&
-            !row.lowerStrict && !row.upperStrict &&
-            row.lowerDivisor == row.upperDivisor
-        is MatrixRow.DoubleRow -> row.isUnconditional && !row.excluded &&
-            row.lower.isFinite() && row.upper.isFinite() && row.lower == row.upper &&
-            !row.lowerStrict && !row.upperStrict
+    fun isUnconditionalNumericalEquality(row: MatrixRow): Boolean {
+        if (!row.isUnconditional || row.excluded || row.lowerStrict || row.upperStrict) return false
+        return row.lowerDivisor == row.upperDivisor && when (row) {
+            is MatrixRow.LongRow -> row.hasLower && row.hasUpper && row.lower == row.upper
+            is MatrixRow.WideRow -> row.lower != null && row.lower == row.upper
+            is MatrixRow.DoubleRow -> row.lower.isFinite() && row.lower == row.upper
+        }
     }
 
     fun findDependentAndRefute(
