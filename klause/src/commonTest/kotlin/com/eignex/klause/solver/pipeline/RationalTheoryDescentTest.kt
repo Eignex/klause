@@ -6,13 +6,14 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -38,15 +39,7 @@ import kotlin.test.assertTrue
 class RationalTheoryDescentTest {
     @Test
     fun `fallback witness publication should keep the actual bound invocation`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 129,
-            realLower = DoubleArray(129),
-            realUpper = DoubleArray(129) { 1.0 },
-        )
+        val source = realProblem(realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
         val objective = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
         val context = assertNotNull(
             source.linearAuthorityContext(
@@ -84,15 +77,7 @@ class RationalTheoryDescentTest {
 
     @Test
     fun `attained real optimum should require exclusion of strict improvements`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
 
         val result = RationalTheoryDescent(source, objective, TheoryParams()).use {
@@ -104,25 +89,7 @@ class RationalTheoryDescentTest {
 
     @Test
     fun `retained linear descent should carry a limit outside scalar completion`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.0,
-                    strict = true,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val descent = RationalTheoryDescent(source, objective, TheoryParams())
 
@@ -140,15 +107,7 @@ class RationalTheoryDescentTest {
             LinearOp.EQ,
             BigFraction.ONE,
         )
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(row),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(row)
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         var accepted = false
 
@@ -198,15 +157,7 @@ class RationalTheoryDescentTest {
 
     @Test
     fun `declined numerical authority should keep a checked fallback witness without a terminal`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 129,
-            realLower = DoubleArray(129),
-            realUpper = DoubleArray(129) { 1.0 },
-        )
+        val source = realProblem(realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
         val objective = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
         var candidate: MinimizeResult.WithSample? = null
         val descent = RationalTheoryDescent(source, objective, TheoryParams(openWorkLimit = 8))
@@ -231,15 +182,7 @@ class RationalTheoryDescentTest {
 
     @Test
     fun `declined numerical authority should not renew containing work or checks`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 129,
-            realLower = DoubleArray(129),
-            realUpper = DoubleArray(129) { 1.0 },
-        )
+        val source = realProblem(realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
         val objective = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
 
         for (params in listOf(TheoryParams(openWorkLimit = 1), TheoryParams(openWorkLimit = 8, maxLeaves = 1))) {
@@ -256,15 +199,7 @@ class RationalTheoryDescentTest {
 
     @Test
     fun `declined numerical authority should not renew a retained slice`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 129,
-            realLower = DoubleArray(129),
-            realUpper = DoubleArray(129) { 1.0 },
-        )
+        val source = realProblem(realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
         val objective = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
         var candidate: MinimizeResult.WithSample? = null
         val descent = RationalTheoryDescent(source, objective, TheoryParams(openWorkLimit = 8))
@@ -283,15 +218,7 @@ class RationalTheoryDescentTest {
 
     @Test
     fun `declined numerical authority should continue improving an external source witness`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 129,
-            realLower = DoubleArray(129),
-            realUpper = DoubleArray(129) { 1.0 },
-        )
+        val source = realProblem(realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
         val objective = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
         val external = Sample(
             booleanArrayOf(),
@@ -317,15 +244,7 @@ class RationalTheoryDescentTest {
 
     @Test
     fun `fallback publication failure should retire the retained descent`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 129,
-            realLower = DoubleArray(129),
-            realUpper = DoubleArray(129) { 1.0 },
-        )
+        val source = realProblem(realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
         val objective = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
         val descent = RationalTheoryDescent(source, objective, TheoryParams(openWorkLimit = 8))
 
@@ -341,15 +260,7 @@ class RationalTheoryDescentTest {
 
     @Test
     fun `fallback cutoff refutation should withhold original source optimality`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 129,
-            realLower = DoubleArray(129),
-            realUpper = DoubleArray(129) { 1.0 },
-        )
+        val source = realProblem(realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
         val objective = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
         val original = assertNotNull(
             source.linearAuthorityContext(
@@ -391,20 +302,15 @@ class RationalTheoryDescentTest {
 
     @Test
     fun `declined numerical authority should find a bounded integer witness within a short descent`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1_000_000)),
-            arrayOf(
-                ExactSearchRow.of(
-                    intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
-                    listOf(BigFraction.ONE, BigFraction.ONE),
-                    LinearOp.GE,
-                    BigFraction.ofLong(999_999) +
-                        BigFraction.ofLong(2).reciprocal(),
-                ),
+        val source = realProblem(
+            ExactSearchRow.of(
+                intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, BigFraction.ONE),
+                LinearOp.GE,
+                BigFraction.ofLong(999_999) +
+                    BigFraction.ofLong(2).reciprocal(),
             ),
-            numRealVars = 129,
+            intDomains = arrayOf(IntDomain(0, 1_000_000)),
             realLower = DoubleArray(129),
             realUpper = DoubleArray(129) { 1.0 },
         )

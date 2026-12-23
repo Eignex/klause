@@ -2,14 +2,14 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
@@ -36,25 +36,13 @@ class PolynomialStrategyAdaptersEngineTest(private val engine: FiniteEngine) {
 
     @Test
     fun `finite strategies should compose exact irrational constraints with scheduling and all different`() {
-        val source = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 2),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
+            Product.mixed(0, 0, 1),
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0),
             intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf(
-                Product.real(0, 0, 2),
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-                Product.mixed(0, 0, 1),
-                Linear(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1),
-                    realCoeffs = doubleArrayOf(1.0, -1.0),
-                    op = LinearOp.EQ,
-                    bound = 0.0,
-                ),
-            ),
-            numRealVars = 3,
             realLower = doubleArrayOf(0.0, Double.NEGATIVE_INFINITY, 2.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, 2.0),
         )

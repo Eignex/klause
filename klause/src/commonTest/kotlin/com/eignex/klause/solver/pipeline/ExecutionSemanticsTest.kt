@@ -7,7 +7,6 @@ import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
@@ -17,6 +16,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
@@ -36,10 +36,7 @@ import kotlin.test.assertSame
 class ExecutionSemanticsTest {
     @Test
     fun `interrupted open entry points should retain the original source interpretation`() {
-        val source = Problem(
-            0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val request = OpenTheoryRequest(source, objective)
         val params = TheoryParams(cancellation = ExecutionControl { true })
@@ -58,10 +55,7 @@ class ExecutionSemanticsTest {
 
     @Test
     fun `qualified open optimization should preserve its accepted publication and native verdict`() {
-        val source = Problem(
-            0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val request = OpenTheoryRequest(source, LinearObjective(realCoefficients = doubleArrayOf(1.0)))
         val observed = mutableListOf<SourceIncumbentPublication>()
 
@@ -78,10 +72,7 @@ class ExecutionSemanticsTest {
 
     @Test
     fun `qualified quadratic optimization should preserve its accepted publication and exact verdict`() {
-        val source = Problem(
-            0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
         val observed = mutableListOf<QuadraticIncumbentPublication>()

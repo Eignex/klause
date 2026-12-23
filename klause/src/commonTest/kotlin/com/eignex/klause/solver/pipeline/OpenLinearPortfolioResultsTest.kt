@@ -9,12 +9,12 @@ import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -34,15 +34,7 @@ import kotlin.test.assertTrue
 class OpenLinearPortfolioResultsTest {
     @Test
     fun `a captured real pin should keep its ordinary portfolio invocation`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val third = BigFraction.ofLong(3).reciprocal()
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
@@ -78,33 +70,9 @@ class OpenLinearPortfolioResultsTest {
 
     @Test
     fun `parallel strict limits should keep their typed direction and an interior receipt`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.0,
-                    strict = true,
-                ),
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    1.0,
-                    strict = true,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        val model = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0, strict = true),
         )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
@@ -137,15 +105,7 @@ class OpenLinearPortfolioResultsTest {
 
     @Test
     fun `a ray base should stay paired with its value while a better shared incumbent survives`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
         val request = OpenTheoryRequest(model, objective)
         val context = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))

@@ -5,9 +5,9 @@ import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.evidence.sourceResultCapture
@@ -33,12 +33,10 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             .flatMap { engine -> ObjectiveSense.entries.map { arrayOf<Any>(engine, it) } }
     }
 
-    private val source = Problem(
-        1,
-        1,
-        arrayOf(IntDomain(0, 1)),
-        arrayOf(Product.real(0, 0, 1)),
-        numRealVars = 2,
+    private val source = realProblem(
+        Product.real(0, 0, 1),
+        numBoolVars = 1,
+        intDomains = arrayOf(IntDomain(0, 1)),
         realLower = doubleArrayOf(-1.0, 0.0),
         realUpper = doubleArrayOf(1.0, 1.0),
     )

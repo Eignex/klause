@@ -2,10 +2,11 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -21,24 +22,7 @@ import kotlin.test.assertTrue
 class SourceIncumbentPublicationTest {
     @Test
     fun `source receipts should keep exact decimal coefficients and constants across engines`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.1))
         val base = assertNotNull(OpenTheoryRequest(model, objective).linearAuthorityContext(ExecutionControl.Never))
         val tenth = BigFraction.ofLong(10).reciprocal()
@@ -74,24 +58,7 @@ class SourceIncumbentPublicationTest {
 
     @Test
     fun `maximized heuristic receipts should restore the original objective direction`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
         val observed = mutableListOf<SourceIncumbentPublication>()
 
@@ -115,22 +82,8 @@ class SourceIncumbentPublicationTest {
 
     @Test
     fun `strict limit should keep an accepted interior point rather than its boundary value`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.0,
-                    strict = true,
-                ),
-            ),
-            numRealVars = 1,
+        val model = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(1.0),
         )
@@ -157,22 +110,9 @@ class SourceIncumbentPublicationTest {
 
     @Test
     fun `successive maximized improvements should keep their installation order`() {
-        val model = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            numBoolVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -198,24 +138,7 @@ class SourceIncumbentPublicationTest {
 
     @Test
     fun `publication cancellation should propagate and leave a later invocation independent`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val request = OpenTheoryRequest(model, LinearObjective(realCoefficients = doubleArrayOf(1.0)))
         val params = TheoryParams(openWorkLimit = 1000, maxFlips = 0)
         val failure = CancellationException("publication failed")

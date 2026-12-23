@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
@@ -13,6 +12,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
@@ -35,12 +35,11 @@ class AffineOptimizationExecutionScopeTest(private val engine: FiniteEngine, pri
 
     @Test
     fun `changed assumptions and affine objectives should keep finite global and source namespace semantics`() {
-        val source = Problem(
-            1,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf(AllDifferent(intArrayOf(0, 1), 0, 2), Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            AllDifferent(intArrayOf(0, 1), 0, 2),
+            Product.real(0, 0, 1),
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )

@@ -1,12 +1,14 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Completion
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -22,28 +24,18 @@ import kotlin.test.assertTrue
 class TheoryCompletionTest {
 
     // 0 < x < 1 over an open continuous x: both rows strict.
-    private val model = Problem(
-        numBoolVars = 0,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0, strict = true),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.LE, 0.0, strict = true),
-        ),
-        numRealVars = 1,
-        realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-        realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+    private val model = realProblem(
+        realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0, strict = true),
+        realRow(intArrayOf(0), doubleArrayOf(-1.0), LinearOp.LE, 0.0, strict = true),
     )
 
     @Test
     fun `completion should preserve a pinned integer beyond Long`() {
         val wide = parseBigInt("9223372036854775808")
         val open = Bits(1).also { it.set(0) }
-        val source = Problem(
-            0,
+        val source = realProblem(
+            Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide),
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
-            factors = arrayOf(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide)),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -91,24 +83,8 @@ class TheoryCompletionTest {
             realLower = model.realLower,
             realUpper = model.realUpper,
             factors = arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
             ),
         )
         val candidate = Sample(booleanArrayOf(false), LongArray(0), doubleArrayOf(0.0))
@@ -131,24 +107,8 @@ class TheoryCompletionTest {
             realLower = model.realLower,
             realUpper = model.realUpper,
             factors = arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
             ),
         )
         val candidate = Sample(booleanArrayOf(true), LongArray(0), doubleArrayOf(0.0))

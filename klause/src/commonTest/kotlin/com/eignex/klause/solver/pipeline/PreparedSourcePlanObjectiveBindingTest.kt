@@ -15,6 +15,7 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -32,12 +33,9 @@ import kotlin.test.assertTrue
 class PreparedSourcePlanObjectiveBindingTest {
     @Test
     fun `objective binding should keep completed polynomial encoders after their construction scope ends`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(2.0, 4.0),
         )
@@ -211,12 +209,9 @@ class PreparedSourcePlanObjectiveBindingTest {
 
     @Test
     fun `final preparation stop should keep completed polynomial coordinates across objective binding`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 2)),
-            arrayOf(Product.mixed(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.mixed(0, 0, 1),
+            intDomains = arrayOf(IntDomain(1, 2)),
             realLower = doubleArrayOf(1.0, 4.0),
             realUpper = doubleArrayOf(4.0, 4.0),
         )

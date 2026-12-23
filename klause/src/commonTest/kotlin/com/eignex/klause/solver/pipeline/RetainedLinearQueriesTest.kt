@@ -8,6 +8,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.search.ComponentCheck
@@ -144,13 +147,12 @@ class RetainedLinearQueriesTest {
 
     @Test
     fun `unpinned retained query should select its prepared component preference`() {
-        val model = Problem(
-            1, 0, emptyArray(), arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),
-                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                    doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0),
-            ),
-            numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(0.0, 0.0),
+        val model = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(0.0, 0.0),
         )
         val plan = model.componentPlan()
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, state ->
@@ -399,24 +401,7 @@ class RetainedLinearQueriesTest {
 
     @Test
     fun `refuted bound should leave a sibling exact source witness available`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val plan = model.componentPlan()
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
             plan.search(model, emptyMap(), cancellation = stop)
@@ -439,15 +424,7 @@ class RetainedLinearQueriesTest {
 
     @Test
     fun `incomplete query should leave no sibling bounds`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val plan = model.componentPlan()
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
             plan.search(model, emptyMap(), cancellation = stop)

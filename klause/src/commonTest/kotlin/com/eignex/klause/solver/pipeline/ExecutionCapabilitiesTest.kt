@@ -12,6 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.TerminationReason
@@ -66,12 +67,10 @@ class ExecutionCapabilitiesTest {
     @Test
     fun `unsupported open polynomial ownership should stay distinct from exhausted arithmetic work`() {
         val open = Bits(1).also { it.set(0) }
-        val source = Problem(
-            0,
+        val source = realProblem(
+            Product.real(0, 0, 0),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
-            factors = arrayOf(Product.real(0, 0, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
-            numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -117,15 +116,7 @@ class ExecutionCapabilitiesTest {
 
     @Test
     fun `affine polynomial admission should consume the installed exact objective bridge`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 0)),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(Product.real(0, 0, 0), realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val plan = source.prepareExecutionPlan(LinearObjective(realCoefficients = doubleArrayOf(1.0)))
 
         val satisfaction = plan.capabilities.admission(FiniteEngine.BACKTRACK)

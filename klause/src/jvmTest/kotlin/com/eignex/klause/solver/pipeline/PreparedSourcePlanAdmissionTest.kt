@@ -12,6 +12,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.RationalPolynomial
@@ -114,16 +116,10 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
     fun `admitted strategy should solve a mixed wide integer and real source`() {
         val open = Bits(1).also { it.set(0) }
         val wide = parseBigInt("9223372036854775808")
-        val source = Problem(
-            0,
+        val source = realProblem(
+            Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide),
+            realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
-            factors = arrayOf(
-                Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
         val request = OpenTheoryRequest(source)
 
