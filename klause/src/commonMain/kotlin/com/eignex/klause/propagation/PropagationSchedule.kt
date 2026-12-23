@@ -15,7 +15,7 @@ import com.eignex.klause.factor.table.MddPropagator
 import com.eignex.klause.factor.table.TablePropagator
 import com.eignex.util.collections.IntArrayDeque
 
-internal enum class FactorFamily { Clause, Pb, Linear, Table, Mdd, Distinct, Scheduling, Integer, Other, Unattributed }
+internal enum class FactorFamily { Clause, Pb, Linear, Table, Mdd, Distinct, Scheduling, Integer, Other }
 
 internal fun Propagator.propagationFamily(): FactorFamily = when (this) {
     is ClausePropagator -> FactorFamily.Clause

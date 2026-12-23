@@ -354,7 +354,6 @@ private class RecordingBasisSolver(matrix: SparseMatrix, private val sourceColum
     override val updateCount: Int get() = delegate.updateCount
     override val singular: Boolean get() = delegate.singular
     override val rcond: Double get() = delegate.rcond
-    override val refactorizeReason: RefactorizeReason? get() = delegate.refactorizeReason
     override val kernel: BasisKernel? get() = delegate.kernel
     override val basisWork: BasisWork? get() = delegate.basisWork
     override val basisOperationWork: BasisOperationWork? get() = delegate.basisOperationWork

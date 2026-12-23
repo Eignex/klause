@@ -65,7 +65,6 @@ internal enum class LpRefinementDecline {
     PROJECTION,
     ADOPTION,
     NUMERICAL,
-    STALL,
     CANDIDATE,
     REPEATED,
     FAILURE,

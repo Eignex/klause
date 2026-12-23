@@ -220,7 +220,7 @@ internal class LpNodeOutcome(
 )
 
 // What refuted a pruned node, for the counters that split pruned nodes by whether they carry a reason.
-internal enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, COMPONENT_BOUND, TRIAL, PROPAGATION, FIXING, ROWS, STRICT }
+internal enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, COMPONENT_BOUND, PROPAGATION, FIXING, ROWS, STRICT }
 
 // Bounded, restart-spanning dedup of LP clauses. Entries record whether the persistent CP session
 // already holds the clause so restart sharing does not register it twice; retained keys outlive a drain.
