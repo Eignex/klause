@@ -41,16 +41,8 @@ class PreparedSearchGuidanceTest {
             val source = guardedZeroSource(integerCount, numBoolVars = 1)
             for (callerWins in listOf(false, true)) {
                 val stats = SmtStatsSink()
-                source.componentPlan().search(
-                    source,
-                    emptyMap(),
-                    Long.MAX_VALUE,
-                    ExecutionControl.Never,
-                    SearchLearnedDbParams(),
-                    stats,
-                ).use { planned ->
-                    assertIs<ComponentResult.Consistent>(planned.session.initialize())
-                    val caller = if (callerWins) SearchCandidateHints { false } else SearchCandidateHints.None
+                source.componentPlan().openSearch(source, stats).use { planned ->
+                    val caller = callerHints(callerWins)
 
                     val result = assertIs<SearchResult.Satisfied>(
                         planned.session.solve(
@@ -100,16 +92,7 @@ class PreparedSearchGuidanceTest {
             val stats = SmtStatsSink()
             val plan = source.componentPlan()
             assertEquals(FactorOwner.CP, plan.factorOwner(0))
-            plan.search(
-                source,
-                emptyMap(),
-                Long.MAX_VALUE,
-                ExecutionControl.Never,
-                SearchLearnedDbParams(),
-                stats,
-            ).use { planned ->
-                assertIs<ComponentResult.Consistent>(planned.session.initialize())
-
+            plan.openSearch(source, stats).use { planned ->
                 val result = assertIs<SearchResult.Satisfied>(
                     planned.session.solve(
                         3,
@@ -147,16 +130,8 @@ class PreparedSearchGuidanceTest {
         )
         for (callerWins in listOf(false, true)) {
             val stats = SmtStatsSink()
-            source.componentPlan().search(
-                source,
-                emptyMap(),
-                Long.MAX_VALUE,
-                ExecutionControl.Never,
-                SearchLearnedDbParams(),
-                stats,
-            ).use { planned ->
-                assertIs<ComponentResult.Consistent>(planned.session.initialize())
-                val caller = if (callerWins) SearchCandidateHints { false } else SearchCandidateHints.None
+            source.componentPlan().openSearch(source, stats).use { planned ->
+                val caller = callerHints(callerWins)
 
                 val result = assertIs<SearchResult.Satisfied>(
                     planned.session.solve(
@@ -196,16 +171,8 @@ class PreparedSearchGuidanceTest {
         val plan = source.componentPlan()
         for (callerWins in listOf(false, true)) {
             val stats = SmtStatsSink()
-            plan.search(
-                source,
-                emptyMap(),
-                Long.MAX_VALUE,
-                ExecutionControl.Never,
-                SearchLearnedDbParams(),
-                stats,
-            ).use { planned ->
-                assertIs<ComponentResult.Consistent>(planned.session.initialize())
-                val caller = if (callerWins) SearchCandidateHints { false } else SearchCandidateHints.None
+            plan.openSearch(source, stats).use { planned ->
+                val caller = callerHints(callerWins)
 
                 val result = assertIs<SearchResult.Satisfied>(
                     planned.session.solve(
@@ -240,15 +207,7 @@ class PreparedSearchGuidanceTest {
         val plan = source.componentPlan()
         assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
         val stats = SmtStatsSink()
-        plan.search(
-            source,
-            emptyMap(),
-            Long.MAX_VALUE,
-            ExecutionControl.Never,
-            SearchLearnedDbParams(),
-            stats,
-        ).use { planned ->
-            assertIs<ComponentResult.Consistent>(planned.session.initialize())
+        plan.openSearch(source, stats).use { planned ->
             assertNull(planned.session.boolValue(0))
 
             assertNull(planned.candidateHints.preferredBool(0))
@@ -272,15 +231,8 @@ class PreparedSearchGuidanceTest {
     fun `default primitive preferences should expire on arithmetic retraction and opening close`() {
         for (integerCount in listOf(0, 1)) {
             val source = guardedZeroSource(integerCount, numBoolVars = 2)
-            val planned = source.componentPlan().search(
-                source,
-                emptyMap(),
-                Long.MAX_VALUE,
-                ExecutionControl.Never,
-                SearchLearnedDbParams(),
-            )
+            val planned = source.componentPlan().openSearch(source)
             try {
-                assertIs<ComponentResult.Consistent>(planned.session.initialize())
                 assertEquals(true, planned.candidateHints.preferredBool(0))
                 assertNull(planned.candidateHints.preferredBool(1))
                 assertIs<ComponentResult.Consistent>(planned.session.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -377,6 +329,13 @@ class PreparedSearchGuidanceTest {
             }
         }
     }
+
+    private fun ComponentPlan.openSearch(source: Problem, stats: SmtStatsSink? = null) =
+        search(source, emptyMap(), Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), stats)
+            .also { assertIs<ComponentResult.Consistent>(it.session.initialize()) }
+
+    private fun callerHints(wins: Boolean) =
+        if (wins) SearchCandidateHints { false } else SearchCandidateHints.None
 
     private fun guardedZeroSource(integerCount: Int, numBoolVars: Int) = Problem(
         numBoolVars = numBoolVars,

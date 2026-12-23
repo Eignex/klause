@@ -19,8 +19,6 @@ import kotlin.test.assertTrue
 
 class MixedEchelonHermiteTest {
 
-    private fun vec(vararg v: Long) = Array(v.size) { bigIntOf(v[it]) }
-
     private fun dot(row: SparseIntRow, x: Array<BigInt>): BigInt {
         var acc = BIG_ZERO
         for (k in row.index.indices) acc += row.value[k] * x[row.index[k]]

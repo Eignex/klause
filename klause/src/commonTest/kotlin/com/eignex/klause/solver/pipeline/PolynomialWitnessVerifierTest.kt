@@ -31,12 +31,7 @@ class PolynomialWitnessVerifierTest {
         val containing = EngineInvocation(plan, ModelIdentity.of(source))
         val params = PolynomialStrategyParams(assumptions = Assumptions(ints = mapOf(0 to 1L)))
         val producer = EngineInvocation(plan, ModelIdentity.of(source), sourceAssumptions = params.assumptions)
-        val point = model.service.invocation().use { native ->
-            assertIs<SolveResult.Sat>(
-                NonlinearRealWorkerAdapter.Polynomial(model, native, params, producer, ExecutionControl.Never)
-                    .solve(FiniteEngine.BACKTRACK),
-            ).assignment
-        }
+        val point = nativeWitness(model, params, producer)
 
         val checked = polynomialWitnessVerifier(containing, ExecutionControl.Never).verify(Candidate(point, null))
 
@@ -57,17 +52,7 @@ class PolynomialWitnessVerifierTest {
         val plan = source.preparePolynomialExecutionPlan()
         val model = assertNotNull(plan.polynomialModel)
         val producer = EngineInvocation(plan, ModelIdentity.of(source))
-        val point = model.service.invocation().use { native ->
-            assertIs<SolveResult.Sat>(
-                NonlinearRealWorkerAdapter.Polynomial(
-                    model,
-                    native,
-                    PolynomialStrategyParams(),
-                    producer,
-                    ExecutionControl.Never,
-                ).solve(FiniteEngine.BACKTRACK),
-            ).assignment
-        }
+        val point = nativeWitness(model, PolynomialStrategyParams(), producer)
         val consumer = EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source))
 
         val checked = polynomialWitnessVerifier(consumer, ExecutionControl.Never).verify(Candidate(point, null))
@@ -89,17 +74,7 @@ class PolynomialWitnessVerifierTest {
         val plan = source.preparePolynomialExecutionPlan()
         val model = assertNotNull(plan.polynomialModel)
         val producer = EngineInvocation(plan, ModelIdentity.of(source))
-        val point = model.service.invocation().use { native ->
-            assertIs<SolveResult.Sat>(
-                NonlinearRealWorkerAdapter.Polynomial(
-                    model,
-                    native,
-                    PolynomialStrategyParams(),
-                    producer,
-                    ExecutionControl.Never,
-                ).solve(FiniteEngine.BACKTRACK),
-            ).assignment
-        }
+        val point = nativeWitness(model, PolynomialStrategyParams(), producer)
         val consumer = EngineInvocation(
             plan,
             ModelIdentity.of(source),
@@ -109,5 +84,16 @@ class PolynomialWitnessVerifierTest {
         val checked = polynomialWitnessVerifier(consumer, ExecutionControl.Never).verify(Candidate(point, null))
 
         assertIs<Verification.Rejected>(checked)
+    }
+
+    private fun nativeWitness(
+        model: SharedPolynomialModel,
+        params: PolynomialStrategyParams,
+        producer: EngineInvocation,
+    ) = model.service.invocation().use { native ->
+        assertIs<SolveResult.Sat>(
+            NonlinearRealWorkerAdapter.Polynomial(model, native, params, producer, ExecutionControl.Never)
+                .solve(FiniteEngine.BACKTRACK),
+        ).assignment
     }
 }

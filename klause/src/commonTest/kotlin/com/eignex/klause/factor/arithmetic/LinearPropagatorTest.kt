@@ -302,8 +302,6 @@ class LinearPropagatorTest {
         assertEquals(0 to 3L, state.atoms.intVar[atom] to state.atoms.threshold[atom])
     }
 
-    private val wideUnit = parseBigInt("18446744073709551616")
-
     private fun wideProblem(factor: Factor, xHi: Long = 5, yHi: Long = 5) = Problem(
         numBoolVars = 0,
         numIntVars = 2,
@@ -338,3 +336,5 @@ class LinearPropagatorTest {
         assertEquals(listOf(Triple(0, AtomKind.GE, 3L)), cited)
     }
 }
+
+internal val wideUnit = parseBigInt("18446744073709551616")

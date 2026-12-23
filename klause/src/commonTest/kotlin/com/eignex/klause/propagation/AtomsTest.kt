@@ -309,16 +309,6 @@ class AtomsTest {
         assertReasonsCiteOnlyDeterminedAtoms(s, "after backtrack")
     }
 
-    private fun materializeAllAtoms(s: PropagationState, numVars: Int, hi: Int) {
-        for (v in 0 until numVars) {
-            for (k in 0..hi) {
-                s.atomVarGe(v, k.toLong())
-                s.atomVarLe(v, k.toLong())
-                s.atomVarEq(v, k.toLong())
-            }
-        }
-    }
-
     // Stored levels are advisory and clamped on read, so a level above the live decision count is valid.
     private fun assertAtomTruthConsistent(s: PropagationState, where: String) {
         for (id in 0 until s.atoms.intVar.size) {

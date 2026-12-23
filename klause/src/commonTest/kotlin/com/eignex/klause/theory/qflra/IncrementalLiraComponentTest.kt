@@ -9,7 +9,6 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchExecutionControlAdapter
@@ -344,7 +343,7 @@ class IncrementalLiraComponentTest {
 
     private fun intTerm(variable: Int, coeff: Long): SourceBoundTerm =
         SourceBoundTerm(SearchIntValue(variable), BigFraction.of(coeff, 1L))
-
-    private fun realTerm(variable: Int, coeff: Long): SourceBoundTerm =
-        SourceBoundTerm(SearchRealValue(variable), BigFraction.of(coeff, 1L))
 }
+
+internal fun realTerm(variable: Int, coeff: Long): SourceBoundTerm =
+    SourceBoundTerm(SearchRealValue(variable), BigFraction.of(coeff, 1L))
