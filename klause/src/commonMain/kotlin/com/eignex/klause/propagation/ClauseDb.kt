@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
@@ -49,7 +48,6 @@ internal fun PropagationState.factorAt(fid: Int): Propagator = when {
     incremental -> when {
         !factorAliveAt(fid) -> NoPropagator
         fid >= baseFactorCount -> midlife.store[fid - baseFactorCount]
-        projection.clausalPresolve -> IndexedPresolveClausePropagator
         nativeEngine == null -> baseFactors[fid]
         else -> problem.factors[fid].propagatorProjection()
     }

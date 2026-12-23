@@ -34,7 +34,6 @@ class PropagationProblem private constructor(
     private val preparedPropagators: Array<out Propagator>?,
     private val preparedIndexes: PropagationIndexes? = null,
     internal val selection: PreparedFactorProjections? = null,
-    internal val mutablePresolve: Boolean = false,
     private val preparedLinkedDiffnBoxes: LinkedDiffnBoxes? = null,
     shareNativeWatchSeed: Boolean = false,
     internal val mixedClauseWatches: Boolean = false,
@@ -65,8 +64,6 @@ class PropagationProblem private constructor(
     val isNativeSatEligible: Boolean = (selection?.nativePropagation != false) &&
         (preparedIndexes?.nativeEligible ?: problem.isClausal())
 
-    internal val clausalPresolve: Boolean = mutablePresolve && isNativeSatEligible
-
     private val nativeWatchSeedLock = if (shareNativeWatchSeed) Mutex() else null
     private val sharedNativeWatchSeed = nativeWatchSeedLock?.let { AtomicReference<NativeWatchSeed?>(null) }
 
@@ -96,13 +93,10 @@ class PropagationProblem private constructor(
         NativeWatchSeed(problem.factors, 2 * problem.numBoolVars, shared)
 
     private val compiled by lazy {
-        val preparation = FactorProjectionPreparation(problem.takeUnless { mutablePresolve })
+        val preparation = FactorProjectionPreparation(problem)
         val linkedDiffnBoxes = LinkedDiffnBoxes()
         val propagators = Array(problem.numFactors) { id ->
             val factor = problem.factors[id]
-            if (mutablePresolve && factor is Clause && selection?.usesBuiltInPropagation(id) != false) {
-                return@Array IndexedPresolveClausePropagator
-            }
             val propagator = selection?.propagator(id, preparation) ?: factor.propagatorProjection(preparation)
             if (propagator is DiffnPropagator) {
                 propagator.forEachLinkedEnd { variable, box -> linkedDiffnBoxes.add(variable, propagator, box) }
@@ -192,16 +186,7 @@ class PropagationProblem private constructor(
 
     /** Borrowed read-only occurrences without literal watchers. Rows may be shared with [boolOccurrences]. */
     val nonBoolWatcherBoolOccurrences: Array<IntArray> by lazy {
-        preparedIndexes?.nonBoolOccurrences ?: if (clausalPresolve) {
-            Array(problem.numBoolVars) { emptyIntArray() }
-        } else if (mutablePresolve) {
-            val engine = enginePropagators
-            invert(problem.numBoolVars, { id ->
-                val propagator = engine[id]
-                propagator !== IndexedPresolveClausePropagator && propagator !== NoPropagator &&
-                    propagator.initialBoolWatchers == null
-            }) { it.boolVars }
-        } else {
+        preparedIndexes?.nonBoolOccurrences ?: run {
             val watcherFid = BooleanArray(problem.numFactors)
             var any = false
             for (fid in enginePropagators.indices) {
@@ -280,9 +265,6 @@ class PropagationProblem private constructor(
         fun forNativeWorkers(problem: BakedProblem): PropagationProblem? =
             PropagationProblem(problem, null, selection = problem.factorProjections, shareNativeWatchSeed = true)
                 .takeIf { it.isNativeSatEligible }
-
-        fun forMutablePresolve(problem: BakedProblem): PropagationProblem =
-            PropagationProblem(problem, null, selection = problem.factorProjections, mutablePresolve = true)
 
         fun preparation(
             problem: Problem,

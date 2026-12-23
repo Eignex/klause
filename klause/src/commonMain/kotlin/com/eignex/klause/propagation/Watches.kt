@@ -29,7 +29,6 @@ internal fun PropagationState.moveBoolWatcher(factorId: Int, oldLit: Int, newLit
 // A stale back pointer falls back to a linear scan and self-heals, so it never removes the wrong watcher.
 internal fun PropagationState.removeBoolWatch(factorId: Int, lit: Int, onlyIndexed: Boolean = false) {
     val index = watches
-    if (index.hasPresolveSeed) work += index.prepareMutation(lit)
     val size = index.postingSize(lit)
     val key = packWatch(factorId, lit)
     val recorded = index.pos.removeAndGet(key, -1)
