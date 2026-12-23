@@ -248,117 +248,75 @@ class Portfolio(
         val verdicts = ArrayList<SolveResult>()
         var decided: SolveResult? = null
 
-        @Suppress("TooGenericExceptionCaught")
-        fun segment(claim: PortfolioClaim) {
-            val arm = claim.arm
-            val worker = workers[arm]
-            val opening = run.handles[arm] == null
-            val armToken = segmentToken(worker, run.token, claim, run.activeTurn)
-            val setup = runTimeSource.markNow()
-            val opened = runCatching {
-                run.handles[arm] ?: (proofTasks?.open(arm, armToken) ?: worker.newResumableSolve(armToken))
-                    ?.also { run.handles[arm] = it }
+        class SolveSegment(private val claim: PortfolioClaim) : PortfolioSegment<ResumableSolve, SolveResult>() {
+            private val arm = claim.arm
+            private val worker = workers[arm]
+
+            override val resultStats: SolveStats? get() = result?.stats
+            override val claimsVerdict: Boolean get() = result is SolveResult.Sat || result is SolveResult.Unsat
+
+            override fun statsOf(handle: ResumableSolve): SolveStats = handle.stats
+            override fun workOf(handle: ResumableSolve): Long = handle.work
+            override fun initialWorkOf(handle: ResumableSolve): Long = handle.initialWork
+            override fun chargedInstructionsOf(handle: ResumableSolve): Long = handle.stats.ls.moves.sum.toLong()
+            override fun auxiliaryWorkOf(handle: ResumableSolve): Long =
+                (handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L
+
+            override fun open(token: ExecutionControl): ResumableSolve? =
+                proofTasks?.open(arm, token) ?: worker.newResumableSolve(token)
+
+            override fun opened(handle: ResumableSolve?, failure: Throwable?) {
+                if (failure == null) run.locked { run.firstQuery(arm) }
             }
-            val handle = opened.getOrNull()
-            val openingFailure = opened.exceptionOrNull()
-            if (opening && (handle != null || openingFailure != null)) {
-                run.recordOpening(claim, setup.elapsedNow(), handle?.initialWork, openingFailure)
-            }
-            val r: SolveResult?
-            if (openingFailure == null) run.locked { run.firstQuery(arm) }
-            val failure: Throwable?
-            val work: Long
-            if (openingFailure != null) {
-                r = null
-                failure = openingFailure
-                work = (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
-            } else if (handle != null) {
-                val workBefore = handle.work - if (opening) handle.initialWork else 0L
-                val instructionsBefore = if (worker.acceptsInstructionBudget) handle.stats.ls.moves.sum else 0.0
-                val auxiliaryBefore = (handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L
-                val solveNodes = nodesFor(claim, run.activeTurn)
-                val outcome = runCatching {
-                    val millis = remainingMillis(armToken)
-                    if (worker.acceptsInstructionBudget && handle is InstructionSlicedSolve) {
-                        handle.runScheduledSlice(
-                            run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
-                        )
-                    } else {
-                        handle.runSlice(run.token, millis, solveNodes)
-                    }
-                }
-                r = outcome.getOrNull()
-                failure = outcome.exceptionOrNull()
-                work = if (worker.acceptsInstructionBudget) {
-                    countedInstructions(
-                        claim, handle.stats.ls.moves.sum - instructionsBefore,
-                        ((handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L) - auxiliaryBefore,
+
+            override fun resume(handle: ResumableSolve, millis: Long, opening: Boolean) {
+                result = if (worker.acceptsInstructionBudget && handle is InstructionSlicedSolve) {
+                    handle.runScheduledSlice(
+                        run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
                     )
                 } else {
-                    handle.work - workBefore
+                    handle.runSlice(run.token, millis, nodesFor(claim, run.activeTurn))
                 }
-            } else {
-                require(diagnostics == null || worker.acceptsInstructionBudget) {
-                    "diagnostic scheduling requires a counted or resumable worker: ${worker.label}"
-                }
-                val outcome = runCatching { worker.solve(armToken, instructionsOf(claim)) }
-                r = outcome.getOrNull()
-                failure = outcome.exceptionOrNull()
-                work = countedWork(claim, r?.stats)
             }
-            val failed = failure != null && failure !is SearchInitializationCancelled
-            // A failing arm leaves the others to answer; an unsound one answered wrongly, so it is quarantined too.
-            if (failure is UnsoundnessException) claim.fault = failure.message
-            val checkingStarted = runTimeSource.markNow()
-            val verification = when (r) {
-                is SolveResult.Sat -> verifyWitness(worker, r.assignment, null)
-                is SolveResult.Unsat -> evidenceVerification?.let { verifier ->
-                    worker.evidenceInvocation?.let { invocation ->
-                        verifier.proof(worker, EvidenceKind.Infeasible, CompletedEngineResult.Solve(invocation, r))
-                    } ?: Verification.Indeterminate("worker completion has no runtime invocation")
-                }
-                else -> null
+
+            override fun runToEnd(token: ExecutionControl) {
+                result = worker.solve(token, instructionsOf(claim))
             }
-            claim.verified(verification)
-            if (verification != null) claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
-            claim.closedProof = !claim.indeterminate && claim.fault == null && r is SolveResult.Unsat
-            if (!claim.indeterminate && claim.fault == null && r is SolveResult.Sat) {
-                claim.improved = true
-                claim.acceptedIncumbents = 1
-            }
-            run.locked {
-                run.exits?.solved(arm, r, failure)
-                run.record(
-                    claim,
-                    handle?.stats ?: (failure as? SearchInitializationCancelled)?.stats ?: r?.stats,
-                    cumulative = handle != null,
-                    newSearch = opening,
-                    work = work,
-                    failed = failed,
-                    failure = failure,
-                    phase = when {
-                        openingFailure != null -> FailurePhase.Opening
-                        handle != null -> FailurePhase.Slice
-                        else -> FailurePhase.OneShot
-                    },
-                    turnInterrupted = r == null &&
-                        run.activeTurn?.let { claim.turnCapped || it.paused(nodeBudget) } == true,
-                )
-                if (claim.fault != null) {
-                    run.quarantine(claim)
-                    return@locked
+
+            override fun conclude(outcome: SegmentOutcome<ResumableSolve>) {
+                val r = result
+                val checkingStarted = runTimeSource.markNow()
+                val verification = when (r) {
+                    is SolveResult.Sat -> verifyWitness(worker, r.assignment, null)
+                    is SolveResult.Unsat -> evidenceVerification?.let { verifier ->
+                        worker.evidenceInvocation?.let { invocation ->
+                            verifier.proof(worker, EvidenceKind.Infeasible, CompletedEngineResult.Solve(invocation, r))
+                        } ?: Verification.Indeterminate("worker completion has no runtime invocation")
+                    }
+                    else -> null
                 }
-                if ((r is SolveResult.Sat || r is SolveResult.Unsat) && !claim.indeterminate && decided == null) {
-                    decided = r
+                claim.verified(verification)
+                if (verification != null) claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
+                claim.closedProof = !claim.indeterminate && claim.fault == null && r is SolveResult.Unsat
+                if (!claim.indeterminate && claim.fault == null && r is SolveResult.Sat) {
+                    claim.improved = true
+                    claim.acceptedIncumbents = 1
+                }
+            }
+
+            override fun settling(outcome: SegmentOutcome<ResumableSolve>) {
+                run.exits?.solved(arm, result, outcome.failure)
+            }
+
+            override fun settled(outcome: SegmentOutcome<ResumableSolve>, stats: SolveStats?) {
+                if (claimsVerdict && !claim.indeterminate && decided == null) {
+                    decided = result
                     run.finish()
                 }
-                // An arm that threw is retired like one that finished: rescheduling it would only fail again.
-                if (failure != null || (handle != null && r != null) ||
-                    (claim.indeterminate && (r is SolveResult.Sat || r is SolveResult.Unsat))
-                ) {
-                    r?.let(verdicts::add)
-                    run.retire(arm, retirementCause(failure))
-                }
+            }
+
+            override fun retiring() {
+                result?.let(verdicts::add)
             }
         }
 
@@ -379,7 +337,7 @@ class Portfolio(
                 val active = activeTurnFor(sliceMillis, sliceNodes, Cancellation.Never, run.workScheduled)
                 var failure: Throwable? = null
                 try {
-                    run.runTurn(global, active, ::segment)
+                    run.runTurn(global, active) { runSegment(run, it, SolveSegment(it)) }
                 } catch (caught: Throwable) {
                     failure = caught
                 }
@@ -643,147 +601,136 @@ class Portfolio(
             if (incumbent.current() == null || run.workScheduled || claim.checkDue()) check(claim)
         }
 
-        fun segment(claim: PortfolioClaim) {
-            val evaluationStarted = runTimeSource.markNow()
-            val arm = claim.arm
-            val worker = workers[arm]
-            claim.hadIncumbent = incumbent.current() != null
-            val opening = run.handles[arm] == null
-            val armToken = segmentToken(worker, run.token, claim, run.activeTurn)
+        // Every incumbent an arm reads, as a cutoff or as an assignment, records the cutoff it implies, so an arm
+        // that read one never has its exhaustion promoted to optimality of its own incumbent.
+        fun observe(arm: Int, current: VerifiedIncumbent<Sample, V>?): Double {
+            val cutoff = incumbents.bound(current)
+            run.exits?.cutoff(arm, cutoff, current?.version ?: 0L)
+            observedCutoffs[arm] = cutoff.takeIf(Double::isFinite)
+            if (current != null) run.incumbentRead(arm, current.version)
+            return cutoff
+        }
 
-            // Every incumbent the arm reads, as a cutoff or as an assignment, records the cutoff it implies, so an arm
-            // that read one never has its exhaustion promoted to optimality of its own incumbent.
-            fun observe(current: VerifiedIncumbent<Sample, V>?): Double {
-                val cutoff = incumbents.bound(current)
-                run.exits?.cutoff(arm, cutoff, current?.version ?: 0L)
-                observedCutoffs[arm] = cutoff.takeIf(Double::isFinite)
-                if (current != null) run.incumbentRead(arm, current.version)
-                return cutoff
+        // A handle outlives the segment that opened it, so what it reads names the arm and holds no segment.
+        fun openSearch(arm: Int, token: ExecutionControl): ResumableSearch? = workers[arm].newResumableSearch(
+            { observe(arm, incumbent.current()) }, token, incumbent.current()?.assignment,
+            IncumbentSource { incumbent.current().also { observe(arm, it) } },
+        )
+
+        class MinimizeSegment(private val claim: PortfolioClaim) :
+            PortfolioSegment<ResumableSearch, MinimizeResult>() {
+            private val evaluationStarted = runTimeSource.markNow()
+            private val arm = claim.arm
+            private val worker = workers[arm]
+            private var atomicHandle = false
+            private var openingConsumedSlice = false
+            private var offeredMillis: Long? = null
+            private var armBound: Double? = null
+            private var rejectsAll = false
+            private var publication: PortfolioTerminalPublication? = null
+
+            init {
+                claim.hadIncumbent = incumbent.current() != null
             }
-            val workerBound = { observe(incumbent.current()) }
-            val workerIncumbents = IncumbentSource { incumbent.current().also(::observe) }
-            val setup = runTimeSource.markNow()
-            val opened = runCatching {
-                // Native root setup is one operation. An expired probe must not discard a completed root.
-                val openingToken = if (worker.atomicOptimizationOpening) run.token else armToken
-                run.handles[arm] ?: worker.newResumableSearch(
-                    workerBound, openingToken, incumbent.current()?.assignment, workerIncumbents,
-                )
-                    ?.also { run.handles[arm] = it }
+
+            override val resultStats: SolveStats? get() = result?.stats
+            override val claimsVerdict: Boolean
+                get() = PortfolioReduction.isExhausted(result) || result is MinimizeResult.Unbounded
+
+            override fun statsOf(handle: ResumableSearch): SolveStats = handle.stats
+            override fun workOf(handle: ResumableSearch): Long = handle.work
+            override fun initialWorkOf(handle: ResumableSearch): Long = handle.initialWork
+            override fun chargedInstructionsOf(handle: ResumableSearch): Long =
+                (handle as? InstructionSlicedSearch)?.chargedInstructions ?: handle.stats.ls.moves.sum.toLong()
+            override fun auxiliaryWorkOf(handle: ResumableSearch): Long =
+                (handle as? InstructionSlicedSearch)?.auxiliaryWork ?: 0L
+
+            // Native root setup is one operation. An expired probe must not discard a completed root.
+            override fun open(token: ExecutionControl): ResumableSearch? =
+                openSearch(arm, if (worker.atomicOptimizationOpening) run.token else token)
+
+            override fun opened(handle: ResumableSearch?, failure: Throwable?) {
+                atomicHandle = handle != null && worker.atomicOptimizationOpening
+                claim.preparing = handle?.preparationPending == true
+                if (failure == null && !atomicHandle) run.locked { run.firstQuery(arm) }
             }
-            val handle = opened.getOrNull()
-            val openingFailure = opened.exceptionOrNull()
-            if (opening && (handle != null || openingFailure != null)) {
-                run.recordOpening(claim, setup.elapsedNow(), handle?.initialWork, openingFailure)
-            }
-            val atomicHandle = handle != null && worker.atomicOptimizationOpening
-            var openingConsumedSlice = false
-            claim.preparing = handle?.preparationPending == true
-            if (openingFailure == null && !atomicHandle) run.locked { run.firstQuery(arm) }
-            var terminal: MinimizeResult? = null
-            var offeredMillis: Long? = null
-            val failure: Throwable?
-            val work: Long
-            if (openingFailure != null) {
-                failure = openingFailure
-                work = (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
-            } else if (handle != null) {
-                val workBefore = handle.work - if (opening) handle.initialWork else 0L
-                val auxiliaryBefore = (handle as? InstructionSlicedSearch)?.auxiliaryWork ?: 0L
-                val instructionsBefore = if (worker.acceptsInstructionBudget) {
-                    (handle as? InstructionSlicedSearch)?.chargedInstructions ?: handle.stats.ls.moves.sum.toLong()
-                } else {
-                    0L
+
+            override fun resume(handle: ResumableSearch, millis: Long, opening: Boolean) {
+                if (opening && atomicHandle && millis == 0L) {
+                    openingConsumedSlice = true
+                    claim.preparing = true
+                    return
                 }
-                // A terminal verdict means the arm finished; null means the slice ended with the search paused.
-                val outcome = runCatching {
-                    val millis = remainingMillis(armToken)
-                    if (opening && atomicHandle && millis == 0L) {
-                        openingConsumedSlice = true
-                        claim.preparing = true
-                        null
-                    } else {
-                        if (atomicHandle) run.locked { run.firstQuery(arm) }
-                        offeredMillis = millis
-                        val turn = run.activeTurn
-                        val pausable = handle as? SlicePausableSearch
-                        val pause = pausable?.let {
-                            val reserve = claim.decisionPause(nodeBudget)
-                            if (turn == null) reserve else Cancellation {
-                                reserve?.isCancelled() == true || turn.paused(nodeBudget)
-                            }
-                        }
-                        val nonPausableNodes = nodesFor(claim, turn)
-                        when {
-                            pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
-                                accept(claim, it)
-                            }
-                            worker.acceptsInstructionBudget && handle is InstructionSlicedSearch -> {
-                                handle.runScheduledSlice(
-                                    run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
-                                ) { accept(claim, it) }
-                            }
-                            else -> handle.runSlice(run.token, millis, nonPausableNodes) { accept(claim, it) }
-                        }
+                if (atomicHandle) run.locked { run.firstQuery(arm) }
+                offeredMillis = millis
+                val turn = run.activeTurn
+                val pausable = handle as? SlicePausableSearch
+                val pause = pausable?.let {
+                    val reserve = claim.decisionPause(nodeBudget)
+                    if (turn == null) reserve else Cancellation {
+                        reserve?.isCancelled() == true || turn.paused(nodeBudget)
                     }
                 }
-                claim.repaidWork = (handle as? SliceWorkAccounting)?.repaidWork ?: 0L
-                terminal = outcome.getOrNull()
-                failure = outcome.exceptionOrNull()
-                work = if (worker.acceptsInstructionBudget) {
-                    val instructions = (handle as? InstructionSlicedSearch)?.chargedInstructions
-                        ?: handle.stats.ls.moves.sum.toLong()
-                    countedInstructions(
-                        claim, (instructions - instructionsBefore).toDouble(),
-                        ((handle as? InstructionSlicedSearch)?.auxiliaryWork ?: 0L) - auxiliaryBefore,
-                    )
-                } else {
-                    handle.work - workBefore
-                }
-            } else {
-                // Local-search segments restart from the shared incumbent, bounded by their own counted work.
-                require(diagnostics == null || worker.acceptsInstructionBudget) {
-                    "diagnostic scheduling requires a counted or resumable worker: ${worker.label}"
-                }
-                failure = runCatching {
-                    for (r in worker.improvements(
-                        workerBound,
-                        armToken,
-                        warmStart = incumbent.current()?.assignment,
-                        maxInstructions = instructionsOf(claim),
-                    )) {
-                        terminal = r
-                        if (r is MinimizeResult.WithSample) accept(claim, r)
+                val nonPausableNodes = nodesFor(claim, turn)
+                result = when {
+                    pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
+                        accept(claim, it)
                     }
-                }.exceptionOrNull()
-                work = countedWork(claim, terminal?.stats)
+                    worker.acceptsInstructionBudget && handle is InstructionSlicedSearch -> {
+                        handle.runScheduledSlice(
+                            run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
+                        ) { accept(claim, it) }
+                    }
+                    else -> handle.runSlice(run.token, millis, nonPausableNodes) { accept(claim, it) }
+                }
             }
-            run.exits?.minimized(arm, terminal, failure)
-            scorer?.takeFailure()?.let { thrown ->
-                callbackFailure = thrown
-                run.finish()
+
+            // Local-search segments restart from the shared incumbent, bounded by their own counted work.
+            override fun runToEnd(token: ExecutionControl) {
+                for (r in worker.improvements(
+                    { observe(arm, incumbent.current()) },
+                    token,
+                    warmStart = incumbent.current()?.assignment,
+                    maxInstructions = instructionsOf(claim),
+                )) {
+                    result = r
+                    if (r is MinimizeResult.WithSample) accept(claim, r)
+                }
             }
-            callbackFailure?.let { throw it }
-            val failed = failure != null && failure !is SearchInitializationCancelled
-            if (failure is UnsoundnessException) claim.fault = failure.message
-            (terminal as? MinimizeResult.WithSample)?.let { accept(claim, it) }
-            check(claim)
-            val bounded = handle as? GapBoundedSearch
-            // Facts any arm learned after a gap prune reach its peers, so every proof is read below the least gap
-            // floor of the run.
-            val runGapFloor = run.locked {
-                bounded?.gapFloor?.let { if (it < gapFloor) gapFloor = it }
-                gapFloor
+
+            override fun conclude(outcome: SegmentOutcome<ResumableSearch>) {
+                run.exits?.minimized(arm, result, outcome.failure)
+                scorer?.takeFailure()?.let { thrown ->
+                    callbackFailure = thrown
+                    run.finish()
+                }
+                callbackFailure?.let { throw it }
+                (result as? MinimizeResult.WithSample)?.let { accept(claim, it) }
+                check(claim)
+                interpretExhaustion(outcome.handle as? GapBoundedSearch)
+                if (result is MinimizeResult.Infeasible && incumbent.current() != null) {
+                    claim.fault = "claimed infeasibility while the pool holds a verified solution"
+                }
+                verifyProof()
+                claim.trialTime = evaluationStarted.elapsedNow()
             }
-            // A search reporting no proof is credited the pool's gap cutoff; the pool already holds its incumbents.
-            val armBound = if (optimalityGap == null) observedCutoffs[arm]
-            else PortfolioReduction.armExhaustionBound(bounded?.exhaustionBound,
-                optimalityGap.cutoff(incumbents.bound()), runGapFloor)
-            val unrestrictedExhaustion = observedCutoffs[arm] == null &&
-                worker.family == ArmFamily.Backtrack && !worker.improvementOnly && !worker.auxiliaryProof &&
-                worker.permitsSourceProofs && worker.controlsObjectiveCutoff
-            if (unrestrictedExhaustion) {
-                terminal = when (val completed = terminal) {
+
+            private fun interpretExhaustion(bounded: GapBoundedSearch?) {
+                // Facts any arm learned after a gap prune reach its peers, so every proof is read below the least gap
+                // floor of the run.
+                val runGapFloor = run.locked {
+                    bounded?.gapFloor?.let { if (it < gapFloor) gapFloor = it }
+                    gapFloor
+                }
+                // A search reporting no proof is credited the pool's gap cutoff; the pool already holds its incumbents.
+                armBound = if (optimalityGap == null) observedCutoffs[arm]
+                else PortfolioReduction.armExhaustionBound(bounded?.exhaustionBound,
+                    optimalityGap.cutoff(incumbents.bound()), runGapFloor)
+                val unrestrictedExhaustion = observedCutoffs[arm] == null &&
+                    worker.family == ArmFamily.Backtrack && !worker.improvementOnly && !worker.auxiliaryProof &&
+                    worker.permitsSourceProofs && worker.controlsObjectiveCutoff
+                if (!unrestrictedExhaustion) return
+                result = when (val completed = result) {
                     is MinimizeResult.Unknown -> if (completed.reason == TerminationReason.SearchExhausted &&
                         incumbent.current() == null
                     ) MinimizeResult.Infeasible(stats = completed.stats) else completed
@@ -795,120 +742,64 @@ class Portfolio(
                     } else completed
                     else -> completed
                 }
+                // The arm saw every feasible point and the objective refused each, so no peer has one to find.
+                rejectsAll = (result as? MinimizeResult.Unknown)?.reason == TerminationReason.SolutionsRejected
             }
-            // The arm saw every feasible point and the objective refused each, so no peer has one to find.
-            val rejectsAll = unrestrictedExhaustion &&
-                (terminal as? MinimizeResult.Unknown)?.reason == TerminationReason.SolutionsRejected
-            if (terminal is MinimizeResult.Infeasible && incumbent.current() != null) {
-                claim.fault = "claimed infeasibility while the pool holds a verified solution"
-            }
-            val proofKind = when {
-                terminal is MinimizeResult.Unbounded -> EvidenceKind.Unbounded
-                terminal is MinimizeResult.Infeasible -> EvidenceKind.Infeasible
-                PortfolioReduction.isExhausted(terminal) -> EvidenceKind.Bound
-                else -> null
-            }
-            if (proofKind != null) {
+
+            private fun verifyProof() {
+                val completed = result
+                val proofKind = when {
+                    completed is MinimizeResult.Unbounded -> EvidenceKind.Unbounded
+                    completed is MinimizeResult.Infeasible -> EvidenceKind.Infeasible
+                    PortfolioReduction.isExhausted(completed) -> EvidenceKind.Bound
+                    else -> return
+                }
                 val checkingStarted = runTimeSource.markNow()
-                val completed = terminal?.let { actual ->
+                val completion = completed?.let { actual ->
                     worker.evidenceInvocation?.let { invocation ->
                         CompletedEngineResult.Minimize(invocation, actual,
                             executionCutoff = armBound?.takeIf(Double::isFinite))
                     }
                 }
                 claim.verified(evidenceVerification?.let { verifier ->
-                    if (completed != null) verifier.proof(worker, proofKind, completed)
+                    if (completion != null) verifier.proof(worker, proofKind, completion)
                     else Verification.Indeterminate("worker completion has no runtime invocation")
                 })
                 claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
             }
-            claim.trialTime = evaluationStarted.elapsedNow()
-            run.locked {
-                run.observeContinuation(claim, handle, !opening, work, offeredMillis, terminal, failure)
+
+            override fun settling(outcome: SegmentOutcome<ResumableSearch>) {
+                run.observeContinuation(claim, outcome.handle, !outcome.opening, outcome.work, offeredMillis, result,
+                    outcome.failure)
                 val checkingStarted = runTimeSource.markNow()
-                val publication = if (!terminalPublished && !failed && claim.fault == null) {
-                    terminalCheck?.check(worker, handle)
+                val offered = if (!terminalPublished && !outcome.failed && claim.fault == null) {
+                    terminalCheck?.check(worker, outcome.handle)
                 } else null
-                claim.verified(publication?.verification)
-                if (publication != null) claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
-                claim.closedProof = !claim.indeterminate && claim.fault == null && !failed &&
-                    (PortfolioReduction.isExhausted(terminal) || terminal is MinimizeResult.Unbounded ||
-                        publication?.verification is Verification.Accepted)
-                val stats = handle?.stats ?: (failure as? SearchInitializationCancelled)?.stats ?: terminal?.stats
-                run.record(
-                    claim,
-                    stats,
-                    cumulative = handle != null,
-                    newSearch = opening,
-                    work = work,
-                    failed = failed,
-                    failure = failure,
-                    phase = when {
-                        openingFailure != null -> FailurePhase.Opening
-                        handle != null -> FailurePhase.Slice
-                        else -> FailurePhase.OneShot
-                    },
-                    turnInterrupted = terminal == null &&
-                        run.activeTurn?.let { claim.turnCapped || it.paused(nodeBudget) } == true,
-                )
-                if (claim.fault != null) {
-                    run.quarantine(claim)
-                    return@locked
-                }
-                if (!terminalPublished && publication?.verification is Verification.Accepted) {
-                    try {
-                        publication.accepted()
-                        terminalPublished = true
-                    } catch (failure: Throwable) {
-                        callbackFailure = failure
-                        run.finish()
-                        throw failure
-                    }
-                    run.finish()
-                }
+                publication = offered
+                claim.verified(offered?.verification)
+                if (offered != null) claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
+                claim.closedProof = !claim.indeterminate && claim.fault == null && !outcome.failed &&
+                    (claimsVerdict || offered?.verification is Verification.Accepted)
+            }
+
+            override fun settled(outcome: SegmentOutcome<ResumableSearch>, stats: SolveStats?) {
+                publishTerminal()
                 if (claim.foundFirst) run.scheduler.startImprovementPhase()
-                if (handle != null && terminal == null && !failed) {
+                if (outcome.handle != null && result == null && !outcome.failed) {
                     run.scheduler.paused(claim, openingConsumedSlice, noMoves = stats?.ls?.moves?.sum == 0.0)
-                }
-                if (handle != null && (worker.family.observable || worker.restartingSearch) &&
-                    terminal == null && !failed &&
-                    incumbent.current() != null && run.scheduler.reseedAllowed(arm)
-                ) {
-                    if (claim.improved) {
-                        staleCredits[arm] = 0.0
-                    } else if (work > 0L && (handle as? ReseedGuard)?.canReseed != false &&
-                        reseedStaleThreshold > 0
-                    ) {
-                        staleCredits[arm] += if (!claim.whole &&
-                            (worker.family == ArmFamily.Backtrack || claim.turnCapped)
-                        ) {
-                            minOf(work.toDouble() / baseSliceWork, 1.0)
-                        } else 1.0
-                        if (staleCredits[arm] >= reseedStaleThreshold) {
-                            val closed = runCatching { run.closeHandle(arm) }
-                            closed.onFailure {
-                                run.log.failure(arm, it, FailurePhase.Close)
-                                run.retire(arm, "close-failure")
-                            }
-                            if (closed.isSuccess) {
-                                run.log.reseeded(arm)
-                                diagnostics?.onEvent?.invoke(PortfolioEvent.Reseeded(arm))
-                            }
-                            staleCredits[arm] = 0.0
-                        }
-                    }
+                    if (worker.family.observable || worker.restartingSearch) reseedStale(outcome.handle, outcome.work)
                 }
                 // A ray proves the model unbounded whatever bound the arm ran under.
-                (terminal as? MinimizeResult.Unbounded)?.let {
+                (result as? MinimizeResult.Unbounded)?.let {
                     if (!claim.indeterminate) {
                         if (unbounded == null) unbounded = it
                         run.finish()
                     }
                 }
                 // A clean segment exhaustion ends the run: any incumbent is optimal, else infeasible.
-                if (!claim.indeterminate && PortfolioReduction.isExhausted(terminal)) {
+                if (!claim.indeterminate && PortfolioReduction.isExhausted(result)) {
                     exhausted = true
-                    exhaustionBound = when (val done = terminal) {
+                    exhaustionBound = when (val done = result) {
                         is MinimizeResult.Optimal -> done.gapBound ?: done.objective
                         else -> armBound ?: Double.NEGATIVE_INFINITY
                     }
@@ -928,19 +819,52 @@ class Portfolio(
                     exhaustionBound = shared
                     run.finish()
                 }
-                // An arm that threw is retired like one that finished: rescheduling it would only fail again.
-                if (failure != null || (handle != null && terminal != null) ||
-                    (
-                        claim.indeterminate &&
-                            (PortfolioReduction.isExhausted(terminal) || terminal is MinimizeResult.Unbounded)
-                        )
+            }
+
+            private fun publishTerminal() {
+                val offered = publication
+                if (terminalPublished || offered?.verification !is Verification.Accepted) return
+                try {
+                    offered.accepted()
+                    terminalPublished = true
+                } catch (failure: Throwable) {
+                    callbackFailure = failure
+                    run.finish()
+                    throw failure
+                }
+                run.finish()
+            }
+
+            private fun reseedStale(handle: ResumableSearch, work: Long) {
+                if (incumbent.current() == null || !run.scheduler.reseedAllowed(arm)) return
+                if (claim.improved) {
+                    staleCredits[arm] = 0.0
+                    return
+                }
+                if (work <= 0L || (handle as? ReseedGuard)?.canReseed == false || reseedStaleThreshold <= 0) return
+                staleCredits[arm] += if (!claim.whole &&
+                    (worker.family == ArmFamily.Backtrack || claim.turnCapped)
                 ) {
-                    when (val stopped = terminal) {
-                        is MinimizeResult.Unknown -> stopReasons.add(stopped.reason)
-                        is MinimizeResult.BestFound -> stopReasons.add(stopped.reason)
-                        else -> Unit
-                    }
-                    run.retire(arm, retirementCause(failure))
+                    minOf(work.toDouble() / baseSliceWork, 1.0)
+                } else 1.0
+                if (staleCredits[arm] < reseedStaleThreshold) return
+                val closed = runCatching { run.closeHandle(arm) }
+                closed.onFailure {
+                    run.log.failure(arm, it, FailurePhase.Close)
+                    run.retire(arm, "close-failure")
+                }
+                if (closed.isSuccess) {
+                    run.log.reseeded(arm)
+                    diagnostics?.onEvent?.invoke(PortfolioEvent.Reseeded(arm))
+                }
+                staleCredits[arm] = 0.0
+            }
+
+            override fun retiring() {
+                when (val stopped = result) {
+                    is MinimizeResult.Unknown -> stopReasons.add(stopped.reason)
+                    is MinimizeResult.BestFound -> stopReasons.add(stopped.reason)
+                    else -> Unit
                 }
             }
         }
@@ -968,7 +892,7 @@ class Portfolio(
                 var failure: Throwable? = null
                 sliceIncumbent = onIncumbent
                 try {
-                    run.runTurn(global, active, ::segment)
+                    run.runTurn(global, active) { runSegment(run, it, MinimizeSegment(it)) }
                 } catch (caught: Throwable) {
                     failure = caught
                 } finally {
@@ -1016,6 +940,91 @@ class Portfolio(
                 } finally {
                     finalStats = run.folded()
                 }
+            }
+        }
+    }
+
+    // Opens or resumes `claim`'s arm, or runs an arm without a handle to its end, records the work and credit and
+    // retires an arm with nothing left to run. `segment` supplies what satisfaction and minimization do differently.
+    private fun <H : AutoCloseable, R : Any> runSegment(
+        run: Schedule<H>,
+        claim: PortfolioClaim,
+        segment: PortfolioSegment<H, R>,
+    ) {
+        val arm = claim.arm
+        val worker = workers[arm]
+        val opening = run.handles[arm] == null
+        val armToken = segmentToken(worker, run.token, claim, run.activeTurn)
+        val setup = runTimeSource.markNow()
+        val opened = runCatching { run.handles[arm] ?: segment.open(armToken)?.also { run.handles[arm] = it } }
+        val handle = opened.getOrNull()
+        val openingFailure = opened.exceptionOrNull()
+        if (opening && (handle != null || openingFailure != null)) {
+            run.recordOpening(claim, setup.elapsedNow(), handle?.let(segment::initialWorkOf), openingFailure)
+        }
+        segment.opened(handle, openingFailure)
+        val failure: Throwable?
+        val work: Long
+        if (openingFailure != null) {
+            failure = openingFailure
+            work = (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
+        } else if (handle != null) {
+            val counted = worker.acceptsInstructionBudget
+            val workBefore = segment.workOf(handle) - if (opening) segment.initialWorkOf(handle) else 0L
+            val auxiliaryBefore = segment.auxiliaryWorkOf(handle)
+            val instructionsBefore = if (counted) segment.chargedInstructionsOf(handle) else 0L
+            failure = runCatching { segment.resume(handle, remainingMillis(armToken), opening) }.exceptionOrNull()
+            claim.repaidWork = (handle as? SliceWorkAccounting)?.repaidWork ?: 0L
+            work = if (counted) {
+                countedInstructions(
+                    claim, (segment.chargedInstructionsOf(handle) - instructionsBefore).toDouble(),
+                    segment.auxiliaryWorkOf(handle) - auxiliaryBefore,
+                )
+            } else {
+                segment.workOf(handle) - workBefore
+            }
+        } else {
+            require(diagnostics == null || worker.acceptsInstructionBudget) {
+                "diagnostic scheduling requires a counted or resumable worker: ${worker.label}"
+            }
+            failure = runCatching { segment.runToEnd(armToken) }.exceptionOrNull()
+            work = countedWork(claim, segment.resultStats)
+        }
+        val outcome = SegmentOutcome(handle, opening, work, failure)
+        // A failing arm leaves the others to answer; an unsound one answered wrongly, so it is quarantined too.
+        if (failure is UnsoundnessException) claim.fault = failure.message
+        segment.conclude(outcome)
+        run.locked {
+            segment.settling(outcome)
+            val stats = handle?.let(segment::statsOf) ?: (failure as? SearchInitializationCancelled)?.stats
+                ?: segment.resultStats
+            run.record(
+                claim,
+                stats,
+                cumulative = handle != null,
+                newSearch = opening,
+                work = work,
+                failed = outcome.failed,
+                failure = failure,
+                phase = when {
+                    openingFailure != null -> FailurePhase.Opening
+                    handle != null -> FailurePhase.Slice
+                    else -> FailurePhase.OneShot
+                },
+                turnInterrupted = segment.result == null &&
+                    run.activeTurn?.let { claim.turnCapped || it.paused(nodeBudget) } == true,
+            )
+            if (claim.fault != null) {
+                run.quarantine(claim)
+                return@locked
+            }
+            segment.settled(outcome, stats)
+            // An arm that threw is retired like one that finished: rescheduling it would only fail again.
+            if (failure != null || (handle != null && segment.result != null) ||
+                (claim.indeterminate && segment.claimsVerdict)
+            ) {
+                segment.retiring()
+                run.retire(arm, retirementCause(failure))
             }
         }
     }
