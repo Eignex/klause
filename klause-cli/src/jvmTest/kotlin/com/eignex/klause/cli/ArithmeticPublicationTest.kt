@@ -16,13 +16,7 @@ import kotlin.test.assertFalse
 class ArithmeticPublicationTest {
     @Test
     fun `an accepted identity should suppress a final equivalent source-owned representation`() {
-        var emitted = 0
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                emitted++
-                return true
-            }
-        }
+        val output = RecordingOutput(SmtLibOutput())
         val publication = ArithmeticPublication(output)
         val first = object : SourceValue.Extension {}
         val equivalent = object : SourceValue.Extension {}
@@ -30,22 +24,16 @@ class ArithmeticPublicationTest {
         publication.publish("first source representation", first, acceptedVersion = 1L)
         publication.publish("equivalent final representation", equivalent, acceptedVersion = 1L)
 
-        assertEquals(1, emitted)
+        assertEquals(1, output.incumbents.size)
         assertEquals(1L, publication.solutions)
     }
 
     @Test
     fun `source refinement should be able to veto a repeated accepted identity`() {
         var permitted = true
-        var emitted = 0
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput(SmtLibOutput()) {
             override fun arithmeticSourceValue(objective: SourceValue): SourceValue? =
                 if (permitted) objective else null
-
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                emitted++
-                return true
-            }
         }
         val publication = ArithmeticPublication(output)
         val value = SourceValue.Rational(BigFraction.ONE)
@@ -55,19 +43,13 @@ class ArithmeticPublicationTest {
         val accepted = publication.publish("x=1", value, acceptedVersion = 1L)
 
         assertEquals(false, accepted)
-        assertEquals(1, emitted)
+        assertEquals(1, output.incumbents.size)
         assertEquals(1L, publication.solutions)
     }
 
     @Test
     fun `an interrupted rendering should keep the earlier publication`() {
-        val received = mutableListOf<String>()
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                received += rendered
-                return true
-            }
-        }
+        val output = RecordingOutput(SmtLibOutput())
         val publication = ArithmeticPublication(output)
         publication.publish(SourceValue.Rational(BigFraction.ofLong(2)), acceptedVersion = 1L) { "x=2" }
 
@@ -76,7 +58,7 @@ class ArithmeticPublicationTest {
         }
 
         assertFalse(accepted)
-        assertEquals(listOf("x=2"), received)
+        assertEquals(listOf("x=2"), output.incumbents.map { it.first })
         assertEquals(1L, publication.solutions)
     }
 
@@ -104,40 +86,28 @@ class ArithmeticPublicationTest {
 
     @Test
     fun `two accepted incumbents should reach the consumer before terminal return`() {
-        val received = mutableListOf<Pair<String, SourceValue>>()
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                received.add(rendered to objective)
-                return true
-            }
-        }
+        val output = RecordingOutput(SmtLibOutput())
         val publication = ArithmeticPublication(output)
         val first: SourceValue = SourceValue.Rational(BigFraction.ofLong(3))
         val second: SourceValue = SourceValue.Rational(BigFraction.ofLong(2))
 
         publication.publish("x=3", first)
-        assertEquals(listOf("x=3" to first), received)
+        assertEquals(listOf("x=3" to first), output.incumbents)
         publication.publish("x=2", second)
 
-        assertEquals(listOf("x=3" to first, "x=2" to second), received)
+        assertEquals(listOf("x=3" to first, "x=2" to second), output.incumbents)
         assertEquals(2L, publication.solutions)
     }
 
     @Test
     fun `repeating the final assignment and objective should emit no duplicate`() {
-        val received = mutableListOf<String>()
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                received.add(rendered)
-                return true
-            }
-        }
+        val output = RecordingOutput(SmtLibOutput())
         val publication = ArithmeticPublication(output)
 
         publication.publish("x=2", SourceValue.Rational(BigFraction.ofLong(2)))
         publication.publish("x=2", SourceValue.Rational(BigFraction.ofLong(2)))
 
-        assertEquals(listOf("x=2"), received)
+        assertEquals(listOf("x=2"), output.incumbents.map { it.first })
         assertEquals(1L, publication.solutions)
     }
 

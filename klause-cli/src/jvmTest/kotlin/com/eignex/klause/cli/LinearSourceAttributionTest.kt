@@ -4,8 +4,6 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.LinearSourceOutput
 import com.eignex.klause.cli.mode.MpsMode
-import com.eignex.klause.cli.output.ForwardingOutput
-import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.stats.SolveStats
@@ -73,8 +71,7 @@ class LinearSourceAttributionTest(
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
         val points = mutableListOf<BigFraction>()
         val attributed = mutableListOf<BigFraction>()
-        var retained: SourceExecutionResult? = null
-        val output = object : ForwardingOutput(LinearSourceOutput()) {
+        val output = object : RecordingOutput(LinearSourceOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 points += assertIs<SourceValue.Rational>(objective).value
                 return accepted
@@ -87,16 +84,12 @@ class LinearSourceAttributionTest(
                 attributed += objective
             }
 
-            override fun onLinearSourceResult(result: SourceExecutionResult) {
-                retained = result
-            }
-            override fun onComplete(verdict: Verdict) = Unit
             override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) = Unit
         }
 
         SolveCore.solve(solvable, context, output)
 
-        assertIs<SourceExecutionResult.Finite>(retained)
+        assertIs<SourceExecutionResult.Finite>(output.sourceResult)
         assertTrue(points.isNotEmpty())
         assertEquals(if (statistics && accepted) points.distinct() else emptyList(), attributed)
         assertTrue(points.all {

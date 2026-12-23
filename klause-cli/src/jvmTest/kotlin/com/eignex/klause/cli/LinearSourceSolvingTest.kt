@@ -4,16 +4,12 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.mode.SmtLibOutput
-import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -55,31 +51,18 @@ class LinearSourceSolvingTest(private val engine: String) {
             ),
         )
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
-        val points = mutableListOf<Pair<String, BigFraction>>()
-        var completed: Verdict? = null
-        var retained: SourceExecutionResult? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                points += rendered to assertIs<SourceValue.Rational>(objective).value
-                return true
-            }
-            override fun onLinearSourceResult(result: SourceExecutionResult) {
-                retained = result
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-        }
+        val output = RecordingOutput(SmtLibOutput())
 
         SolveCore.solve(solvable, context, output)
 
-        assertEquals(listOf("v n=3" to (BigFraction.ofLong(11) * BigFraction.ofLong(5).reciprocal())), points)
+        assertEquals(listOf("v n=3" to (BigFraction.ofLong(11) * BigFraction.ofLong(5).reciprocal())),
+            output.rationalIncumbents)
         if (engine in setOf("fixed", "cp", "mixed")) {
-            assertEquals(Verdict.OPTIMAL, completed)
+            assertEquals(Verdict.OPTIMAL, output.verdict)
         } else {
-            assertTrue(completed == Verdict.OPTIMAL || completed == Verdict.BEST_FOUND)
+            assertTrue(output.verdict == Verdict.OPTIMAL || output.verdict == Verdict.BEST_FOUND)
         }
-        assertSame(solvable.sourceInvocation?.source?.originalSource, retained?.linearSource?.source)
-        assertSame(solvable.sourceInvocation, retained?.invocation)
+        assertSame(solvable.sourceInvocation?.source?.originalSource, output.sourceResult?.linearSource?.source)
+        assertSame(solvable.sourceInvocation, output.sourceResult?.invocation)
     }
 }

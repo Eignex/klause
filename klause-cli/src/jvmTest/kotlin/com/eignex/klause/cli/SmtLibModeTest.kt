@@ -3,9 +3,7 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -13,10 +11,9 @@ import org.junit.runners.Parameterized
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 @RunWith(Parameterized::class)
 class SmtLibModeTest(private val route: String, private val engine: String) {
@@ -45,23 +42,15 @@ class SmtLibModeTest(private val route: String, private val engine: String) {
         )
         val session = SmtLibMode.newSession()
         val values = mutableListOf<BigFraction>()
-        var terminal = false
-        var completed: Verdict? = null
-        val output = object : ForwardingOutput(session.output(context)) {
+        val output = object : RecordingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                assertFalse(terminal)
+                assertNull(verdictContext)
                 values += if (route == "ordinary") {
                     assertIs<SourceValue.Rational>(objective).value
                 } else {
                     assertNotNull(assertIs<SourceValue.Algebraic>(objective).value.rational)
                 }
                 return true
-            }
-            override fun onVerdictContext(context: VerdictContext) {
-                terminal = true
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
             }
         }
 
@@ -77,7 +66,7 @@ class SmtLibModeTest(private val route: String, private val engine: String) {
             BigFraction.ofLong(3).reciprocal()
         }
         assertEquals(listOf(expected), values)
-        assertTrue(terminal)
-        assertEquals(if (engine == "ls") Verdict.BEST_FOUND else Verdict.OPTIMAL, completed)
+        assertNotNull(output.verdictContext)
+        assertEquals(if (engine == "ls") Verdict.BEST_FOUND else Verdict.OPTIMAL, output.verdict)
     }
 }

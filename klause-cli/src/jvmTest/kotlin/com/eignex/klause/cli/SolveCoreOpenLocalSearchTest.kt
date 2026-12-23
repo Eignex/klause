@@ -5,7 +5,6 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.sourceSolvable
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.mode.renderOpenTheoryModel
-import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.evidence.SourceValue
@@ -18,8 +17,9 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
@@ -61,28 +61,23 @@ class SolveCoreOpenLocalSearchTest(private val maximize: Boolean) {
         val solvable = sourceSolvable(model, if (maximize) original.negated() else original, maximize, context,
             { "" }, { renderOpenTheoryModel(emptyMap(), emptyMap(), mapOf("x" to 0), it) })
         val values = mutableListOf<BigFraction>()
-        var terminal = false
-        var completed: Verdict? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                assertFalse(terminal)
+                assertNull(verdictContext)
                 assertTrue("(/ 1.0 3.0)" in rendered, rendered)
                 values += assertIs<SourceValue.Rational>(objective).value
                 return true
             }
             override fun onVerdictContext(context: VerdictContext) {
                 assertEquals(false, context.completePool)
-                terminal = true
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
+                super.onVerdictContext(context)
             }
         }
 
         SolveCore.solve(solvable, context, output)
 
         assertEquals(listOf(BigFraction.ofLong(22) * BigFraction.ofLong(3).reciprocal()), values)
-        assertTrue(terminal)
-        assertEquals(Verdict.BEST_FOUND, completed)
+        assertNotNull(output.verdictContext)
+        assertEquals(Verdict.BEST_FOUND, output.verdict)
     }
 }
