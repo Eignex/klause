@@ -21,7 +21,7 @@ class RootProbingGeneralAdmissionTest {
     @Test
     fun `General admission should finish its initial global batch before restricting probes`() {
         for ((native, gate) in listOf(false to true, false to false, true to true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(0, 2, 4))
             val stats = SearchStatsSink()
             val pass = RootProbingPass()
             val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 2,
@@ -40,11 +40,7 @@ class RootProbingGeneralAdmissionTest {
 
     @Test
     fun `a new General learned neighborhood should prove a root fact after exploratory probing`() {
-        val source = Problem(4, 0, emptyArray(), arrayOf<Factor>(
-            PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(2, 4, 6), PbOp.LE, 1),
-            PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(3, 4, 6), PbOp.GE, 2),
-        ))
-        val session = PropagationSession(source.bake(), nativeSat = false)
+        val session = generalSession()
         val pass = RootProbingPass()
         val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
             rootProbeGeneralGate = true, inprocessingProbeInterval = 10000L)
@@ -72,11 +68,7 @@ class RootProbingGeneralAdmissionTest {
     @Test
     fun `an empty General neighborhood should retain its productive opposite through an unfunded slice`() {
         for (releaseBuffers in listOf(false, true)) {
-            val source = Problem(4, 0, emptyArray(), arrayOf<Factor>(
-                PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(2, 4, 6), PbOp.LE, 1),
-                PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(3, 4, 6), PbOp.GE, 2),
-            ))
-            val session = PropagationSession(source.bake(), nativeSat = false)
+            val session = generalSession()
             val pass = RootProbingPass()
             val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
                 rootProbeGeneralGate = true)
@@ -100,11 +92,7 @@ class RootProbingGeneralAdmissionTest {
 
     @Test
     fun `two empty General polarities should leave a later learned literal reachable`() {
-        val source = Problem(4, 0, emptyArray(), arrayOf<Factor>(
-            PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(2, 4, 6), PbOp.LE, 1),
-            PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(3, 4, 6), PbOp.GE, 2),
-        ))
-        val session = PropagationSession(source.bake(), nativeSat = false)
+        val session = generalSession()
         val pass = RootProbingPass()
         val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
             rootProbeGeneralGate = true)
@@ -138,7 +126,7 @@ class RootProbingGeneralAdmissionTest {
 
     @Test
     fun `General admission should retain its exploratory batch when a slice is unfunded`() {
-        val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = false)
+        val session = rootSession(false, intArrayOf(0, 2, 4))
         val stats = SearchStatsSink()
         val pass = RootProbingPass()
         val params = BacktrackParams(
@@ -156,7 +144,7 @@ class RootProbingGeneralAdmissionTest {
 
     @Test
     fun `scope reset should renew General exploratory probing`() {
-        val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = false)
+        val session = rootSession(false, intArrayOf(0, 2, 4))
         val stats = SearchStatsSink()
         val pass = RootProbingPass()
         val params = BacktrackParams(
@@ -180,7 +168,7 @@ class RootProbingGeneralAdmissionTest {
             arrayOf(intArrayOf(0, 2)),
             arrayOf(intArrayOf(1), intArrayOf(0, 2, 4)),
         )) {
-            val session = PropagationSession(rootProblem(*clauses).bake(), nativeSat = false)
+            val session = rootSession(false, *clauses)
             val stats = SearchStatsSink()
 
             RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
@@ -232,4 +220,10 @@ class RootProbingGeneralAdmissionTest {
         assertEquals(0, session.decisionLevel)
         for (variable in 0..2) assertNull(session.boolValue(variable))
     }
+
+    // Of variables 1, 2 and 3 at most one holds, and at least two of the negated first and the last two do.
+    private fun generalSession(): PropagationSession = PropagationSession(Problem(4, 0, emptyArray(), arrayOf<Factor>(
+        PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(2, 4, 6), PbOp.LE, 1),
+        PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(3, 4, 6), PbOp.GE, 2),
+    )).bake(), nativeSat = false)
 }
