@@ -124,15 +124,11 @@ class PreparedSourceInvocation internal constructor(
         ?.also { it.bindSourceInvocation(this) }
 
     private fun originalShape(): FiniteSolveShape? = (route as? SourceProblemRoute.Finite)?.let { selected ->
-        val objective = selection.finiteObjective
         FiniteSolveShape(
             problem = selected.problem,
             optimize = operation == ExecutionOperation.OPTIMIZE,
             maximize = request.maximize,
-            localSearchObjective = null,
-            linearObjective = objective,
-            objectiveIntVar = objective?.singleIntObjective()?.varId,
-            definitionalSweep = null,
+            linearObjective = selection.finiteObjective,
             searchHints = selection.finiteSearchHints,
             callerObjective = request.callerObjective,
             componentPlan = selected.componentPlan,

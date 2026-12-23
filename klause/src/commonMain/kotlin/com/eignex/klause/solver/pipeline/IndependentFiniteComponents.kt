@@ -860,7 +860,7 @@ private fun FiniteExecutionRequest.separable(): Boolean {
     if (source?.leafInteriorModel != null || source?.leafToleranceModel != null) return false
     if (!optimize && (allSolutions || (solutionCap ?: 1L) > 1L)) return false
     if (sourceControls != null ||
-        preparedPlan.weightedClauses != null || localSearchObjective != null || (optimize && objective == null) ||
+        preparedPlan.weightedClauses != null || (optimize && objective == null) ||
         numericalRepairCheck != null || onPortfolioSession != null || onPortfolioRootPoint != null ||
         onPortfolioJointRepair != null || problem.rootDeductions !is PropagationResult.Implied
     ) return false
@@ -902,7 +902,7 @@ private fun FiniteExecutionRequest.child(
     val plan = baked.prepareExecutionPlan(cost, preferFinite = true, cancellation = childCancellation)
     if (plan.decline == PreparedPlanDecline.RESOURCE || childCancellation()) return null
     return FiniteExecutionRequest(
-        baked, plan, engine, childOptimize, cost, null, null, searchHints?.project(block), cores,
+        baked, plan, engine, childOptimize, cost, searchHints?.project(block), cores,
         executionOptions, randomSeed, defaultArms, lpConfig, zeroObjectivePricing, childCancellation,
         childBudget, solveBudgetMillis, false, null, deadlineExceeded,
         onEvent, onPortfolioEvent, onPortfolioFault, lpSolveContext,

@@ -473,7 +473,7 @@ class FinitePipelineTest {
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK)) {
             val result = FinitePipeline.solve(
                 FiniteSolveRequest(
-                    shape = FiniteSolveShape(problem, true, false, null, objective, null, null),
+                    shape = FiniteSolveShape(problem, true, false, objective),
                     engine = engine, presolveConfig = PresolveConfig.DEFAULT, explicitPresolveConfig = true,
                     solutionSetSensitive = false, cancellation = ExecutionControl.Never, presolveBudget = null,
                     cores = 1, engineParams = emptyList(), randomSeed = 1L, defaultArms = 1, lpConfig = LpConfig(),

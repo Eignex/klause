@@ -55,7 +55,7 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
         val execution = FinitePipeline.solve(
             finiteRequest(
                 FiniteSolveShape(
-                    source, false, false, null, null, null, null,
+                    source, false, false, null,
                     componentPlan = assertNotNull(plan.componentPlan), preparedPlan = plan,
                 ),
                 engine,

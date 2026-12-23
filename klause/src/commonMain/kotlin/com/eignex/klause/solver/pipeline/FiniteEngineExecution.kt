@@ -11,7 +11,6 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
@@ -38,7 +37,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
@@ -68,8 +66,6 @@ internal class FiniteExecutionRequest(
     val engine: FiniteEngine,
     val optimize: Boolean,
     val objective: LinearObjective?,
-    val localSearchObjective: IncrementalObjective?,
-    val definitionalSweep: DefinitionalSweep?,
     val searchHints: SearchHints?,
     // Ignored by the fixed route.
     val cores: Int,
@@ -752,8 +748,8 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         request.problem,
         scenario,
         objective = request.objective,
-        lsObjective = request.localSearchObjective,
-        definitionalSweep = request.definitionalSweep,
+        lsObjective = null,
+        definitionalSweep = null,
         onEvent = request.onPortfolioEvent,
         onFault = request.onPortfolioFault,
         preparedPlan = request.preparedPlan,

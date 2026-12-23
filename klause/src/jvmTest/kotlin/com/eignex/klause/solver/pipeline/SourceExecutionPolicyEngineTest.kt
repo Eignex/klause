@@ -21,7 +21,7 @@ class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
 
     @Test
     fun `finite policy defaults should follow the selected engine`() {
-        val shape = FiniteSolveShape(Problem(0, 0, emptyArray(), emptyArray()), false, false, null, null, null, null)
+        val shape = FiniteSolveShape(Problem(0, 0, emptyArray(), emptyArray()), false, false, null)
 
         val request = SourceExecutionPolicy().finiteRequest(shape, engine)
 
@@ -35,7 +35,7 @@ class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
 
     @Test
     fun `explicit arm settings should take precedence over application defaults`() {
-        val shape = FiniteSolveShape(Problem(0, 0, emptyArray(), emptyArray()), false, false, null, null, null, null)
+        val shape = FiniteSolveShape(Problem(0, 0, emptyArray(), emptyArray()), false, false, null)
         val policy = SourceExecutionPolicy(portfolioArms = 7)
         val options = ExecutionOptions(ExecutionOption.arms(2))
 
@@ -47,7 +47,7 @@ class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
 
     @Test
     fun `fixed policy should reject an enabled LP ceiling`() {
-        val shape = FiniteSolveShape(Problem(0, 0, emptyArray(), emptyArray()), false, false, null, null, null, null)
+        val shape = FiniteSolveShape(Problem(0, 0, emptyArray(), emptyArray()), false, false, null)
         val policy = SourceExecutionPolicy(lpCeiling = LpConfig.AUTO)
 
         if (engine == FiniteEngine.FIXED) {
@@ -59,7 +59,7 @@ class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
 
     @Test
     fun `application LP defaults should leave fixed execution without relaxation`() {
-        val shape = FiniteSolveShape(Problem(0, 0, emptyArray(), emptyArray()), false, false, null, null, null, null)
+        val shape = FiniteSolveShape(Problem(0, 0, emptyArray(), emptyArray()), false, false, null)
 
         val request = SourceExecutionPolicy(portfolioLpCeiling = LpConfig.OFF).finiteRequest(shape, engine)
 
