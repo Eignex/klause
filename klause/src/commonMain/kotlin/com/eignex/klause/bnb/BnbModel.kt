@@ -98,6 +98,8 @@ internal sealed interface BnbPropagationOutcome {
 }
 
 internal sealed interface BnbNodeLpResult {
+    val iterations: Int
+
     class Optimal(
         val objective: Double,
         val certifiedBound: Double,
@@ -105,7 +107,7 @@ internal sealed interface BnbNodeLpResult {
         val primal: DoubleArray,
         val duals: DoubleArray,
         val basis: Basis?,
-        val iterations: Int,
+        override val iterations: Int,
         val exactEvidence: Any? = null,
         val isFallback: Boolean = false,
     ) : BnbNodeLpResult
@@ -113,13 +115,13 @@ internal sealed interface BnbNodeLpResult {
     data class Infeasible(
         val exactCertified: Boolean,
         val evidence: Any? = null,
-        val iterations: Int = 0,
+        override val iterations: Int = 0,
     ) : BnbNodeLpResult
 
     class Unbounded(
         val primal: DoubleArray,
         val direction: DoubleArray,
-        val iterations: Int = 0,
+        override val iterations: Int = 0,
     ) : BnbNodeLpResult
 
     data class Indeterminate(
@@ -127,7 +129,7 @@ internal sealed interface BnbNodeLpResult {
         val exactBound: BigFraction? = null,
         val paused: Boolean = false,
         val reason: TerminationReason = TerminationReason.Unsupported,
-        val iterations: Int = 0,
+        override val iterations: Int = 0,
     ) : BnbNodeLpResult
 }
 
@@ -217,6 +219,26 @@ internal class BnbStats {
     var maxDepth: Int = 0
     var incumbentsFound: Long = 0L
     var unresolvedLeaves: Long = 0L
+
+    fun telemetry(rootCutRounds: Long, rootCutsAdded: Long): Map<String, Long> = linkedMapOf(
+        "bnbNodes" to nodesProcessed,
+        "bnbNodeLpSolves" to nodeLpSolves,
+        "bnbRootCutRounds" to rootCutRounds,
+        "bnbRootCutsAdded" to rootCutsAdded,
+        "bnbTotalLpIterations" to totalLpIterations,
+        "bnbProbeLpIterations" to probeLpIterations,
+        "bnbProbeCandidates" to probeCandidatesEvaluated,
+        "bnbProbeInfeasibleFixings" to probeInfeasibleFixings,
+        "bnbBranchPseudocost" to pseudocostDecisions,
+        "bnbBranchProbe" to probeDecisions,
+        "bnbBranchFallback" to fallbackDecisions,
+        "bnbBranchAdapter" to adapterDecisions,
+        "bnbPrunedBound" to prunedByBound,
+        "bnbPrunedInfeasible" to prunedByInfeasibility,
+        "bnbPrunedPropagation" to prunedByPropagation,
+        "bnbPrunedCutoff" to prunedByCutoffBeforeSolve,
+        "bnbPeakOpenNodes" to peakOpenNodes,
+    )
 }
 
 internal sealed interface BnbTerminal {

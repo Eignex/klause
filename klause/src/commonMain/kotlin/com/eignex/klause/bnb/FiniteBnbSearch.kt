@@ -290,26 +290,7 @@ internal class FiniteBnbSearch(
             cachedRootCutRounds = ad.rootCutRoundsRun.toLong()
             cachedRootCutsAdded = ad.rootCutsAddedCount.toLong()
         }
-        val bnbTelemetry = linkedMapOf(
-            "bnbNodes" to s.nodesProcessed,
-            "bnbNodeLpSolves" to s.nodeLpSolves,
-            "bnbRootCutRounds" to cachedRootCutRounds,
-            "bnbRootCutsAdded" to cachedRootCutsAdded,
-            "bnbTotalLpIterations" to s.totalLpIterations,
-            "bnbProbeLpIterations" to s.probeLpIterations,
-            "bnbProbeCandidates" to s.probeCandidatesEvaluated,
-            "bnbProbeInfeasibleFixings" to s.probeInfeasibleFixings,
-            "bnbBranchPseudocost" to s.pseudocostDecisions,
-            "bnbBranchProbe" to s.probeDecisions,
-            "bnbBranchFallback" to s.fallbackDecisions,
-            "bnbBranchAdapter" to s.adapterDecisions,
-            "bnbPrunedBound" to s.prunedByBound,
-            "bnbPrunedInfeasible" to s.prunedByInfeasibility,
-            "bnbPrunedPropagation" to s.prunedByPropagation,
-            "bnbPrunedCutoff" to s.prunedByCutoffBeforeSolve,
-            "bnbRestarts" to s.restarts,
-            "bnbPeakOpenNodes" to s.peakOpenNodes,
-        )
+        val bnbTelemetry = s.telemetry(cachedRootCutRounds, cachedRootCutsAdded) + ("bnbRestarts" to s.restarts)
         return base.copy(
             search = base.search.copy(
                 nodes = com.eignex.kumulant.stat.summary.SumResult(s.nodesProcessed.toDouble()),

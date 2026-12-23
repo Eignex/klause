@@ -53,6 +53,7 @@ import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.klause.util.runAll
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -194,21 +195,9 @@ internal class QuadraticIntegerOptimization(
     private var neighborhood: QuadraticNeighborhoodCursor? = null
     private var operation: ExecutionControl = ExecutionControl.Never
     private val runtime = QuadraticWorkerRuntime(native, sense, { stats }, ::partial) {
-        try {
-            traversal?.close()
-        } finally {
-            try {
-                neighborhood?.close()
-            } finally {
-                sink.stop()
-            }
-        }
+        runAll({ traversal?.close() }, { neighborhood?.close() }, sink::stop)
     }
-    private var terminal: QuadraticOptimizationResult?
-        get() = runtime.terminal
-        set(value) {
-            runtime.terminal = value
-        }
+    private var terminal: QuadraticOptimizationResult? by runtime::terminal
     var readIncumbent: () -> QuadraticIncumbent? = { null }
     var onAccepted: ((QuadraticIncumbent) -> Unit)? = null
     private val stats: SolveStats get() = neighborhood?.let { sink.snapshot().mergedWith(it.stats) } ?: sink.snapshot()

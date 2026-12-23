@@ -20,6 +20,7 @@ import com.eignex.klause.solver.search.BooleanTaskCheck
 import com.eignex.klause.solver.search.BooleanTaskLease
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.runAll
 
 internal data class BooleanProofStep(
     val task: Int?,
@@ -277,15 +278,12 @@ internal class BooleanProofScheduler(
         if (closed) return
         closed = true
         tasks.cancel()
-        var failure: Throwable? = null
-        for (worker in workers.indices) {
+        workers.indices.runAll { worker ->
             try {
                 retire(worker)
-            } catch (caught: Throwable) {
-                if (failure == null) failure = caught else failure.addSuppressed(caught)
+            } finally {
+                workers[worker].lease = null
             }
-            workers[worker].lease = null
         }
-        failure?.let { throw it }
     }
 }

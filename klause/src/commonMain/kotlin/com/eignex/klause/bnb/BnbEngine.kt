@@ -286,12 +286,7 @@ internal class BnbEngine(
         // 2. Solve node LP warm-started from parent basis (1 LP solve per processed node).
         var lpResult = adapter.solveNodeLp(node, node.warmBasis, sliceStop)
         stats.nodeLpSolves++
-        when (lpResult) {
-            is BnbNodeLpResult.Optimal -> stats.totalLpIterations += lpResult.iterations
-            is BnbNodeLpResult.Infeasible -> stats.totalLpIterations += lpResult.iterations
-            is BnbNodeLpResult.Unbounded -> stats.totalLpIterations += lpResult.iterations
-            is BnbNodeLpResult.Indeterminate -> stats.totalLpIterations += lpResult.iterations
-        }
+        stats.totalLpIterations += lpResult.iterations
 
         // 3. Root cut separation through lp/cut under default config.
         if (node.depth == 0 && config.rootCutRounds && lpResult is BnbNodeLpResult.Optimal &&
@@ -300,12 +295,7 @@ internal class BnbEngine(
             val tightened = adapter.separateRootCuts(node, lpResult, sliceStop)
             if (tightened !== lpResult) {
                 lpResult = tightened
-                when (tightened) {
-                    is BnbNodeLpResult.Optimal -> stats.totalLpIterations += tightened.iterations
-                    is BnbNodeLpResult.Infeasible -> stats.totalLpIterations += tightened.iterations
-                    is BnbNodeLpResult.Unbounded -> stats.totalLpIterations += tightened.iterations
-                    is BnbNodeLpResult.Indeterminate -> stats.totalLpIterations += tightened.iterations
-                }
+                stats.totalLpIterations += tightened.iterations
             }
         }
 
@@ -488,21 +478,6 @@ internal class BnbEngine(
                         }
                         // Even when a primal heuristic found an incumbent from a fractional LP point,
                         // fall through to check whether LP point itself is integral or needs branching.
-                        val sel = if (lpResult.isFallback) {
-                            BranchSelection.None
-                        } else {
-                            brancher.select(node, lpResult, adapter, stats, sliceStop)
-                        }
-                        return applySelection(
-                            node,
-                            lpResult,
-                            nodeBound,
-                            nodeExactBound,
-                            nodeDualBoundCap,
-                            sel,
-                            stop,
-                            sliceStop,
-                        )
                     }
 
                     BnbIncumbentCheck.Infeasible -> {
@@ -553,23 +528,16 @@ internal class BnbEngine(
                             )
                             return NodeOutcome.Continue
                         }
-                        val sel = if (lpResult.isFallback) {
-                            BranchSelection.None
-                        } else {
-                            brancher.select(node, lpResult, adapter, stats, sliceStop)
-                        }
-                        return applySelection(
-                            node,
-                            lpResult,
-                            nodeBound,
-                            nodeExactBound,
-                            nodeDualBoundCap,
-                            sel,
-                            stop,
-                            sliceStop,
-                        )
                     }
                 }
+                val selection = if (lpResult.isFallback) {
+                    BranchSelection.None
+                } else {
+                    brancher.select(node, lpResult, adapter, stats, sliceStop)
+                }
+                return applySelection(
+                    node, lpResult, nodeBound, nodeExactBound, nodeDualBoundCap, selection, stop, sliceStop,
+                )
             }
         }
     }

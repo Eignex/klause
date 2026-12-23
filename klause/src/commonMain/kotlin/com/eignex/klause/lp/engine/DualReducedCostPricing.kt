@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.util.GenerationMarks
 import kotlin.math.abs
 
 @Suppress("LongParameterList")
@@ -126,21 +127,14 @@ internal class DualReducedCostPricing(
 
     private class Columns(size: Int) {
         val values = DoubleArray(size)
-        private val stamps = IntArray(size)
-        private var generation = 0
+        private val fresh = GenerationMarks(size)
 
-        fun refresh() {
-            if (generation == Int.MAX_VALUE) {
-                stamps.fill(0)
-                generation = 0
-            }
-            generation++
-        }
+        fun refresh() = fresh.clear()
 
-        fun contains(column: Int): Boolean = stamps[column] == generation
+        fun contains(column: Int): Boolean = column in fresh
 
         fun set(column: Int, value: Double) {
-            stamps[column] = generation
+            fresh.add(column)
             values[column] = value
         }
     }

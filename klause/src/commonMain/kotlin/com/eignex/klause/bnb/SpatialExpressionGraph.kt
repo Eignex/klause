@@ -159,92 +159,45 @@ internal class SpatialLinearRow(
             }
             return listOf(copyWithExactBounds(coeffs, effLo, effHi, strictLower, strictUpper))
         }
+        fun relaxedRow(bound: BigFraction, isUpper: Boolean): SpatialLinearRow {
+            var slack = absS + relS * bound.absFraction()
+            val adjusted = columns.indices.map { k ->
+                val lo = boxLower(columns[k])
+                val hi = boxUpper(columns[k])
+                val a = coeffs[k]
+                val shift = relS * a.absFraction()
+                when {
+                    lo != null && lo.signum() >= 0 -> if (isUpper) a - shift else a + shift
+                    hi != null && hi.signum() <= 0 -> if (isUpper) a + shift else a - shift
+                    else -> {
+                        slack += shift * maxFraction(requireNotNull(lo).absFraction(), requireNotNull(hi).absFraction())
+                        a
+                    }
+                }
+            }
+            val rhs = if (isUpper) bound + slack else bound - slack
+            return SpatialLinearRow(
+                columns = columns,
+                coefficients = DoubleArray(adjusted.size) { adjusted[it].toDouble() },
+                exactCoefficients = adjusted,
+                lower = if (isUpper) Double.NEGATIVE_INFINITY else rhs.toOutwardLowerDouble(),
+                upper = if (isUpper) rhs.toOutwardUpperDouble() else Double.POSITIVE_INFINITY,
+                exactLower = rhs.takeUnless { isUpper },
+                exactUpper = rhs.takeIf { isUpper },
+                strictLower = false,
+                strictUpper = false,
+            )
+        }
         val rows = ArrayList<SpatialLinearRow>(2)
         if (exactUpper != null) {
             if (strictUpper) {
                 rows.add(copyWithExactBounds(coeffs, null, exactUpper, lStrict = false, uStrict = true))
-            } else if (allUnboundedSignDefinite) {
-                val adjCoeffs = ArrayList<BigFraction>(columns.size)
-                val adjDoubles = DoubleArray(columns.size)
-                var boundedContrib = BigFraction.ZERO
-                for (k in columns.indices) {
-                    val col = columns[k]
-                    val lo = boxLower(col)
-                    val hi = boxUpper(col)
-                    val a = coeffs[k]
-                    val aMag = a.absFraction()
-                    val c = when {
-                        lo != null && lo.signum() >= 0 -> a - relS * aMag
-                        hi != null && hi.signum() <= 0 -> a + relS * aMag
-                        else -> {
-                            boundedContrib += relS * aMag * maxFraction(
-                                requireNotNull(lo).absFraction(),
-                                requireNotNull(hi).absFraction(),
-                            )
-                            a
-                        }
-                    }
-                    adjCoeffs.add(c)
-                    adjDoubles[k] = c.toDouble()
-                }
-                val rhs = exactUpper + absS + relS * exactUpper.absFraction() + boundedContrib
-                rows.add(
-                    SpatialLinearRow(
-                        columns = columns,
-                        coefficients = adjDoubles,
-                        exactCoefficients = adjCoeffs,
-                        lower = Double.NEGATIVE_INFINITY,
-                        upper = rhs.toOutwardUpperDouble(),
-                        exactLower = null,
-                        exactUpper = rhs,
-                        strictLower = false,
-                        strictUpper = false,
-                    ),
-                )
-            }
+            } else if (allUnboundedSignDefinite) rows.add(relaxedRow(exactUpper, isUpper = true))
         }
         if (exactLower != null) {
             if (strictLower) {
                 rows.add(copyWithExactBounds(coeffs, exactLower, null, lStrict = true, uStrict = false))
-            } else if (allUnboundedSignDefinite) {
-                val adjCoeffs = ArrayList<BigFraction>(columns.size)
-                val adjDoubles = DoubleArray(columns.size)
-                var boundedContrib = BigFraction.ZERO
-                for (k in columns.indices) {
-                    val col = columns[k]
-                    val lo = boxLower(col)
-                    val hi = boxUpper(col)
-                    val a = coeffs[k]
-                    val aMag = a.absFraction()
-                    val c = when {
-                        lo != null && lo.signum() >= 0 -> a + relS * aMag
-                        hi != null && hi.signum() <= 0 -> a - relS * aMag
-                        else -> {
-                            boundedContrib += relS * aMag * maxFraction(
-                                requireNotNull(lo).absFraction(),
-                                requireNotNull(hi).absFraction(),
-                            )
-                            a
-                        }
-                    }
-                    adjCoeffs.add(c)
-                    adjDoubles[k] = c.toDouble()
-                }
-                val rhs = exactLower - absS - relS * exactLower.absFraction() - boundedContrib
-                rows.add(
-                    SpatialLinearRow(
-                        columns = columns,
-                        coefficients = adjDoubles,
-                        exactCoefficients = adjCoeffs,
-                        lower = rhs.toOutwardLowerDouble(),
-                        upper = Double.POSITIVE_INFINITY,
-                        exactLower = rhs,
-                        exactUpper = null,
-                        strictLower = false,
-                        strictUpper = false,
-                    ),
-                )
-            }
+            } else if (allUnboundedSignDefinite) rows.add(relaxedRow(exactLower, isUpper = false))
         }
         return rows
     }

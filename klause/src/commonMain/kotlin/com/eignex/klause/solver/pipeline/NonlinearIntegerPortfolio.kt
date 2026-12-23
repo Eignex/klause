@@ -24,22 +24,9 @@ internal class NonlinearIntegerPortfolio(
         val identity = ModelIdentity.of(request.problem)
         val binding = EngineInvocation(plan, identity, sourceAssumptions = polynomial.strategy.assumptions)
         val workers = ArrayList<NonlinearIntegerInvocation>()
-        val admitted = plan.capabilities.admission(engine).arms
-        val selected = if (engine == FiniteEngine.MIXED && ExecutionStrategy.COMPLETE in admitted) {
-            listOf(ExecutionStrategy.COMPLETE)
-        } else admitted
-        val factories = selected.map { strategy ->
-            val arm = when (strategy) {
-                ExecutionStrategy.COMPLETE -> 0
-                ExecutionStrategy.LOCAL_SEARCH -> 1
-                ExecutionStrategy.ALNS -> 2
-                ExecutionStrategy.MIXED -> error("admission supplies participating arms")
-            }
-            val family = when (arm) {
-                0 -> ArmFamily.Backtrack
-                1 -> ArmFamily.LocalSearch
-                else -> ArmFamily.Lns
-            }
+        val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
+            val arm = strategy.arm
+            val family = NonlinearRealWorkerAdapter.armFamily(arm)
             PortfolioArmFactory(plan, arm, family, binding = {
                 SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
             }) { slot ->

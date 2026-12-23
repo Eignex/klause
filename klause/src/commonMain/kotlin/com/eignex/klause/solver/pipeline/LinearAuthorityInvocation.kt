@@ -158,24 +158,10 @@ internal class LinearAuthorityInvocation(
     val stats: SolveStats
         get() {
             val s = bnbEngine.stats
-            val bnbStages = linkedMapOf(
-                "bnbNodes" to s.nodesProcessed,
-                "bnbNodeLpSolves" to s.nodeLpSolves,
-                "bnbRootCutRounds" to (numericalSearch?.rootCutRounds?.toLong() ?: 0L),
-                "bnbRootCutsAdded" to (numericalSearch?.rootCutsAdded?.toLong() ?: 0L),
-                "bnbTotalLpIterations" to s.totalLpIterations,
-                "bnbProbeLpIterations" to s.probeLpIterations,
-                "bnbProbeCandidates" to s.probeCandidatesEvaluated,
-                "bnbProbeInfeasibleFixings" to s.probeInfeasibleFixings,
-                "bnbBranchPseudocost" to s.pseudocostDecisions,
-                "bnbBranchProbe" to s.probeDecisions,
-                "bnbBranchFallback" to s.fallbackDecisions,
-                "bnbBranchAdapter" to s.adapterDecisions,
-                "bnbPrunedBound" to s.prunedByBound,
-                "bnbPrunedInfeasible" to s.prunedByInfeasibility,
-                "bnbPrunedPropagation" to s.prunedByPropagation,
-                "bnbPrunedCutoff" to s.prunedByCutoffBeforeSolve,
-                "bnbPeakOpenNodes" to s.peakOpenNodes,
+            val bnbStages = s.telemetry(
+                numericalSearch?.rootCutRounds?.toLong() ?: 0L,
+                numericalSearch?.rootCutsAdded?.toLong() ?: 0L,
+            ) + mapOf(
                 "numericalFrontierPending" to bnbEngine.tree.openCount.toLong(),
                 "numericalFrontierPeakPending" to s.peakOpenNodes,
                 "numericalFundedWork" to funding.spent,
