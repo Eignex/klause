@@ -166,9 +166,9 @@ internal class BnbConditionalRows private constructor(val rows: List<Row>) {
                 val upper = if (rising) bounds.hasUpper(id) else bounds.hasLower(id)
                 val lower = if (rising) bounds.hasLower(id) else bounds.hasUpper(id)
                 if ((comparison.op != LinearOp.GE && !upper) || (comparison.op != LinearOp.LE && !lower)) return false
-                val reach = maxOf(if (upper) extreme(id, rising) else BigFraction.ZERO,
-                    if (lower) extreme(id, !rising) else BigFraction.ZERO)
-                magnitude += coefficient.magnitude() * reach
+                val highest = if (upper) extreme(id, rising) else BigFraction.ZERO
+                val lowest = if (lower) extreme(id, !rising) else BigFraction.ZERO
+                magnitude += coefficient.magnitude() * if (highest > lowest) highest else lowest
             }
             return magnitude <= MAX_BIG_M_ACTIVITY
         }
