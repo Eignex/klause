@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.table.SparseRegular
+import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.lowering.LayeredMddData
 import com.eignex.klause.lowering.packLayeredMdd
 import com.eignex.util.arrays.argsortBy
@@ -149,17 +150,6 @@ internal class SparseAutomaton(
     val accepting: IntArray,
 )
 
-// Group rows share one `<transitions>` String object and distinct constraints hold distinct objects, so `===`
-// reuses within a group and never conflates unrelated text. A throw is not cached.
-@Suppress("AvoidReferentialEquality")
-private inline fun Compiler.Builder.automatonFor(text: String, compute: () -> SparseAutomaton): SparseAutomaton {
-    cachedAutomaton?.let { if (text === cachedAutomatonText) return it }
-    val built = compute()
-    cachedAutomatonText = text
-    cachedAutomaton = built
-    return built
-}
-
 // Validates determinism and deduplicates identical triples in O(E log E) without a states × alphabet table.
 private fun buildAutomaton(trs: InternedTransitions, numStates: Int, q0: Int, accepting: IntArray): SparseAutomaton {
     val n = trs.symbols.size
@@ -199,13 +189,13 @@ private fun buildAutomaton(trs: InternedTransitions, numStates: Int, q0: Int, ac
 
 internal fun Compiler.Builder.regular(e: XmlElement) {
     val text = requireNotNull(e.child("transitions")).textContent
-    val automaton = automatonFor(text) {
+    val automaton = automata.get(text) {
         // The start state is interned first (id 1), then the transitions, then any final absent from
         // them, so state ids follow first-occurrence order in the source.
         val start = requireNotNull(e.child("start")).textContent.trim()
         val trs = internTransitions(text, start)
         if (trs.symbols.isEmpty()) throw UnsupportedXcsp3Exception("regular/mdd: no transitions")
-        val finals = requireNotNull(e.child("final")).textContent.splitWs()
+        val finals = requireNotNull(e.child("final")).textContent.splitWhitespace()
         val extra = HashMap<String, Int>()
         fun resolve(name: String): Int {
             val id = trs.idOf(name)
@@ -222,21 +212,12 @@ internal fun Compiler.Builder.regular(e: XmlElement) {
 // A null layered form selects the Regular fallback.
 internal class MddResult(val layered: LayeredMddData?)
 
-@Suppress("AvoidReferentialEquality")
-private inline fun Compiler.Builder.mddResultFor(text: String, compute: () -> MddResult): MddResult {
-    cachedMddResult?.let { if (text === cachedMddText) return it }
-    val built = compute()
-    cachedMddText = text
-    cachedMddResult = built
-    return built
-}
-
 // A cleanly layered diagram (every state at one depth, all sinks at the final depth) lowers onto the layered Mdd
 // factor; any other falls back to a flattened Regular automaton.
 internal fun Compiler.Builder.mdd(e: XmlElement) {
     val text = requireNotNull(e.child("transitions")).textContent
     val seq = listVars(e)
-    val layered = mddResultFor(text) {
+    val layered = mddResults.get(text) {
         val trs = internTransitions(text)
         if (trs.symbols.isEmpty()) throw UnsupportedXcsp3Exception("regular/mdd: no transitions")
         MddResult(layerMdd(trs))
@@ -245,7 +226,7 @@ internal fun Compiler.Builder.mdd(e: XmlElement) {
         factors.add(layered.toMdd(seq))
         return
     }
-    val automaton = automatonFor(text) { buildMddAutomaton(internTransitions(text)) }
+    val automaton = automata.get(text) { buildMddAutomaton(internTransitions(text)) }
     emitRegular(seq, automaton)
 }
 

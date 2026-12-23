@@ -27,26 +27,14 @@ internal fun Compiler.Builder.extension(e: XmlElement) {
     }
 }
 
-// Shared across a group's rows. [hi] is null for a fully ground table; [triviallyUnsat] flags a fully unbounded
-// forbidden row, which rules out every assignment.
-internal class ConflictTemplate(val triviallyUnsat: Boolean, val tuples: LongArray, val hi: LongArray?)
-
-@Suppress("AvoidReferentialEquality")
-private inline fun Compiler.Builder.conflictTemplateFor(
-    text: String,
-    compute: () -> ConflictTemplate,
-): ConflictTemplate {
-    cachedConflictTemplate?.let { if (text === cachedConflictsText) return it }
-    val built = compute()
-    cachedConflictsText = text
-    cachedConflictTemplate = built
-    return built
-}
+// Shared across a group's rows. [hi] is null for a fully ground table; [matchesAll] flags a fully unbounded row, which
+// matches every assignment: a support table then always holds and a conflict table never does.
+internal class RowTemplate(val matchesAll: Boolean, val tuples: LongArray, val hi: LongArray?)
 
 internal fun Compiler.Builder.postConflicts(vars: IntArray, text: String) {
     val arity = vars.size
-    val tpl = conflictTemplateFor(text) { buildConflictTemplate(arity, text) }
-    if (tpl.triviallyUnsat) {
+    val tpl = rowTemplates.get(text) { buildRowTemplate(arity, text) }
+    if (tpl.matchesAll) {
         factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
         return
     }
@@ -54,43 +42,14 @@ internal fun Compiler.Builder.postConflicts(vars: IntArray, text: String) {
     factors.add(ConflictTable(xs = vars, tuples = tpl.tuples, hi = tpl.hi))
 }
 
-private fun Compiler.Builder.buildConflictTemplate(arity: Int, text: String): ConflictTemplate {
-    val rows = parseShortRows(text, arity)
-    val n = rows.lo.size / arity
-    for (r in 0 until n) {
-        var allFree = true
-        for (c in 0 until arity) {
-            if (!(rows.lo[r * arity + c] == Long.MIN_VALUE && rows.hi[r * arity + c] == Long.MAX_VALUE)) {
-                allFree = false
-                break
-            }
-        }
-        if (allFree) return ConflictTemplate(triviallyUnsat = true, tuples = LongArray(0), hi = null)
-    }
-    return ConflictTemplate(triviallyUnsat = false, tuples = rows.lo, hi = if (rows.short) rows.hi else null)
-}
-
-// Shared across a group's rows. [hi] is null for a fully ground table; [triviallySat] flags a fully unbounded
-// row, which matches every assignment.
-internal class SupportTemplate(val triviallySat: Boolean, val tuples: LongArray, val hi: LongArray?)
-
-@Suppress("AvoidReferentialEquality")
-private inline fun Compiler.Builder.supportTemplateFor(text: String, compute: () -> SupportTemplate): SupportTemplate {
-    cachedSupportTemplate?.let { if (text === cachedSupportsText) return it }
-    val built = compute()
-    cachedSupportsText = text
-    cachedSupportTemplate = built
-    return built
-}
-
 internal fun Compiler.Builder.postSupportTable(vars: IntArray, text: String) {
     val arity = vars.size
-    val tpl = supportTemplateFor(text) { buildSupportTemplate(arity, text) }
-    if (tpl.triviallySat) return
+    val tpl = rowTemplates.get(text) { buildRowTemplate(arity, text) }
+    if (tpl.matchesAll) return
     factors.add(Table(xs = vars, tuples = tpl.tuples, hi = tpl.hi))
 }
 
-private fun Compiler.Builder.buildSupportTemplate(arity: Int, text: String): SupportTemplate {
+private fun Compiler.Builder.buildRowTemplate(arity: Int, text: String): RowTemplate {
     val rows = parseShortRows(text, arity)
     val n = rows.lo.size / arity
     for (r in 0 until n) {
@@ -101,9 +60,9 @@ private fun Compiler.Builder.buildSupportTemplate(arity: Int, text: String): Sup
                 break
             }
         }
-        if (allFree) return SupportTemplate(triviallySat = true, tuples = LongArray(0), hi = null)
+        if (allFree) return RowTemplate(matchesAll = true, tuples = LongArray(0), hi = null)
     }
-    return SupportTemplate(triviallySat = false, tuples = rows.lo, hi = if (rows.short) rows.hi else null)
+    return RowTemplate(matchesAll = false, tuples = rows.lo, hi = if (rows.short) rows.hi else null)
 }
 
 // Row-major inclusive cell bounds. A ground table carries no second array, since a multi-MB table would otherwise

@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.xcsp3
 
+import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.lowering.ImpliedFactors
 
@@ -58,7 +59,7 @@ internal class Xcsp3ConstraintClasses(private val factors: List<Factor>) {
     private fun flagsOf(classes: String): Int {
         if (classes === lastClasses) return lastFlags
         var flags = 0
-        for (name in classes.splitWs()) {
+        for (name in classes.splitWhitespace()) {
             when (name) {
                 in SYMMETRY_CLASSES -> flags = flags or SYMMETRY
                 in REDUNDANT_CLASSES -> flags = flags or REDUNDANT
