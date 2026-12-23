@@ -13,44 +13,47 @@ internal fun OutputProtocol.sourceQualified(
     if (semantics == null || !semantics.hasOverrides) return this
     return object : ForwardingOutput(this) {
         override fun begin(optimize: Boolean, maximize: Boolean) {
-            emit("$comment klause-source-semantics: ${sourcePolicyText(semantics)}")
+            emit("$comment klause-source-semantics: ${sourcePolicyText(sourcePolicyFields(semantics))}")
             super.begin(optimize, maximize)
         }
     }
 }
 
-private fun sourcePolicyText(semantics: EffectiveSourceSemantics): String = buildList {
+internal fun sourcePolicyText(fields: List<Pair<String, String>>): String =
+    fields.joinToString(" ") { (key, value) -> "$key=$value" }
+
+internal fun sourcePolicyFields(semantics: EffectiveSourceSemantics): List<Pair<String, String>> = buildList {
     val source = semantics.effective
-    add("format=${source.format}")
-    add("numeric=${source.numericAuthority}")
-    add("overrides=true")
+    add("format" to source.format.name)
+    add("numeric" to source.numericAuthority.name)
+    add("overrides" to "true")
     when (val floats = source.floats) {
         null -> Unit
-        FloatSemantics.Continuous -> add("floats=continuous")
+        FloatSemantics.Continuous -> add("floats" to "continuous")
     }
     source.undeclaredIntegers?.let {
-        add("unbounded-int-lo=${it.lower ?: "open"}")
-        add("unbounded-int-hi=${it.upper ?: "open"}")
+        add("unbounded-int-lo" to (it.lower?.toString() ?: "open"))
+        add("unbounded-int-hi" to (it.upper?.toString() ?: "open"))
     }
     source.undeclaredReals?.let {
-        add("unbounded-real-lo=${it.lower.policyText()}")
-        add("unbounded-real-hi=${it.upper.policyText()}")
+        add("unbounded-real-lo" to it.lower.policyText())
+        add("unbounded-real-hi" to it.upper.policyText())
     }
     source.feasibilityTolerance?.let {
-        add("absolute-tolerance=${it.absolute.policyText()}")
-        add("relative-tolerance=${it.relative.policyText()}")
+        add("absolute-tolerance" to it.absolute.policyText())
+        add("relative-tolerance" to it.relative.policyText())
     }
     source.optimalityTolerance?.let {
-        add("absolute-optimality-tolerance=${it.absolute.policyText()}")
-        add("relative-optimality-tolerance=${it.relative.policyText()}")
+        add("absolute-optimality-tolerance" to it.absolute.policyText())
+        add("relative-optimality-tolerance" to it.relative.policyText())
     }
-    source.pinAbsentOptionalValues?.let { add("pin-absent-optional-values=$it") }
+    source.pinAbsentOptionalValues?.let { add("pin-absent-optional-values" to it.toString()) }
     source.magnitudes?.let {
-        add("infinite-bound=${it.infiniteBound.policyText()}")
-        add("small-coefficient=${it.smallCoefficient.policyText()}")
-        add("large-coefficient=${it.largeCoefficient?.policyText() ?: "none"}")
+        add("infinite-bound" to it.infiniteBound.policyText())
+        add("small-coefficient" to it.smallCoefficient.policyText())
+        add("large-coefficient" to (it.largeCoefficient?.policyText() ?: "none"))
     }
-}.joinToString(" ")
+}
 
 private fun SemanticRational?.policyText(): String = when {
     this == null -> "open"

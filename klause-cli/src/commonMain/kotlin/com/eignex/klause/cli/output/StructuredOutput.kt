@@ -2,6 +2,7 @@ package com.eignex.klause.cli.output
 
 import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.stats.solveStatPairs
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
@@ -40,7 +41,9 @@ internal class StructuredOutput(
     private val expectStatistics: Boolean,
     private val emit: (String) -> Unit = ::println,
     private val numerical: Boolean = false,
+    sourceSemantics: EffectiveSourceSemantics? = null,
 ) : ArithmeticOutput {
+    private val sourcePolicy = sourceSemantics?.takeIf { it.hasOverrides }?.let(::sourcePolicyFields)
     private var optimize = false
     private var verdict: Verdict? = null
     private var context = VerdictContext()
@@ -152,6 +155,7 @@ internal class StructuredOutput(
         latestObjective?.let { appendLine("objective: $it") }
         bound?.let { appendLine("bound: ${it.humanComparison()}") }
         reasonFor(finalVerdict)?.let { appendLine("reason: $it") }
+        appendSourcePolicy()
         appendHumanStats(collectedStats)
     }.trimEnd()
 
@@ -162,6 +166,7 @@ internal class StructuredOutput(
         latestObjective?.let { appendLine("objective: $it") }
         bound?.let { appendLine("bound: ${it.humanComparison()}") }
         reasonFor(finalVerdict)?.let { appendLine("reason: $it") }
+        appendSourcePolicy()
         if (finalVerdict in FEASIBLE_VERDICTS && recorded.isNotEmpty()) {
             if (multi) {
                 for ((index, sol) in recorded.withIndex()) {
@@ -175,6 +180,10 @@ internal class StructuredOutput(
         }
         appendHumanStats(collectedStats)
     }.trimEnd()
+
+    private fun StringBuilder.appendSourcePolicy() {
+        sourcePolicy?.let { appendLine("source-semantics: ${sourcePolicyText(it)}") }
+    }
 
     private fun StringBuilder.appendParsedWitness(parsed: ParsedWitness, indent: String) {
         for ((name, value) in parsed.assignments) {
@@ -210,6 +219,9 @@ internal class StructuredOutput(
             )
         }
         reasonFor(finalVerdict)?.let { fields += "reason" to jsonString(it) }
+        sourcePolicy?.let { policy ->
+            fields += "sourceSemantics" to jsonObject(policy.map { (k, v) -> k to jsonScalar(v) }, indent = 2)
+        }
         if (finalVerdict in FEASIBLE_VERDICTS && recorded.isNotEmpty()) {
             if (enumerate && !optimize) {
                 val items = recorded.map { sol ->
