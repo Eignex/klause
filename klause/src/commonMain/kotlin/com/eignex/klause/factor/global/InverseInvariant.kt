@@ -5,8 +5,8 @@ import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap

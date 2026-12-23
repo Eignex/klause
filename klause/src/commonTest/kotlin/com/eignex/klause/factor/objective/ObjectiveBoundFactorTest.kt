@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
@@ -22,6 +21,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random

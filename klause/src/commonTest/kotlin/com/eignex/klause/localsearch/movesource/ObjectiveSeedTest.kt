@@ -11,9 +11,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals

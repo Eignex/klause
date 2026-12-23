@@ -19,7 +19,6 @@ import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.propagation.Assumptions
@@ -28,6 +27,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.solution.Move.IntSet
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.pipeline.OpenTheoryResult

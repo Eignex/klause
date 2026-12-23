@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.ScoringCapability
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.validation.DiscreteFloatRows

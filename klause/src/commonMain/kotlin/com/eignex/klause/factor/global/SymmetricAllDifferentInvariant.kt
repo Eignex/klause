@@ -3,8 +3,8 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 
 internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOffset: Int) : RescoredInvariant() {

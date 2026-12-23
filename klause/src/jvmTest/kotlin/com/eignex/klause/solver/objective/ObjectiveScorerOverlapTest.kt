@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.objective
 
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.util.concurrent.parallelRun
 import java.util.concurrent.CyclicBarrier

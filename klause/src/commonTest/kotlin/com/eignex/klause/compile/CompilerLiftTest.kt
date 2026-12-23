@@ -17,7 +17,6 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.model.IntAbs
 import com.eignex.klause.model.IntDomainSpec
 import com.eignex.klause.model.IntLit
@@ -45,6 +44,7 @@ import com.eignex.klause.schema.ne
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment

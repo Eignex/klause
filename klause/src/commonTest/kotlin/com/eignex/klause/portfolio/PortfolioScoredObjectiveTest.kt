@@ -12,9 +12,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.BoundedObjective

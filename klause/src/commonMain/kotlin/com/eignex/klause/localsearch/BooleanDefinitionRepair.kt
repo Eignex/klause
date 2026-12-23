@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.holds
+import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.collections.IntArrayList

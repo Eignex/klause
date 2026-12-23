@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.solution.Move
 import kotlin.time.TimeSource
 
 internal class LocalSearchPhaseTimer(

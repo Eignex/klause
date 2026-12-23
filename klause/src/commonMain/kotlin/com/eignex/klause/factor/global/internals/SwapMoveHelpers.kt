@@ -1,8 +1,8 @@
 package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
 
 // Swaps two variables' values when each lies in the other's root domain.
 internal inline fun proposeRandomSwaps(

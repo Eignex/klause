@@ -8,9 +8,9 @@ import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt

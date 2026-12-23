@@ -1,6 +1,6 @@
 package com.eignex.klause.localsearch.acceptance
 
-import com.eignex.klause.localsearch.Move
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals

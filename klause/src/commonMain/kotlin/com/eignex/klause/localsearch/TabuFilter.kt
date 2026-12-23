@@ -1,8 +1,8 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.schedule.Geometric
 import com.eignex.klause.localsearch.schedule.Schedule
+import com.eignex.klause.solution.Move
 import kotlin.math.exp
 import kotlin.random.Random
 import kotlin.random.nextInt

@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch.strategy
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ScoredObjectiveGuide
 import com.eignex.klause.localsearch.TabuFilter
@@ -16,6 +15,7 @@ import com.eignex.klause.localsearch.schedule.ScheduleBundle
 import com.eignex.klause.localsearch.schedule.StallSchedule
 import com.eignex.klause.localsearch.scoreCandidate
 import com.eignex.klause.localsearch.scoring.MoveScoring
+import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
