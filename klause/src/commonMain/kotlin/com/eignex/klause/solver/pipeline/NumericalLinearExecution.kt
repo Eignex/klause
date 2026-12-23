@@ -5,7 +5,7 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.result.TerminationReason

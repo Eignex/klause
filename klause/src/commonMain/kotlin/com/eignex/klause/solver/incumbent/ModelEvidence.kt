@@ -1,6 +1,9 @@
 package com.eignex.klause.solver.incumbent
 
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.SourceSemanticsOwner
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.SampleCertificate
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -34,7 +37,9 @@ internal class EvidenceCertificate private constructor(
     val completion: CompletedEngineResult? = null,
     val publication: CompletedEnginePublication? = null,
     val quadraticPublication: QuadraticWitnessPublication? = null,
-) {
+) : SampleCertificate {
+    override val semantics: EffectiveSourceSemantics? get() = model.semantics
+
     fun verifyDerivation(
         claim: SourceClaim, context: SourceProofContext, cancellation: ExecutionControl = ExecutionControl.Never,
     ): SourceEvidenceCheck {
@@ -132,6 +137,13 @@ internal class EvidenceCertificate private constructor(
         }
     }
 }
+
+// EvidenceCertificate is the only SampleCertificate, so the slot always reads back at this type.
+internal var Sample.witnessCertificate: EvidenceCertificate?
+    get() = certificateSlot as EvidenceCertificate?
+    set(value) {
+        certificateSlot = value
+    }
 
 internal sealed interface ModelEvidence<out A, out V> {
     val model: ModelIdentity

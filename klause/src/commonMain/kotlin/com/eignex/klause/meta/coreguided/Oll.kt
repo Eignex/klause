@@ -11,7 +11,7 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.collections.IntArrayList

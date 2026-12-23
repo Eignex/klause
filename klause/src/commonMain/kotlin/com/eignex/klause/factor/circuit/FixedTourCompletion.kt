@@ -9,8 +9,8 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.seedAssumptions
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.undoTo
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.SingleIntObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

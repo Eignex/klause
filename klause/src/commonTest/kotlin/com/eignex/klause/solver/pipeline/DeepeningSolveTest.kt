@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.RunStats

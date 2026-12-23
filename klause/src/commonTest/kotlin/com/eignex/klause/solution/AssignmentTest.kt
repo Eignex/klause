@@ -1,4 +1,4 @@
-package com.eignex.klause.solver
+package com.eignex.klause.solution
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.IntBounds
@@ -8,6 +8,7 @@ import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE

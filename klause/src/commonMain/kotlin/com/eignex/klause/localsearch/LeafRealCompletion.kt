@@ -10,8 +10,8 @@ import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.lp.relaxation.provesUnbounded
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK

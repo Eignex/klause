@@ -22,8 +22,8 @@ import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceObjective
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope

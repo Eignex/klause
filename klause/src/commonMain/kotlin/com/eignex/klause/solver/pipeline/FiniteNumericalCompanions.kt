@@ -22,8 +22,8 @@ import com.eignex.klause.portfolio.WorkerProofAuthority
 import com.eignex.klause.portfolio.WorkerRequirements
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceProofContext

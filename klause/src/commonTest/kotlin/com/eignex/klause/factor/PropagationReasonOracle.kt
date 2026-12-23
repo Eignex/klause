@@ -9,7 +9,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.reasonOf
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import kotlin.test.assertTrue
 
 object PropagationReasonOracle {

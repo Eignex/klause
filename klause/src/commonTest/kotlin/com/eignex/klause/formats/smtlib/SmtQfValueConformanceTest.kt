@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

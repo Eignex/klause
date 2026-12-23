@@ -2,7 +2,7 @@ package com.eignex.klause.count
 
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 
 // count is the number of distinct projections observed, capped at cap + 1; capped means more than cap were found.
 // complete means enumeration certified exhaustion; otherwise the count is only a lower bound. representatives

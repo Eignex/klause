@@ -23,6 +23,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.result.QuadraticCertificate

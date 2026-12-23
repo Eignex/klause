@@ -1,6 +1,7 @@
 package com.eignex.klause.solver
 
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason

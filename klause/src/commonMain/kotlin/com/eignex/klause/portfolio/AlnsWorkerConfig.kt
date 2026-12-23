@@ -21,7 +21,7 @@ import com.eignex.klause.meta.alns.DiffnOrderScope
 import com.eignex.klause.meta.alns.ScoredAlns
 import com.eignex.klause.meta.alns.WeightedAlns
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective

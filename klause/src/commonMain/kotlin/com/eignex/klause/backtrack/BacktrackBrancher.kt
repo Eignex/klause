@@ -9,7 +9,7 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.LeafColumns
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.BranchingConflict

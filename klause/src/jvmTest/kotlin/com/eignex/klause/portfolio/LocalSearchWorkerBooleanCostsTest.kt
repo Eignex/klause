@@ -13,7 +13,7 @@ import com.eignex.klause.lowering.WeightedUnitCosts
 import com.eignex.klause.lowering.appendClauseViolationDefinition
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Assignment
+import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionStrategy

@@ -18,8 +18,8 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.chainProblem
 import com.eignex.klause.meta.alns.AlnsTestFixtures.chainSweep
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.BatchObjective
 import com.eignex.klause.solver.objective.LinearObjective

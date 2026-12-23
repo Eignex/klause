@@ -7,9 +7,9 @@ import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult

@@ -11,10 +11,10 @@ import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.RootLpPoint
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchStream
 import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.SolveResult

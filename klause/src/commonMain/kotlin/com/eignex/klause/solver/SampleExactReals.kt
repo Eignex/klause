@@ -1,6 +1,7 @@
 package com.eignex.klause.solver
 
 import com.eignex.klause.arithmetic.real.toExactRealValue
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.util.numbers.BigFraction
 

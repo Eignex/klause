@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.result
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence

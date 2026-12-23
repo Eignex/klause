@@ -9,7 +9,7 @@ import com.eignex.klause.localsearch.DivModDefinition
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
-import com.eignex.klause.solver.Assignment
+import com.eignex.klause.solution.Assignment
 import com.eignex.util.numbers.bigIntOf
 import kotlin.random.Random
 import kotlin.test.Test

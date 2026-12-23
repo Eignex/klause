@@ -7,7 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.openLpInfeasible
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

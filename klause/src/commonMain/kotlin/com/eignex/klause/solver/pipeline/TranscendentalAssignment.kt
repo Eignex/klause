@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.evaluate

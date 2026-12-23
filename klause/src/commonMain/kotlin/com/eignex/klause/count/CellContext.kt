@@ -8,7 +8,7 @@ import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.util.arrays.emptyIntArray
 

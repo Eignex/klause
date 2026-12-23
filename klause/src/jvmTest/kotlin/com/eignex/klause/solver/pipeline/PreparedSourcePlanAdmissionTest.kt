@@ -12,7 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.collections.Bits

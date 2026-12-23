@@ -6,7 +6,7 @@ import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.WeightedClauseObjective

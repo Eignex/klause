@@ -24,7 +24,7 @@ import com.eignex.klause.lp.optimization.NumericalLinearLp
 import com.eignex.klause.lp.optimization.NumericalLinearLpResult
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.util.ExecutionControl

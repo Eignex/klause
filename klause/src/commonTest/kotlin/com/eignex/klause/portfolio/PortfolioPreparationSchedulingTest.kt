@@ -1,9 +1,9 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.IncumbentBootstrapSearch
 import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.ownSearch
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason

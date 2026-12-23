@@ -6,7 +6,7 @@ import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.klause.util.ExecutionControl

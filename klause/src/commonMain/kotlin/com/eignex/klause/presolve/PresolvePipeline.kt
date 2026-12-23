@@ -15,8 +15,8 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.propagation.rootConstructionEntries
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpHarvestReport
 import com.eignex.klause.stats.LpRoute

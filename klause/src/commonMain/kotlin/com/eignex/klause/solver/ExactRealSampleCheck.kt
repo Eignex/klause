@@ -12,6 +12,7 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.ExactRealCertificationOutcome
 import com.eignex.klause.solver.pipeline.certifyExactRealEqualities
 import com.eignex.klause.solver.pipeline.exactRealSource

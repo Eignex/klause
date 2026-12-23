@@ -20,7 +20,7 @@ import com.eignex.klause.schema.OptBoolHandle
 import com.eignex.klause.schema.OptFloatHandle
 import com.eignex.klause.schema.OptIntHandle
 import com.eignex.klause.schema.OptNominalHandle
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.maximizeBool
 import com.eignex.klause.solver.objective.maximizeInt

@@ -11,7 +11,7 @@ import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl

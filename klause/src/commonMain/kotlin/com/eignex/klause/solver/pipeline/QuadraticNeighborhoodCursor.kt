@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.resources.NodeAllowance
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink

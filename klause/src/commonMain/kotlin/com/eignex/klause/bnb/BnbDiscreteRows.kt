@@ -9,7 +9,7 @@ import com.eignex.klause.lp.ExactColumnValues
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactRowForm
 import com.eignex.klause.lp.exactForm
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 

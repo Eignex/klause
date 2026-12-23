@@ -6,7 +6,7 @@ import com.eignex.klause.propagation.LearnedReferenceScope
 import com.eignex.klause.propagation.NativeCapConfiguration
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.SharingMemoryObservation

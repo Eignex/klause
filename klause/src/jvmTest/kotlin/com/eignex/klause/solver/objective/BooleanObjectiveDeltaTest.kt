@@ -12,7 +12,7 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.lowering.appendClauseViolationDefinition
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Assignment
+import com.eignex.klause.solution.Assignment
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.random.Random

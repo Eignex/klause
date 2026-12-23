@@ -1,10 +1,9 @@
-package com.eignex.klause.solver
+package com.eignex.klause.solution
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.randomValue
-import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.util.arrays.emptyDoubleArray
@@ -132,6 +131,11 @@ class Assignment private constructor(
     }
 }
 
+// Evidence a sample carries without knowing what it certifies; its owner reads it back at its own type.
+internal interface SampleCertificate {
+    val semantics: EffectiveSourceSemantics?
+}
+
 /**
  * Owned immutable assignment snapshot. Constructor inputs and exported arrays are copied;
  * scalar accessors read the snapshot without allocation. [exactInts], [exactReals], [algebraicReals]
@@ -180,7 +184,7 @@ class Sample private constructor(
     /** Number of integer coordinates, including arbitrary-precision coordinates. */
     val numIntVars: Int get() = exactInts?.size ?: integerValues.size
 
-    internal var witnessCertificate: EvidenceCertificate? = null
+    internal var certificateSlot: SampleCertificate? = null
     internal var completedSourceWitness: Sample? = null
     private var capturedSemantics: EffectiveSourceSemantics? = null
     private var capturedFrame: Any? = null
@@ -194,7 +198,7 @@ class Sample private constructor(
      * Effective source policy retained by a source-bound result, or null for an unbound sample.
      * The policy describes interpretation; it establishes no additional proof authority.
      */
-    val semantics: EffectiveSourceSemantics? get() = capturedSemantics ?: witnessCertificate?.model?.semantics
+    val semantics: EffectiveSourceSemantics? get() = capturedSemantics ?: certificateSlot?.semantics
 
     internal fun withSourceSemantics(semantics: EffectiveSourceSemantics): Sample {
         val previous = this.semantics
@@ -284,7 +288,7 @@ class Sample private constructor(
             reals.contentEquals(approximateReals) && exactInts == this.exactInts && exactReals == this.exactReals &&
             algebraicReals == this.algebraicReals && symbolicReals == this.symbolicReals
         ) {
-            it.witnessCertificate = witnessCertificate
+            it.certificateSlot = certificateSlot
             it.capturedSemantics = capturedSemantics
             it.capturedFrame = capturedFrame
         }
@@ -295,7 +299,7 @@ class Sample private constructor(
     // certificate; one that names this sample as its witness is the caller's to rebind.
     internal fun withNarrowedReals(reals: DoubleArray, algebraicReals: List<AlgebraicReal>): Sample =
         fromOwned(booleanValues, integerValues, reals, exactReals, exactInts, algebraicReals, symbolicReals).also {
-            it.witnessCertificate = witnessCertificate
+            it.certificateSlot = certificateSlot
             it.capturedSemantics = capturedSemantics
             it.capturedFrame = capturedFrame
         }

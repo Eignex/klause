@@ -22,10 +22,10 @@ import com.eignex.klause.lp.exactRow
 import com.eignex.klause.lp.optimization.NumericalLinearLp
 import com.eignex.klause.lp.optimization.NumericalLinearLpResult
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.gapAllowance
 import com.eignex.klause.solver.result.TerminationReason

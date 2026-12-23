@@ -45,6 +45,7 @@ import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.solution.snapshotValues
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.differenceFragmentOf
 import com.eignex.klause.solver.search.AssembledSearchModel
@@ -77,7 +78,6 @@ import com.eignex.klause.solver.search.SourceCoordinateAgreement
 import com.eignex.klause.solver.search.allowanceSharesDeadline
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.solver.selectedFactorProjections
-import com.eignex.klause.solver.snapshotValues
 import com.eignex.klause.stats.HintIndexOutcome
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.EncodingTarget

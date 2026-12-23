@@ -6,8 +6,8 @@ import com.eignex.util.collections.Bits
 
 /**
  * Read-only logical model and the canonical source of solver projections. Variables come in three id spaces:
- *  - Boolean vars: ids `[0, numBoolVars)`, packed bits in [com.eignex.klause.solver.Assignment].
- *  - Integer vars: ids `[0, numIntVars)`, raw [Long] values in [com.eignex.klause.solver.Assignment].
+ *  - Boolean vars: ids `[0, numBoolVars)`, packed bits in [com.eignex.klause.solution.Assignment].
+ *  - Integer vars: ids `[0, numIntVars)`, raw [Long] values in [com.eignex.klause.solution.Assignment].
  *  - Real vars: ids `[0, numRealVars)`, a separate namespace with no finite domain.
  *
  * An integer variable declares the values it may take — a range, possibly with an explicit value set

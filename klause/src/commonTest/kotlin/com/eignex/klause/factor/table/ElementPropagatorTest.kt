@@ -23,7 +23,7 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals

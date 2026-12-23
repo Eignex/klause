@@ -1,6 +1,6 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 
 /** Owned diagnostic values from one restored [LocalSearchState.inspectMove] probe. */
 class LocalSearchMoveInspection internal constructor(

@@ -1,9 +1,9 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.solver.snapshotValues
+import com.eignex.klause.solution.snapshotValues
 import com.eignex.util.numbers.BigFraction
 
-/** An exact QF_LRA assignment, independent of the finite CP [com.eignex.klause.solver.Sample]. */
+/** An exact QF_LRA assignment, independent of the finite CP [com.eignex.klause.solution.Sample]. */
 class ExactLraAssignment(
     /** Boolean values indexed by model Boolean variable id. */
     bools: BooleanArray,
