@@ -1972,17 +1972,12 @@ class PropagationSession private constructor(
                 if (tokens.size < length) tokens = LongArray(length)
                 for (offset in 0 until length) tokens[offset] = native.literalOf(i, offset).toLong()
                 val key = SharedClause.contentKey(tokens, length)
-                if (alreadyShared != null) {
-                    when (alreadyShared(key)) {
-                        true -> continue
-                        null -> return null
-                        false -> Unit
-                    }
+                val proceed = exportUnlessShared(key, alreadyShared, out) {
+                    val exported = native.literalsOf(i)
+                    if (exported.isNotEmpty()) SharedClause(exported, emptyLongArray(), lbd, key)
+                    else asSharedClause(exported, lbd, key)
                 }
-                val exported = native.literalsOf(i)
-                out.add(if (exported.isNotEmpty()) {
-                    SharedClause(exported, emptyLongArray(), lbd, key)
-                } else asSharedClause(exported, lbd, key))
+                if (!proceed) return null
             } else {
                 if (state.learned.retiredOf(i)) continue
                 when (val prop = state.learnedClauses[i]) {
@@ -2002,14 +1997,8 @@ class PropagationSession private constructor(
                             }
                         }
                         val key = SharedClause.contentKey(tokens, length)
-                        if (alreadyShared != null) {
-                            when (alreadyShared(key)) {
-                                true -> continue
-                                null -> return null
-                                false -> Unit
-                            }
-                        }
-                        out.add(asSharedClause(literals, lbd, key))
+                        val proceed = exportUnlessShared(key, alreadyShared, out) { asSharedClause(literals, lbd, key) }
+                        if (!proceed) return null
                     }
 
                     is WatchedPseudoBooleanPropagator -> {
