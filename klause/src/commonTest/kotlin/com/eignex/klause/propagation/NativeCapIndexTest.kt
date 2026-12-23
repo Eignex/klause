@@ -9,21 +9,22 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class NativeCapIndexTest {
-    @Test
-    fun `an externally retired protected retry should not return after cleanup`() {
+    // A pass over cap 5 suspended after it retired row 4, with the protected row 5 then retired outside the index.
+    private fun rowsWithReleasedRetry(): Rows {
         val rows = Rows()
         repeat(6) { rows.add(9 + it) }
         rows.finish(6)
         rows.protected[5] = true
-        rows.retireHook = { rows.cancelled = true }
-        rows.attempt(5)
+        rows.suspendAtRetirement(5)
         assertFalse(rows.alive[4])
         assertTrue(rows.alive[5])
-        rows.alive[5] = false
-        rows.keys[5] = 0
-        rows.index.invalidateRetiredHandle(5)
-        rows.retireHook = {}
-        rows.cancelled = false
+        rows.releaseExternally(5)
+        return rows
+    }
+
+    @Test
+    fun `an externally retired protected retry should not return after cleanup`() {
+        val rows = rowsWithReleasedRetry()
 
         rows.finish(5)
 
@@ -35,22 +36,9 @@ class NativeCapIndexTest {
 
     @Test
     fun `aborting should discard an externally retired protected retry`() {
-        val rows = Rows()
-        repeat(6) { rows.add(9 + it) }
-        rows.finish(6)
-        rows.protected[5] = true
-        rows.retireHook = { rows.cancelled = true }
-        rows.attempt(5)
-        assertFalse(rows.alive[4])
-        assertTrue(rows.alive[5])
-        rows.alive[5] = false
-        rows.keys[5] = 0
-        rows.index.invalidateRetiredHandle(5)
-        rows.retireHook = {}
-        rows.cancelled = false
-        rows.budget = ReclamationPreparation(100_000L, 1_048_576L, { false }, {})
+        val rows = rowsWithReleasedRetry()
 
-        val completion = rows.index.abort(rows.budget, rows.policy)
+        val completion = rows.abort()
 
         assertEquals(NativeCapIndex.Completion.Aborted, completion)
         assertEquals(rows.survivors(), rows.candidates.toIntArray().sorted())
@@ -61,15 +49,11 @@ class NativeCapIndexTest {
     fun `abort after logical retirement should preserve live candidate handles`() {
         val rows = Rows()
         repeat(8) { rows.add(9 + it) }
-        rows.retireHook = { rows.cancelled = true }
-        rows.attempt(2)
+        rows.suspendAtRetirement(2)
         val alive = rows.survivors()
         assertEquals(7, alive.size)
-        rows.retireHook = {}
-        rows.cancelled = false
-        rows.budget = ReclamationPreparation(100_000L, 1_048_576L, { false }, {})
 
-        val completion = rows.index.abort(rows.budget, rows.policy)
+        val completion = rows.abort()
 
         assertEquals(NativeCapIndex.Completion.Aborted, completion)
         assertEquals(alive, rows.survivors())
@@ -107,10 +91,7 @@ class NativeCapIndexTest {
     fun `initialization should capture retirements completed during reservation`() {
         val rows = Rows()
         rows.add(9)
-        rows.budget = ReclamationPreparation(64L, 512L, { false }, {})
-        try {
-            rows.index.advance(0, rows.configuration, rows.budget, rows.policy)
-        } catch (_: ReclamationPreparation.Deferred) { }
+        rows.attempt(0, ReclamationPreparation(64L, 512L, { false }, {}))
         rows.retirements = 7
 
         rows.finish(0)
@@ -205,8 +186,7 @@ class NativeCapIndexTest {
         }
         rows.attempt(1)
         assertEquals(1, rows.calls[0])
-        rows.keepHook = {}
-        rows.cancelled = false
+        rows.resume()
 
         rows.finish(1)
 
@@ -223,10 +203,7 @@ class NativeCapIndexTest {
             val rows = Rows()
             repeat(6) { rows.add(9 - it) }
             var charged = 0L
-            rows.budget = ReclamationPreparation(100_000L, 1_048_576L, { charged >= stop }, { charged += it })
-            try {
-                rows.index.advance(2, rows.configuration, rows.budget, rows.policy)
-            } catch (_: ReclamationPreparation.Deferred) { }
+            rows.attempt(2, ReclamationPreparation(100_000L, 1_048_576L, { charged >= stop }, { charged += it }))
 
             rows.finish(2)
 
@@ -239,12 +216,9 @@ class NativeCapIndexTest {
     fun `admissions during suspended heap removal should retain every handle`() {
         val rows = Rows()
         repeat(6) { rows.add(10 - it) }
-        rows.retireHook = { rows.cancelled = true }
-        rows.attempt(2)
+        rows.suspendAtRetirement(2)
         rows.add(3)
         rows.add(4)
-        rows.retireHook = {}
-        rows.cancelled = false
 
         rows.finish(2)
 
@@ -274,21 +248,13 @@ class NativeCapIndexTest {
         val rows = Rows()
         for (key in listOf(20, 10, 5, 9, 8, 4, 3, 6)) rows.add(key)
         rows.finish(8)
-        rows.retireHook = { rows.cancelled = true }
-        rows.attempt(7)
-        rows.alive[1] = false
-        rows.keys[1] = 0
-        rows.index.invalidateRetiredHandle(1)
-        rows.retireHook = {}
-        rows.cancelled = false
+        rows.suspendAtRetirement(7)
+        rows.releaseExternally(1)
         var completed = false
         repeat(64) {
             if (!completed) {
-                rows.budget = ReclamationPreparation(64L, 512L, { false }, {})
-                try {
-                    completed = rows.index.advance(7, rows.configuration, rows.budget, rows.policy) !=
-                        NativeCapIndex.Completion.None
-                } catch (_: ReclamationPreparation.Deferred) { }
+                val completion = rows.attempt(7, ReclamationPreparation(64L, 512L, { false }, {}))
+                completed = completion != NativeCapIndex.Completion.None
                 assertTrue(rows.budget.work <= 64L)
             }
         }
@@ -338,14 +304,10 @@ class NativeCapIndexTest {
             val rows = Rows()
             repeat(6) { rows.add(9 - it) }
             var charged = 0L
-            rows.budget = ReclamationPreparation(100_000L, 1_048_576L, { charged >= stop }, { charged += it })
-            try {
-                rows.index.advance(2, rows.configuration, rows.budget, rows.policy)
-            } catch (_: ReclamationPreparation.Deferred) { }
+            rows.attempt(2, ReclamationPreparation(100_000L, 1_048_576L, { charged >= stop }, { charged += it }))
             rows.add(3)
-            rows.budget = ReclamationPreparation(100_000L, 1_048_576L, { false }, {})
 
-            assertEquals(NativeCapIndex.Completion.Aborted, rows.index.abort(rows.budget, rows.policy))
+            assertEquals(NativeCapIndex.Completion.Aborted, rows.abort())
 
             assertEquals(rows.survivors(), rows.candidates.toIntArray().sorted())
             assertTrue(rows.classified.none { it })
@@ -371,8 +333,7 @@ class NativeCapIndexTest {
         rows.add(9)
         rows.keepHook = { rows.cancelled = true }
         rows.attempt(0)
-        rows.keepHook = {}
-        rows.cancelled = false
+        rows.resume()
         rows.use(0)
         rows.used[0] = false
         rows.index.requestRescan()
@@ -392,11 +353,8 @@ class NativeCapIndexTest {
         repeat(128) {
             if (!completed) {
                 val work = if (rows.index.bootstrapping) 2048L else 64L
-                rows.budget = ReclamationPreparation(work, 512L, { false }, {})
-                try {
-                    completed = rows.index.advance(2, rows.configuration, rows.budget, rows.policy) !=
-                        NativeCapIndex.Completion.None
-                } catch (_: ReclamationPreparation.Deferred) { }
+                val completion = rows.attempt(2, ReclamationPreparation(work, 512L, { false }, {}))
+                completed = completion != NativeCapIndex.Completion.None
                 assertTrue(rows.budget.work <= work)
             }
         }
@@ -410,10 +368,7 @@ class NativeCapIndexTest {
     fun `retirement during bootstrap should finish below cap without aging or retaining dead handles`() {
         val rows = Rows()
         repeat(8) { rows.add(6, ClauseTier.MID) }
-        rows.budget = ReclamationPreparation(1024L, 512L, { false }, {})
-        try {
-            rows.index.advance(0, rows.configuration, rows.budget, rows.policy)
-        } catch (_: ReclamationPreparation.Deferred) { }
+        rows.attempt(0, ReclamationPreparation(1024L, 512L, { false }, {}))
         assertTrue(rows.index.bootstrapping)
         rows.alive.fill(false)
         rows.alive.indices.forEach(rows.index::invalidateRetiredHandle)
@@ -429,10 +384,7 @@ class NativeCapIndexTest {
     fun `a live admission cleaned below cap should classify in its first overfull epoch`() {
         val rows = Rows()
         repeat(4) { rows.add(6, ClauseTier.MID) }
-        rows.budget = ReclamationPreparation(1024L, 512L, { false }, {})
-        try {
-            rows.index.advance(0, rows.configuration, rows.budget, rows.policy)
-        } catch (_: ReclamationPreparation.Deferred) { }
+        rows.attempt(0, ReclamationPreparation(1024L, 512L, { false }, {}))
         rows.alive[1] = false
         rows.index.invalidateRetiredHandle(1)
         rows.finish(4)
@@ -529,13 +481,41 @@ class NativeCapIndexTest {
 
         fun survivors(): List<Int> = (0 until count).filter { alive[it] }
 
-        fun attempt(cap: Int): NativeCapIndex.Completion {
-            budget = ReclamationPreparation(100_000L, 1_048_576L, { cancelled }, {})
+        fun attempt(
+            cap: Int,
+            funding: ReclamationPreparation = ReclamationPreparation(100_000L, 1_048_576L, { cancelled }, {}),
+        ): NativeCapIndex.Completion {
+            budget = funding
             return try {
                 index.advance(cap, configuration, budget, policy)
             } catch (_: ReclamationPreparation.Deferred) {
                 NativeCapIndex.Completion.None
             }
+        }
+
+        // Stops the pass as soon as it has retired one row.
+        fun suspendAtRetirement(cap: Int) {
+            retireHook = { cancelled = true }
+            attempt(cap)
+            resume()
+        }
+
+        fun resume() {
+            keepHook = {}
+            retireHook = {}
+            cancelled = false
+        }
+
+        // Retires a row outside the index and clears its metadata key.
+        fun releaseExternally(id: Int) {
+            alive[id] = false
+            keys[id] = 0
+            index.invalidateRetiredHandle(id)
+        }
+
+        fun abort(): NativeCapIndex.Completion {
+            budget = ReclamationPreparation(100_000L, 1_048_576L, { false }, {})
+            return index.abort(budget, policy)
         }
 
         fun finish(cap: Int) {

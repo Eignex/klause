@@ -15,6 +15,20 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SubsetDominationTest {
+    // Repeated sweeps of one matrix, which carry completed comparisons from each sweep to the next.
+    private class Sweeps(
+        problem: Problem,
+        private val state: SubsetDomination = SubsetDomination(),
+        allowance: Long = Long.MAX_VALUE,
+    ) {
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val budget = PresolveBudget(allowance)
+        private val cursor = matrix.newCursor()
+        private val token = budget.orSpent(ExecutionControl.Never)
+
+        fun removeDominated(): Boolean = state.removeDominatedOnMatrix(matrix, cursor, token)
+    }
+
     @Test
     fun `indexed subsets should remain productive above the old row cap`() {
         val count = 1_600
@@ -22,22 +36,19 @@ class SubsetDominationTest {
         val large = Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 1)
         val problem = Problem(0, count + 2, Array(count + 2) { IntDomain(0, 1) },
             listOf(small, large) + List(count) { Linear(intArrayOf(1), intArrayOf(it + 2), LinearOp.LE, 0) })
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val budget = PresolveBudget(Long.MAX_VALUE)
+        val sweeps = Sweeps(problem)
 
-        val dropped = SubsetDomination().removeDominatedOnMatrix(
-            matrix, matrix.newCursor(), budget.orSpent(ExecutionControl.Never),
-        )
+        val dropped = sweeps.removeDominated()
 
-        val call = budget.invocations.single()
+        val call = sweeps.budget.invocations.single()
         assertTrue(dropped)
-        assertFalse(matrix.isLive(1))
-        val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertFalse(sweeps.matrix.isLive(1))
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(sweeps.matrix))
         assertEquals(problem.factors.filter { it !== large }, reduced.factors.toList())
         assertEquals(PresolveInvocationOutcome.CHANGED, call.outcome)
         assertEquals(1, call.input.factors - call.output.factors)
         assertTrue(call.work < count * 120L)
-        assertEquals(budget.spent(), call.work)
+        assertEquals(sweeps.budget.spent(), call.work)
     }
 
     @Test
@@ -97,22 +108,18 @@ class SubsetDominationTest {
         val large = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)
         val extra = Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 0)
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(small, large))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val cursor = matrix.newCursor()
-        val state = SubsetDomination()
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val token = budget.orSpent(ExecutionControl.Never)
+        val sweeps = Sweeps(problem)
 
-        val first = state.removeDominatedOnMatrix(matrix, cursor, token)
-        matrix.addRow(PresolveMatrixCodec.rowFromLinear(extra), origin = extra, foldSingleVar = false)
-        val second = state.removeDominatedOnMatrix(matrix, cursor, token)
+        val first = sweeps.removeDominated()
+        sweeps.matrix.addRow(PresolveMatrixCodec.rowFromLinear(extra), origin = extra, foldSingleVar = false)
+        val second = sweeps.removeDominated()
 
         assertFalse(first)
         assertFalse(second)
-        assertEquals(3, matrix.liveSlotCount)
+        assertEquals(3, sweeps.matrix.liveSlotCount)
         assertEquals(listOf(PresolveInvocationOutcome.COMPLETE_MISS, PresolveInvocationOutcome.ELIGIBILITY_SKIP),
-            budget.invocations.map { it.outcome })
-        assertEquals(budget.spent(), budget.invocations.sumOf { it.work })
+            sweeps.budget.invocations.map { it.outcome })
+        assertEquals(sweeps.budget.spent(), sweeps.budget.invocations.sumOf { it.work })
     }
 
     @Test
@@ -121,33 +128,29 @@ class SubsetDominationTest {
         val large = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)
         val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(small, large))
         for (index in 0..2) {
-            val matrix = assertNotNull(PresolveMatrixCodec.load(source, foldSingleVar = false))
-            val cursor = matrix.newCursor()
-            val state = SubsetDomination()
-            val budget = PresolveBudget(Long.MAX_VALUE)
-            val token = budget.orSpent(ExecutionControl.Never)
-            assertFalse(state.removeDominatedOnMatrix(matrix, cursor, token))
+            val sweeps = Sweeps(source)
+            assertFalse(sweeps.removeDominated())
 
             when (index) {
-                0 -> matrix.tightenIntUpper(1, 0L)
-                1 -> matrix.replaceRow(
+                0 -> sweeps.matrix.tightenIntUpper(1, 0L)
+                1 -> sweeps.matrix.replaceRow(
                     1,
                     PresolveMatrixCodec.rowFromLinear(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1)),
                     foldSingleVar = false,
                 )
-                else -> matrix.replaceRow(
+                else -> sweeps.matrix.replaceRow(
                     0,
                     PresolveMatrixCodec.rowFromLinear(Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 0)),
                     foldSingleVar = false,
                 )
             }
 
-            val dropped = state.removeDominatedOnMatrix(matrix, cursor, token)
+            val dropped = sweeps.removeDominated()
 
             assertEquals(index != 2, dropped)
-            assertEquals(if (index == 2) 2 else 1, matrix.liveSlotCount)
+            assertEquals(if (index == 2) 2 else 1, sweeps.matrix.liveSlotCount)
             assertEquals(if (index == 2) PresolveInvocationOutcome.COMPLETE_MISS else PresolveInvocationOutcome.CHANGED,
-                budget.invocations.last().outcome)
+                sweeps.budget.invocations.last().outcome)
         }
     }
 
@@ -159,29 +162,21 @@ class SubsetDominationTest {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(small, large))
         val changed = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(small, large, tighter))
 
-        val coldMatrix = assertNotNull(PresolveMatrixCodec.load(changed, foldSingleVar = false))
-        val coldBudget = PresolveBudget(Long.MAX_VALUE)
-        assertTrue(
-            SubsetDomination().removeDominatedOnMatrix(
-                coldMatrix, coldMatrix.newCursor(), coldBudget.orSpent(ExecutionControl.Never),
-            ),
-        )
-        val coldWork = coldBudget.invocations.single().work
+        val cold = Sweeps(changed)
+        assertTrue(cold.removeDominated())
+        val coldWork = cold.budget.invocations.single().work
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val cursor = matrix.newCursor()
-        val state = SubsetDomination()
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val token = budget.orSpent(ExecutionControl.Never)
-        assertFalse(state.removeDominatedOnMatrix(matrix, cursor, token))
+        val sweeps = Sweeps(problem)
+        assertFalse(sweeps.removeDominated())
 
-        matrix.addRow(PresolveMatrixCodec.rowFromLinear(tighter), origin = tighter, foldSingleVar = false)
-        val dropped = state.removeDominatedOnMatrix(matrix, cursor, token)
+        sweeps.matrix.addRow(PresolveMatrixCodec.rowFromLinear(tighter), origin = tighter, foldSingleVar = false)
+        val dropped = sweeps.removeDominated()
 
         assertTrue(dropped)
-        assertEquals(listOf(small, tighter), assertNotNull(PresolveMatrixCodec.materialize(matrix)).factors.toList())
-        assertEquals(PresolveInvocationOutcome.CHANGED, budget.invocations.last().outcome)
-        assertTrue(budget.invocations.last().work < coldWork)
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(sweeps.matrix))
+        assertEquals(listOf(small, tighter), reduced.factors.toList())
+        assertEquals(PresolveInvocationOutcome.CHANGED, sweeps.budget.invocations.last().outcome)
+        assertTrue(sweeps.budget.invocations.last().work < coldWork)
     }
 
     @Test
@@ -195,23 +190,19 @@ class SubsetDominationTest {
                 } +
                 Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, count * 3 + 1, count * 3 + 2, count * 3 + 3),
                     LinearOp.LE, 0))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val cursor = matrix.newCursor()
-        val state = SubsetDomination()
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val token = budget.orSpent(ExecutionControl.Never)
+        val sweeps = Sweeps(problem)
 
         repeat(3) {
-            assertFalse(state.removeDominatedOnMatrix(matrix, cursor, token))
+            assertFalse(sweeps.removeDominated())
         }
 
-        val calls = budget.invocations
+        val calls = sweeps.budget.invocations
         assertEquals(listOf(PresolveInvocationOutcome.INTERRUPTED, PresolveInvocationOutcome.COMPLETE_MISS,
             PresolveInvocationOutcome.ELIGIBILITY_SKIP), calls.map { it.outcome })
         assertTrue(calls.all { it.work <= 700_000L })
         assertTrue(calls[1].work < calls[0].work)
         assertTrue(calls[2].work < calls[1].work)
-        assertEquals(budget.spent(), calls.sumOf { it.work })
+        assertEquals(sweeps.budget.spent(), calls.sumOf { it.work })
     }
 
     @Test
@@ -226,20 +217,16 @@ class SubsetDominationTest {
             LinearOp.LE, 0)
         val domains = Array(count * 3 + 4) { IntDomain(0, 1) }
         val source = Problem(0, domains.size, domains, rows + wide)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(source, foldSingleVar = false))
-        val cursor = matrix.newCursor()
-        val state = SubsetDomination()
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val token = budget.orSpent(ExecutionControl.Never)
-        assertFalse(state.removeDominatedOnMatrix(matrix, cursor, token))
+        val sweeps = Sweeps(source)
+        assertFalse(sweeps.removeDominated())
 
-        matrix.tombstone(rows.size)
-        val dropped = state.removeDominatedOnMatrix(matrix, cursor, token)
+        sweeps.matrix.tombstone(rows.size)
+        val dropped = sweeps.removeDominated()
 
         assertFalse(dropped)
-        assertEquals(rows.size, matrix.liveSlotCount)
-        assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, budget.invocations.last().outcome)
-        assertTrue(budget.invocations.last().work < 35_000L)
+        assertEquals(rows.size, sweeps.matrix.liveSlotCount)
+        assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, sweeps.budget.invocations.last().outcome)
+        assertTrue(sweeps.budget.invocations.last().work < 35_000L)
     }
 
     @Test
@@ -249,25 +236,21 @@ class SubsetDominationTest {
         val large = Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 1)
         val problem = Problem(0, count + 2, Array(count + 2) { IntDomain(0, 1) },
             listOf(small, large) + List(count) { Linear(intArrayOf(1), intArrayOf(it + 2), LinearOp.LE, 0) })
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val cursor = matrix.newCursor()
-        val state = SubsetDomination(visitCap = 80)
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val token = budget.orSpent(ExecutionControl.Never)
+        val sweeps = Sweeps(problem, SubsetDomination(visitCap = 80))
 
-        val first = state.removeDominatedOnMatrix(matrix, cursor, token)
-        val second = state.removeDominatedOnMatrix(matrix, cursor, token)
+        val first = sweeps.removeDominated()
+        val second = sweeps.removeDominated()
 
-        val calls = budget.invocations
+        val calls = sweeps.budget.invocations
         assertFalse(first)
         assertTrue(second)
-        assertFalse(matrix.isLive(1))
-        val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertFalse(sweeps.matrix.isLive(1))
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(sweeps.matrix))
         assertEquals(problem.factors.filter { it !== large }, reduced.factors.toList())
         assertEquals(listOf(PresolveInvocationOutcome.INTERRUPTED, PresolveInvocationOutcome.CHANGED),
             calls.map { it.outcome })
         assertTrue(calls[1].work < calls[0].work)
-        assertEquals(budget.spent(), calls.sumOf { it.work })
+        assertEquals(sweeps.budget.spent(), calls.sumOf { it.work })
     }
 
     @Test
@@ -279,20 +262,16 @@ class SubsetDominationTest {
         val unary = List(count) { Linear(intArrayOf(1), intArrayOf(it + 2), LinearOp.LE, 0) }
         val domains = Array(count + 2) { IntDomain(0, 1) }
         val source = Problem(0, count + 2, domains, listOf(small, large) + unary)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(source, foldSingleVar = false))
-        val cursor = matrix.newCursor()
-        val state = SubsetDomination(visitCap = 80)
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val token = budget.orSpent(ExecutionControl.Never)
-        assertFalse(state.removeDominatedOnMatrix(matrix, cursor, token))
+        val sweeps = Sweeps(source, SubsetDomination(visitCap = 80))
+        assertFalse(sweeps.removeDominated())
 
-        matrix.replaceRow(0, PresolveMatrixCodec.rowFromLinear(loose), origin = loose, foldSingleVar = false)
-        val dropped = state.removeDominatedOnMatrix(matrix, cursor, token)
+        sweeps.matrix.replaceRow(0, PresolveMatrixCodec.rowFromLinear(loose), origin = loose, foldSingleVar = false)
+        val dropped = sweeps.removeDominated()
 
         assertFalse(dropped)
-        assertEquals(count + 2, matrix.liveSlotCount)
+        assertEquals(count + 2, sweeps.matrix.liveSlotCount)
         assertEquals(listOf(PresolveInvocationOutcome.INTERRUPTED, PresolveInvocationOutcome.COMPLETE_MISS),
-            budget.invocations.map { it.outcome })
+            sweeps.budget.invocations.map { it.outcome })
     }
 
     @Test
@@ -301,18 +280,15 @@ class SubsetDominationTest {
         val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
         val problem = Problem(0, count + 1, Array(count + 1) { IntDomain(0, 1) },
             listOf(small) + List(count) { Linear(intArrayOf(1, 1), intArrayOf(0, it + 1), LinearOp.LE, 1) })
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val budget = PresolveBudget(35_000L)
+        val sweeps = Sweeps(problem, allowance = 35_000L)
 
-        val dropped = SubsetDomination().removeDominatedOnMatrix(
-            matrix, matrix.newCursor(), budget.orSpent(ExecutionControl.Never),
-        )
+        val dropped = sweeps.removeDominated()
 
-        val call = budget.invocations.single()
+        val call = sweeps.budget.invocations.single()
         assertTrue(dropped)
-        assertTrue(matrix.isLive(0))
+        assertTrue(sweeps.matrix.isLive(0))
         assertEquals(PresolveInvocationOutcome.INTERRUPTED, call.outcome)
         assertTrue(call.input.factors - call.output.factors in 1 until count)
-        assertEquals(budget.spent(), call.work)
+        assertEquals(sweeps.budget.spent(), call.work)
     }
 }
