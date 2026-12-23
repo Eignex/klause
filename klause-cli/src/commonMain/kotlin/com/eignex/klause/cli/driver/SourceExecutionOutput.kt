@@ -49,18 +49,14 @@ internal fun solveCapturedSource(
         controls,
         SourceExecutionCallbacks(onLinearIncumbent = { accepted ->
             if (solvable.optimize) {
-                publication.publish(
-                    rendering.render(OpenTheoryAssignment.Sampled(accepted.sample)),
-                    accepted.value,
-                    accepted.version,
-                )
+                publication.publish(accepted.value, accepted.version) {
+                    rendering.render(OpenTheoryAssignment.Sampled(accepted.sample))
+                }
             }
         }, onQuadraticIncumbent = { accepted ->
-            publication.publish(
-                rendering.render(polynomialAssignment(accepted.incumbent.sample)),
-                SourceValue.Algebraic(accepted.incumbent.value),
-                accepted.version,
-            )
+            publication.publish(SourceValue.Algebraic(accepted.incumbent.value), accepted.version) {
+                rendering.render(polynomialAssignment(accepted.incumbent.sample))
+            }
         }),
     )
     val reporting = object : ForwardingOutput(output) {

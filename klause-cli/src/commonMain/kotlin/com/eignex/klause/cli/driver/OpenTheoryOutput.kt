@@ -37,11 +37,11 @@ internal fun reportOpenTheoryOptimum(
 
     fun solution(assignment: OpenTheoryAssignment?, value: BigFraction?): Boolean {
         receipt?.let {
-            return publication.publish(render(OpenTheoryAssignment.Sampled(it.sample)), it.value, it.version)
+            return publication.publish(it.value, it.version) { render(OpenTheoryAssignment.Sampled(it.sample)) }
         }
         val signed = if (maximize) value?.negated() else value
         return if (assignment != null && signed != null) {
-            publication.publish(render(assignment), SourceValue.Rational(signed))
+            publication.publish(SourceValue.Rational(signed)) { render(assignment) }
         } else {
             false
         }
@@ -71,7 +71,7 @@ internal fun reportOpenTheoryOptimum(
         }
 
         is OpenTheoryOptimum.ExactOptimal -> {
-            val accepted = if (receipt == null) publication.publish(render(result.assignment), result.value)
+            val accepted = if (receipt == null) publication.publish(result.value) { render(result.assignment) }
             else solution(result.assignment, null)
             complete(Verdict.OPTIMAL, accepted)
         }

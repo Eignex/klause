@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.real.ExactRealValue
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.util.ExecutionControl
@@ -20,6 +21,20 @@ fun SmtLibProblem.reconstructSessionModel(
     { assignment.smtRealValue(it, cancellation) }, { assignment.smtExactRealValue(it, cancellation) }, cancellation)
 
 private fun retainSmtSessionModel(
+    problem: SmtLibProblem,
+    boolean: (Int) -> Boolean,
+    integer: (Int) -> String,
+    real: (Int) -> String,
+    exactReal: (Int) -> ExactRealValue?,
+    control: ExecutionControl,
+): SmtSessionModel = try {
+    captureSmtSessionModel(problem, boolean, integer, real, exactReal, control)
+} catch (error: PolynomialSourceInterrupted) {
+    // Callers outside this module recognize only the cancellation exception.
+    throw CancellationException("SMT retained interpretation interrupted", error)
+}
+
+private fun captureSmtSessionModel(
     problem: SmtLibProblem,
     boolean: (Int) -> Boolean,
     integer: (Int) -> String,

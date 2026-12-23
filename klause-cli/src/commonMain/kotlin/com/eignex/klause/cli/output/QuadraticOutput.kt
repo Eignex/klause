@@ -22,8 +22,8 @@ internal fun reportQuadraticOptimization(
         else -> null
     }
     output.onVerdictContext(VerdictContext(terminationReason = reason, completePool = completePool))
-    val rendered = if (publication.published(receipt?.version)) null else point?.let { render(it.sample) }
-    val accepted = publication.quadratic(rendered, result, receipt?.version, point)
+    val pending = point.takeUnless { publication.published(receipt?.version) }?.let { { render(it.sample) } }
+    val accepted = publication.quadratic(pending, result, receipt?.version, point)
     val verdict = if (!accepted) {
         if (publication.solutions > 0L) Verdict.BEST_FOUND else Verdict.UNKNOWN
     } else when (result) {
