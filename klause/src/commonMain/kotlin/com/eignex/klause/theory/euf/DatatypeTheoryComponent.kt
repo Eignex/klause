@@ -237,12 +237,17 @@ class DatatypeTheoryComponent(
         trackedTerms.add(TrackedTerm(term = term, sortId = sortId, needsSplit = shouldSplit))
     }
 
-    /** Intern constructor application `C(args...)` in [cc] and return its term id. */
-    fun addConstructor(sortId: Int, ctorIndex: Int, args: IntArray, userTerm: Boolean = true): Int {
+    private fun specWithConstructor(sortId: Int, ctorIndex: Int): DatatypeSortSpec {
         val spec = sorts[sortId] ?: error("unregistered datatype sort $sortId")
         require(ctorIndex in spec.constructors.indices) {
             "constructor index $ctorIndex out of bounds for datatype sort $sortId"
         }
+        return spec
+    }
+
+    /** Intern constructor application `C(args...)` in [cc] and return its term id. */
+    fun addConstructor(sortId: Int, ctorIndex: Int, args: IntArray, userTerm: Boolean = true): Int {
+        val spec = specWithConstructor(sortId, ctorIndex)
         val ctor = spec.constructors[ctorIndex]
         require(args.size == ctor.fieldSorts.size) {
             "constructor '${ctor.name}' expects ${ctor.fieldSorts.size} arguments, got ${args.size}"
@@ -267,10 +272,7 @@ class DatatypeTheoryComponent(
 
     /** Intern selector application `sel(arg)` in [cc] and return its term id. */
     fun addSelector(sortId: Int, ctorIndex: Int, fieldIndex: Int, arg: Int, userTerm: Boolean = true): Int {
-        val spec = sorts[sortId] ?: error("unregistered datatype sort $sortId")
-        require(ctorIndex in spec.constructors.indices) {
-            "constructor index $ctorIndex out of bounds for datatype sort $sortId"
-        }
+        val spec = specWithConstructor(sortId, ctorIndex)
         val ctor = spec.constructors[ctorIndex]
         require(fieldIndex in ctor.fieldSorts.indices) {
             "field index $fieldIndex out of bounds for constructor '${ctor.name}'"
@@ -308,10 +310,7 @@ class DatatypeTheoryComponent(
         term: Int,
         allocateLiteral: () -> Int,
     ): Int {
-        val spec = sorts[sortId] ?: error("unregistered datatype sort $sortId")
-        require(ctorIndex in spec.constructors.indices) {
-            "constructor index $ctorIndex out of bounds for datatype sort $sortId"
-        }
+        val spec = specWithConstructor(sortId, ctorIndex)
         registerTerm(term, sortId, userTerm = true)
         val table = testerTableFor(term, spec.constructors.size)
         val existing = table[ctorIndex]
@@ -361,11 +360,7 @@ class DatatypeTheoryComponent(
                     val b = app.args[f]
                     if (cc.areEqual(a, b)) continue
                     val eqArg = equalityLiteralProvider(context, a, b) ?: return ComponentCheck.Indeterminate
-                    val proof = if (anchor.term == app.term) {
-                        intArrayOf()
-                    } else {
-                        cc.explainEquality(anchor.term, app.term) ?: return ComponentCheck.Indeterminate
-                    }
+                    val proof = cc.explainEquality(anchor.term, app.term) ?: return ComponentCheck.Indeterminate
                     return injectLemma(context, proof + eqArg)
                 }
             }
@@ -383,11 +378,7 @@ class DatatypeTheoryComponent(
             val fieldVal = ctorApp.args[sel.fieldIndex]
             if (cc.areEqual(sel.term, fieldVal)) continue
             val eqVal = equalityLiteralProvider(context, sel.term, fieldVal) ?: return ComponentCheck.Indeterminate
-            val proof = if (sel.arg == ctorApp.term) {
-                intArrayOf()
-            } else {
-                cc.explainEquality(sel.arg, ctorApp.term) ?: return ComponentCheck.Indeterminate
-            }
+            val proof = cc.explainEquality(sel.arg, ctorApp.term) ?: return ComponentCheck.Indeterminate
             return injectLemma(context, proof + eqVal)
         }
 
@@ -428,11 +419,7 @@ class DatatypeTheoryComponent(
             val ctorApp = repCtor[rep]
             if (ctorApp != null) {
                 val c = ctorApp.ctorIndex
-                val proof = if (term == ctorApp.term) {
-                    intArrayOf()
-                } else {
-                    cc.explainEquality(term, ctorApp.term) ?: return ComponentCheck.Indeterminate
-                }
+                val proof = cc.explainEquality(term, ctorApp.term) ?: return ComponentCheck.Indeterminate
                 val matchLit = lits[c]
                 if (matchLit >= 0 && !literalTrue(context, matchLit)) {
                     return injectLemma(context, proof + matchLit)
@@ -593,18 +580,12 @@ class DatatypeTheoryComponent(
                         while (startPos >= 0 && stackNode[startPos] != nextRep) startPos--
                         val clause = IntHashSet()
                         for (pos in startPos until depth) {
-                            val stepArg = stackEdgeArg[pos + 1]
-                            val stepTarget = stackApp[pos + 1].term
-                            if (stepArg != stepTarget) {
-                                val proof = cc.explainEquality(stepArg, stepTarget)
-                                    ?: return ComponentCheck.Indeterminate
-                                for (lit in proof) clause.add(lit)
+                            if (!cc.addEqualityProof(clause, stackEdgeArg[pos + 1], stackApp[pos + 1].term)) {
+                                return ComponentCheck.Indeterminate
                             }
                         }
-                        val closingTarget = stackApp[startPos].term
-                        if (arg != closingTarget) {
-                            val proof = cc.explainEquality(arg, closingTarget) ?: return ComponentCheck.Indeterminate
-                            for (lit in proof) clause.add(lit)
+                        if (!cc.addEqualityProof(clause, arg, stackApp[startPos].term)) {
+                            return ComponentCheck.Indeterminate
                         }
                         return injectLemma(context, clause.toIntArray())
                     }

@@ -209,17 +209,15 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     /** Add an unconditional root-valid equality `lhs = rhs`. */
-    fun addUnconditionalEquality(lhs: Int, rhs: Int): Boolean {
-        if (lhs !in 0 until cc.nodeCount || rhs !in 0 until cc.nodeCount) return false
-        unconditionalEqualities.add(UnconditionalEdge(lhs, rhs, appliedLevel = -1))
-        context?.requestPropagation()
-        return true
-    }
+    fun addUnconditionalEquality(lhs: Int, rhs: Int): Boolean = addUnconditional(unconditionalEqualities, lhs, rhs)
 
     /** Add an unconditional root-valid disequality `lhs != rhs`. */
-    fun addUnconditionalDisequality(lhs: Int, rhs: Int): Boolean {
+    fun addUnconditionalDisequality(lhs: Int, rhs: Int): Boolean =
+        addUnconditional(unconditionalDisequalities, lhs, rhs)
+
+    private fun addUnconditional(edges: ArrayList<UnconditionalEdge>, lhs: Int, rhs: Int): Boolean {
         if (lhs !in 0 until cc.nodeCount || rhs !in 0 until cc.nodeCount) return false
-        unconditionalDisequalities.add(UnconditionalEdge(lhs, rhs, appliedLevel = -1))
+        edges.add(UnconditionalEdge(lhs, rhs, appliedLevel = -1))
         context?.requestPropagation()
         return true
     }
@@ -259,25 +257,23 @@ class CongruenceClosureComponent : SearchComponent {
      * constant separates [a] and [b].
      */
     fun explainDisequality(a: Int, b: Int): IntArray? {
-        val diseq = findActiveDisequality(a, b)
-        if (diseq != null) {
-            val lits = IntHashSet()
-            if (diseq.literal >= 0) lits.add(diseq.literal xor 1)
-            val repA = cc.find(a)
-            val lhsMatch = cc.find(diseq.lhs) == repA
-            val p1 = cc.explainEquality(a, if (lhsMatch) diseq.lhs else diseq.rhs, ::chargeContext) ?: return null
-            val p2 = cc.explainEquality(b, if (lhsMatch) diseq.rhs else diseq.lhs, ::chargeContext) ?: return null
-            for (lit in p1) lits.add(lit)
-            for (lit in p2) lits.add(lit)
-            return lits.toIntArray()
-        }
-        val distinctPair = findDistinctConflictPair(a, b) ?: return null
         val lits = IntHashSet()
-        val p1 = cc.explainEquality(a, distinctPair.first, ::chargeContext) ?: return null
-        val p2 = cc.explainEquality(b, distinctPair.second, ::chargeContext) ?: return null
-        for (lit in p1) lits.add(lit)
-        for (lit in p2) lits.add(lit)
+        val diseq = findActiveDisequality(a, b)
+        val (sideOfA, sideOfB) = if (diseq != null) {
+            if (diseq.literal >= 0) lits.add(diseq.literal xor 1)
+            if (cc.find(diseq.lhs) == cc.find(a)) diseq.lhs to diseq.rhs else diseq.rhs to diseq.lhs
+        } else {
+            findDistinctConflictPair(a, b) ?: return null
+        }
+        if (!addEqualityProof(lits, a, sideOfA) || !addEqualityProof(lits, b, sideOfB)) return null
         return lits.toIntArray()
+    }
+
+    // Adds the literals of `explainEquality(a, b)`, or returns false when the two terms are not equal.
+    internal fun addEqualityProof(literals: IntHashSet, a: Int, b: Int): Boolean {
+        val proof = explainEquality(a, b) ?: return false
+        for (literal in proof) literals.add(literal)
+        return true
     }
 
     /** Capture an immutable equivalence-class snapshot of the current consistent state. */
@@ -391,18 +387,12 @@ class CongruenceClosureComponent : SearchComponent {
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
         if (context.cancelled()) return ComponentResult.Indeterminate
-        pendingConflict?.let { conflict ->
-            pendingConflict = null
-            return ComponentResult.Conflict(conflict)
-        }
+        takePendingConflict()?.let { return it }
         syncLevel(context.decisionLevel)
         if (pendingLateRecheck) {
             pendingLateRecheck = false
             recheckAssignedEqWatches(context)
-            pendingConflict?.let { conflict ->
-                pendingConflict = null
-                return ComponentResult.Conflict(conflict)
-            }
+            takePendingConflict()?.let { return it }
         }
         for (edge in unconditionalEqualities) {
             if (edge.appliedLevel < 0) {
@@ -430,10 +420,7 @@ class CongruenceClosureComponent : SearchComponent {
                     onMerge = { repA, repB -> handleMerge(repA, repB, context.decisionLevel) },
                 )
                 if (!ok) {
-                    pendingConflict?.let { conflict ->
-                        pendingConflict = null
-                        return ComponentResult.Conflict(conflict)
-                    }
+                    takePendingConflict()?.let { return it }
                     return ComponentResult.Indeterminate
                 }
             }
@@ -449,6 +436,12 @@ class CongruenceClosureComponent : SearchComponent {
         this.context = context
         if (context.cancelled()) return ComponentCheck.Indeterminate
         return propagate(context).toCheck()
+    }
+
+    private fun takePendingConflict(): ComponentResult? {
+        val conflict = pendingConflict ?: return null
+        pendingConflict = null
+        return ComponentResult.Conflict(conflict)
     }
 
     private fun registerNodeMetadata(id: Int, sort: Int, headSymbol: Int, args: IntArray?) {
