@@ -473,7 +473,8 @@ internal class NlExpressions(
         val link = relation(PolynomialExpression.Power(root, 2), PolynomialRelation.EQ, argument)
         if (!exact) {
             val rootDomain = and(listOf(sign, link))
-            numericalDefinitions[rootDomain] = NlNumericalDefinition.PrincipalRoot(root.id.index, argument)
+            numericalDefinitions[rootDomain] =
+                NlNumericalDefinition.Unary(root.id.index, NlUnaryOperation.PrincipalRoot, argument)
             return NlExpressionValue.Number(root, and(listOf(operand.domain, rootDomain)))
         }
         return NlExpressionValue.Number(root, and(listOf(operand.domain, sign, link)))
@@ -486,7 +487,8 @@ internal class NlExpressions(
         }
         val result = functions.auxiliaryReal()
         val link = relation(result, PolynomialRelation.GT, ZERO)
-        numericalDefinitions[link] = NlNumericalDefinition.Exponential(result.id.index, argument)
+        numericalDefinitions[link] =
+            NlNumericalDefinition.Unary(result.id.index, NlUnaryOperation.Exponential, argument)
         return NlExpressionValue.Number(result, and(listOf(operand.domain, link)))
     }
 
@@ -561,7 +563,8 @@ internal class NlExpressions(
         }
         val result = functions.auxiliaryReal()
         val marker = relation(result, PolynomialRelation.NE, operand.expression)
-        numericalDefinitions[marker] = NlNumericalDefinition.Circular(result.id.index, operation, operand.expression)
+        numericalDefinitions[marker] =
+            NlNumericalDefinition.Unary(result.id.index, NlUnaryOperation.Circular(operation), operand.expression)
         return NlExpressionValue.Number(result, and(listOf(operand.domain, marker)))
     }
 
@@ -652,7 +655,8 @@ internal class NlExpressions(
     ): NlExpressionValue.Number {
         val result = functions.auxiliaryReal()
         val link = relation(result, PolynomialRelation.EQ, operand.expression)
-        numericalDefinitions[link] = NlNumericalDefinition.Elementary(result.id.index, fn, operand.expression)
+        numericalDefinitions[link] =
+            NlNumericalDefinition.Unary(result.id.index, NlUnaryOperation.Elementary(fn), operand.expression)
         return NlExpressionValue.Number(result, and(listOf(operand.domain, link)))
     }
 
@@ -685,7 +689,8 @@ internal class NlExpressions(
         if (!exact) {
             val result = functions.auxiliaryReal()
             val link = relation(result, PolynomialRelation.LT, argument)
-            numericalDefinitions[link] = NlNumericalDefinition.Logarithm(result.id.index, argument)
+            numericalDefinitions[link] =
+                NlNumericalDefinition.Unary(result.id.index, NlUnaryOperation.Logarithm, argument)
             return NlExpressionValue.Number(result, and(listOf(operand.domain, link)))
         }
         val positive = constantRational(argument)?.let { PolynomialRealFormula.Constant(it.signum() > 0) }
