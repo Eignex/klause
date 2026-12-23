@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
@@ -12,6 +13,7 @@ import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.unaryMinus
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,6 +22,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class MatrixRowTest {
+
+    private val twoColumns = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
 
     @Test
     fun `negated Boolean literals canonicalize to positive variables and coalesce duplicates`() {
@@ -308,5 +312,82 @@ class MatrixRowTest {
         assertEquals(false, matrix.columns.boolValueOrNull(1))
         assertFalse(matrix.columns.isBoolPinned(2))
         assertEquals(1, matrix.liveRowCount)
+    }
+
+    @Test
+    fun `a false activator should turn a Long row into its complement`() {
+        val complements = LinearOp.entries.associateWith {
+            complement(MatrixRow.ofRelation(twoColumns, longArrayOf(2L, 1L), it, 7L, activator = 0))
+        }
+
+        // 2*x0 + x1 <= 7 holds exactly when 2*x0 + x1 >= 8 does not.
+        assertEquals(
+            mapOf(
+                LinearOp.LE to Triple(LinearOp.GE, 8L, false),
+                LinearOp.GE to Triple(LinearOp.LE, 6L, false),
+                LinearOp.EQ to Triple(LinearOp.NE, 7L, false),
+                LinearOp.NE to Triple(LinearOp.EQ, 7L, false),
+            ),
+            complements,
+        )
+    }
+
+    @Test
+    fun `a false activator should turn a wide row into its complement`() {
+        val coefficients = arrayOf(bigIntOf(Long.MAX_VALUE) + BIG_ONE, BIG_ONE)
+        val complements = LinearOp.entries.associateWith {
+            val row = MatrixRow.ofRelation(twoColumns, coefficients, it, bigIntOf(7L), activator = 0)
+            complement(assertIs<MatrixRow.WideRow>(row))
+        }
+
+        assertEquals(
+            mapOf(
+                LinearOp.LE to Triple(LinearOp.GE, bigIntOf(8L), false),
+                LinearOp.GE to Triple(LinearOp.LE, bigIntOf(6L), false),
+                LinearOp.EQ to Triple(LinearOp.NE, bigIntOf(7L), false),
+                LinearOp.NE to Triple(LinearOp.EQ, bigIntOf(7L), false),
+            ),
+            complements,
+        )
+    }
+
+    @Test
+    fun `a false activator should turn a binary64 row into its strict complement`() {
+        val complements = LinearOp.entries.associateWith {
+            complement(MatrixRow.ofRelation(twoColumns, doubleArrayOf(2.0, 1.0), it, 7.0, activator = 0))
+        }
+
+        assertEquals(
+            mapOf(
+                LinearOp.LE to Triple(LinearOp.GE, 7.0, true),
+                LinearOp.GE to Triple(LinearOp.LE, 7.0, true),
+                LinearOp.EQ to Triple(LinearOp.NE, 7.0, false),
+                LinearOp.NE to Triple(LinearOp.EQ, 7.0, false),
+            ),
+            complements,
+        )
+    }
+
+    // The relation, bound and strictness left after pinning the activator of [row] to false.
+    private fun complement(row: MatrixRow): Triple<LinearOp, Any?, Boolean> {
+        val bounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null)
+        val cols = MatrixColumns.fromProblem(Problem.of(1, bounds, emptyArray()))
+        cols.pinBool(0, false)
+
+        val result = row.substituteFixed(cols)
+
+        assertTrue(result.isUnconditional)
+        val (lower, upper) = when (result) {
+            is MatrixRow.LongRow -> result.lower to result.upper
+            is MatrixRow.WideRow -> result.lower to result.upper
+            is MatrixRow.DoubleRow -> result.lower to result.upper
+        }
+        val strict = result.lowerStrict || result.upperStrict
+        return when {
+            result.excluded -> Triple(LinearOp.NE, lower, strict)
+            result.hasLower && result.hasUpper -> Triple(LinearOp.EQ, lower, strict).also { assertEquals(lower, upper) }
+            result.hasUpper -> Triple(LinearOp.LE, upper, strict)
+            else -> Triple(LinearOp.GE, lower, strict)
+        }
     }
 }
