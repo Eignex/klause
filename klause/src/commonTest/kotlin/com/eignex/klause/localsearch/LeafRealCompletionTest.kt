@@ -120,16 +120,19 @@ class LeafRealCompletionTest {
             Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.5, strict = true),
             Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.75),
         )
-        for (row in rows) for (cost in listOf(0.0, 1.0)) {
-            val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(Abs.real(0, 1), row), numRealVars = 2,
-                realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(10.0, 10.0))
-            val completion = LeafRealCompletion(source, LinearObjective(realCoefficients = doubleArrayOf(cost, 0.0)))
+        for (row in rows) {
+            for (cost in listOf(0.0, 1.0)) {
+                val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(Abs.real(0, 1), row), numRealVars = 2,
+                    realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(10.0, 10.0))
+                val objective = LinearObjective(realCoefficients = doubleArrayOf(cost, 0.0))
+                val completion = LeafRealCompletion(source, objective)
 
-            val violating = completion.complete(candidate(1, 0.0), ExecutionControl.Never)
-            val satisfying = completion.complete(candidate(2, 0.0), ExecutionControl.Never)
+                val violating = completion.complete(candidate(1, 0.0), ExecutionControl.Never)
+                val satisfying = completion.complete(candidate(2, 0.0), ExecutionControl.Never)
 
-            assertEquals(listOf(1), assertIs<Completion.Refuted>(violating).factors.toList())
-            assertIs<Completion.Witness>(satisfying)
+                assertEquals(listOf(1), assertIs<Completion.Refuted>(violating).factors.toList())
+                assertIs<Completion.Witness>(satisfying)
+            }
         }
     }
 

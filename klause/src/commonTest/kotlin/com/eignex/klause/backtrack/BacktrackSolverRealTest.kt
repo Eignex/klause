@@ -172,16 +172,18 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
     @Test
     fun `minimize should enforce a strict fractional row over integers beside reals`() {
         val sum = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0)
-        for (relation in listOf(sum, Abs.real(0, 1))) for (bounding in listOf(false, true)) {
-            for (realCost in listOf(0.0, 1.0)) {
-                val objective = LinearObjective(
-                    intCoefficients = longArrayOf(1L), realCoefficients = doubleArrayOf(realCost, 0.0),
-                )
-                val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = bounding))
+        for (relation in listOf(sum, Abs.real(0, 1))) {
+            for (bounding in listOf(false, true)) {
+                for (realCost in listOf(0.0, 1.0)) {
+                    val objective = LinearObjective(
+                        intCoefficients = longArrayOf(1L), realCoefficients = doubleArrayOf(realCost, 0.0),
+                    )
+                    val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = bounding))
 
-                val result = BacktrackSolver(aboveOne(relation).bake()).minimize(objective, params)
+                    val result = BacktrackSolver(aboveOne(relation).bake()).minimize(objective, params)
 
-                assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
+                    assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
+                }
             }
         }
     }
