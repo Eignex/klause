@@ -3,11 +3,13 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.acceptance.AcceptanceRule
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.Assumptions
@@ -58,6 +60,45 @@ class LocalSearchEngineRestartTest {
 
             assertEquals(2L, budget.spent)
         }
+    }
+
+    @Test
+    fun `a paused repair after a restart should resume to the uninterrupted result`() {
+        fun run(pausing: Boolean): MinimizeResult.BestFound {
+            val problem = Problem(
+                0,
+                32,
+                Array(32) { IntDomain(0, if (it < 2) 1 else 0) },
+                arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))),
+            )
+            val policy = IteratedLocalSearchRestart(initialPerturbationStrength = 1)
+            val strategy = SourceDrivenStrategy(
+                sources = emptyList(),
+                acceptance = AcceptanceRule.GreedyDescent,
+                feasibleDescent = FeasibleDescent.SelfOwned,
+            )
+            val search = LocalSearchEngine(LocalSearchModel.open(problem), strategy = strategy, restartPolicy = policy)
+            // The restart spends the only flip, so no later step can pause the slice in place of the repair.
+            val params = LocalSearchParams(
+                maxFlips = 1L,
+                randomSeed = 7L,
+                initialAssignment = Sample(booleanArrayOf(), LongArray(32) { if (it == 1) 1L else 0L }),
+            )
+            // The first two polls after the local optimum prepare the repair; the third is the repair's own.
+            var polls = 0
+            val pause = ExecutionControl { policy.incumbents.isNotEmpty() && ++polls >= 3 }
+
+            return search.resumable(LinearObjective(), params).use { handle ->
+                if (pausing) assertNull(handle.runSlice(pause, Long.MAX_VALUE, -1L) {})
+                assertIs<MinimizeResult.BestFound>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+            }
+        }
+
+        val uninterrupted = run(pausing = false)
+        val resumed = run(pausing = true)
+
+        assertEquals(uninterrupted.sample, resumed.sample)
+        assertEquals(uninterrupted.stats.ls.moves.sum, resumed.stats.ls.moves.sum)
     }
 
     @Test
