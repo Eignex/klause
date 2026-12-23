@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.internals.linearHolds
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -37,14 +38,14 @@ internal class MatrixBinarySubResult(
 // A column qualifies only when every factor mentioning it is an integer-core non-`≠` `Linear` whose
 // positive-weight normalisation fits `Long` and whose columns all qualify (a fixpoint), or a
 // single-variable reified relation whose truth differs at 0 and 1, which becomes the literal itself.
-// Objective columns stay protected unless `BinaryObjectiveView` gives an exact Boolean view.
+// Objective columns stay protected unless their costs move exactly onto Boolean literals.
 // The substituted column is pinned to 0 so search never branches on it; that keeps the transform a
 // bijection on solutions, so it needs no solution-set-sensitivity gate.
 internal object BinaryColumnSubstitution {
 
     // Substitutes eligible {0, 1} integer columns into Boolean literals directly on PresolveMatrix,
     // growing Boolean columns in place, pinning substituted integer columns to 0, updating matrix.objective
-    // when BinaryObjectiveView applies, and pushing RebuildStep.IntegerFromLiteral onto matrix rebuilds.
+    // when its costs move onto literals, and pushing RebuildStep.IntegerFromLiteral onto matrix rebuilds.
     fun substituteOnMatrix(
         matrix: PresolveMatrix,
         objectiveIntVars: Set<Int> = emptySet(),
@@ -54,9 +55,8 @@ internal object BinaryColumnSubstitution {
         if (matrix.infeasible || matrix.numIntVars == 0) {
             return MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = false)
         }
-        if (control()) {
-            return MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = true)
-        }
+        val interrupted = MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = true)
+        if (control()) return interrupted
         val sourceBoolVars = matrix.numBoolVars
         val outcome = matrix.runTransaction(control) {
             var objectiveChanged = false
@@ -82,26 +82,19 @@ internal object BinaryColumnSubstitution {
             } else {
                 protected = objectiveIntVars
             }
-            if (control()) return@runTransaction MatrixBinarySubResult(false, 0, true)
+            if (control()) return@runTransaction interrupted
+
+            fun objectiveOnly(): MatrixBinarySubResult {
+                if (objectiveChanged && matrix.numBoolVars > sourceBoolVars) {
+                    matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
+                }
+                return MatrixBinarySubResult(objectiveChanged, substitutedColumns = 0, interrupted = false)
+            }
 
             val elig = eligibilityOnMatrix(matrix, protected, control)
             if (elig == null) {
-                if (control()) return@runTransaction MatrixBinarySubResult(false, 0, true)
-                if (objectiveChanged) {
-                    if (matrix.numBoolVars > sourceBoolVars) {
-                        matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
-                    }
-                    return@runTransaction MatrixBinarySubResult(
-                        changed = true,
-                        substitutedColumns = 0,
-                        interrupted = false,
-                    )
-                }
-                return@runTransaction MatrixBinarySubResult(
-                    changed = false,
-                    substitutedColumns = 0,
-                    interrupted = false,
-                )
+                if (control()) return@runTransaction interrupted
+                return@runTransaction objectiveOnly()
             }
 
             val numInts = matrix.numIntVars
@@ -109,9 +102,7 @@ internal object BinaryColumnSubstitution {
             val valueLiterals = IntArray(numInts) { Lit.NONE }
             for (slot in 0 until slotCountBefore) {
                 control.charge(1L)
-                if ((slot and 63) == 0 && control()) {
-                    return@runTransaction MatrixBinarySubResult(false, 0, true)
-                }
+                if ((slot and 63) == 0 && control()) return@runTransaction interrupted
                 val ch = elig.channels[slot]
                 if (ch == Lit.NONE) continue
                 val row = matrix.rowOrNull(slot) ?: continue
@@ -121,9 +112,7 @@ internal object BinaryColumnSubstitution {
             val columns = IntArrayList()
             for (v in 0 until numInts) {
                 control.charge(1L)
-                if ((v and 63) == 0 && control()) {
-                    return@runTransaction MatrixBinarySubResult(false, 0, true)
-                }
+                if ((v and 63) == 0 && control()) return@runTransaction interrupted
                 if (!elig.substitutable[v] || matrix.occurrences.intDegree(v) == 0) continue
                 if (valueLiterals[v] == Lit.NONE) {
                     val freshBool = matrix.addBoolColumn(control)
@@ -132,28 +121,12 @@ internal object BinaryColumnSubstitution {
                 columns.add(v)
             }
             if (columns.isEmpty()) {
-                if (objectiveChanged) {
-                    if (matrix.numBoolVars > sourceBoolVars) {
-                        matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
-                    }
-                    return@runTransaction MatrixBinarySubResult(
-                        changed = true,
-                        substitutedColumns = 0,
-                        interrupted = false,
-                    )
-                }
-                return@runTransaction MatrixBinarySubResult(
-                    changed = false,
-                    substitutedColumns = 0,
-                    interrupted = false,
-                )
+                return@runTransaction objectiveOnly()
             }
 
             for (slot in 0 until slotCountBefore) {
                 control.charge(1L)
-                if ((slot and 63) == 0 && control()) {
-                    return@runTransaction MatrixBinarySubResult(false, 0, true)
-                }
+                if ((slot and 63) == 0 && control()) return@runTransaction interrupted
                 if (!elig.rewritable[slot] || !matrix.isLive(slot)) continue
                 val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow
                 if (row == null) {
@@ -161,17 +134,7 @@ internal object BinaryColumnSubstitution {
                     if (factor.vars.any { valueLiterals[it] == Lit.NONE }) continue
                     val wasImplied = matrix.isImplied(slot)
                     matrix.tombstone(slot, control)
-                    val lowered = lowerImpliedLinear(factor, valueLiterals)
-                    for (lf in lowered) {
-                        PresolveMatrixCodec.ingestFactor(
-                            matrix = matrix,
-                            factor = lf,
-                            isImplied = wasImplied,
-                            scan = control,
-                            foldSingleVar = false,
-                            markAsModified = true,
-                        )
-                    }
+                    ingestLowered(matrix, lowerImpliedLinear(factor, valueLiterals), wasImplied, control)
                     continue
                 }
                 var allMapped = true
@@ -200,17 +163,7 @@ internal object BinaryColumnSubstitution {
                         )
                     }
                 } else {
-                    val lowered = lowerMatrixRow(row, valueLiterals)
-                    for (lf in lowered) {
-                        PresolveMatrixCodec.ingestFactor(
-                            matrix = matrix,
-                            factor = lf,
-                            isImplied = wasImplied,
-                            scan = control,
-                            foldSingleVar = false,
-                            markAsModified = true,
-                        )
-                    }
+                    ingestLowered(matrix, lowerMatrixRow(row, valueLiterals), wasImplied, control)
                 }
             }
 
@@ -231,7 +184,25 @@ internal object BinaryColumnSubstitution {
             matrix.pushRebuild(SourceRebuilds(steps, sourceBoolVars = sourceBoolVars))
             MatrixBinarySubResult(changed = true, substitutedColumns = columns.size, interrupted = false)
         }
-        return outcome ?: MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = true)
+        return outcome ?: interrupted
+    }
+
+    private fun ingestLowered(
+        matrix: PresolveMatrix,
+        lowered: List<Factor>,
+        implied: Boolean,
+        control: ExecutionControl,
+    ) {
+        for (factor in lowered) {
+            PresolveMatrixCodec.ingestFactor(
+                matrix = matrix,
+                factor = factor,
+                isImplied = implied,
+                scan = control,
+                foldSingleVar = false,
+                markAsModified = true,
+            )
+        }
     }
 
     fun substitutableColumnsOnMatrix(
@@ -279,6 +250,13 @@ internal object BinaryColumnSubstitution {
                 pending.add(v)
             }
 
+            fun disqualifyRow(row: MatrixRow) {
+                for (k in 0 until row.size) {
+                    val ref = row.refs[k]
+                    if (Term.isInt(ref)) disqualify(Term.intVar(ref))
+                }
+            }
+
             for (slot in 0 until slotCount) {
                 if (!scan.visit(1L)) return null
                 if (!matrix.isLive(slot)) continue
@@ -311,10 +289,7 @@ internal object BinaryColumnSubstitution {
                 if (isRewritableMatrixRow(row) && allIntRefsSubstitutable(row, substitutable)) {
                     rewritable[slot] = true
                 } else {
-                    for (k in 0 until row.size) {
-                        val ref = row.refs[k]
-                        if (Term.isInt(ref)) disqualify(Term.intVar(ref))
-                    }
+                    disqualifyRow(row)
                 }
             }
 
@@ -327,10 +302,7 @@ internal object BinaryColumnSubstitution {
                         rewritable[slot] = false
                         val row = matrix.rowOrNull(slot)
                         if (row != null) {
-                            for (k in 0 until row.size) {
-                                val ref = row.refs[k]
-                                if (Term.isInt(ref)) disqualify(Term.intVar(ref))
-                            }
+                            disqualifyRow(row)
                         } else {
                             val factor = matrix.factorOrNull(slot)
                             if (factor is Linear) {
@@ -404,29 +376,12 @@ internal object BinaryColumnSubstitution {
         val guard = factor.activatorLit
         val negGuard = Lit.negate(guard)
         if (factor.vars.isEmpty()) {
-            val holds = when (factor.op) {
-                LinearOp.LE -> 0L <= c.bound
-                LinearOp.GE -> 0L >= c.bound
-                LinearOp.EQ -> 0L == c.bound
-                LinearOp.NE -> 0L != c.bound
-            }
+            val holds = linearHolds(0L, factor.op, c.bound)
             return if (holds) emptyList() else listOf(Clause(intArrayOf(negGuard)))
         }
         if (factor.vars.size == 1) {
-            val coeff = c.coeff(0)
-            val b = c.bound
-            val holdsZero = when (factor.op) {
-                LinearOp.LE -> 0L <= b
-                LinearOp.GE -> 0L >= b
-                LinearOp.EQ -> 0L == b
-                LinearOp.NE -> 0L != b
-            }
-            val holdsOne = when (factor.op) {
-                LinearOp.LE -> coeff <= b
-                LinearOp.GE -> coeff >= b
-                LinearOp.EQ -> coeff == b
-                LinearOp.NE -> coeff != b
-            }
+            val holdsZero = linearHolds(0L, factor.op, c.bound)
+            val holdsOne = linearHolds(c.coeff(0), factor.op, c.bound)
             if (holdsZero && holdsOne) return emptyList()
             if (!holdsZero && !holdsOne) return listOf(Clause(intArrayOf(negGuard)))
             val lit = valueLiterals[factor.vars[0]]
@@ -675,4 +630,13 @@ internal object BinaryColumnSubstitution {
     }
 
     private fun negateOrNull(a: Long): Long? = if (a == Long.MIN_VALUE) null else -a
+}
+
+internal fun Factor.binaryChannelLiteral(): Int {
+    val channel = (this as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: return Lit.NONE
+    val row = channel.integerConstants ?: return Lit.NONE
+    if (channel.vars.size != 1) return Lit.NONE
+    val atZero = linearHolds(0L, channel.op, row.bound)
+    val atOne = linearHolds(row.coeff(0), channel.op, row.bound)
+    return if (atZero == atOne) Lit.NONE else Lit.make(channel.activatorBoolVar, atOne)
 }

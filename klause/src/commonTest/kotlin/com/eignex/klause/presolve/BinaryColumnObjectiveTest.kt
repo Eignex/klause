@@ -3,7 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -43,7 +42,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class BinaryObjectiveViewTest {
+class BinaryColumnObjectiveTest {
     private class SubstitutedObjective(
         val problem: BakedProblem,
         val columns: Int,
@@ -75,6 +74,19 @@ class BinaryObjectiveViewTest {
         return SubstitutedObjective(transformed, res.substitutedColumns, matrix.objective, lift)
     }
 
+    private class ProjectedObjective(val objective: LinearObjective, val numBoolVars: Int)
+
+    private fun project(
+        problem: BakedProblem,
+        objective: LinearObjective,
+        allowMixed: Boolean = false,
+    ): ProjectedObjective {
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, objective = objective, foldSingleVar = false))
+        val costs = objective.intCoefficients.indices.filter { objective.intCoefficients[it] != 0L }.toSet()
+        BinaryColumnSubstitution.substituteOnMatrix(matrix, costs, allowMixed)
+        return ProjectedObjective(checkNotNull(matrix.objective), matrix.numBoolVars)
+    }
+
     @Test
     fun `mixed costs should reuse signed binary channels and retain nonbinary terms`() {
         for (bound in listOf(0L, 1L)) {
@@ -82,7 +94,7 @@ class BinaryObjectiveViewTest {
                 listOf(Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, bound))).bake()
             val original = LinearObjective(longArrayOf(7), longArrayOf(-3, 5), constant = 11)
 
-            val view = checkNotNull(BinaryObjectiveView.create(problem, original, allowMixedObjective = true))
+            val view = project(problem, original, allowMixed = true)
 
             assertEquals(1, view.numBoolVars)
             assertEquals(listOf(0L, 5L), view.objective.intCoefficients.toList())
@@ -101,9 +113,10 @@ class BinaryObjectiveViewTest {
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 4)), emptyList()).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(3, 5))
 
-        val view = BinaryObjectiveView.create(problem, objective, allowMixedObjective = true)
+        val view = project(problem, objective, allowMixed = true)
 
-        assertNull(view)
+        assertEquals(0, view.numBoolVars)
+        assertEquals(listOf(3L, 5L), view.objective.intCoefficients.toList())
     }
 
     @Test
@@ -118,7 +131,7 @@ class BinaryObjectiveViewTest {
                 Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
             )).bake()
 
-            val view = checkNotNull(BinaryObjectiveView.create(problem, original, allowMixedObjective = true))
+            val view = project(problem, original, allowMixed = true)
 
             assertEquals(2, view.numBoolVars)
             assertEquals(listOf(1L, 0L, 3L), view.objective.intCoefficients.toList())
@@ -199,10 +212,9 @@ class BinaryObjectiveViewTest {
             ).bake()
             val original = LinearObjective(longArrayOf(7), longArrayOf(-3), constant = 11)
 
-            val view = checkNotNull(BinaryObjectiveView.create(problem, original))
+            val view = project(problem, original)
 
             assertEquals(1, view.numBoolVars)
-            assertEquals(1, view.factors.size)
             for (value in 0L..1L) {
                 val sample = Sample(booleanArrayOf(value == bound), longArrayOf(value))
                 assertEquals(original.evaluateExact(sample), view.objective.evaluateExact(sample))
@@ -211,22 +223,11 @@ class BinaryObjectiveViewTest {
     }
 
     @Test
-    fun `a root deduction stated by a unit clause should not be repeated`() {
-        val unit = Clause(intArrayOf(Lit.make(0, true)))
-        val problem = Problem(1, 1, arrayOf(IntDomain(0, 1)), listOf(unit)).bake()
-        val original = LinearObjective(intCoefficients = longArrayOf(5))
-
-        val view = checkNotNull(BinaryObjectiveView.create(problem, original))
-
-        assertEquals(problem.factors.count { it is Clause }, view.factors.count { it is Clause })
-    }
-
-    @Test
     fun `fixed binary costs should enter the constant exactly`() {
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 0), IntDomain(1, 1)), emptyList()).bake()
         val original = LinearObjective(intCoefficients = longArrayOf(9, -4), constant = 12)
 
-        val view = checkNotNull(BinaryObjectiveView.create(problem, original))
+        val view = project(problem, original)
 
         assertEquals(8L, view.objective.constant)
         assertEquals(0, view.numBoolVars)
@@ -246,7 +247,7 @@ class BinaryObjectiveViewTest {
         )
 
         for (objective in objectives) {
-            val view = checkNotNull(BinaryObjectiveView.create(problem, objective))
+            val view = project(problem, objective)
             assertEquals(2, view.numBoolVars)
             for (value in 0L..1L) {
                 val sample = Sample(booleanArrayOf(value == 0L, value == 1L), longArrayOf(value))
@@ -260,7 +261,7 @@ class BinaryObjectiveViewTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(1, 1)), emptyList()).bake()
         val original = LinearObjective(intCoefficients = longArrayOf(1), constant = Long.MAX_VALUE)
 
-        val view = checkNotNull(BinaryObjectiveView.create(problem, original))
+        val view = project(problem, original)
         val sample = Sample(booleanArrayOf(true), longArrayOf(1))
 
         assertEquals(1, view.numBoolVars)
@@ -358,7 +359,7 @@ class BinaryObjectiveViewTest {
         ).bake()
         val original = LinearObjective(longArrayOf(7), longArrayOf(3, 5), constant = 11)
 
-        val view = checkNotNull(BinaryObjectiveView.create(problem, original))
+        val view = project(problem, original)
 
         assertEquals(listOf(5L), view.objective.boolWeights.toList())
         assertEquals(16L, view.objective.constant)

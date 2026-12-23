@@ -243,51 +243,13 @@ internal class NumericalLinearSearch(
         // Integral point did not satisfy strict rows or boundary tolerance: consult interior.
         val bound = result.exactBound
         if (ctx.rows.any { it.strict }) {
-            when (val step = interior(ctx.rows, ctx.solved, condition, ctx.box, bound, stop)) {
-                NumericalLinearStep.Closed -> {
-                    val w = best
-                    return if (satisfactionComplete && w != null) {
-                        BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, w.first)
-                    } else BnbIncumbentCheck.Infeasible
-                }
-                is NumericalLinearStep.Split ->
-                    return BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, step))
-                is NumericalLinearStep.Stopped -> {
-                    stopReason = step.reason
-                    return BnbIncumbentCheck.Indeterminate(step.reason)
-                }
-                null -> Unit
-            }
+            checkInterior(ctx.rows, ctx, condition, bound, stop)?.let { return it }
         }
         if (recoverBoundary && best?.let { closes(bound, it.second) } != true) {
             val witnessRows = numericalSourceWitnessRows(ctx.rows, source.problem.numRealVars, stop)
                 ?: return BnbIncumbentCheck.Indeterminate(TerminationReason.RepresentationDeclined)
             if (witnessRows.any { it.strict }) {
-                when (
-                    val step = interior(
-                        witnessRows,
-                        ctx.solved,
-                        condition,
-                        ctx.box,
-                        bound,
-                        stop,
-                        reserveGap = true,
-                    )
-                ) {
-                    NumericalLinearStep.Closed -> {
-                        val w = best
-                        return if (satisfactionComplete && w != null) {
-                            BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, w.first)
-                        } else BnbIncumbentCheck.Infeasible
-                    }
-                    is NumericalLinearStep.Split ->
-                        return BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, step))
-                    is NumericalLinearStep.Stopped -> {
-                        stopReason = step.reason
-                        return BnbIncumbentCheck.Indeterminate(step.reason)
-                    }
-                    null -> Unit
-                }
+                checkInterior(witnessRows, ctx, condition, bound, stop, reserveGap = true)?.let { return it }
             }
         }
         // Check if an incumbent was accepted during interior recovery.
@@ -303,6 +265,30 @@ internal class NumericalLinearSearch(
         recordBoundClosure(bound)
         return BnbIncumbentCheck.Infeasible
     }
+
+    // The verdict an interior search over [rows] settles, or null when it settles nothing.
+    private fun checkInterior(
+        rows: List<ExactRationalInequality>,
+        ctx: NodeLpContext,
+        condition: SourceCondition,
+        bound: BigFraction?,
+        stop: ExecutionControl,
+        reserveGap: Boolean = false,
+    ): BnbIncumbentCheck? =
+        when (val step = interior(rows, ctx.solved, condition, ctx.box, bound, stop, reserveGap = reserveGap)) {
+            NumericalLinearStep.Closed -> {
+                val standing = best
+                if (satisfactionComplete && standing != null) {
+                    BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, standing.first)
+                } else BnbIncumbentCheck.Infeasible
+            }
+            is NumericalLinearStep.Split -> BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, step))
+            is NumericalLinearStep.Stopped -> {
+                stopReason = step.reason
+                BnbIncumbentCheck.Indeterminate(step.reason)
+            }
+            null -> null
+        }
 
     fun confirmUnboundedForBnb(
         condition: SourceCondition,

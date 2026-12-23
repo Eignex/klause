@@ -638,18 +638,24 @@ private fun reconstructCandidates(
                 round = next
             }
         }
-        if (current.point == null && current.bound == null &&
-            current.conflict == null
-        ) {
+        if (current.point == null && current.bound == null && current.conflict == null) {
             decline = ReconstructionDecline.CANDIDATE
         }
     } catch (stop: ReconstructionStop) {
         decline = stop.reason
     }
-    if (decline == ReconstructionDecline.CANCELLED || cancellation()) {
-        decline = ReconstructionDecline.CANCELLED
-        run = null
-    }
+    return reconstructed(run, decline, meter, cancellation)
+}
+
+private fun reconstructed(
+    checked: ReconstructionRun?,
+    stopped: ReconstructionDecline?,
+    meter: ReconstructionMeter,
+    cancellation: ExecutionControl,
+): ReconstructedCertificate {
+    val cancelled = stopped == ReconstructionDecline.CANCELLED || cancellation()
+    val decline = if (cancelled) ReconstructionDecline.CANCELLED else stopped
+    val run = checked.takeUnless { cancelled }
     return ReconstructedCertificate(
         run?.point?.witness,
         run?.bound,
@@ -799,28 +805,13 @@ private inline fun verifyRationalCertificate(
             if (current.conflict == null) current.dual(candidate.map { meter.fraction(it.negated()) }, ray = true)
         }
         current.attained()
-        if (current.point == null && current.bound == null &&
-            current.conflict == null
-        ) {
+        if (current.point == null && current.bound == null && current.conflict == null) {
             decline = ReconstructionDecline.CANDIDATE
         }
     } catch (stop: ReconstructionStop) {
         decline = stop.reason
     }
-    if (decline == ReconstructionDecline.CANCELLED || cancellation()) {
-        decline = ReconstructionDecline.CANCELLED
-        run = null
-    }
-    return ReconstructedCertificate(
-        run?.point?.witness,
-        run?.bound,
-        run?.conflict,
-        run?.conflictSupport,
-        run?.statusesMatch ?: false,
-        run?.complementary ?: false,
-        meter.snapshot(decline),
-        run?.pointRejection.takeIf { decline == ReconstructionDecline.CANDIDATE },
-    )
+    return reconstructed(run, decline, meter, cancellation)
 }
 
 internal fun certifyLpConflictOnly(
