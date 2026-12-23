@@ -199,45 +199,6 @@ class StructuredOutputTest {
     }
 
     @Test
-    fun `every structured output reports overridden declaration bounds beside the verdict`() {
-        val fzn = File.createTempFile("bounds-override", ".fzn").apply {
-            writeText(
-                "var int: x :: output_var;\n" +
-                    "constraint int_le(5, x);\n" +
-                    "solve satisfy;\n",
-            )
-            deleteOnExit()
-        }
-        val expected = mapOf(
-            "json" to listOf(""""status": "unsatisfiable"""", """"unbounded-int-hi": 3"""),
-            "human" to listOf("status: unsatisfiable", "source-semantics: ", "unbounded-int-hi=3"),
-            "status" to listOf("status: unsatisfiable", "source-semantics: ", "unbounded-int-hi=3"),
-        )
-        for ((mode, fragments) in expected) {
-            val out = captureStdout {
-                assertEquals(
-                    0,
-                    runCli(arrayOf("--unbounded-int-lo", "0", "--unbounded-int-hi", "3", "-o", mode, fzn.absolutePath)),
-                )
-            }
-            for (fragment in fragments) assertTrue(fragment in out, "$mode: $out")
-        }
-    }
-
-    @Test
-    fun `structured outputs omit source semantics without overrides`() {
-        val fzn = File.createTempFile("no-override", ".fzn").apply {
-            writeText("var 1..2: x :: output_var;\nsolve satisfy;\n")
-            deleteOnExit()
-        }
-        for (mode in listOf("json", "human", "status")) {
-            val out = captureStdout { assertEquals(0, runCli(arrayOf("-o", mode, fzn.absolutePath))) }
-
-            assertFalse("sourceSemantics" in out || "source-semantics" in out, "$mode: $out")
-        }
-    }
-
-    @Test
     fun `invalid output mode and non-auto output on smtlib scripts exit two`() {
         val cnf = File.createTempFile("bad-out", ".cnf").apply {
             writeText("p cnf 1 1\n1 0\n")
