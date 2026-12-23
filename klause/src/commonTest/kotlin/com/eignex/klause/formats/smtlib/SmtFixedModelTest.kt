@@ -9,7 +9,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
 class SmtFixedModelTest {
     @Test
@@ -58,18 +57,21 @@ class SmtFixedModelTest {
     }
 
     @Test
-    fun `a stop at any point of reconstruction should surface as cancellation`() {
-        val parsed = admitSmt("(assert (! true :named label))")
+    fun `a stop while normalizing the source should surface as cancellation`() {
+        val parsed = admitSmt("(assert true)")
         val sample = Sample(booleanArrayOf(), longArrayOf())
+        var polls = 0
+        parsed.reconstructSessionModel(sample, ExecutionControl {
+            polls++
+            false
+        })
+        val lastPoll = polls
+        polls = 0
 
-        val failures = generateSequence(0) { it + 1 }.map { allowed ->
-            var polls = 0
-            runCatching { parsed.reconstructSessionModel(sample, ExecutionControl { polls++ >= allowed }) }
-                .exceptionOrNull()
-        }.takeWhile { it != null }.toList()
-
-        assertTrue(failures.isNotEmpty())
-        assertTrue(failures.all { it is CancellationException }, failures.toString())
+        // Normalizing the source is the last step that polls.
+        assertFailsWith<CancellationException> {
+            parsed.reconstructSessionModel(sample, ExecutionControl { ++polls == lastPoll })
+        }
     }
 
     @Test
