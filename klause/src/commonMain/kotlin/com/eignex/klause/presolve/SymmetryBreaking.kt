@@ -286,10 +286,10 @@ internal object SymmetryBreaking {
 
         override fun contains(v: Int, value: Long): Boolean = !cols.isIntValueExcluded(v, value)
 
-        override fun seed(v: Int): RefineKey = finite(v)?.let(::matrixDomainSeed) ?: RefineKey(
+        override fun seed(v: Int): RefineKey = finite(v)?.let(::domainSeed) ?: RefineKey(
             longArrayOf(
                 SPACE_INT,
-                SEED_OPEN_RANGE_TAG,
+                SEED_OPEN_RANGE,
                 if (cols.hasIntLower(v)) 1L else 0L,
                 if (cols.hasIntLower(v)) cols.intLower(v) else 0L,
                 if (cols.hasIntUpper(v)) 1L else 0L,
@@ -297,42 +297,7 @@ internal object SymmetryBreaking {
             ),
         )
 
-        override fun boolSeed(v: Int): RefineKey = when (cols.boolValueOrNull(v)) {
-            null -> MATRIX_FREE_BOOL_SEED
-            true -> RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_FIXED_TAG, 1L))
-            false -> RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_FIXED_TAG, 0L))
-        }
-    }
-
-    private const val SEED_DOMAIN_TAG = 0L
-    private const val SEED_BOOL_TAG = 2L
-    private const val SEED_DOMAIN_SURVIVORS_TAG = 5L
-    private const val SEED_OPEN_RANGE_TAG = 6L
-    private const val SEED_BOOL_FIXED_TAG = 7L
-    private val MATRIX_FREE_BOOL_SEED = RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_TAG))
-
-    private fun matrixDomainSeed(d: IntDomain): RefineKey {
-        val survivors = d.spanOrNull()
-        if (survivors != null && survivors.size <= d.holeCount) {
-            val words = LongArray(4 + survivors.size)
-            words[0] = SPACE_INT
-            words[1] = SEED_DOMAIN_SURVIVORS_TAG
-            words[2] = d.min
-            words[3] = d.max
-            var i = 4
-            survivors.forEach { words[i++] = it }
-            return RefineKey(words)
-        }
-        val holes = LongArrayList()
-        d.forEachHole { holes.add(it) }
-        val words = LongArray(5 + holes.size)
-        words[0] = SPACE_INT
-        words[1] = SEED_DOMAIN_TAG
-        words[2] = d.min
-        words[3] = d.max
-        words[4] = holes.size.toLong()
-        for (i in 0 until holes.size) words[5 + i] = holes[i]
-        return RefineKey(words)
+        override fun boolSeed(v: Int): RefineKey = fixedBoolSeed(cols.boolValueOrNull(v))
     }
 
     // A source model whose every column is finite leaves the whole analysis to the finite lane, which sees the

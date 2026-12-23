@@ -678,7 +678,7 @@ private fun isPowerOfTwo(value: Double): Boolean =
     value.isFinite() && value != 0.0 && (value.toRawBits() and 0x000F_FFFF_FFFF_FFFFL) == 0L
 
 // Pure binary64 exactness check for q = b / a without touching exact rational arithmetic.
-private fun isExactDoubleDivision(b: Double, a: Double, q: Double): Boolean {
+internal fun isExactDoubleDivision(b: Double, a: Double, q: Double): Boolean {
     if (b == 0.0) return q == 0.0
     if (!q.isFinite() || !a.isFinite() || !b.isFinite()) return false
     if (isPowerOfTwo(a)) return q * a == b

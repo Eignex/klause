@@ -18,18 +18,9 @@ internal class MatrixOccurrenceIndex(
     var numBoolVars: Int = numBoolVars
         private set
 
-    private var boolSlots: Array<IntArrayList?> = arrayOfNulls(numBoolVars)
-    private val intSlots: Array<IntArrayList?> = arrayOfNulls(numIntVars)
-    private val realSlots: Array<IntArrayList?> = arrayOfNulls(numRealVars)
-
-    private var boolDegrees = IntArray(numBoolVars)
-    private val intDegrees = IntArray(numIntVars)
-    private val realDegrees = IntArray(numRealVars)
-
-    // Marks columns whose occurrence list may contain stale or duplicate live-slot entries after an in-place row edit.
-    private var boolDirty = Bits(numBoolVars)
-    private val intDirty = Bits(numIntVars)
-    private val realDirty = Bits(numRealVars)
+    private val bools = ColumnOccurrences(numBoolVars)
+    private val ints = ColumnOccurrences(numIntVars)
+    private val reals = ColumnOccurrences(numRealVars)
 
     // Reusable O(1)-reset stamp buffers for deduplication during factor indexing and list compaction.
     private var varStamp = IntArray(maxOf(numBoolVars, numIntVars, numRealVars))
@@ -38,27 +29,17 @@ internal class MatrixOccurrenceIndex(
     private var slotStamp = IntArray(16)
     private var slotStampGen = 0
 
-    fun boolDegree(v: Int): Int = boolDegrees[v]
+    fun boolDegree(v: Int): Int = bools.degree(v)
 
-    fun intDegree(v: Int): Int = intDegrees[v]
+    fun intDegree(v: Int): Int = ints.degree(v)
 
-    fun realDegree(r: Int): Int = realDegrees[r]
+    fun realDegree(r: Int): Int = reals.degree(r)
 
-    fun degree(term: Int): Int = when {
-        Term.isBool(term) -> boolDegrees[Lit.variable(Term.lit(term))]
-        Term.isInt(term) -> intDegrees[Term.intVar(term)]
-        else -> realDegrees[Term.realVar(term)]
-    }
+    fun degree(term: Int): Int = atTerm(term) { columns, v -> columns.degree(v) }
 
     internal fun growBoolVars(newCount: Int) {
         if (newCount <= numBoolVars) return
-        boolSlots = boolSlots.copyOf(newCount)
-        boolDegrees = boolDegrees.copyOf(newCount)
-        val nextDirty = Bits(newCount)
-        for (b in 0 until numBoolVars) {
-            if (boolDirty[b]) nextDirty.set(b)
-        }
-        boolDirty = nextDirty
+        bools.resize(newCount)
         numBoolVars = newCount
         if (varStamp.size < newCount) {
             varStamp = IntArray(maxOf(newCount, varStamp.size * 2))
@@ -68,79 +49,18 @@ internal class MatrixOccurrenceIndex(
 
     internal fun shrinkBoolVars(targetCount: Int) {
         if (targetCount >= numBoolVars) return
-        boolSlots = boolSlots.copyOf(targetCount)
-        boolDegrees = boolDegrees.copyOf(targetCount)
-        val nextDirty = Bits(targetCount)
-        for (b in 0 until targetCount) {
-            if (boolDirty[b]) nextDirty.set(b)
-        }
-        boolDirty = nextDirty
+        bools.resize(targetCount)
         numBoolVars = targetCount
     }
 
-    internal fun indexRow(slot: Int, row: MatrixRow) {
-        val refs = row.refs
-        for (k in refs.indices) {
-            val ref = refs[k]
-            when {
-                Term.isBool(ref) -> addSlot(boolSlots, boolDegrees, Lit.variable(Term.lit(ref)), slot)
-                Term.isInt(ref) -> addSlot(intSlots, intDegrees, Term.intVar(ref), slot)
-                else -> addSlot(realSlots, realDegrees, Term.realVar(ref), slot)
-            }
-        }
-        val act = row.activator
-        if (act != LinearRow.ALWAYS && !row.containsBoolTerm(act)) {
-            addSlot(boolSlots, boolDegrees, act, slot)
-        }
-    }
+    internal fun indexRow(slot: Int, row: MatrixRow) = forEachColumn(row) { columns, v -> columns.add(v, slot) }
 
-    internal fun unindexRow(row: MatrixRow) {
-        val refs = row.refs
-        for (k in refs.indices) {
-            val ref = refs[k]
-            when {
-                Term.isBool(ref) -> boolDegrees[Lit.variable(Term.lit(ref))]--
-                Term.isInt(ref) -> intDegrees[Term.intVar(ref)]--
-                else -> realDegrees[Term.realVar(ref)]--
-            }
-        }
-        val act = row.activator
-        if (act != LinearRow.ALWAYS && !row.containsBoolTerm(act)) {
-            boolDegrees[act]--
-        }
-    }
+    internal fun unindexRow(row: MatrixRow) = forEachColumn(row) { columns, v -> columns.shiftDegree(v, -1) }
 
-    internal fun restoreTombstonedRow(row: MatrixRow) {
-        val refs = row.refs
-        for (k in refs.indices) {
-            val ref = refs[k]
-            when {
-                Term.isBool(ref) -> boolDegrees[Lit.variable(Term.lit(ref))]++
-                Term.isInt(ref) -> intDegrees[Term.intVar(ref)]++
-                else -> realDegrees[Term.realVar(ref)]++
-            }
-        }
-        val act = row.activator
-        if (act != LinearRow.ALWAYS && !row.containsBoolTerm(act)) {
-            boolDegrees[act]++
-        }
-    }
+    internal fun restoreTombstonedRow(row: MatrixRow) = forEachColumn(row) { columns, v -> columns.shiftDegree(v, 1) }
 
-    internal fun rollbackAddedRow(slot: Int, row: MatrixRow) {
-        val refs = row.refs
-        for (k in refs.indices) {
-            val ref = refs[k]
-            when {
-                Term.isBool(ref) -> removeSlotHard(boolSlots, boolDegrees, Lit.variable(Term.lit(ref)), slot)
-                Term.isInt(ref) -> removeSlotHard(intSlots, intDegrees, Term.intVar(ref), slot)
-                else -> removeSlotHard(realSlots, realDegrees, Term.realVar(ref), slot)
-            }
-        }
-        val act = row.activator
-        if (act != LinearRow.ALWAYS && !row.containsBoolTerm(act)) {
-            removeSlotHard(boolSlots, boolDegrees, act, slot)
-        }
-    }
+    internal fun rollbackAddedRow(slot: Int, row: MatrixRow) =
+        forEachColumn(row) { columns, v -> columns.removeEagerly(v, slot) }
 
     // Incrementally updates occurrence lists and degrees for an in-place edit from oldRow to newRow.
     internal fun updateRow(slot: Int, oldRow: MatrixRow, newRow: MatrixRow) {
@@ -159,281 +79,137 @@ internal class MatrixOccurrenceIndex(
                     j++
                 }
                 oldKey < newKey -> {
-                    if (!Term.isBool(oldRef) || Lit.variable(Term.lit(oldRef)) != newRow.activator) {
-                        removeTermOnEdit(oldRef, slot)
-                    }
+                    removeTermOnEdit(oldRef, slot, newRow)
                     i++
                 }
                 else -> {
-                    if (!Term.isBool(newRef) || Lit.variable(Term.lit(newRef)) != oldRow.activator) {
-                        addTermOnEdit(newRef, slot)
-                    }
+                    addTermOnEdit(newRef, slot, oldRow)
                     j++
                 }
             }
         }
-        while (i < oldRefs.size) {
-            val oldRef = oldRefs[i++]
-            if (!Term.isBool(oldRef) || Lit.variable(Term.lit(oldRef)) != newRow.activator) {
-                removeTermOnEdit(oldRef, slot)
-            }
-        }
-        while (j < newRefs.size) {
-            val newRef = newRefs[j++]
-            if (!Term.isBool(newRef) || Lit.variable(Term.lit(newRef)) != oldRow.activator) {
-                addTermOnEdit(newRef, slot)
-            }
-        }
+        while (i < oldRefs.size) removeTermOnEdit(oldRefs[i++], slot, newRow)
+        while (j < newRefs.size) addTermOnEdit(newRefs[j++], slot, oldRow)
         val oldAct = oldRow.activator
         val newAct = newRow.activator
         if (oldAct != newAct) {
             if (oldAct != LinearRow.ALWAYS && !oldRow.containsBoolTerm(oldAct) && !newRow.containsBoolTerm(oldAct)) {
-                removeSlotOnEdit(boolSlots, boolDegrees, boolDirty, oldAct, slot)
+                bools.removeOnEdit(oldAct, slot)
             }
             if (newAct != LinearRow.ALWAYS && !newRow.containsBoolTerm(newAct) && !oldRow.containsBoolTerm(newAct)) {
-                addSlot(boolSlots, boolDegrees, newAct, slot)
+                bools.add(newAct, slot)
             }
         }
     }
 
-    internal fun indexFactor(slot: Int, factor: Factor): Int {
-        var count = 0
-        val bools = factor.boolVars
-        if (bools.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (v in bools) {
-                if (varStamp[v] != stamp) {
-                    varStamp[v] = stamp
-                    addSlot(boolSlots, boolDegrees, v, slot)
-                    count++
-                }
-            }
-        }
-        val ints = factor.intVars
-        if (ints.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (v in ints) {
-                if (varStamp[v] != stamp) {
-                    varStamp[v] = stamp
-                    addSlot(intSlots, intDegrees, v, slot)
-                    count++
-                }
-            }
-        }
-        val reals = factor.variables.reals
-        if (reals.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (r in reals) {
-                if (varStamp[r] != stamp) {
-                    varStamp[r] = stamp
-                    addSlot(realSlots, realDegrees, r, slot)
-                    count++
-                }
-            }
-        }
-        return count
-    }
+    internal fun indexFactor(slot: Int, factor: Factor): Int =
+        forEachColumn(factor) { columns, v -> columns.add(v, slot) }
 
-    internal fun unindexFactor(factor: Factor): Int = adjustFactorDegrees(factor, -1)
+    internal fun unindexFactor(factor: Factor): Int = forEachColumn(factor) { columns, v -> columns.shiftDegree(v, -1) }
 
-    internal fun restoreTombstonedFactor(factor: Factor): Int = adjustFactorDegrees(factor, 1)
+    internal fun restoreTombstonedFactor(factor: Factor): Int =
+        forEachColumn(factor) { columns, v -> columns.shiftDegree(v, 1) }
 
     internal fun updateFactor(slot: Int, oldFactor: Factor, newFactor: Factor): Int {
-        var oldCount = 0
-        val oldBools = oldFactor.boolVars
-        if (oldBools.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (v in oldBools) {
-                if (varStamp[v] != stamp) {
-                    varStamp[v] = stamp
-                    removeSlotOnEdit(boolSlots, boolDegrees, boolDirty, v, slot)
-                    oldCount++
-                }
-            }
-        }
-        val oldInts = oldFactor.intVars
-        if (oldInts.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (v in oldInts) {
-                if (varStamp[v] != stamp) {
-                    varStamp[v] = stamp
-                    removeSlotOnEdit(intSlots, intDegrees, intDirty, v, slot)
-                    oldCount++
-                }
-            }
-        }
-        val oldReals = oldFactor.variables.reals
-        if (oldReals.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (r in oldReals) {
-                if (varStamp[r] != stamp) {
-                    varStamp[r] = stamp
-                    removeSlotOnEdit(realSlots, realDegrees, realDirty, r, slot)
-                    oldCount++
-                }
-            }
-        }
-        val newCount = indexFactor(slot, newFactor)
-        return newCount - oldCount
+        val oldCount = forEachColumn(oldFactor) { columns, v -> columns.removeOnEdit(v, slot) }
+        return indexFactor(slot, newFactor) - oldCount
     }
 
     internal fun rollbackAddedFactor(slot: Int, factor: Factor) {
-        val bools = factor.boolVars
-        if (bools.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (v in bools) {
-                if (varStamp[v] != stamp) {
-                    varStamp[v] = stamp
-                    removeSlotHard(boolSlots, boolDegrees, v, slot)
-                }
-            }
-        }
-        val ints = factor.intVars
-        if (ints.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (v in ints) {
-                if (varStamp[v] != stamp) {
-                    varStamp[v] = stamp
-                    removeSlotHard(intSlots, intDegrees, v, slot)
-                }
-            }
-        }
-        val reals = factor.variables.reals
-        if (reals.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (r in reals) {
-                if (varStamp[r] != stamp) {
-                    varStamp[r] = stamp
-                    removeSlotHard(realSlots, realDegrees, r, slot)
-                }
-            }
-        }
+        forEachColumn(factor) { columns, v -> columns.removeEagerly(v, slot) }
     }
 
-    private fun adjustFactorDegrees(factor: Factor, delta: Int): Int {
+    private inline fun <T> atTerm(ref: Int, action: (ColumnOccurrences, Int) -> T): T = when {
+        Term.isBool(ref) -> action(bools, Lit.variable(Term.lit(ref)))
+        Term.isInt(ref) -> action(ints, Term.intVar(ref))
+        else -> action(reals, Term.realVar(ref))
+    }
+
+    private inline fun forEachColumn(row: MatrixRow, action: (ColumnOccurrences, Int) -> Unit) {
+        for (ref in row.refs) atTerm(ref, action)
+        val act = row.activator
+        if (act != LinearRow.ALWAYS && !row.containsBoolTerm(act)) action(bools, act)
+    }
+
+    // Visits each distinct column of [factor] once and returns how many there are.
+    private inline fun forEachColumn(factor: Factor, action: (ColumnOccurrences, Int) -> Unit): Int =
+        forEachDistinct(bools, factor.boolVars, action) + forEachDistinct(ints, factor.intVars, action) +
+            forEachDistinct(reals, factor.variables.reals, action)
+
+    private inline fun forEachDistinct(
+        columns: ColumnOccurrences,
+        variables: IntArray,
+        action: (ColumnOccurrences, Int) -> Unit,
+    ): Int {
+        if (variables.isEmpty()) return 0
+        val stamp = nextVarStamp()
         var count = 0
-        val bools = factor.boolVars
-        if (bools.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (v in bools) {
-                if (varStamp[v] != stamp) {
-                    varStamp[v] = stamp
-                    boolDegrees[v] += delta
-                    count++
-                }
-            }
-        }
-        val ints = factor.intVars
-        if (ints.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (v in ints) {
-                if (varStamp[v] != stamp) {
-                    varStamp[v] = stamp
-                    intDegrees[v] += delta
-                    count++
-                }
-            }
-        }
-        val reals = factor.variables.reals
-        if (reals.isNotEmpty()) {
-            val stamp = nextVarStamp()
-            for (r in reals) {
-                if (varStamp[r] != stamp) {
-                    varStamp[r] = stamp
-                    realDegrees[r] += delta
-                    count++
-                }
-            }
+        for (v in variables) {
+            if (varStamp[v] == stamp) continue
+            varStamp[v] = stamp
+            action(columns, v)
+            count++
         }
         return count
     }
 
     internal fun liveBoolSlots(v: Int, matrix: PresolveMatrix, control: ExecutionControl): IntArray =
-        collectLiveSlots(boolSlots[v], boolDirty, v, matrix, control) { slot ->
-            matrix.slotMentionsBool(slot, v)
-        }
+        collectLiveSlots(bools, v, matrix, control) { slot -> matrix.slotMentionsBool(slot, v) }
 
     internal fun liveIntSlots(v: Int, matrix: PresolveMatrix, control: ExecutionControl): IntArray =
-        collectLiveSlots(intSlots[v], intDirty, v, matrix, control) { slot ->
-            matrix.slotMentionsInt(slot, v)
-        }
+        collectLiveSlots(ints, v, matrix, control) { slot -> matrix.slotMentionsInt(slot, v) }
 
     internal fun liveRealSlots(r: Int, matrix: PresolveMatrix, control: ExecutionControl): IntArray =
-        collectLiveSlots(realSlots[r], realDirty, r, matrix, control) { slot ->
-            matrix.slotMentionsReal(slot, r)
-        }
+        collectLiveSlots(reals, r, matrix, control) { slot -> matrix.slotMentionsReal(slot, r) }
 
     internal inline fun forEachBoolSlot(
         v: Int,
         matrix: PresolveMatrix,
         control: ExecutionControl,
         action: (Int) -> Boolean,
-    ): Boolean {
-        val list = boolSlots[v] ?: return true
-        if (boolDirty[v]) {
-            compact(list, matrix) { slot -> matrix.slotMentionsBool(slot, v) }
-            boolDirty.clear(v)
-        }
-        return iterateList(list, matrix, control, action)
-    }
+    ): Boolean = forEachLiveSlot(bools, v, matrix, control, { slot -> matrix.slotMentionsBool(slot, v) }, action)
 
     internal inline fun forEachIntSlot(
         v: Int,
         matrix: PresolveMatrix,
         control: ExecutionControl,
         action: (Int) -> Boolean,
-    ): Boolean {
-        val list = intSlots[v] ?: return true
-        if (intDirty[v]) {
-            compact(list, matrix) { slot -> matrix.slotMentionsInt(slot, v) }
-            intDirty.clear(v)
-        }
-        return iterateList(list, matrix, control, action)
-    }
+    ): Boolean = forEachLiveSlot(ints, v, matrix, control, { slot -> matrix.slotMentionsInt(slot, v) }, action)
 
     internal inline fun forEachRealSlot(
         r: Int,
         matrix: PresolveMatrix,
         control: ExecutionControl,
         action: (Int) -> Boolean,
-    ): Boolean {
-        val list = realSlots[r] ?: return true
-        if (realDirty[r]) {
-            compact(list, matrix) { slot -> matrix.slotMentionsReal(slot, r) }
-            realDirty.clear(r)
-        }
-        return iterateList(list, matrix, control, action)
-    }
+    ): Boolean = forEachLiveSlot(reals, r, matrix, control, { slot -> matrix.slotMentionsReal(slot, r) }, action)
 
     private inline fun collectLiveSlots(
-        list: IntArrayList?,
-        dirty: Bits,
+        columns: ColumnOccurrences,
         variable: Int,
         matrix: PresolveMatrix,
         control: ExecutionControl,
         mentions: (Int) -> Boolean,
     ): IntArray {
+        val list = columns.slots(variable)
         if (list == null || list.size == 0) return EMPTY_SLOTS
-        if (dirty[variable]) {
-            compact(list, matrix, mentions)
-            dirty.clear(variable)
-        }
         val out = IntArrayList(list.size)
-        control.charge(1L)
-        for (i in 0 until list.size) {
-            control.charge(1L)
-            val slot = list[i]
-            if (matrix.isLive(slot)) out.add(slot)
+        forEachLiveSlot(columns, variable, matrix, control, mentions) { slot ->
+            out.add(slot)
+            true
         }
         return out.toIntArray()
     }
 
-    private inline fun iterateList(
-        list: IntArrayList,
+    private inline fun forEachLiveSlot(
+        columns: ColumnOccurrences,
+        variable: Int,
         matrix: PresolveMatrix,
         control: ExecutionControl,
+        mentions: (Int) -> Boolean,
         action: (Int) -> Boolean,
     ): Boolean {
+        val list = columns.slots(variable) ?: return true
+        if (columns.takeDirty(variable)) compact(list, matrix, mentions)
         control.charge(1L)
         var i = 0
         while (i < list.size) {
@@ -458,47 +234,15 @@ internal class MatrixOccurrenceIndex(
         list.truncateTo(write)
     }
 
-    private fun addTermOnEdit(ref: Int, slot: Int) {
-        when {
-            Term.isBool(ref) -> addSlot(boolSlots, boolDegrees, Lit.variable(Term.lit(ref)), slot)
-            Term.isInt(ref) -> addSlot(intSlots, intDegrees, Term.intVar(ref), slot)
-            else -> addSlot(realSlots, realDegrees, Term.realVar(ref), slot)
-        }
+    // A Boolean term that is also the other row's activator keeps its occurrence across the edit.
+    private fun addTermOnEdit(ref: Int, slot: Int, oldRow: MatrixRow) {
+        if (Term.isBool(ref) && Lit.variable(Term.lit(ref)) == oldRow.activator) return
+        atTerm(ref) { columns, v -> columns.add(v, slot) }
     }
 
-    private fun removeTermOnEdit(ref: Int, slot: Int) {
-        when {
-            Term.isBool(ref) -> removeSlotOnEdit(boolSlots, boolDegrees, boolDirty, Lit.variable(Term.lit(ref)), slot)
-            Term.isInt(ref) -> removeSlotOnEdit(intSlots, intDegrees, intDirty, Term.intVar(ref), slot)
-            else -> removeSlotOnEdit(realSlots, realDegrees, realDirty, Term.realVar(ref), slot)
-        }
-    }
-
-    private fun addSlot(lists: Array<IntArrayList?>, degrees: IntArray, variable: Int, slot: Int) {
-        val list = lists[variable] ?: IntArrayList(4).also { lists[variable] = it }
-        list.add(slot)
-        degrees[variable]++
-    }
-
-    private fun removeSlotOnEdit(
-        lists: Array<IntArrayList?>,
-        degrees: IntArray,
-        dirty: Bits,
-        variable: Int,
-        slot: Int,
-    ) {
-        degrees[variable]--
-        val list = lists[variable] ?: return
-        if (list.size <= OCCURRENCE_EAGER_REMOVE_LIMIT) {
-            list.removeValueSwap(slot)
-        } else {
-            dirty.set(variable)
-        }
-    }
-
-    private fun removeSlotHard(lists: Array<IntArrayList?>, degrees: IntArray, variable: Int, slot: Int) {
-        degrees[variable]--
-        lists[variable]?.removeValueSwap(slot)
+    private fun removeTermOnEdit(ref: Int, slot: Int, newRow: MatrixRow) {
+        if (Term.isBool(ref) && Lit.variable(Term.lit(ref)) == newRow.activator) return
+        atTerm(ref) { columns, v -> columns.removeOnEdit(v, slot) }
     }
 
     private fun nextVarStamp(): Int {
@@ -527,5 +271,52 @@ internal class MatrixOccurrenceIndex(
 
     companion object {
         private val EMPTY_SLOTS = IntArray(0)
+    }
+}
+
+// Occurrence lists and exact live degrees of the columns in one variable namespace.
+internal class ColumnOccurrences(count: Int) {
+    private var slots: Array<IntArrayList?> = arrayOfNulls(count)
+    private var degrees = IntArray(count)
+
+    // Marks columns whose occurrence list may contain stale or duplicate live-slot entries after an in-place row edit.
+    private var dirty = Bits(count)
+
+    fun degree(v: Int): Int = degrees[v]
+
+    fun slots(v: Int): IntArrayList? = slots[v]
+
+    fun takeDirty(v: Int): Boolean = dirty[v].also { if (it) dirty.clear(v) }
+
+    fun resize(count: Int) {
+        val kept = minOf(count, slots.size)
+        slots = slots.copyOf(count)
+        degrees = degrees.copyOf(count)
+        val nextDirty = Bits(count)
+        for (v in 0 until kept) {
+            if (dirty[v]) nextDirty.set(v)
+        }
+        dirty = nextDirty
+    }
+
+    fun shiftDegree(v: Int, delta: Int) {
+        degrees[v] += delta
+    }
+
+    fun add(v: Int, slot: Int) {
+        val list = slots[v] ?: IntArrayList(4).also { slots[v] = it }
+        list.add(slot)
+        degrees[v]++
+    }
+
+    fun removeOnEdit(v: Int, slot: Int) {
+        degrees[v]--
+        val list = slots[v] ?: return
+        if (list.size <= OCCURRENCE_EAGER_REMOVE_LIMIT) list.removeValueSwap(slot) else dirty.set(v)
+    }
+
+    fun removeEagerly(v: Int, slot: Int) {
+        degrees[v]--
+        slots[v]?.removeValueSwap(slot)
     }
 }
