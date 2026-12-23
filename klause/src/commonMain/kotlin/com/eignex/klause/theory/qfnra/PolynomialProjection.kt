@@ -4,8 +4,8 @@ import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
-import com.eignex.klause.arithmetic.polynomial.SparseCoefficients
-import com.eignex.klause.arithmetic.polynomial.forEachStored
+import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.forEachStored
 
 internal class PolynomialRootSection(val variable: Int, val polynomial: Polynomial, val degree: Int)
 

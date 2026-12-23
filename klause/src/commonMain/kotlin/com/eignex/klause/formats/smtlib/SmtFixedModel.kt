@@ -1,13 +1,13 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.real.ExactRealFunction
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.lowering.FloatingPointBits
 import com.eignex.klause.lowering.FloatingPointFormat
 import com.eignex.klause.lowering.FloatingPointMath
 import com.eignex.klause.lowering.RoundingModeValue
 import com.eignex.klause.lowering.bigIntToMsbBits
 import com.eignex.klause.lowering.parseMsbBits
+import com.eignex.klause.util.ExactRealFunction
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

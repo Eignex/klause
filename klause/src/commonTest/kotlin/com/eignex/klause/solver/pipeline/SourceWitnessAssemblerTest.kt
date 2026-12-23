@@ -2,9 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
-import com.eignex.klause.arithmetic.real.ExactRealExpression
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -26,6 +23,9 @@ import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.TypedSearchValueKey
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt

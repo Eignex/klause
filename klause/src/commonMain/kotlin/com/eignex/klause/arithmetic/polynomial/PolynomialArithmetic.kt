@@ -1,7 +1,9 @@
 package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.ArithmeticExecution
+import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.SparseCoefficients
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction

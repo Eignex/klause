@@ -1,5 +1,7 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.BinaryRounding
 import com.eignex.klause.util.ExecutionControl
 
 // `values` with each root narrowed under `control` until `AlgebraicReal.nearestDouble` is settled. Each split

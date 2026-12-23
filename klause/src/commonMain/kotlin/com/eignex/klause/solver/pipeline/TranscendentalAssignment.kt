@@ -1,9 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.arithmetic.real.ExactRealExpression
-import com.eignex.klause.arithmetic.real.ExactRealNodeIdentity
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealNodeIdentity
+import com.eignex.klause.util.ExactRealValue
 
 /** An original-source checked assignment with exact transcendental expression coordinates. */
 class TranscendentalAssignment internal constructor(

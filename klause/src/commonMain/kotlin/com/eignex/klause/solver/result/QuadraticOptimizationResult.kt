@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.result
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
@@ -12,6 +11,7 @@ import com.eignex.klause.solver.evidence.SourceResultEvidence
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 
 /** A source claim supported by a quadratic optimization attestation. */

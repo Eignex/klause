@@ -1,8 +1,8 @@
 package com.eignex.klause.cli.mode
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.formats.smtlib.smtAlgebraicTerm
 import com.eignex.klause.formats.smtlib.smtRootTerm
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.util.numbers.BigFraction
 
 internal fun smtAlgebraicValue(value: AlgebraicReal): String = smtAlgebraicTerm(value)

@@ -271,7 +271,7 @@ internal class SmtFloatingPointCheck(
         values: SmtModelValues,
         format: FloatingPointFormat,
         rm: RoundingModeValue,
-        exact: com.eignex.klause.arithmetic.real.ExactRealValue?,
+        exact: com.eignex.klause.util.ExactRealValue?,
         actual: FloatingPointBits,
     ): Boolean {
         if (exact == null || actual.isNaN) return false

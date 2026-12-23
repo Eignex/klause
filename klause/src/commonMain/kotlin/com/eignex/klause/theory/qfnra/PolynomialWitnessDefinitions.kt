@@ -3,9 +3,9 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
-import com.eignex.klause.arithmetic.polynomial.mapStored
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.mapStored
 import com.eignex.util.numbers.BigFraction
 
 internal class PolynomialWitnessDefinitions(

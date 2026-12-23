@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qfnia
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
@@ -9,6 +8,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.theory.qfnra.QfNraAssignment
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.util.numbers.BigFraction
 
 internal fun checkNonlinearSource(
