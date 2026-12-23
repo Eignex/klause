@@ -1645,7 +1645,6 @@ abstract interface com.eignex.klause.localsearch.schedule/Schedule : com.eignex.
     abstract val temperature // com.eignex.klause.localsearch.schedule/Schedule.temperature|{}temperature[0]
         abstract fun <get-temperature>(): kotlin/Double // com.eignex.klause.localsearch.schedule/Schedule.temperature.<get-temperature>|<get-temperature>(){}[0]
 
-    abstract fun reheat(kotlin/Double) // com.eignex.klause.localsearch.schedule/Schedule.reheat|reheat(kotlin.Double){}[0]
     abstract fun step() // com.eignex.klause.localsearch.schedule/Schedule.step|step(){}[0]
 }
 
@@ -6486,12 +6485,10 @@ sealed interface com.eignex.klause.util/ExactRealExpression { // com.eignex.klau
 }
 
 abstract class com.eignex.klause.localsearch.schedule/AbstractSchedule : com.eignex.klause.localsearch.schedule/Schedule { // com.eignex.klause.localsearch.schedule/AbstractSchedule|null[0]
-    constructor <init>(kotlin/Double, kotlin/Double, kotlin/Double = ...) // com.eignex.klause.localsearch.schedule/AbstractSchedule.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double){}[0]
+    constructor <init>(kotlin/Double, kotlin/Double) // com.eignex.klause.localsearch.schedule/AbstractSchedule.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
 
     final val initialTemperature // com.eignex.klause.localsearch.schedule/AbstractSchedule.initialTemperature|{}initialTemperature[0]
         final fun <get-initialTemperature>(): kotlin/Double // com.eignex.klause.localsearch.schedule/AbstractSchedule.initialTemperature.<get-initialTemperature>|<get-initialTemperature>(){}[0]
-    final val maxTemperature // com.eignex.klause.localsearch.schedule/AbstractSchedule.maxTemperature|{}maxTemperature[0]
-        final fun <get-maxTemperature>(): kotlin/Double // com.eignex.klause.localsearch.schedule/AbstractSchedule.maxTemperature.<get-maxTemperature>|<get-maxTemperature>(){}[0]
     final val minTemperature // com.eignex.klause.localsearch.schedule/AbstractSchedule.minTemperature|{}minTemperature[0]
         final fun <get-minTemperature>(): kotlin/Double // com.eignex.klause.localsearch.schedule/AbstractSchedule.minTemperature.<get-minTemperature>|<get-minTemperature>(){}[0]
 
@@ -6501,7 +6498,6 @@ abstract class com.eignex.klause.localsearch.schedule/AbstractSchedule : com.eig
 
     final fun updateTemperature(kotlin/Double) // com.eignex.klause.localsearch.schedule/AbstractSchedule.updateTemperature|updateTemperature(kotlin.Double){}[0]
     open fun observe(com.eignex.klause.localsearch.schedule/RoundLog) // com.eignex.klause.localsearch.schedule/AbstractSchedule.observe|observe(com.eignex.klause.localsearch.schedule.RoundLog){}[0]
-    open fun reheat(kotlin/Double) // com.eignex.klause.localsearch.schedule/AbstractSchedule.reheat|reheat(kotlin.Double){}[0]
     open fun reset() // com.eignex.klause.localsearch.schedule/AbstractSchedule.reset|reset(){}[0]
 }
 
@@ -10698,61 +10694,13 @@ final class com.eignex.klause.localsearch.movesource/ViolatedRepairs : com.eigne
     }
 }
 
-final class com.eignex.klause.localsearch.schedule/AdaptiveCooling : com.eignex.klause.localsearch.schedule/AbstractSchedule { // com.eignex.klause.localsearch.schedule/AdaptiveCooling|null[0]
-    constructor <init>(kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ...) // com.eignex.klause.localsearch.schedule/AdaptiveCooling.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
-
-    final val adjustStep // com.eignex.klause.localsearch.schedule/AdaptiveCooling.adjustStep|{}adjustStep[0]
-        final fun <get-adjustStep>(): kotlin/Double // com.eignex.klause.localsearch.schedule/AdaptiveCooling.adjustStep.<get-adjustStep>|<get-adjustStep>(){}[0]
-    final val maxRate // com.eignex.klause.localsearch.schedule/AdaptiveCooling.maxRate|{}maxRate[0]
-        final fun <get-maxRate>(): kotlin/Double // com.eignex.klause.localsearch.schedule/AdaptiveCooling.maxRate.<get-maxRate>|<get-maxRate>(){}[0]
-    final val minRate // com.eignex.klause.localsearch.schedule/AdaptiveCooling.minRate|{}minRate[0]
-        final fun <get-minRate>(): kotlin/Double // com.eignex.klause.localsearch.schedule/AdaptiveCooling.minRate.<get-minRate>|<get-minRate>(){}[0]
-    final val targetAcceptance // com.eignex.klause.localsearch.schedule/AdaptiveCooling.targetAcceptance|{}targetAcceptance[0]
-        final fun <get-targetAcceptance>(): kotlin/Double // com.eignex.klause.localsearch.schedule/AdaptiveCooling.targetAcceptance.<get-targetAcceptance>|<get-targetAcceptance>(){}[0]
-
-    final var coolingRate // com.eignex.klause.localsearch.schedule/AdaptiveCooling.coolingRate|{}coolingRate[0]
-        final fun <get-coolingRate>(): kotlin/Double // com.eignex.klause.localsearch.schedule/AdaptiveCooling.coolingRate.<get-coolingRate>|<get-coolingRate>(){}[0]
-
-    final fun observe(com.eignex.klause.localsearch.schedule/RoundLog) // com.eignex.klause.localsearch.schedule/AdaptiveCooling.observe|observe(com.eignex.klause.localsearch.schedule.RoundLog){}[0]
-    final fun reset() // com.eignex.klause.localsearch.schedule/AdaptiveCooling.reset|reset(){}[0]
-    final fun step() // com.eignex.klause.localsearch.schedule/AdaptiveCooling.step|step(){}[0]
-}
-
 final class com.eignex.klause.localsearch.schedule/Geometric : com.eignex.klause.localsearch.schedule/AbstractSchedule { // com.eignex.klause.localsearch.schedule/Geometric|null[0]
-    constructor <init>(kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ...) // com.eignex.klause.localsearch.schedule/Geometric.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
+    constructor <init>(kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ...) // com.eignex.klause.localsearch.schedule/Geometric.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double){}[0]
 
     final val coolingRate // com.eignex.klause.localsearch.schedule/Geometric.coolingRate|{}coolingRate[0]
         final fun <get-coolingRate>(): kotlin/Double // com.eignex.klause.localsearch.schedule/Geometric.coolingRate.<get-coolingRate>|<get-coolingRate>(){}[0]
 
     final fun step() // com.eignex.klause.localsearch.schedule/Geometric.step|step(){}[0]
-}
-
-final class com.eignex.klause.localsearch.schedule/LoopSchedule : com.eignex.klause.localsearch.schedule/Schedule { // com.eignex.klause.localsearch.schedule/LoopSchedule|null[0]
-    constructor <init>(kotlin.collections/List<com.eignex.klause.localsearch.schedule/Segment>) // com.eignex.klause.localsearch.schedule/LoopSchedule.<init>|<init>(kotlin.collections.List<com.eignex.klause.localsearch.schedule.Segment>){}[0]
-
-    final val temperature // com.eignex.klause.localsearch.schedule/LoopSchedule.temperature|{}temperature[0]
-        final fun <get-temperature>(): kotlin/Double // com.eignex.klause.localsearch.schedule/LoopSchedule.temperature.<get-temperature>|<get-temperature>(){}[0]
-
-    final fun observe(com.eignex.klause.localsearch.schedule/RoundLog) // com.eignex.klause.localsearch.schedule/LoopSchedule.observe|observe(com.eignex.klause.localsearch.schedule.RoundLog){}[0]
-    final fun reheat(kotlin/Double) // com.eignex.klause.localsearch.schedule/LoopSchedule.reheat|reheat(kotlin.Double){}[0]
-    final fun reset() // com.eignex.klause.localsearch.schedule/LoopSchedule.reset|reset(){}[0]
-    final fun step() // com.eignex.klause.localsearch.schedule/LoopSchedule.step|step(){}[0]
-}
-
-final class com.eignex.klause.localsearch.schedule/Reheating : com.eignex.klause.localsearch.schedule/Schedule { // com.eignex.klause.localsearch.schedule/Reheating|null[0]
-    constructor <init>(com.eignex.klause.localsearch.schedule/Schedule, kotlin/Int, kotlin/Double = ...) // com.eignex.klause.localsearch.schedule/Reheating.<init>|<init>(com.eignex.klause.localsearch.schedule.Schedule;kotlin.Int;kotlin.Double){}[0]
-
-    final val period // com.eignex.klause.localsearch.schedule/Reheating.period|{}period[0]
-        final fun <get-period>(): kotlin/Int // com.eignex.klause.localsearch.schedule/Reheating.period.<get-period>|<get-period>(){}[0]
-    final val reheatFactor // com.eignex.klause.localsearch.schedule/Reheating.reheatFactor|{}reheatFactor[0]
-        final fun <get-reheatFactor>(): kotlin/Double // com.eignex.klause.localsearch.schedule/Reheating.reheatFactor.<get-reheatFactor>|<get-reheatFactor>(){}[0]
-    final val temperature // com.eignex.klause.localsearch.schedule/Reheating.temperature|{}temperature[0]
-        final fun <get-temperature>(): kotlin/Double // com.eignex.klause.localsearch.schedule/Reheating.temperature.<get-temperature>|<get-temperature>(){}[0]
-
-    final fun observe(com.eignex.klause.localsearch.schedule/RoundLog) // com.eignex.klause.localsearch.schedule/Reheating.observe|observe(com.eignex.klause.localsearch.schedule.RoundLog){}[0]
-    final fun reheat(kotlin/Double) // com.eignex.klause.localsearch.schedule/Reheating.reheat|reheat(kotlin.Double){}[0]
-    final fun reset() // com.eignex.klause.localsearch.schedule/Reheating.reset|reset(){}[0]
-    final fun step() // com.eignex.klause.localsearch.schedule/Reheating.step|step(){}[0]
 }
 
 final class com.eignex.klause.localsearch.schedule/RoundAccumulator { // com.eignex.klause.localsearch.schedule/RoundAccumulator|null[0]
@@ -10772,8 +10720,6 @@ final class com.eignex.klause.localsearch.schedule/RoundAccumulator { // com.eig
 final class com.eignex.klause.localsearch.schedule/RoundLog { // com.eignex.klause.localsearch.schedule/RoundLog|null[0]
     constructor <init>(kotlin/Int, kotlin/Int, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double = ..., kotlin/Long = ...) // com.eignex.klause.localsearch.schedule/RoundLog.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Long){}[0]
 
-    final val acceptanceRatio // com.eignex.klause.localsearch.schedule/RoundLog.acceptanceRatio|{}acceptanceRatio[0]
-        final fun <get-acceptanceRatio>(): kotlin/Double // com.eignex.klause.localsearch.schedule/RoundLog.acceptanceRatio.<get-acceptanceRatio>|<get-acceptanceRatio>(){}[0]
     final val accepted // com.eignex.klause.localsearch.schedule/RoundLog.accepted|{}accepted[0]
         final fun <get-accepted>(): kotlin/Int // com.eignex.klause.localsearch.schedule/RoundLog.accepted.<get-accepted>|<get-accepted>(){}[0]
     final val bestCost // com.eignex.klause.localsearch.schedule/RoundLog.bestCost|{}bestCost[0]
@@ -10827,36 +10773,6 @@ final class com.eignex.klause.localsearch.schedule/ScheduleBundle : com.eignex.k
     final fun observe(com.eignex.klause.localsearch.schedule/RoundLog) // com.eignex.klause.localsearch.schedule/ScheduleBundle.observe|observe(com.eignex.klause.localsearch.schedule.RoundLog){}[0]
     final fun reset() // com.eignex.klause.localsearch.schedule/ScheduleBundle.reset|reset(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.localsearch.schedule/ScheduleBundle.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.localsearch.schedule/Segment { // com.eignex.klause.localsearch.schedule/Segment|null[0]
-    constructor <init>(com.eignex.klause.localsearch.schedule/Schedule, kotlin/Int) // com.eignex.klause.localsearch.schedule/Segment.<init>|<init>(com.eignex.klause.localsearch.schedule.Schedule;kotlin.Int){}[0]
-
-    final val schedule // com.eignex.klause.localsearch.schedule/Segment.schedule|{}schedule[0]
-        final fun <get-schedule>(): com.eignex.klause.localsearch.schedule/Schedule // com.eignex.klause.localsearch.schedule/Segment.schedule.<get-schedule>|<get-schedule>(){}[0]
-    final val steps // com.eignex.klause.localsearch.schedule/Segment.steps|{}steps[0]
-        final fun <get-steps>(): kotlin/Int // com.eignex.klause.localsearch.schedule/Segment.steps.<get-steps>|<get-steps>(){}[0]
-
-    final fun component1(): com.eignex.klause.localsearch.schedule/Schedule // com.eignex.klause.localsearch.schedule/Segment.component1|component1(){}[0]
-    final fun component2(): kotlin/Int // com.eignex.klause.localsearch.schedule/Segment.component2|component2(){}[0]
-    final fun copy(com.eignex.klause.localsearch.schedule/Schedule = ..., kotlin/Int = ...): com.eignex.klause.localsearch.schedule/Segment // com.eignex.klause.localsearch.schedule/Segment.copy|copy(com.eignex.klause.localsearch.schedule.Schedule;kotlin.Int){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch.schedule/Segment.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch.schedule/Segment.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.localsearch.schedule/Segment.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.localsearch.schedule/SequenceSchedule : com.eignex.klause.localsearch.schedule/Schedule { // com.eignex.klause.localsearch.schedule/SequenceSchedule|null[0]
-    constructor <init>(kotlin.collections/List<com.eignex.klause.localsearch.schedule/Segment>, kotlin/Boolean = ...) // com.eignex.klause.localsearch.schedule/SequenceSchedule.<init>|<init>(kotlin.collections.List<com.eignex.klause.localsearch.schedule.Segment>;kotlin.Boolean){}[0]
-
-    final val loop // com.eignex.klause.localsearch.schedule/SequenceSchedule.loop|{}loop[0]
-        final fun <get-loop>(): kotlin/Boolean // com.eignex.klause.localsearch.schedule/SequenceSchedule.loop.<get-loop>|<get-loop>(){}[0]
-    final val temperature // com.eignex.klause.localsearch.schedule/SequenceSchedule.temperature|{}temperature[0]
-        final fun <get-temperature>(): kotlin/Double // com.eignex.klause.localsearch.schedule/SequenceSchedule.temperature.<get-temperature>|<get-temperature>(){}[0]
-
-    final fun observe(com.eignex.klause.localsearch.schedule/RoundLog) // com.eignex.klause.localsearch.schedule/SequenceSchedule.observe|observe(com.eignex.klause.localsearch.schedule.RoundLog){}[0]
-    final fun reheat(kotlin/Double) // com.eignex.klause.localsearch.schedule/SequenceSchedule.reheat|reheat(kotlin.Double){}[0]
-    final fun reset() // com.eignex.klause.localsearch.schedule/SequenceSchedule.reset|reset(){}[0]
-    final fun step() // com.eignex.klause.localsearch.schedule/SequenceSchedule.step|step(){}[0]
 }
 
 final class com.eignex.klause.localsearch.schedule/WeightSchedule : com.eignex.klause.localsearch.schedule/AdaptivePolicy { // com.eignex.klause.localsearch.schedule/WeightSchedule|null[0]

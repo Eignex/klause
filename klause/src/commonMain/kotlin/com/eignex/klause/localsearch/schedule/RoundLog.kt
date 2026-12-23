@@ -30,9 +30,6 @@ data class RoundLog(
         require(costVariance >= 0.0) { "costVariance must be non-negative, got $costVariance" }
         require(step >= 0L) { "step must be non-negative, got $step" }
     }
-
-    /** Fraction of proposed moves accepted, in `[0, 1]`; 0.0 when nothing was proposed. */
-    val acceptanceRatio: Double get() = if (proposed > 0) accepted.toDouble() / proposed else 0.0
 }
 
 /**
