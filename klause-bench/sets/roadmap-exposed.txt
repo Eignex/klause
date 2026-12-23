@@ -489,3 +489,8 @@ klause-generated-3843-v3/lotsize-i4p8-2
 klause-generated-3843-v3/lotsize-i5p8-2
 klause-generated-3843-v3/lotsize-i6p10-2
 miplib2017/neos-3068746-nene
+
+# #5925 step 6 (#3843 protocol v3 PB confirmation) first use of the subsetcard random4reg-75 group.
+# Owner ruling before first use: count a lineage only the candidate closes as usable.
+# Protocol SHA-256: 047965ec8bba5d5509e2a6beb5d688c640722d56887096e2fc062e8b344490b2
+pb-comp/normalized-PB24/DEC-LIN/nordstrom/CombinatorialBenchmarksPBsolvers/subsetcard/random4reg_opb_shuffle/normalized-subsetcard-geq-random4reg-75.shuf-3
