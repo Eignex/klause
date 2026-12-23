@@ -824,6 +824,7 @@ internal object SpatialBnbGraphBuilder {
             val margin = complementMargin(excludedPoint, complementIsStrict = true)
             val leftRow = makeRow(null, excludedPoint - margin, lStrict = false, uStrict = margin.isZero)
             val rightRow = makeRow(excludedPoint + margin, null, lStrict = margin.isZero, uStrict = false)
+
             // An active guard forces one of two indicators: aL + aR >= act, or >= 1 - act for a negative guard.
             fun guardSides(actCol: Int, actPos: Boolean) {
                 val aL = addAuxBool()
