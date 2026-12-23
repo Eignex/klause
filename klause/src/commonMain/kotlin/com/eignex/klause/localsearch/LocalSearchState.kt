@@ -111,8 +111,6 @@ class LocalSearchState private constructor(
     internal val jumpSink: MoveSink by lazy(LazyThreadSafetyMode.NONE) { MoveSink() }
 
     internal val repairChainDegrees: RepairChainDegrees by lazy(LazyThreadSafetyMode.NONE) { RepairChainDegrees() }
-    internal val repairChainFirsts: MoveSink by lazy(LazyThreadSafetyMode.NONE) { MoveSink() }
-    internal val repairChainProposals: MoveSink by lazy(LazyThreadSafetyMode.NONE) { MoveSink() }
 
     // Clause degrees are binary, so their maintained break/make counts sum the exact raw delta.
     internal val repairChainClauseOnly: Boolean by lazy(LazyThreadSafetyMode.NONE) {

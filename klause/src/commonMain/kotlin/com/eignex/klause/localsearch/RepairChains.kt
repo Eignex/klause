@@ -8,98 +8,14 @@ import com.eignex.util.collections.LongArrayList
 
 private val EMPTY_INTS = emptyIntArray()
 
-// Directed ejection chains after F. Glover, "Ejection chains, reference structures and alternating path methods
+// Directed ejection chain after F. Glover, "Ejection chains, reference structures and alternating path methods
 // for traveling salesman problems", Discrete Applied Mathematics 65, 1996,
 // https://doi.org/10.1016/0166-218X(94)00037-E.
 // Each step repairs the factor the previous step newly regressed, so the coordinated shape follows what actually
 // breaks. Touched variables stay pinned, so a chain never undoes itself; the state is reverted exactly and the best
-// prefix of at least two parts is emitted as one compound. Returns the number of chains emitted.
-internal fun LocalSearchState.proposeRepairChains(
-    seedFactor: Int,
-    maxDepth: Int,
-    firstMoveCap: Int,
-    sink: MoveSink,
-): Int {
-    val propose = repairChainProposals.also {
-        it.clear()
-        it.setAssumptions(assumptions)
-        it.setInvariants(invariants)
-        it.setOwners(seeding.ownerInt)
-    }
-    val firsts = repairChainFirsts.also {
-        it.clear()
-        it.setAssumptions(assumptions)
-        it.setInvariants(invariants)
-        it.setOwners(seeding.ownerInt)
-    }
-    factors[seedFactor].proposeRepairMoves(this, seedFactor, firsts)
-    var emitted = sampleChainFirsts(firsts, firstMoveCap, maxDepth, propose, sink)
-    // Some cost-1 orbits are closed under violated-factor repairs, so an escape must first perturb a satisfied
-    // neighbour. Repair firsts keep their own budget so they are not crowded out.
-    firsts.clear()
-    neighbourPrimitives(seedFactor, firsts)
-    emitted += sampleChainFirsts(firsts, firstMoveCap, maxDepth, propose, sink)
-    return emitted
-}
-
-internal fun LocalSearchState.sampleChainFirsts(
-    firsts: MoveSink,
-    cap: Int,
-    maxDepth: Int,
-    propose: MoveSink,
-    sink: MoveSink,
-): Int {
-    val count = minOf(cap, firsts.size).coerceAtLeast(0)
-    if (count == 0) return 0
-    var emitted = 0
-    // Sparse Fisher-Yates swaps retain the draw order while storing only the sampled prefix.
-    // Chain growth consumes the same RNG between first-move draws.
-    val positions = IntArray(count)
-    val replacements = IntArray(count)
-    fun at(index: Int, swaps: Int): Int {
-        for (k in swaps - 1 downTo 0) if (positions[k] == index) return replacements[k]
-        return index
-    }
-    for (i in 0 until count) {
-        val j = i + rng.nextInt(firsts.size - i)
-        val selected = at(j, i)
-        positions[i] = j
-        replacements[i] = at(i, i)
-        val parts = buildRepairChain(firsts.moveAt(selected), maxDepth, propose)
-        if (parts != null) {
-            sink.addCompound(parts)
-            emitted++
-        }
-    }
-    return emitted
-}
-
-internal fun LocalSearchState.neighbourPrimitives(fid: Int, sink: MoveSink) {
-    val f = problem.factors[fid]
-    val seenFactors = IntHashSet()
-    for (v in f.intVars) for (nf in projection.intOccurrences[v]) emitFactorPrimitives(fid, nf, seenFactors, sink)
-    for (v in f.boolVars) for (nf in projection.boolOccurrences[v]) emitFactorPrimitives(fid, nf, seenFactors, sink)
-}
-
-// On successor encodings the min endpoint removes a node from the structure, a jump a neighbour step cannot express.
-internal fun LocalSearchState.emitFactorPrimitives(seed: Int, nf: Int, seenFactors: IntHashSet, sink: MoveSink) {
-    if (nf == seed || !seenFactors.add(nf)) return
-    val nfac = problem.factors[nf]
-    for (u in nfac.intVars) {
-        val cur = assignment.intValue(u)
-        val d = rootDomains[u]
-        val up = if (cur < d.max) d.higher(cur) else cur
-        val down = if (cur > d.min) d.lower(cur) else cur
-        if (up != cur) sink.addChannelingIntSet(this, u, up)
-        if (down != cur) sink.addChannelingIntSet(this, u, down)
-        if (down > d.min) sink.addChannelingIntSet(this, u, d.min)
-        if (up < d.max) sink.addChannelingIntSet(this, u, d.max)
-    }
-    for (u in nfac.boolVars) sink.addBoolFlip(u)
-}
-
-// The best prefix is emitted even above the start cost so the score race arbitrates; keeping only improving walks
-// starves the pool where coordinated escapes are needed. Single-part walks are already in the repair pool.
+// prefix of at least two parts is returned. It is returned even above the start cost so the score race arbitrates;
+// keeping only improving walks starves the pool where coordinated escapes are needed. Single-part walks are already
+// in the repair pool.
 internal fun LocalSearchState.buildRepairChain(first: Move, maxDepth: Int, propose: MoveSink): List<Move>? {
     val startCost = cost
     val oldStep = tabu.step

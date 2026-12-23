@@ -20,7 +20,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class RepairChainsTest {
 
@@ -123,7 +122,7 @@ class RepairChainsTest {
     }
 
     @Test
-    fun `successive chain proposals should restore activity and factor degrees`() {
+    fun `successive repair chains should restore activity and factor degrees`() {
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 2,
@@ -142,8 +141,11 @@ class RepairChainsTest {
         val conf = state.intConfChange.copyOf()
         val step = state.step
         val cost = state.cost
+        val proposals = MoveSink()
 
-        repeat(12) { state.proposeRepairChains(0, 4, 4, MoveSink()) }
+        repeat(12) {
+            assertNotNull(state.buildRepairChain(Move.IntSet(0, 6), maxDepth = 4, propose = proposals))
+        }
 
         assertEquals(0L, state.assignment.intValue(0))
         assertEquals(5L, state.assignment.intValue(1))
@@ -153,27 +155,6 @@ class RepairChainsTest {
         assertContentEquals(touched, state.tabu.lastTouched)
         assertContentEquals(counts, state.tabu.touchCount)
         assertContentEquals(conf, state.intConfChange)
-    }
-
-    @Test
-    fun `chain primitives should step across a hole and keep the endpoints`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 6).excludeValue(3), IntDomain(0, 6)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 20),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 20),
-            ),
-        )
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignAndRecompute(4)
-        val sink = MoveSink()
-
-        state.emitFactorPrimitives(seed = 0, nf = 1, seenFactors = IntHashSet(), sink = sink)
-
-        val xTargets = sink.list.filterIsInstance<Move.IntSet>().filter { it.varId == 0 }.map { it.newValue }
-        assertEquals(setOf(0L, 2L, 5L, 6L), xTargets.toSet(), "the step below 4 must skip the hole at 3")
     }
 
     private fun chainProblem(): Problem = Problem(
@@ -203,30 +184,25 @@ class RepairChainsTest {
         assertEquals(2L, state.cost, "fixture must start at cost 2 (F0 degree)")
         val costBefore = state.cost
         val stepBefore = state.step
-        val sink = MoveSink()
 
-        val emitted = state.proposeRepairChains(seedFactor = 0, maxDepth = 4, firstMoveCap = 4, sink = sink)
+        val parts = state.buildRepairChain(Move.IntSet(0, 2), maxDepth = 4, propose = MoveSink())
 
-        assertTrue(emitted >= 1, "the F0 repair must seed at least one chain (got $emitted)")
-        val expected = listOf(Move.IntSet(0, 2), Move.IntSet(1, 0))
-        val chain = sink.list.filterIsInstance<Move.Compound>().firstOrNull { it.parts == expected }
-        assertTrue(chain != null, "the directed repair chain $expected must be emitted (got ${sink.list})")
+        assertEquals(listOf<Move>(Move.IntSet(0, 2), Move.IntSet(1, 0)), parts)
         assertEquals(costBefore, state.cost, "cost must be restored")
         assertEquals(stepBefore, state.step, "step must be restored")
         assertEquals(0, state.assignment.intValue(0), "x0 must be restored")
         assertEquals(2, state.assignment.intValue(1), "x1 must be restored")
-        state.apply(chain)
+        state.apply(Move.Compound(assertNotNull(parts)))
         assertEquals(0L, state.cost)
     }
 
     @Test
-    fun `reused chain pools should respect a newly frozen variable`() {
+    fun `builder should end the chain when the only repair is frozen`() {
         val state = stateAt(chainProblem(), intArrayOf(0, 2))
-        state.proposeRepairChains(seedFactor = 0, maxDepth = 4, firstMoveCap = 4, sink = MoveSink())
-        state.assumptions = Assumptions(ints = mapOf(1 to 2))
+        val proposals = MoveSink(Assumptions(ints = mapOf(1 to 2)))
 
-        val emitted = state.proposeRepairChains(seedFactor = 0, maxDepth = 4, firstMoveCap = 4, sink = MoveSink())
+        val parts = state.buildRepairChain(Move.IntSet(0, 2), maxDepth = 4, propose = proposals)
 
-        assertEquals(0, emitted)
+        assertNull(parts)
     }
 }
