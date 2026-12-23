@@ -57,6 +57,11 @@ internal object FloatDependentEqualities {
     private const val SIGNIFICAND_BITS = 52
     private const val MIN_NORMAL_EXP = -1022
     private const val MAX_NORMAL_EXP = 1023
+    private const val DEKKER_SPLIT = 134217729.0
+    private const val DEKKER_MIN = 1e-140
+    private const val DEKKER_MAX = 1e140
+    private const val MIN_NORMAL_MAG = 2.2250738585072014e-308
+    private const val SIGNIFICAND_MASK = 0x000F_FFFF_FFFF_FFFFL
 
     fun isUnconditionalNumericalEquality(row: MatrixRow): Boolean = when (row) {
         is MatrixRow.LongRow -> row.isUnconditional && !row.excluded &&
@@ -603,6 +608,47 @@ internal object FloatDependentEqualities {
 
     private fun powerOfTwo(exponent: Int): Double = Double.fromBits((exponent + EXPONENT_BIAS) shl SIGNIFICAND_BITS)
 
+    private fun isPowerOfTwo(value: Double): Boolean =
+        value.isFinite() && value != 0.0 && (value.toRawBits() and SIGNIFICAND_MASK) == 0L
+
+    private fun twoSumError(a: Double, b: Double, sum: Double): Double {
+        if (!sum.isFinite()) return Double.POSITIVE_INFINITY
+        val bv = sum - a
+        return abs((a - (sum - bv)) + (b - bv))
+    }
+
+    // Exact magnitude of `a * b - fl(a * b)` in the Dekker split range, or a conservative upper bound outside it.
+    private fun prodErrorBound(a: Double, b: Double, product: Double): Double {
+        if (a == 0.0 || b == 0.0) return 0.0
+        if (!product.isFinite()) return Double.POSITIVE_INFINITY
+        if (isPowerOfTwo(a) || isPowerOfTwo(b)) {
+            return if (abs(product) >= MIN_NORMAL_MAG) 0.0 else Double.MIN_VALUE
+        }
+        val aa = abs(a)
+        val ab = abs(b)
+        if (aa < DEKKER_MIN || aa > DEKKER_MAX || ab < DEKKER_MIN || ab > DEKKER_MAX ||
+            abs(product) < MIN_NORMAL_MAG
+        ) {
+            return 2.0 * MACHINE_EPS * abs(product) + Double.MIN_VALUE
+        }
+        val ca = DEKKER_SPLIT * a
+        val aHi = ca - (ca - a)
+        val aLo = a - aHi
+        val cb = DEKKER_SPLIT * b
+        val bHi = cb - (cb - b)
+        val bLo = b - bHi
+        return abs(((aHi * bHi - product) + aHi * bLo + aLo * bHi) + aLo * bLo)
+    }
+
+    // Upper bound on `|valQC - mult * pivVal|` for the eliminated pivot column.
+    private fun divResidualBound(valQC: Double, pivVal: Double, mult: Double): Double {
+        val prod = mult * pivVal
+        val pErr = prodErrorBound(mult, pivVal, prod)
+        val diff = valQC - prod
+        val sErr = twoSumError(valQC, -prod, diff)
+        return abs(diff) + pErr + sErr
+    }
+
     private class SparseFloatEliminator(
         private val numCols: Int,
         private val colMaxAbsVar: DoubleArray,
@@ -765,6 +811,7 @@ internal object FloatDependentEqualities {
             var bestC = -1
             var bestScore = Long.MAX_VALUE
             var bestDroppable = true
+            var bestPow2 = false
             var bestOrigMax = -1.0
             var inspected = 0
             var d = minRowDegree
@@ -777,14 +824,20 @@ internal object FloatDependentEqualities {
                     val threshold = PIVOT_THRESHOLD * rowMaxAbs[r]
                     var candC = -1
                     var candColCount = Int.MAX_VALUE
+                    var candPow2 = false
                     var candAbs = -1.0
                     for (k in cols.indices) {
                         val av = abs(vals[k])
                         if (av < threshold) continue
                         val c = cols[k]
                         val cc = colCount[c]
-                        if (cc < candColCount || (cc == candColCount && av > candAbs)) {
+                        val pow2 = isPowerOfTwo(av)
+                        if (cc < candColCount ||
+                            (cc == candColCount && pow2 && !candPow2) ||
+                            (cc == candColCount && pow2 == candPow2 && av > candAbs)
+                        ) {
                             candColCount = cc
+                            candPow2 = pow2
                             candAbs = av
                             candC = c
                         }
@@ -796,13 +849,15 @@ internal object FloatDependentEqualities {
                         val better = bestP < 0 ||
                             score < bestScore ||
                             (score == bestScore && !droppable && bestDroppable) ||
-                            (score == bestScore && droppable == bestDroppable && origMax > bestOrigMax) ||
-                            (score == bestScore && droppable == bestDroppable && origMax == bestOrigMax && r < bestP)
+                            (score == bestScore && droppable == bestDroppable && candPow2 && !bestPow2) ||
+                            (score == bestScore && droppable == bestDroppable && candPow2 == bestPow2 &&
+                                (origMax > bestOrigMax || (origMax == bestOrigMax && r < bestP)))
                         if (better) {
                             bestP = r
                             bestC = candC
                             bestScore = score
                             bestDroppable = droppable
+                            bestPow2 = candPow2
                             bestOrigMax = origMax
                         }
                     }
@@ -886,19 +941,31 @@ internal object FloatDependentEqualities {
 
                 val nextCoeffErr = coeffErr[q] + absMult * pCoeffErr +
                     STEP_EPS * (rowMaxAbs[q] + absMult * pMaxAbs)
-                val nextRhs = rhs[q] - mult * pRhs
+                val rhsProd = mult * pRhs
+                val nextRhs = rhs[q] - rhsProd
                 if (!nextRhs.isFinite() || !nextCoeffErr.isFinite()) {
                     retireRow(q)
                     continue
                 }
                 val nextRhsErr = rhsErr[q] + absMult * pRhsErr +
-                    STEP_EPS * (abs(rhs[q]) + absMult * abs(pRhs))
+                    prodErrorBound(mult, pRhs, rhsProd) + twoSumError(rhs[q], -rhsProd, nextRhs)
                 val nextCombSlack = combSlack[q] + absMult * pCombSlack
                 var nextDroppedCoeff = droppedCoeffNorm[q] + absMult * pDroppedCoeff
                 var nextDroppedAct = if (!droppedActivity[q].isFinite() || !pDroppedAct.isFinite()) {
                     Double.POSITIVE_INFINITY
                 } else {
                     droppedActivity[q] + absMult * pDroppedAct
+                }
+
+                fun recordCoeffError(col: Int, errMag: Double) {
+                    if (errMag == 0.0) return
+                    nextDroppedCoeff += errMag
+                    val vBound = colMaxAbsVar[col]
+                    nextDroppedAct = if (!vBound.isFinite() || !nextDroppedAct.isFinite()) {
+                        Double.POSITIVE_INFINITY
+                    } else {
+                        nextDroppedAct + errMag * vBound
+                    }
                 }
 
                 removedCols.clear()
@@ -916,6 +983,7 @@ internal object FloatDependentEqualities {
                         colQ == colP -> {
                             if (colQ == c) {
                                 removedCols.add(c)
+                                recordCoeffError(c, divResidualBound(qVals[iq], pivVal, mult))
                             } else {
                                 val oldQ = qVals[iq]
                                 val termP = mult * pVals[ip]
@@ -924,19 +992,12 @@ internal object FloatDependentEqualities {
                                     abortRow = true
                                     break
                                 }
+                                val roundErr = prodErrorBound(mult, pVals[ip], termP) + twoSumError(oldQ, -termP, v)
+                                recordCoeffError(colQ, roundErr)
                                 val cancelTol = maxOf(nextCoeffErr, CANCEL_EPS * maxOf(abs(oldQ), abs(termP)))
                                 if (abs(v) <= cancelTol) {
                                     removedCols.add(colQ)
-                                    if (v != 0.0) {
-                                        val av = abs(v)
-                                        nextDroppedCoeff += av
-                                        val vBound = colMaxAbsVar[colQ]
-                                        nextDroppedAct = if (!vBound.isFinite() || !nextDroppedAct.isFinite()) {
-                                            Double.POSITIVE_INFINITY
-                                        } else {
-                                            nextDroppedAct + av * vBound
-                                        }
-                                    }
+                                    recordCoeffError(colQ, abs(v))
                                 } else {
                                     if (outSize >= MAX_ROW_ENTRIES) {
                                         abortRow = true
@@ -971,6 +1032,7 @@ internal object FloatDependentEqualities {
                                 abortRow = true
                                 break
                             }
+                            recordCoeffError(colP, prodErrorBound(-mult, pVals[ip], v))
                             if (v != 0.0) {
                                 if (outSize >= MAX_ROW_ENTRIES) {
                                     abortRow = true

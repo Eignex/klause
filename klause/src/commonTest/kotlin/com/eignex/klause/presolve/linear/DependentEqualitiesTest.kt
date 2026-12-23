@@ -309,6 +309,28 @@ class DependentEqualitiesTest {
     }
 
     @Test
+    fun `bounded real equalities with exact large solution hidden by multiplier rounding should not be refuted`() {
+        val oneThird = 1.0 / 3.0
+        val factors = listOf(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(3.0, 1.0), LinearOp.EQ, 0.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, oneThird), LinearOp.EQ, 1.0),
+        )
+        val p = Problem(
+            0, 0, emptyArray(), factors,
+            numRealVars = 2, realLower = doubleArrayOf(-1e17, -1e17), realUpper = doubleArrayOf(1e17, 1e17),
+            semantics = SourceSemantics(
+                SourceFormat.IR,
+                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
+            ).resolve(),
+        )
+
+        val outcome = dropped(p)
+
+        assertTrue(outcome.isEmpty)
+        assertFalse(outcome.infeasible)
+    }
+
+    @Test
     fun `coalesced authored real contributions that lose precision should not falsely refute under a tolerance`() {
         val authored = RealConsts(doubleArrayOf(0.0), doubleArrayOf(1e16, 1.0, -1e16), intArrayOf(0, 3))
         val row = TaggedLinearRow(
