@@ -3,7 +3,6 @@ package com.eignex.klause.meta.alns
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.meta.alns.AlnsTestFixtures.NoFeasibleLs
@@ -277,11 +276,10 @@ class AlnsResumableTest {
     }
 
     @Test
-    fun `neighborhood slices should retain the accepted incumbent and acceptance policy`() {
+    fun `neighborhood slices should retain the accepted incumbent`() {
         val problem = selectProblem()
         val initial = Sample(BooleanArray(SELECT_WEIGHTS.size) { true }, LongArray(0))
         var bootstraps = 0
-        var acceptancePolicies = 0
         val incumbents = mutableListOf<Sample>()
         val repairs = mutableListOf<Sample>()
         val inner = object : Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
@@ -302,10 +300,6 @@ class AlnsResumableTest {
                     ).also(repairs::add)
                 },
             ),
-            acceptanceFor = {
-                acceptancePolicies++
-                AcceptanceCriterion.Improving
-            },
             minDestroyFraction = 1.0,
             maxDestroyFraction = 1.0,
             maxIterations = 3,
@@ -327,7 +321,6 @@ class AlnsResumableTest {
         assertEquals(listOf(initial) + repairs, callbacks)
         assertSame(repairs.last(), result.assignment)
         assertEquals(1, bootstraps)
-        assertEquals(1, acceptancePolicies)
     }
 
     @Test

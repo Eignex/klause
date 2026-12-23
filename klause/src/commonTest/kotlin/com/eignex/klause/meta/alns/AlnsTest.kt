@@ -12,7 +12,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -167,21 +166,21 @@ class AlnsTest {
     }
 
     @Test
-    fun `accepted nonbest centers should retain the standing best cutoff`() {
+    fun `a worse repair should leave the next neighborhood centered on the best solution`() {
         val problem = selectProblem()
         val best = selectOptimum()
         val worse = Sample(BooleanArray(SELECT_WEIGHTS.size) { true }, LongArray(0))
-        val trace = RepairTrace("ALNS accepted nonbest centers")
+        val trace = RepairTrace("ALNS rejected repair")
         val alns = Alns(inner = bootstrapAt(problem, best),
             destroyOperators = listOf(DestroyOperator.Random), repairOperators = listOf(RepairOperator { worse }),
-            acceptance = AcceptanceCriterion.RandomWalk, minDestroyFraction = 1.0, maxDestroyFraction = 1.0,
+            minDestroyFraction = 1.0, maxDestroyFraction = 1.0,
             maxIterations = 2, flipsPerIteration = 1)
         alns.repairTrace = trace
 
         alns.minimize(selectObjective, LocalSearchParams(initialAssignment = best, randomSeed = 7))
 
         val attempt = trace.attempts.last()
-        assertEquals(worse, attempt.center)
+        assertEquals(best, attempt.center)
         assertEquals(best, attempt.bestSample)
         assertEquals(selectObjective.evaluate(best), attempt.bestObjectiveCutoff)
         assertEquals(selectObjective.evaluateExact(best), attempt.exactBestObjective)
@@ -850,35 +849,6 @@ class AlnsTest {
                 assertNull(BacktrackRepair().repair(context), "reused=$reused")
             }
         }
-    }
-
-    @Test
-    fun `an acceptance factory should override the fixed acceptance and see the initial objective`() {
-        val factor = Cardinality.exactlyOne(
-            intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
-        )
-        val problem = Problem(4, 0, emptyArray(), listOf(factor))
-        val objective = LinearObjective(boolWeights = longArrayOf(10L, 5L, 8L, 3L))
-        var seenInitial = Double.NaN
-        val alns = Alns(
-            inner = LocalSearchSolver(problem.bake()),
-            minDestroyFraction = 0.5,
-            maxDestroyFraction = 0.5,
-            maxIterations = 8,
-            // The fixed acceptance would allow worsening incumbents; the factory's Improving must win.
-            acceptance = AcceptanceCriterion.RandomWalk,
-            acceptanceFor = { initial ->
-                seenInitial = initial
-                AcceptanceCriterion.Improving
-            },
-        )
-        alns.minimize(objective, LocalSearchParams(maxFlips = 200L, randomSeed = 1L))
-        assertTrue(seenInitial.isFinite(), "the factory receives the initial incumbent's objective")
-        val incumbents = alns.iterationLog.map { it.incumbentObjective }
-        assertTrue(
-            incumbents.zipWithNext().all { (a, b) -> b <= a },
-            "the factory's Improving policy must govern, so the incumbent never worsens: $incumbents",
-        )
     }
 
     @Test
