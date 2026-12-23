@@ -222,15 +222,25 @@ internal class ReplayRow(val variables: IntArray, val coefficients: List<BigInt>
     }
 }
 
-// Declared integer domain endpoints of the prepared model: the only box a retained row may rest on. A null side is
-// open; only a rule that rests on it fails.
-internal class DeclaredBox(private val lower: List<BigInt?>, private val upper: List<BigInt?>) {
+// Declared domain endpoints of the prepared model: the only box a retained row may rest on. A null side is
+// open; only a rule that rests on it fails. Negative variables index Boolean `{0, 1}` coordinates via `b.inv()`.
+internal class DeclaredBox(
+    private val lower: List<BigInt?>,
+    private val upper: List<BigInt?>,
+    private val boolCount: Int = 0,
+) {
     fun origin(variable: Int, coefficient: BigInt): BigInt =
         if (coefficient > ZERO) upper(variable) else lower(variable)
 
     fun span(variable: Int): BigInt = upper(variable) - lower(variable)
-    fun lower(variable: Int): BigInt = endpoint(lower, variable)
-    fun upper(variable: Int): BigInt = endpoint(upper, variable)
+    fun lower(variable: Int): BigInt = if (variable < 0) boolEndpoint(variable, ZERO) else endpoint(lower, variable)
+    fun upper(variable: Int): BigInt = if (variable < 0) boolEndpoint(variable, ONE) else endpoint(upper, variable)
+
+    private fun boolEndpoint(variable: Int, value: BigInt): BigInt {
+        val boolVar = variable.inv()
+        if (boolVar !in 0 until boolCount) fail("Boolean variable $boolVar is out of range")
+        return value
+    }
 
     private fun endpoint(sides: List<BigInt?>, variable: Int): BigInt =
         sides.getOrNull(variable) ?: fail("variable $variable has no closed declared bound")
@@ -332,13 +342,27 @@ internal class ModelRows(model: JsonObject) {
         val factors = model["factors"]?.jsonArray ?: JsonArray(emptyList())
         factorCount = factors.size
         val ints = model["ints"]?.jsonArray ?: JsonArray(emptyList())
+        val bools = model["bools"]?.jsonPrimitive?.int ?: 0
         columns = ints.size
         fun side(key: String) = ints.map { column ->
             column.jsonObject[key]?.takeIf { it !is JsonNull }?.let(::bigInteger)
         }
-        box = DeclaredBox(side("lower"), side("upper"))
+        box = DeclaredBox(side("lower"), side("upper"), bools)
         val payloads = factors.map { it.jsonObject["linear"] as? JsonObject }
-        val stated = payloads.map { payload -> payload?.let(::linearRows) }
+        val stated = factors.indices.map { index ->
+            val factor = factors[index].jsonObject
+            when {
+                payloads[index] != null -> linearRows(checkNotNull(payloads[index]))
+                factor["pseudoBoolean"] is JsonObject ->
+                    pseudoBooleanRows(factor.getValue("pseudoBoolean").jsonObject, bools)
+                factor["reifiedPseudoBoolean"] is JsonObject ->
+                    reifiedPseudoBooleanRows(factor.getValue("reifiedPseudoBoolean").jsonObject, bools)
+                factor["cardinality"] is JsonObject ->
+                    cardinalityRows(factor.getValue("cardinality").jsonObject, bools)
+                factor["clause"] is JsonObject -> clauseRows(factor.getValue("clause").jsonObject, bools)
+                else -> emptyList()
+            }
+        }
         rows = stated.map { it.orEmpty() }
         opaque = payloads.indices.filter { payloads[it] != null && stated[it] == null }.mapNotNull { index ->
             payloads[index]?.get("vars")?.jsonArray?.map { it.jsonPrimitive.int }?.sorted()?.distinct()?.toIntArray()
@@ -420,6 +444,98 @@ internal class ModelRows(model: JsonObject) {
         val lower = payload["lower"]?.takeIf { it !is JsonNull }?.let(::bigInteger)
             ?.let { if (payload.flag("lowerStrict")) it + ONE else it }
         return listOfNotNull(upper?.let { le(it, NO_GUARD) }, lower?.let { ge(it, NO_GUARD) })
+    }
+
+    private fun pseudoBooleanRows(payload: JsonObject, boolCount: Int, guard: Int = NO_GUARD): List<ReplayRow> {
+        val literals = payload["literals"]?.jsonArray?.map { it.jsonPrimitive.int } ?: return emptyList()
+        val coefficients = (payload["coefficients"] ?: payload["wideCoefficients"])?.jsonArray?.map(::bigInteger)
+            ?: return emptyList()
+        val op = payload.string("op") ?: return emptyList()
+        val bound = (payload["bound"] ?: payload["wideBound"])?.let(::bigInteger) ?: return emptyList()
+        if (literals.size != coefficients.size || literals.isEmpty()) return emptyList()
+        val (terms, negShift) = booleanTerms(literals, coefficients, boolCount) ?: return emptyList()
+        val rhs = bound - negShift
+        return pbOpRows(terms, op, rhs, guard)
+    }
+
+    private fun reifiedPseudoBooleanRows(payload: JsonObject, boolCount: Int): List<ReplayRow> {
+        val aux = payload["reified"]?.jsonPrimitive?.int ?: return emptyList()
+        if (aux !in 0 until boolCount) return emptyList()
+        val literals = payload["literals"]?.jsonArray?.map { it.jsonPrimitive.int } ?: return emptyList()
+        val coefficients = (payload["coefficients"] ?: payload["wideCoefficients"])?.jsonArray?.map(::bigInteger)
+            ?: return emptyList()
+        val op = payload.string("op") ?: return emptyList()
+        val bound = (payload["bound"] ?: payload["wideBound"])?.let(::bigInteger) ?: return emptyList()
+        if (literals.size != coefficients.size || literals.isEmpty()) return emptyList()
+        val (terms, negShift) = booleanTerms(literals, coefficients, boolCount) ?: return emptyList()
+        val rhs = bound - negShift
+        val posGuard = aux shl 1
+        val negGuard = posGuard or 1
+        val held = pbOpRows(terms, op, rhs, posGuard)
+        val failed = when (op) {
+            "LE" -> pbOpRows(terms, "GE", rhs + ONE, negGuard)
+            "GE" -> pbOpRows(terms, "LE", rhs - ONE, negGuard)
+            else -> emptyList()
+        }
+        return held + failed
+    }
+
+    private fun cardinalityRows(payload: JsonObject, boolCount: Int): List<ReplayRow> {
+        val literals = payload["literals"]?.jsonArray?.map { it.jsonPrimitive.int } ?: return emptyList()
+        val min = payload["min"]?.jsonPrimitive?.int ?: return emptyList()
+        val max = payload["max"]?.jsonPrimitive?.int ?: return emptyList()
+        if (literals.isEmpty()) return emptyList()
+        val (terms, negShift) = booleanTerms(literals, List(literals.size) { ONE }, boolCount) ?: return emptyList()
+        val lower = if (min > 0) {
+            ReplayRow.of(terms.map { (v, c) -> v to -c }, negShift - bigIntOf(min.toLong()), NO_GUARD)
+        } else {
+            null
+        }
+        val upper = if (max < literals.size) {
+            ReplayRow.of(terms, bigIntOf(max.toLong()) - negShift, NO_GUARD)
+        } else {
+            null
+        }
+        return listOfNotNull(upper, lower)
+    }
+
+    private fun clauseRows(payload: JsonObject, boolCount: Int): List<ReplayRow> {
+        val literals = payload["literals"]?.jsonArray?.map { it.jsonPrimitive.int } ?: return emptyList()
+        if (literals.isEmpty()) return emptyList()
+        val (terms, negShift) = booleanTerms(literals, List(literals.size) { ONE }, boolCount) ?: return emptyList()
+        return listOfNotNull(ReplayRow.of(terms.map { (v, c) -> v to -c }, negShift - ONE, NO_GUARD))
+    }
+
+    private fun booleanTerms(
+        literals: List<Int>,
+        coefficients: List<BigInt>,
+        boolCount: Int,
+    ): Pair<List<Pair<Int, BigInt>>, BigInt>? {
+        val terms = ArrayList<Pair<Int, BigInt>>(literals.size)
+        var negShift = ZERO
+        for (index in literals.indices) {
+            val lit = literals[index]
+            val boolVar = lit ushr 1
+            if (boolVar !in 0 until boolCount) return null
+            val weight = coefficients[index]
+            if ((lit and 1) == 0) {
+                terms += boolVar.inv() to weight
+            } else {
+                terms += boolVar.inv() to -weight
+                negShift += weight
+            }
+        }
+        return terms to negShift
+    }
+
+    private fun pbOpRows(terms: List<Pair<Int, BigInt>>, op: String, rhs: BigInt, guard: Int): List<ReplayRow> {
+        val negated = terms.map { (v, c) -> v to -c }
+        return when (op) {
+            "LE" -> listOfNotNull(ReplayRow.of(terms, rhs, guard))
+            "GE" -> listOfNotNull(ReplayRow.of(negated, -rhs, guard))
+            "EQ" -> listOfNotNull(ReplayRow.of(terms, rhs, guard), ReplayRow.of(negated, -rhs, guard))
+            else -> emptyList()
+        }
     }
 }
 
@@ -671,14 +787,15 @@ private class SessionReplay(private val capture: JsonObject) {
         ).firstOrNull { it == recorded }
     }
 
-    // The objective cutoff is the prepared objective over integer terms at the incumbent bound the row records.
+    // The objective cutoff is the prepared objective over Boolean and integer terms at the incumbent bound.
     private fun cutoffRow(recorded: ReplayRow): ReplayRow? {
         val objective = capture.obj("preparedObjective") ?: return null
-        if (objective["boolWeights"]?.jsonArray?.any { bigInteger(it) != ZERO } != false) return null
         if (objective["realTerms"]?.jsonPrimitive?.int != 0) return null
-        val coefficients = objective["intCoefficients"]?.jsonArray?.map(::bigInteger) ?: return null
-        val direction = ReplayRow.of(coefficients.withIndex().map { (variable, c) -> variable to c }, ZERO, NO_GUARD)
-            ?: return null
+        val boolTerms = objective["boolWeights"]?.jsonArray?.map(::bigInteger)?.withIndex()
+            ?.map { (variable, c) -> variable.inv() to c }.orEmpty()
+        val intTerms = objective["intCoefficients"]?.jsonArray?.map(::bigInteger)?.withIndex()
+            ?.map { (variable, c) -> variable to c }.orEmpty()
+        val direction = ReplayRow.of(boolTerms + intTerms, ZERO, NO_GUARD) ?: return null
         return recorded.takeIf { it.guard == NO_GUARD && it.sameDirection(direction) }
     }
 }
