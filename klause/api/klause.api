@@ -13929,6 +13929,67 @@ public final class com/eignex/klause/solver/pipeline/SmtArrayStoreEntry {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/solver/pipeline/SmtDatatypeConstructor {
+	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;)Lcom/eignex/klause/solver/pipeline/SmtDatatypeConstructor;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtDatatypeConstructor;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtDatatypeConstructor;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFields ()Ljava/util/List;
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/pipeline/SmtDatatypeDeclaration {
+	public fun <init> (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;Ljava/util/List;)V
+	public final fun component1 ()Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;Ljava/util/List;)Lcom/eignex/klause/solver/pipeline/SmtDatatypeDeclaration;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtDatatypeDeclaration;Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtDatatypeDeclaration;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getConstructors ()Ljava/util/List;
+	public final fun getSort ()Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/pipeline/SmtDatatypeField {
+	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/solver/pipeline/SmtTermSort;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/eignex/klause/solver/pipeline/SmtTermSort;
+	public final fun copy (Ljava/lang/String;Lcom/eignex/klause/solver/pipeline/SmtTermSort;)Lcom/eignex/klause/solver/pipeline/SmtDatatypeField;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtDatatypeField;Ljava/lang/String;Lcom/eignex/klause/solver/pipeline/SmtTermSort;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtDatatypeField;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSort ()Lcom/eignex/klause/solver/pipeline/SmtTermSort;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/pipeline/SmtDatatypeSelectorEntry {
+	public fun <init> (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;IILjava/lang/String;Lcom/eignex/klause/solver/pipeline/SmtTerm;)V
+	public final fun component1 ()Lcom/eignex/klause/solver/pipeline/SmtTerm;
+	public final fun component2 ()Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Lcom/eignex/klause/solver/pipeline/SmtTerm;
+	public final fun copy (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;IILjava/lang/String;Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtDatatypeSelectorEntry;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtDatatypeSelectorEntry;Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;IILjava/lang/String;Lcom/eignex/klause/solver/pipeline/SmtTerm;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtDatatypeSelectorEntry;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArgument ()Lcom/eignex/klause/solver/pipeline/SmtTerm;
+	public final fun getConstructorIndex ()I
+	public final fun getDatatypeSort ()Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;
+	public final fun getFieldIndex ()I
+	public final fun getResult ()Lcom/eignex/klause/solver/pipeline/SmtTerm;
+	public final fun getSelectorName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/eignex/klause/solver/pipeline/SmtFunctionSymbol {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getId ()I
@@ -14007,12 +14068,15 @@ public final class com/eignex/klause/solver/pipeline/SmtTermCheckResult$Unsatisf
 public final class com/eignex/klause/solver/pipeline/SmtTermModel {
 	public final fun areEqual (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;)Z
 	public final fun boolValue (Lcom/eignex/klause/solver/pipeline/SmtTerm;)Z
+	public final fun datatypeValue (Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Datatype;
 	public final fun functionApplications (Lcom/eignex/klause/solver/pipeline/SmtFunctionSymbol;)Ljava/util/List;
 	public final fun getArraySelects ()Ljava/util/List;
 	public final fun getArrayStores ()Ljava/util/List;
+	public final fun getDatatypeSelectors ()Ljava/util/List;
 	public final fun intValue (Lcom/eignex/klause/solver/pipeline/SmtTerm;)Ljava/math/BigInteger;
 	public final fun realValue (Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/util/numbers/BigFraction;
 	public final fun representative (Lcom/eignex/klause/solver/pipeline/SmtTerm;)I
+	public final fun value (Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTermValue;
 }
 
 public final class com/eignex/klause/solver/pipeline/SmtTermSession : java/lang/AutoCloseable {
@@ -14028,7 +14092,10 @@ public final class com/eignex/klause/solver/pipeline/SmtTermSession : java/lang/
 	public final fun checkSat (Ljava/util/List;Lcom/eignex/klause/util/ExecutionControl;JJZLcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/solver/pipeline/SmtTermCheckResult;
 	public static synthetic fun checkSat$default (Lcom/eignex/klause/solver/pipeline/SmtTermSession;Ljava/util/List;Lcom/eignex/klause/util/ExecutionControl;JJZLcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtTermCheckResult;
 	public fun close ()V
+	public final fun construct (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;ILjava/util/List;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
+	public static synthetic fun construct$default (Lcom/eignex/klause/solver/pipeline/SmtTermSession;Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;ILjava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
 	public final fun declareConst (Ljava/lang/String;Lcom/eignex/klause/solver/pipeline/SmtTermSort;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
+	public final fun declareDatatypes (Ljava/util/List;)V
 	public final fun declareFun (Ljava/lang/String;Ljava/util/List;Lcom/eignex/klause/solver/pipeline/SmtTermSort;)Lcom/eignex/klause/solver/pipeline/SmtFunctionSymbol;
 	public final fun distinct (Ljava/util/List;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
 	public final fun eq (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
@@ -14039,6 +14106,8 @@ public final class com/eignex/klause/solver/pipeline/SmtTermSession : java/lang/
 	public final fun implies (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
 	public final fun intConst (J)Lcom/eignex/klause/solver/pipeline/SmtTerm;
 	public final fun intConst (Ljava/math/BigInteger;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
+	public final fun isConstructor (Lcom/eignex/klause/solver/pipeline/SmtTerm;I)Lcom/eignex/klause/solver/pipeline/SmtTerm;
+	public final fun isDatatypeDeclared (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;)Z
 	public final fun ite (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
 	public final fun le (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
 	public final fun lt (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
@@ -14055,6 +14124,7 @@ public final class com/eignex/klause/solver/pipeline/SmtTermSession : java/lang/
 	public final fun realConst (Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
 	public final fun reset ()V
 	public final fun select (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
+	public final fun selectField (Lcom/eignex/klause/solver/pipeline/SmtTerm;II)Lcom/eignex/klause/solver/pipeline/SmtTerm;
 	public final fun store (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
 	public final fun sub (Lcom/eignex/klause/solver/pipeline/SmtTerm;Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
 	public final fun toReal (Lcom/eignex/klause/solver/pipeline/SmtTerm;)Lcom/eignex/klause/solver/pipeline/SmtTerm;
@@ -14084,6 +14154,20 @@ public final class com/eignex/klause/solver/pipeline/SmtTermSort$Bool : com/eign
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/solver/pipeline/SmtTermSort$Datatype : com/eignex/klause/solver/pipeline/SmtTermSort {
+	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;)Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArguments ()Ljava/util/List;
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/eignex/klause/solver/pipeline/SmtTermSort$Int : com/eignex/klause/solver/pipeline/SmtTermSort {
 	public static final field INSTANCE Lcom/eignex/klause/solver/pipeline/SmtTermSort$Int;
 	public fun equals (Ljava/lang/Object;)Z
@@ -14108,6 +14192,83 @@ public final class com/eignex/klause/solver/pipeline/SmtTermSort$Uninterpreted :
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getArguments ()Ljava/util/List;
 	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/solver/pipeline/SmtTermValue {
+}
+
+public final class com/eignex/klause/solver/pipeline/SmtTermValue$Array : com/eignex/klause/solver/pipeline/SmtTermValue {
+	public fun <init> (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Array;I)V
+	public final fun component1 ()Lcom/eignex/klause/solver/pipeline/SmtTermSort$Array;
+	public final fun component2 ()I
+	public final fun copy (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Array;I)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Array;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtTermValue$Array;Lcom/eignex/klause/solver/pipeline/SmtTermSort$Array;IILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Array;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRepresentative ()I
+	public final fun getSort ()Lcom/eignex/klause/solver/pipeline/SmtTermSort$Array;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/pipeline/SmtTermValue$Bool : com/eignex/klause/solver/pipeline/SmtTermValue {
+	public fun <init> (Z)V
+	public final fun component1 ()Z
+	public final fun copy (Z)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Bool;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtTermValue$Bool;ZILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Bool;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/pipeline/SmtTermValue$Datatype : com/eignex/klause/solver/pipeline/SmtTermValue {
+	public fun <init> (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;Ljava/lang/String;Ljava/util/List;)V
+	public final fun component1 ()Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/List;
+	public final fun copy (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;Ljava/lang/String;Ljava/util/List;)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Datatype;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtTermValue$Datatype;Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Datatype;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArguments ()Ljava/util/List;
+	public final fun getConstructor ()Ljava/lang/String;
+	public final fun getSort ()Lcom/eignex/klause/solver/pipeline/SmtTermSort$Datatype;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/pipeline/SmtTermValue$Int : com/eignex/klause/solver/pipeline/SmtTermValue {
+	public fun <init> (Ljava/math/BigInteger;)V
+	public final fun component1 ()Ljava/math/BigInteger;
+	public final fun copy (Ljava/math/BigInteger;)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Int;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtTermValue$Int;Ljava/math/BigInteger;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Int;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()Ljava/math/BigInteger;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/pipeline/SmtTermValue$Real : com/eignex/klause/solver/pipeline/SmtTermValue {
+	public fun <init> (Lcom/eignex/util/numbers/BigFraction;)V
+	public final fun component1 ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun copy (Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Real;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtTermValue$Real;Lcom/eignex/util/numbers/BigFraction;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Real;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()Lcom/eignex/util/numbers/BigFraction;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/solver/pipeline/SmtTermValue$Uninterpreted : com/eignex/klause/solver/pipeline/SmtTermValue {
+	public fun <init> (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Uninterpreted;I)V
+	public final fun component1 ()Lcom/eignex/klause/solver/pipeline/SmtTermSort$Uninterpreted;
+	public final fun component2 ()I
+	public final fun copy (Lcom/eignex/klause/solver/pipeline/SmtTermSort$Uninterpreted;I)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Uninterpreted;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/SmtTermValue$Uninterpreted;Lcom/eignex/klause/solver/pipeline/SmtTermSort$Uninterpreted;IILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SmtTermValue$Uninterpreted;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRepresentative ()I
+	public final fun getSort ()Lcom/eignex/klause/solver/pipeline/SmtTermSort$Uninterpreted;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -18460,6 +18621,42 @@ public final class com/eignex/klause/theory/euf/CongruenceModel {
 	public final fun getTermCount ()I
 	public final fun representative (I)I
 	public final fun sortOf (I)I
+}
+
+public final class com/eignex/klause/theory/euf/DatatypeConstructorSpec {
+	public fun <init> (Ljava/lang/String;[ILjava/util/List;)V
+	public final fun getFieldSorts ()[I
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSelectorNames ()Ljava/util/List;
+}
+
+public final class com/eignex/klause/theory/euf/DatatypeModelSnapshot {
+}
+
+public final class com/eignex/klause/theory/euf/DatatypeTheoryComponent : com/eignex/klause/solver/search/SearchComponent {
+	public fun <init> (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun addConstructor (II[IZ)I
+	public static synthetic fun addConstructor$default (Lcom/eignex/klause/theory/euf/DatatypeTheoryComponent;II[IZILjava/lang/Object;)I
+	public final fun addSelector (IIIIZ)I
+	public static synthetic fun addSelector$default (Lcom/eignex/klause/theory/euf/DatatypeTheoryComponent;IIIIZILjava/lang/Object;)I
+	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
+	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
+	public final fun getOrRegisterTesterLiteral (IIILkotlin/jvm/functions/Function0;)I
+	public fun getRetainsOwnExplanations ()Z
+	public fun initialize (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public final fun isDatatypeSort (I)Z
+	public final fun isFiniteSort (I)Z
+	public final fun isRecursiveSort (I)Z
+	public fun onRestart (Lcom/eignex/klause/solver/search/SearchContext;)V
+	public fun propagate (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun reasonFor (I)Lcom/eignex/klause/solver/search/SearchExplanation;
+	public final fun registerDatatypeGroup (Ljava/util/List;)V
+	public final fun registerTerm (IIZ)V
+	public static synthetic fun registerTerm$default (Lcom/eignex/klause/theory/euf/DatatypeTheoryComponent;IIZILjava/lang/Object;)V
+	public fun retract (I)V
+	public final fun snapshotModel ()Lcom/eignex/klause/theory/euf/DatatypeModelSnapshot;
 }
 
 public final class com/eignex/klause/theory/euf/EqualitySharingComponent : com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher, com/eignex/klause/solver/search/SearchComponent {

@@ -188,7 +188,69 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
-    fun `incremental session should fall back for scoped datatypes and resume after pop`() {
+    fun `incremental session should solve QF_AUFDTLIRA datatypes match testers and push pop without fallback`() {
+        var fallbackCalls = 0
+        val replies = ArrayList<String>()
+        val session = SmtLibSession.forIncremental(
+            fallbackSolve = {
+                fallbackCalls++
+                error("snapshot fallback must not run for live incremental algebraic datatypes")
+            },
+            respond = replies::add,
+        )
+        session.use {
+            it.execute(
+                SExprReader(
+                    """
+                    (set-option :produce-models true)
+                    (set-option :produce-unsat-cores true)
+                    (set-logic QF_AUFDTLIRA)
+                    (declare-datatype Option (par (T) ((none) (some (val T)))))
+                    (declare-const o (Option Int))
+                    (declare-const x Int)
+                    (assert (! ((_ is some) o) :named is_some))
+                    (assert (! (= (match o ((none 0) ((some v) (+ v 1)))) 10) :named match_eq))
+                    (assert (= x (val o)))
+                    (check-sat)
+                    (get-value (x o))
+                    (push 1)
+                    (assert (! (distinct x 9) :named bad_x))
+                    (check-sat)
+                    (get-unsat-core)
+                    (pop 1)
+                    (push 1)
+                    (declare-datatype Color ((red) (green)))
+                    (declare-const c1 Color)
+                    (declare-const c2 Color)
+                    (declare-const c3 Color)
+                    (assert (distinct c1 c2 c3))
+                    (check-sat)
+                    (pop 1)
+                    (push 1)
+                    (declare-datatype Color ((red) (green) (blue)))
+                    (declare-const c1 Color)
+                    (declare-const c2 Color)
+                    (declare-const c3 Color)
+                    (assert (distinct c1 c2 c3))
+                    (check-sat)
+                    (pop 1)
+                    (check-sat)
+                    """.trimIndent(),
+                ),
+            )
+        }
+        assertEquals(0, fallbackCalls)
+        assertEquals("sat", replies[0])
+        assertEquals("((x 9) (o ((as some (Option Int)) 9)))", replies[1])
+        assertEquals("unsat", replies[2])
+        assertTrue("bad_x" in replies[3])
+        assertEquals("unsat", replies[4])
+        assertEquals("sat", replies[5])
+        assertEquals("sat", replies[6])
+    }
+
+    @Test
+    fun `incremental session should fall back for bitvector datatypes in pushed scope and resume after pop`() {
         var fallbackCalls = 0
         val replies = ArrayList<String>()
         val session = SmtLibSession.forIncremental(
@@ -205,9 +267,9 @@ class SmtLibIncrementalSessionTest {
                     (declare-const x Int)
                     (assert (>= x 5))
                     (push 1)
-                    (declare-datatype Color ((red) (green)))
-                    (declare-const c Color)
-                    (assert (match c ((red false) (green true))))
+                    (declare-datatype Packet ((packet (bits (_ BitVec 2)))))
+                    (declare-const p Packet)
+                    (assert (= (bits p) #b10))
                     (check-sat)
                     (pop 1)
                     (push 1)
@@ -221,5 +283,47 @@ class SmtLibIncrementalSessionTest {
         }
         assertEquals(1, fallbackCalls)
         assertEquals(listOf("sat", "unsat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should preserve wrong constructor selectors and recursive acyclicity`() {
+        var fallbackCalls = 0
+        val replies = ArrayList<String>()
+        val session = SmtLibSession.forIncremental(
+            fallbackSolve = {
+                fallbackCalls++
+                error("snapshot fallback must not run for recursive datatypes")
+            },
+            respond = replies::add,
+        )
+        session.use {
+            it.execute(
+                SExprReader(
+                    """
+                    (set-option :produce-models true)
+                    (set-logic QF_DT)
+                    (declare-datatype Nat ((zero) (succ (pred Nat))))
+                    (declare-const a Nat)
+                    (declare-const b Nat)
+                    (assert (= (pred zero) (succ zero)))
+                    (assert (distinct a zero))
+                    (assert (distinct b zero))
+                    (assert (distinct a b))
+                    (check-sat)
+                    (get-value ((pred zero) (distinct a b)))
+                    (push 1)
+                    (assert (= a (succ (succ a))))
+                    (check-sat)
+                    (pop 1)
+                    (check-sat)
+                    """.trimIndent(),
+                ),
+            )
+        }
+        assertEquals(0, fallbackCalls)
+        assertEquals("sat", replies[0])
+        assertEquals("(((pred zero) (succ zero)) ((distinct a b) true))", replies[1])
+        assertEquals("unsat", replies[2])
+        assertEquals("sat", replies[3])
     }
 }

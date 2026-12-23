@@ -33,6 +33,101 @@ sealed interface SmtTermSort {
         /** Element sort. */
         val element: SmtTermSort,
     ) : SmtTermSort
+
+    /** Ground algebraic datatype sort registered on an [SmtTermSession]. */
+    data class Datatype(
+        /** Canonical sort constructor name. */
+        val name: String,
+        /** Ground sort arguments. */
+        val arguments: List<SmtTermSort> = emptyList(),
+    ) : SmtTermSort
+}
+
+/** Field (selector) specification in an algebraic datatype constructor. */
+data class SmtDatatypeField(
+    /** Selector symbol name. */
+    val name: String,
+    /** Ground field sort. */
+    val sort: SmtTermSort,
+)
+
+/** Constructor specification in an algebraic datatype declaration. */
+data class SmtDatatypeConstructor(
+    /** Constructor symbol name. */
+    val name: String,
+    /** Constructor fields in declaration order. */
+    val fields: List<SmtDatatypeField> = emptyList(),
+)
+
+/** Ground algebraic datatype declaration for [SmtTermSession.declareDatatypes]. */
+data class SmtDatatypeDeclaration(
+    /** Declared ground datatype sort. */
+    val sort: SmtTermSort.Datatype,
+    /** Non-empty constructor list in declaration order. */
+    val constructors: List<SmtDatatypeConstructor>,
+)
+
+/** Recorded `selector(argument) = result` relation for model reconstruction. */
+data class SmtDatatypeSelectorEntry(
+    /** Result term of the selector application. */
+    val result: SmtTerm,
+    /** Declared datatype sort of [argument]. */
+    val datatypeSort: SmtTermSort.Datatype,
+    /** Zero-based constructor index owning the selector. */
+    val constructorIndex: Int,
+    /** Zero-based field index within the constructor. */
+    val fieldIndex: Int,
+    /** Selector symbol name. */
+    val selectorName: String,
+    /** Datatype argument term. */
+    val argument: SmtTerm,
+)
+
+/** Reconstructed ground value for any [SmtTerm] in an [SmtTermModel]. */
+sealed interface SmtTermValue {
+    /** Boolean value. */
+    data class Bool(
+        /** Assigned Boolean value. */
+        val value: Boolean,
+    ) : SmtTermValue
+
+    /** Exact integer value. */
+    data class Int(
+        /** Assigned exact integer value. */
+        val value: BigInt,
+    ) : SmtTermValue
+
+    /** Exact rational real value. */
+    data class Real(
+        /** Assigned exact rational value. */
+        val value: BigFraction,
+    ) : SmtTermValue
+
+    /** Uninterpreted sort equivalence-class representative. */
+    data class Uninterpreted(
+        /** Uninterpreted sort. */
+        val sort: SmtTermSort.Uninterpreted,
+        /** Canonical congruence equivalence-class representative. */
+        val representative: kotlin.Int,
+    ) : SmtTermValue
+
+    /** Extensional array equivalence-class representative. */
+    data class Array(
+        /** Array sort. */
+        val sort: SmtTermSort.Array,
+        /** Canonical congruence equivalence-class representative. */
+        val representative: kotlin.Int,
+    ) : SmtTermValue
+
+    /** Ground algebraic datatype constructor application. */
+    data class Datatype(
+        /** Ground datatype sort. */
+        val sort: SmtTermSort.Datatype,
+        /** Constructor symbol name. */
+        val constructor: String,
+        /** Reconstructed field values in constructor declaration order. */
+        val arguments: List<SmtTermValue>,
+    ) : SmtTermValue
 }
 
 /** Interned typed term handle owned by one [SmtTermSession]. */
@@ -99,6 +194,9 @@ class SmtTermModel internal constructor(
     val arraySelects: List<SmtArraySelectEntry>,
     /** All `store` terms recorded in the session up to this check. */
     val arrayStores: List<SmtArrayStoreEntry>,
+    /** All datatype selector terms recorded in the session up to this check. */
+    val datatypeSelectors: List<SmtDatatypeSelectorEntry> = emptyList(),
+    private val datatypeRepValues: Map<Int, SmtTermValue.Datatype> = emptyMap(),
 ) {
     /** Boolean truth value assigned to a `Bool`-sorted [term]. */
     fun boolValue(term: SmtTerm): Boolean {
@@ -137,13 +235,33 @@ class SmtTermModel internal constructor(
             SmtTermSort.Bool -> boolValue(a) == boolValue(b)
             SmtTermSort.Int -> intValue(a) == intValue(b)
             SmtTermSort.Real -> realValue(a) == realValue(b)
-            is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
+            is SmtTermSort.Uninterpreted, is SmtTermSort.Array, is SmtTermSort.Datatype -> {
                 val repA = representative(a)
                 val repB = representative(b)
                 repA >= 0 && repA == repB
             }
         }
     }
+
+    /** Reconstructed ground constructor application assigned to a datatype-sorted [term]. */
+    fun datatypeValue(term: SmtTerm): SmtTermValue.Datatype {
+        require(term.sort is SmtTermSort.Datatype) { "expected Datatype term, got ${term.sort}" }
+        val rep = representative(term)
+        return datatypeRepValues[rep]
+            ?: error("no reconstructed datatype value for term ${term.id} (rep $rep)")
+    }
+
+    /** Reconstructed ground value for [term] of any supported [SmtTermSort]. */
+    fun value(term: SmtTerm): SmtTermValue = when (val s = term.sort) {
+        SmtTermSort.Bool -> SmtTermValue.Bool(boolValue(term))
+        SmtTermSort.Int -> SmtTermValue.Int(intValue(term))
+        SmtTermSort.Real -> SmtTermValue.Real(realValue(term))
+        is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(s, representative(term))
+        is SmtTermSort.Array -> SmtTermValue.Array(s, representative(term))
+        is SmtTermSort.Datatype -> datatypeValue(term)
+    }
+
+    internal fun datatypeValueForRep(representative: Int): SmtTermValue.Datatype? = datatypeRepValues[representative]
 
     /** Recorded ground applications `(arguments -> result)` of uninterpreted [symbol]. */
     fun functionApplications(symbol: SmtFunctionSymbol): List<Pair<List<SmtTerm>, SmtTerm>> =

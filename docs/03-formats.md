@@ -240,12 +240,14 @@ finitely many applications appear in a formula, so it is enough to give each one
 variable and to enforce that rule between them. Arrays follow the same idea with rules for
 reading after writing.
 
-**Algebraic datatypes lower to constructors, selectors and finite trees.** A datatype
-declaration introduces mutually distinct constructors, testers, selectors and pattern
-matching over well-founded, possibly polymorphic or mutually recursive types. Ground
-datatype terms are reduced to constructor tags, field values and acyclicity constraints so
-no value can contain itself, while finite datatypes enforce their exact cardinalities and
-wrong-constructor selectors behave as total uninterpreted functions.
+**Algebraic datatypes model inductive trees.** A datatype declaration introduces mutually
+distinct constructors, testers, selectors and pattern matching over well-founded, possibly
+polymorphic or mutually recursive types. In live incremental sessions, datatype reasoning
+runs directly on the congruence graph with on-demand clash, injectivity, collapse,
+projection and acyclicity lemmas, while finite datatypes enforce their exact cardinalities
+through collapse and wrong-constructor selectors behave as total uninterpreted functions.
+When combined with theories outside the live session, ground datatype terms lower to
+constructor tags, field values and acyclicity constraints.
 
 **Partial functions are total.** SMT-LIB says that `x / 0` has *some* value, unspecified
 but always the same for the same `x`. A formula claiming that `n` divided by zero is 7 is
@@ -258,15 +260,15 @@ operations are evaluated on them before `sat` is reported.
 
 **A script is a conversation.** Files contain commands: assert this, check, push a scope,
 add something, check again, pop. For quantifier-free scripts over uninterpreted functions,
-linear arithmetic and extensional arrays, the session keeps one persistent search state
-alive across checks instead of rebuilding from scratch. Scoped assertions and named
-assertions are guarded by activation Booleans, popping permanently disables a scope's
-guard while leaving learned clauses and theory lemmas intact, and `get-unsat-core` and
-`get-unsat-assumptions` extract minimal subsets directly from the search's assumption
-refutation. Scripts that enter unsupported territory (such as bitvectors, algebraic datatypes,
-nonlinear or transcendental arithmetic, objectives, recursive definitions or quantifiers)
-fall back transparently to solving an independent snapshot of the active assertions, with
-QuickXplain (Junker, 2004) for unsat cores.
+linear arithmetic, extensional arrays and algebraic datatypes, the session keeps one
+persistent search state alive across checks instead of rebuilding from scratch. Scoped
+assertions and named assertions are guarded by activation Booleans, popping permanently
+disables a scope's guard while leaving learned clauses and theory lemmas intact, and
+`get-unsat-core` and `get-unsat-assumptions` extract minimal subsets directly from the
+search's assumption refutation. Scripts that enter unsupported territory (such as
+bitvectors, nonlinear or transcendental arithmetic, objectives, recursive definitions or
+quantifiers) fall back transparently to solving an independent snapshot of the active
+assertions, with QuickXplain (Junker, 2004) for unsat cores.
 
 ---
 

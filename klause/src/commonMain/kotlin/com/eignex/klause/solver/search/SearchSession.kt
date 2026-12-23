@@ -653,7 +653,7 @@ class SearchSession(
         return SearchConflictResolution.Chronological
     }
 
-    private fun isFalseLiteral(literal: Int): Boolean {
+    internal fun isFalseLiteral(literal: Int): Boolean {
         val value = boolValue(literal ushr 1) ?: return false
         return value != (literal and 1 == 0)
     }

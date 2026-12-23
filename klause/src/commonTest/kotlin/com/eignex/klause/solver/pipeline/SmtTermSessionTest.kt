@@ -173,4 +173,86 @@ class SmtTermSessionTest {
             assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
         }
     }
+
+    @Test
+    fun `algebraic datatypes should support constructors selectors testers acyclicity and model synthesis`() {
+        SmtTermSession().use { smt ->
+            val natSort = SmtTermSort.Datatype("Nat")
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = natSort,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("zero"),
+                            SmtDatatypeConstructor("succ", listOf(SmtDatatypeField("pred", natSort))),
+                        ),
+                    ),
+                ),
+            )
+            val zero = smt.construct(natSort, 0)
+            val x = smt.declareConst("x", natSort)
+            val y = smt.declareConst("y", natSort)
+            val succX = smt.construct(natSort, 1, listOf(x))
+
+            smt.assertFormula(smt.eq(y, succX))
+            smt.assertFormula(smt.not(smt.eq(x, zero)))
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            val xVal = sat.model.datatypeValue(x)
+            val yVal = sat.model.datatypeValue(y)
+            assertEquals("succ", xVal.constructor)
+            assertEquals("succ", yVal.constructor)
+            assertEquals(listOf(xVal), yVal.arguments)
+
+            // Acyclicity refutes x = succ(x) under a temporary assumption without corrupting base state.
+            val unsat = assertIs<SmtTermCheckResult.Unsatisfiable>(
+                smt.checkSat(assumptions = listOf(smt.eq(x, succX))),
+            )
+            assertEquals(listOf(0), unsat.unsatAssumptionIndices)
+
+            // Selector projection and tester consistency under push/pop.
+            smt.push()
+            smt.assertFormula(smt.not(smt.eq(smt.selectField(y, 1, 0), x)))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat(assumptions = listOf(smt.isConstructor(y, 1))))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat(assumptions = listOf(smt.isConstructor(y, 0))))
+        }
+    }
+
+    @Test
+    fun `algebraic datatypes should share fields with linear arithmetic and arrays`() {
+        SmtTermSession().use { smt ->
+            val optInt = SmtTermSort.Datatype("Option", listOf(SmtTermSort.Int))
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = optInt,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("none"),
+                            SmtDatatypeConstructor("some", listOf(SmtDatatypeField("val", SmtTermSort.Int))),
+                        ),
+                    ),
+                ),
+            )
+            val arrSort = SmtTermSort.Array(SmtTermSort.Int, optInt)
+            val a = smt.declareConst("a", arrSort)
+            val i = smt.declareConst("i", SmtTermSort.Int)
+            val v = smt.declareConst("v", SmtTermSort.Int)
+            val updated = smt.store(a, i, smt.construct(optInt, 1, listOf(v)))
+            val read = smt.select(updated, i)
+            smt.assertFormula(smt.eq(v, smt.intConst(42)))
+            smt.assertFormula(smt.isConstructor(read, 1))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            val dtVal = sat.model.datatypeValue(read)
+            assertEquals("some", dtVal.constructor)
+            assertEquals(listOf(SmtTermValue.Int(bigIntOf(42))), dtVal.arguments)
+
+            val wrong = assertIs<SmtTermCheckResult.Unsatisfiable>(
+                smt.checkSat(assumptions = listOf(smt.not(smt.eq(smt.selectField(read, 1, 0), smt.intConst(42))))),
+            )
+            assertEquals(listOf(0), wrong.unsatAssumptionIndices)
+        }
+    }
 }
