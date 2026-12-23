@@ -12,6 +12,9 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
+private const val NO_PIVOT = -1
+private const val PIVOT_DECLINED = -2
+
 // First-UIP conflict analysis (J. P. Marques-Silva, K. A. Sakallah, "GRASP: A Search Algorithm for Propositional
 // Satisfiability", IEEE Trans. Computers 48(5), 1999, https://doi.org/10.1109/12.769433). This driver owns the
 // implication-graph walk and pivot selection along the pin trail; a `ConflictResolvent` owns folding reasons
@@ -32,6 +35,12 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private var lastResolvent: ConflictResolvent = clauseResolvent
 
     private var universe = 0
+
+    // Pivot cursor of the running resolution. Under single establishment a reason cites only lower-position literals,
+    // so it descends monotonically, O(trail) per analysis. An off-trail pivot's derived antecedents may touch the
+    // trail anywhere, so one full rescan follows it; a purely monotonic cursor would emit a non-asserting clause.
+    private var pinCursor = 0
+    private var rescanFromTop = true
 
     // Memo of atomLevelForConflict for atoms without a stored level, which recur across reasons. The path is
     // frozen during an analysis; the epoch invalidates the memo per analysis.
@@ -453,31 +462,14 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     // Runs `ClauseResolvent`, returning null immediately if a resolved pivot is forced by a loadable PB row.
     private fun runClauseResolutionOrAbortOnPb(seedReason: IntArray, currentLevel: Int): AnalysisResult? {
-        val numBoolVars = state.problem.numBoolVars
         state.cutoffReasonDeclined = false
         clauseResolvent.reset(universe)
         clauseResolvent.resolve(seedReason, currentLevel)
-        var pinCursor = state.boolPinOrder.size - 1
-        var rescanFromTop = true
+        rescanFromTop = true
         while (true) {
-            val scanFrom = if (rescanFromTop) state.boolPinOrder.size - 1 else pinCursor
-            val pivotPos = trailPivotPosition(clauseResolvent, scanFrom, currentLevel, numBoolVars)
-            var pivot = if (pivotPos >= 0) state.boolPinOrder[pivotPos] else -1
-            val decisionTooSoon = pivot >= 0 && clauseResolvent.liveAtCurrentLevel > 1 && !hasAntecedent(pivot)
-            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            val offTrailFirst = if (decisionTooSoon) explainedPivot(clauseResolvent, currentLevel, numBoolVars) else -1
-            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            if (offTrailFirst >= 0) {
-                pivot = offTrailFirst
-                rescanFromTop = true
-            } else if (pivot >= 0) {
-                pinCursor = pivotPos - 1
-                rescanFromTop = false
-            } else {
-                pivot = offTrailPivot(clauseResolvent, currentLevel, numBoolVars)
-                if (pivot < 0) break
-                rescanFromTop = true
-            }
+            val pivot = nextPivot(clauseResolvent, currentLevel, buildReasons = false)
+            if (pivot == PIVOT_DECLINED) return AnalysisResult.NotApplicable
+            if (pivot == NO_PIVOT) break
             clauseResolvent.resolveOut(pivot)
             if (clauseResolvent.liveAtCurrentLevel == 0) {
                 clauseResolvent.addAsserting(pivot)
@@ -485,18 +477,12 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             }
             if (!hasAntecedent(pivot)) {
                 if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-                clauseResolvent.addAsserting(pivot)
-                clauseResolvent.drainFrontier()
-                return clauseResolvent.finalizeResult(currentLevel)
+                return finishAtLeaf(clauseResolvent, pivot, currentLevel)
             }
             if (isPbRowPivot(pivot)) return null
             val antecedents = antecedentsOf(pivot)
             if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            if (antecedents == null) {
-                clauseResolvent.addAsserting(pivot)
-                clauseResolvent.drainFrontier()
-                return clauseResolvent.finalizeResult(currentLevel)
-            }
+            if (antecedents == null) return finishAtLeaf(clauseResolvent, pivot, currentLevel)
             clauseResolvent.resolve(antecedents, currentLevel)
         }
         clauseResolvent.drainFrontier()
@@ -510,32 +496,15 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         currentLevel: Int,
         directSeed: Boolean,
     ): AnalysisResult {
-        val numBoolVars = state.problem.numBoolVars
         state.cutoffReasonDeclined = false
         pb.reset(universe)
         if (directSeed) pb.resolveDirectSeed(currentLevel) else pb.resolve(checkNotNull(seedReason), currentLevel)
         if (pb.failed) return AnalysisResult.NotApplicable
-        var pinCursor = state.boolPinOrder.size - 1
-        var rescanFromTop = true
+        rescanFromTop = true
         while (true) {
-            val scanFrom = if (rescanFromTop) state.boolPinOrder.size - 1 else pinCursor
-            val pivotPos = trailPivotPosition(pb, scanFrom, currentLevel, numBoolVars)
-            var pivot = if (pivotPos >= 0) state.boolPinOrder[pivotPos] else -1
-            val decisionTooSoon = pivot >= 0 && pb.liveAtCurrentLevel > 1 && !hasAntecedent(pivot)
-            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            val offTrailFirst = if (decisionTooSoon) explainedPivot(pb, currentLevel, numBoolVars) else -1
-            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            if (offTrailFirst >= 0) {
-                pivot = offTrailFirst
-                rescanFromTop = true
-            } else if (pivot >= 0) {
-                pinCursor = pivotPos - 1
-                rescanFromTop = false
-            } else {
-                pivot = offTrailPivot(pb, currentLevel, numBoolVars)
-                if (pivot < 0) break
-                rescanFromTop = true
-            }
+            val pivot = nextPivot(pb, currentLevel, buildReasons = false)
+            if (pivot == PIVOT_DECLINED) return AnalysisResult.NotApplicable
+            if (pivot == NO_PIVOT) break
             pb.resolveOut(pivot)
             if (pb.liveAtCurrentLevel == 0) {
                 pb.addAsserting(pivot)
@@ -543,20 +512,14 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             }
             if (!hasAntecedent(pivot)) {
                 if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-                pb.addAsserting(pivot)
-                pb.drainFrontier()
-                return pb.finalizeResult(currentLevel)
+                return finishAtLeaf(pb, pivot, currentLevel)
             }
             if (isPbRowPivot(pivot)) {
                 pb.resolveDirectPivot(currentLevel)
             } else {
                 val antecedents = antecedentsOf(pivot)
                 if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-                if (antecedents == null) {
-                    pb.addAsserting(pivot)
-                    pb.drainFrontier()
-                    return pb.finalizeResult(currentLevel)
-                }
+                if (antecedents == null) return finishAtLeaf(pb, pivot, currentLevel)
                 pb.resolve(antecedents, currentLevel)
             }
             if (pb.failed) return AnalysisResult.NotApplicable
@@ -566,44 +529,14 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     private fun runResolution(resolvent: ConflictResolvent, seedReason: IntArray, currentLevel: Int): AnalysisResult {
-        val numBoolVars = state.problem.numBoolVars
         state.cutoffReasonDeclined = false
         resolvent.reset(universe)
-
         resolvent.resolve(seedReason, currentLevel)
-
-        // Under single establishment a reason cites only lower-position literals, so the pivot cursor descends
-        // monotonically, O(trail) per analysis. An off-trail pivot's derived antecedents may touch the trail
-        // anywhere, so one full rescan follows it; a purely monotonic cursor would emit a non-asserting clause.
-        var pinCursor = state.boolPinOrder.size - 1
-        var rescanFromTop = true
+        rescanFromTop = true
         while (true) {
-            val scanFrom = if (rescanFromTop) state.boolPinOrder.size - 1 else pinCursor
-            val pivotPos = trailPivotPosition(resolvent, scanFrom, currentLevel, numBoolVars)
-            var pivot = if (pivotPos >= 0) state.boolPinOrder[pivotPos] else -1
-            // A trail pivot with no reason is the level's decision, so it is the UIP only once nothing else at
-            // the level is live; a literal the cursor passed, or an atom off the trail, may still be, and
-            // resolving it first keeps the clause asserting.
-            val decisionTooSoon = pivot >= 0 && resolvent.liveAtCurrentLevel > 1 && antecedentsOf(pivot) == null
-            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            val offTrailFirst = if (decisionTooSoon) explainedPivot(resolvent, currentLevel, numBoolVars) else -1
-            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            if (offTrailFirst >= 0) {
-                pivot = offTrailFirst
-                rescanFromTop = true
-            } else if (pivot >= 0) {
-                // Its antecedents land strictly below `pivotPos`.
-                pinCursor = pivotPos - 1
-                rescanFromTop = false
-            } else {
-                // An atom materialized mid-analysis is cited by a derived reason but never woken, so it is
-                // absent from the pin trail.
-                pivot = offTrailPivot(resolvent, currentLevel, numBoolVars)
-                if (pivot < 0) break
-                // Off-trail pivot: its derived antecedents may cite trail literals above the cursor,
-                // so re-arm the full rescan for the next iteration.
-                rescanFromTop = true
-            }
+            val pivot = nextPivot(resolvent, currentLevel, buildReasons = true)
+            if (pivot == PIVOT_DECLINED) return AnalysisResult.NotApplicable
+            if (pivot == NO_PIVOT) break
             resolvent.resolveOut(pivot)
             if (resolvent.liveAtCurrentLevel == 0) {
                 resolvent.addAsserting(pivot)
@@ -611,14 +544,43 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             }
             val antecedents = antecedentsOf(pivot)
             if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            if (antecedents == null) {
-                // Leaf pivot — promote and drain the rest.
-                resolvent.addAsserting(pivot)
-                resolvent.drainFrontier()
-                return resolvent.finalizeResult(currentLevel)
-            }
+            if (antecedents == null) return finishAtLeaf(resolvent, pivot, currentLevel)
             resolvent.resolve(antecedents, currentLevel)
         }
+        resolvent.drainFrontier()
+        return resolvent.finalizeResult(currentLevel)
+    }
+
+    // The next frontier literal at `currentLevel` to resolve out, `NO_PIVOT` once none is left, or `PIVOT_DECLINED`.
+    private fun nextPivot(resolvent: ConflictResolvent, currentLevel: Int, buildReasons: Boolean): Int {
+        val numBoolVars = state.problem.numBoolVars
+        val scanFrom = if (rescanFromTop) state.boolPinOrder.size - 1 else pinCursor
+        val pivotPos = trailPivotPosition(resolvent, scanFrom, currentLevel, numBoolVars)
+        val pivot = if (pivotPos >= 0) state.boolPinOrder[pivotPos] else -1
+        // A trail pivot with no reason is the level's decision, so it is the UIP only once nothing else at
+        // the level is live; a literal the cursor passed, or an atom off the trail, may still be, and
+        // resolving it first keeps the clause asserting.
+        val decisionTooSoon = pivot >= 0 && resolvent.liveAtCurrentLevel > 1 &&
+            (if (buildReasons) antecedentsOf(pivot) == null else !hasAntecedent(pivot))
+        if (state.cutoffReasonDeclined) return PIVOT_DECLINED
+        val offTrailFirst = if (decisionTooSoon) explainedPivot(resolvent, currentLevel, numBoolVars) else -1
+        if (state.cutoffReasonDeclined) return PIVOT_DECLINED
+        if (offTrailFirst < 0 && pivot >= 0) {
+            // Its antecedents land strictly below `pivotPos`.
+            pinCursor = pivotPos - 1
+            rescanFromTop = false
+            return pivot
+        }
+        // An off-trail pivot's derived antecedents may cite trail literals above the cursor, so the next scan
+        // starts over. An atom materialized mid-analysis is cited by a derived reason but never woken, so it is
+        // absent from the pin trail.
+        rescanFromTop = true
+        return if (offTrailFirst >= 0) offTrailFirst else offTrailPivot(resolvent, currentLevel, numBoolVars)
+    }
+
+    // Promotes a pivot without a reason to the asserting literal and drains the rest.
+    private fun finishAtLeaf(resolvent: ConflictResolvent, pivot: Int, currentLevel: Int): AnalysisResult {
+        resolvent.addAsserting(pivot)
         resolvent.drainFrontier()
         return resolvent.finalizeResult(currentLevel)
     }

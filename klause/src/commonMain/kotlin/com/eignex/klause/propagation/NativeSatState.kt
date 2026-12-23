@@ -444,16 +444,7 @@ internal class NativeSatState(
         origin: Int = OWN_ORIGIN,
     ): Int {
         check(!sourceOnly)
-        val store = pbRows ?: NativePbRows(state).also {
-            if (bindingFloor >= 0) it.beginBindingScope()
-            pbRows = it
-        }
-        val result = store.addRow(weights, literals, degree, lbd, permanent, origin, bcpHead)
-        if (result < 0) {
-            pendingConflict = true
-            return NativePbRows.NATIVE_PB_FACTOR_BASE - (-1 - result)
-        }
-        return NativePbRows.NATIVE_PB_FACTOR_BASE - result
+        return pbFactorOf(ensurePbRows().addRow(weights, literals, degree, lbd, permanent, origin, bcpHead))
     }
 
     fun addLearnedPb(
@@ -465,16 +456,18 @@ internal class NativeSatState(
         origin: Int = OWN_ORIGIN,
     ): Int {
         check(!sourceOnly)
-        val store = pbRows ?: NativePbRows(state).also {
-            if (bindingFloor >= 0) it.beginBindingScope()
-            pbRows = it
-        }
-        val result = store.addRow(weights, literals, degree, lbd, permanent, origin, bcpHead)
-        if (result < 0) {
-            pendingConflict = true
-            return NativePbRows.NATIVE_PB_FACTOR_BASE - (-1 - result)
-        }
-        return NativePbRows.NATIVE_PB_FACTOR_BASE - result
+        return pbFactorOf(ensurePbRows().addRow(weights, literals, degree, lbd, permanent, origin, bcpHead))
+    }
+
+    private fun ensurePbRows(): NativePbRows = pbRows ?: NativePbRows(state).also {
+        if (bindingFloor >= 0) it.beginBindingScope()
+        pbRows = it
+    }
+
+    // A row that conflicts on admission comes back as its inverted id.
+    private fun pbFactorOf(admission: Int): Int {
+        if (admission < 0) pendingConflict = true
+        return NativePbRows.NATIVE_PB_FACTOR_BASE - if (admission < 0) admission.inv() else admission
     }
 
     // A false watch must retract with the deepest premise: otherwise a backjump can leave it false

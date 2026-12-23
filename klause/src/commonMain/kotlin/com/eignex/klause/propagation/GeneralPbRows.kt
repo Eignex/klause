@@ -5,56 +5,34 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
 // Counter-based trailed-slack propagation for general-lane learned compact pseudo-Boolean rows.
 // Keeps static per-literal postings off the general clause watch index (avoiding overflow-tree churn on wide rows),
 // batches reversible slack/prefix updates per propagation step, and enforces a watch-posting cap.
-internal class GeneralPbRows(private val state: PropagationState) : Trailed {
+internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRows.Entry>(state) {
 
-    private class Entry(
+    class Entry(
         var factorId: Int,
         var propagator: WatchedPseudoBooleanPropagator?,
         val limit: Long,
         val maxWeight: Long,
         val size: Int,
-        var slack: Long,
-        var prefix: Int,
-        var baseTrailPos: Int,
-    ) {
-        var retired: Boolean = false
-        var inPendingCheck: Boolean = false
-    }
+        slack: Long,
+        baseTrailPos: Int,
+    ) : PbSlackRow(slack, prefix = 0, baseTrailPos)
 
-    private val entries = ArrayList<Entry>()
-    private val literalCount = state.problem.numBoolVars * 2
-    private val watches: Array<LongArrayList?> = arrayOfNulls(literalCount)
-    private val watchHasRetired = BooleanArray(literalCount)
     private var slotByLearned = IntArray(0)
 
-    private val unsyncedBaseSlots = IntArrayList()
-    private val pendingChecks = IntArrayList()
-
-    // Batched reversible undo for compact entry `slack` (non-negative slotId) and `prefix` (bitwise inverted slotId).
-    private val undoSlotId = IntArrayList()
-    private val undoOldValue = LongArrayList()
-    private val undoFrameStart = IntArrayList()
-
     var bcpHead: Int = state.boolPinOrder.size
-    private var retiredCount = 0
-    private var activePostings = 0L
     private var lastConflictFactor = -1
     private var lastConflictExcess = 0L
 
-    val activeCount: Int get() = entries.size - retiredCount
-    val activePostingCount: Long get() = activePostings
     val hasPending: Boolean get() = pendingChecks.size > 0
 
-    fun overCap(cap: Int): Boolean = activePostings > cap.toLong().coerceAtLeast(1L) * PB_POSTING_CAP_PER_CLAUSE
+    fun overCap(cap: Int): Boolean = activePostings > postingCap(cap)
 
     fun addRow(factorId: Int, propagator: WatchedPseudoBooleanPropagator): Int {
         val learnedIdx = factorId - state.baseFactorCount
@@ -68,7 +46,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         val maxWeight = if (n > 0) weights[0] else 0L
         val initialSlack = computeSlack(lits, weights, limit, bcpHead)
         val basePos = if (state.levelToDecisionVar.size == 0) 0 else bcpHead
-        val slot = entries.size
+        val slot = rows.size
         val entry = Entry(
             factorId = factorId,
             propagator = propagator,
@@ -76,19 +54,11 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
             maxWeight = maxWeight,
             size = n,
             slack = initialSlack,
-            prefix = 0,
             baseTrailPos = basePos,
         )
-        entries.add(entry)
+        rows.add(entry)
         slotByLearned[learnedIdx] = slot
-        state.work += n.toLong() * 2L + 4L
-        for (k in 0 until n) {
-            val lit = lits[k]
-            val list = watches[lit] ?: LongArrayList(4).also { watches[lit] = it }
-            list.add(packPosting(slot, k))
-        }
-        activePostings += n.toLong()
-        if (basePos > 0) unsyncedBaseSlots.add(slot)
+        postRow(slot, entry, lits)
         enqueuePendingCheck(slot, entry)
         return slot
     }
@@ -120,21 +90,6 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         return slack
     }
 
-    private fun pinIndexBefore(v: Int, head: Int): Boolean {
-        val trail = state.boolPinOrder
-        for (i in head until trail.size) {
-            if (trail[i] == v) return false
-        }
-        return true
-    }
-
-    private fun enqueuePendingCheck(slot: Int, entry: Entry) {
-        if (!entry.inPendingCheck && !entry.retired) {
-            entry.inPendingCheck = true
-            pendingChecks.add(slot)
-        }
-    }
-
     fun propagate(cancellation: ExecutionControl, floor: Int): IntArray? {
         if (pendingChecks.size > 0) {
             val conflict = checkPending(cancellation, floor)
@@ -158,7 +113,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         var i = 0
         while (i < pendingChecks.size) {
             val slot = pendingChecks[i++]
-            val entry = entries[slot]
+            val entry = rows[slot]
             entry.inPendingCheck = false
             if (entry.retired) continue
             state.noteLearnedAssertion(entry.factorId)
@@ -172,7 +127,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
                     while (i < pendingChecks.size) pendingChecks[write++] = pendingChecks[i++]
                     pendingChecks.truncateTo(write)
                 } else {
-                    for (j in i until pendingChecks.size) entries[pendingChecks[j]].inPendingCheck = false
+                    for (j in i until pendingChecks.size) rows[pendingChecks[j]].inPendingCheck = false
                     pendingChecks.clear()
                 }
                 return conflict
@@ -185,7 +140,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
     fun checkFactorImmediate(factorId: Int): Boolean {
         val slot = slotOfFactor(factorId)
         if (slot < 0) return true
-        val entry = entries[slot]
+        val entry = rows[slot]
         if (entry.retired) return true
         state.noteLearnedAssertion(factorId)
         val conflict = checkEntryImmediate(slot, entry, ExecutionControl.Never, Int.MAX_VALUE)
@@ -200,7 +155,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         val slack = entry.slack
         if (slack < 0L) return recordConflict(entry, -slack - 1L)
         if (entry.size > 0 && entry.maxWeight > slack) {
-            val startUndo = undoSlotId.size
+            val startUndo = undoRowId.size
             try {
                 pinHeavierThan(slot, entry, slack, cancellation, floor)
             } finally {
@@ -215,14 +170,14 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         if (watchHasRetired[falseLit]) dropRetiredPostings(falseLit, list)
         val size = list.size
         if (size == 0) return null
-        val startUndo = undoSlotId.size
+        val startUndo = undoRowId.size
         var work = 0L
         var i = 0
         return try {
             while (i < size) {
                 val posting = list[i++]
                 val slot = posting.toInt()
-                val entry = entries[slot]
+                val entry = rows[slot]
                 work++
                 if (entry.retired) continue
                 val prop = entry.propagator ?: continue
@@ -331,7 +286,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
     fun conflictClause(factorId: Int): IntArray? {
         val slot = slotOfFactor(factorId)
         if (slot < 0) return null
-        val entry = entries[slot]
+        val entry = rows[slot]
         val prop = entry.propagator ?: return null
         val excess = if (lastConflictFactor == factorId) lastConflictExcess else 0L
         return explainRow(state, prop, excludedTerm = -1, excess = excess, atTrail = -1,
@@ -341,7 +296,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
     fun recheckAfterUndo(factorId: Int): Boolean {
         val slot = slotOfFactor(factorId)
         if (slot < 0) return false
-        val entry = entries[slot]
+        val entry = rows[slot]
         if (entry.retired) return false
         enqueuePendingCheck(slot, entry)
         return true
@@ -353,7 +308,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         var keptPending = 0
         for (i in 0 until pendingChecks.size) {
             val slot = pendingChecks[i]
-            val entry = entries[slot]
+            val entry = rows[slot]
             if (!entry.retired) {
                 pendingChecks[keptPending++] = slot
             } else {
@@ -362,9 +317,9 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         }
         pendingChecks.truncateTo(keptPending)
         var keptUnsynced = 0
-        for (i in 0 until unsyncedBaseSlots.size) {
-            val slot = unsyncedBaseSlots[i]
-            val entry = entries[slot]
+        for (i in 0 until unsyncedBaseRows.size) {
+            val slot = unsyncedBaseRows[i]
+            val entry = rows[slot]
             if (entry.retired) continue
             val prop = entry.propagator ?: continue
             if (entry.baseTrailPos > newTrailSize) {
@@ -374,9 +329,9 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
                 if (newSlack < entry.maxWeight) enqueuePendingCheck(slot, entry)
                 entry.baseTrailPos = if (newLevel == 0) 0 else newTrailSize
             }
-            if (entry.baseTrailPos > 0) unsyncedBaseSlots[keptUnsynced++] = slot
+            if (entry.baseTrailPos > 0) unsyncedBaseRows[keptUnsynced++] = slot
         }
-        unsyncedBaseSlots.truncateTo(keptUnsynced)
+        unsyncedBaseRows.truncateTo(keptUnsynced)
     }
 
     fun retireFactor(factorId: Int) {
@@ -387,33 +342,25 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
     }
 
     private fun retireSlot(slot: Int) {
-        val entry = entries[slot]
+        val entry = rows[slot]
         if (entry.retired) return
-        entry.retired = true
-        retiredCount++
-        val prop = entry.propagator
+        val literals = checkNotNull(entry.propagator).literals
         entry.propagator = null
-        if (prop != null) {
-            val lits = prop.literals
-            activePostings -= lits.size.toLong()
-            for (lit in lits) watchHasRetired[lit] = true
-        }
+        retirePostings(entry, literals)
     }
 
     // Retires worst-first non-permanent, unreferenced general-lane PB rows down to half the posting cap.
     fun reduce(cap: Int, tiered: Boolean, glueThreshold: Int, midThreshold: Int): Int {
         if (activeCount == 0) return 0
-        val postingCap = cap.toLong().coerceAtLeast(1L) * PB_POSTING_CAP_PER_CLAUSE
+        val postingCap = postingCap(cap)
         if (activePostings <= postingCap) return 0
         val targetPostings = (postingCap / PB_POSTING_REDUCE_DIVISOR).coerceAtLeast(1L)
-        val idleCandidates = IntArrayList()
-        val overflowCandidates = IntArrayList()
-        val coreCandidates = IntArrayList()
+        val candidates = PbReductionCandidates(glueThreshold)
         val base = state.baseFactorCount
         val store = state.learned.store
-        for (slot in entries.indices) {
+        for (slot in rows.indices) {
             state.work++
-            val entry = entries[slot]
+            val entry = rows[slot]
             if (entry.retired) continue
             val learnedIdx = entry.factorId - base
             if (learnedIdx !in 0 until state.learned.size || state.learned.retiredOf(learnedIdx)) continue
@@ -423,34 +370,14 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
             if (store[learnedIdx, GeneralLearnedRows.BOOL_REASONS] > 0) continue
             val lbd = store[learnedIdx, GeneralLearnedRows.LBD]
             val used = state.learned.usedOf(learnedIdx)
+            var tier: ClauseTier? = null
             if (tiered) {
-                val current = ClauseTier.entries[store[learnedIdx, GeneralLearnedRows.TIER]]
-                val tier = current.takeUnless { it == ClauseTier.UNSET } ?: when {
-                    lbd <= glueThreshold -> ClauseTier.CORE
-                    lbd <= midThreshold -> ClauseTier.MID
-                    else -> ClauseTier.LOCAL
-                }
-                val next = when (tier) {
-                    ClauseTier.CORE -> ClauseTier.CORE
-                    ClauseTier.MID -> if (used) ClauseTier.MID else ClauseTier.LOCAL
-                    ClauseTier.LOCAL -> if (used) ClauseTier.MID else ClauseTier.LOCAL
-                    ClauseTier.UNSET -> error("tier was resolved")
-                }
-                store[learnedIdx, GeneralLearnedRows.TIER] = next.ordinal
-                state.learned.clearUsed(learnedIdx)
-                when {
-                    tier == ClauseTier.LOCAL && !used -> idleCandidates.add(slot)
-                    tier != ClauseTier.CORE -> overflowCandidates.add(slot)
-                    else -> coreCandidates.add(slot)
-                }
-            } else {
-                state.learned.clearUsed(learnedIdx)
-                when {
-                    lbd > glueThreshold && !used -> idleCandidates.add(slot)
-                    lbd > glueThreshold -> overflowCandidates.add(slot)
-                    else -> coreCandidates.add(slot)
-                }
+                tier = ClauseTier.entries[store[learnedIdx, GeneralLearnedRows.TIER]]
+                    .resolved(lbd, glueThreshold, midThreshold)
+                store[learnedIdx, GeneralLearnedRows.TIER] = tier.afterReduction(used).ordinal
             }
+            state.learned.clearUsed(learnedIdx)
+            candidates.add(slot, lbd, used, tier)
         }
         var retired = 0
         fun drain(list: IntArrayList) {
@@ -459,7 +386,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
             for (i in 0 until list.size) {
                 if (activePostings <= targetPostings) break
                 val slot = list[i]
-                val entry = entries[slot]
+                val entry = rows[slot]
                 val learnedIdx = entry.factorId - base
                 state.learned.retire(learnedIdx, LearnedKind.Pb)
                 store[learnedIdx] = RetiredLearnedPropagator
@@ -469,44 +396,21 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
                 retired++
             }
         }
-        drain(idleCandidates)
-        drain(overflowCandidates)
-        drain(coreCandidates)
+        drain(candidates.idle)
+        drain(candidates.overflow)
+        drain(candidates.core)
         if (retired > 0) state.learned.capRanking.invalidateRetiredHandles()
         return retired
     }
 
-    private fun sortWorstFirst(slots: IntArrayList) {
-        val n = slots.size
-        if (n <= 1) return
-        val base = state.baseFactorCount
+    override fun compareWorstFirst(a: Entry, b: Entry): Int {
         val store = state.learned.store
-        val order = argsortBy(n) { a, b ->
-            val ea = entries[slots[a]]
-            val eb = entries[slots[b]]
-            val ia = ea.factorId - base
-            val ib = eb.factorId - base
-            val lbdCmp = store[ib, GeneralLearnedRows.LBD].compareTo(store[ia, GeneralLearnedRows.LBD])
-            if (lbdCmp != 0) lbdCmp else {
-                val sizeCmp = eb.size.compareTo(ea.size)
-                if (sizeCmp != 0) sizeCmp else store.admission(ia).compareTo(store.admission(ib))
-            }
-        }
-        val sorted = IntArray(n) { slots[order[it]] }
-        for (i in 0 until n) slots[i] = sorted[i]
-    }
-
-    private fun dropRetiredPostings(lit: Int, list: LongArrayList) {
-        var write = 0
-        for (read in 0 until list.size) {
-            state.work++
-            val entry = list[read]
-            if (entries[entry.toInt()].retired) continue
-            if (write != read) list[write] = entry
-            write++
-        }
-        list.truncateTo(write)
-        watchHasRetired[lit] = false
+        val first = a.factorId - state.baseFactorCount
+        val second = b.factorId - state.baseFactorCount
+        val lbd = store[second, GeneralLearnedRows.LBD].compareTo(store[first, GeneralLearnedRows.LBD])
+        if (lbd != 0) return lbd
+        val size = b.size.compareTo(a.size)
+        return if (size != 0) size else store.admission(first).compareTo(store.admission(second))
     }
 
     fun sweepRetiredWatches(budget: ReclamationPreparation) {
@@ -528,17 +432,17 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
     fun prepareRemap(budget: ReclamationPreparation) {
         var postings = 0L
         for (list in watches) if (list != null) postings += list.size.toLong()
-        val total = entries.size.toLong() * 4L + watches.size.toLong() + postings + undoSlotId.size.toLong() + 8L
-        budget.atomic(total, entries.size.toLong() * Int.SIZE_BYTES)
+        val total = rows.size.toLong() * 4L + watches.size.toLong() + postings + undoRowId.size.toLong() + 8L
+        budget.atomic(total, rows.size.toLong() * Int.SIZE_BYTES)
     }
 
     // Remaps factor IDs and compacts retired slots during general learned-store compaction.
     fun remap(baseFactorCount: Int, factorRemap: IntArray) {
-        val slotRemap = IntArray(entries.size) { -1 }
+        val slotRemap = IntArray(rows.size) { -1 }
         var survivors = 0
-        for (i in entries.indices) {
+        for (i in rows.indices) {
             state.work++
-            val entry = entries[i]
+            val entry = rows[i]
             if (entry.retired) continue
             val oldIdx = entry.factorId - baseFactorCount
             val newIdx = if (oldIdx in factorRemap.indices) factorRemap[oldIdx] else -1
@@ -549,130 +453,35 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
                 retireSlot(i)
             }
         }
-        for (lit in watches.indices) {
-            val list = watches[lit] ?: continue
-            var write = 0
-            for (read in 0 until list.size) {
-                state.work++
-                val posting = list[read]
-                val nextSlot = slotRemap[posting.toInt()]
-                if (nextSlot < 0) continue
-                list[write++] = packPosting(nextSlot, (posting ushr 32).toInt())
-            }
-            list.truncateTo(write)
-            watchHasRetired[lit] = false
-            if (write == 0) watches[lit] = null
-        }
-        for (i in 0 until undoSlotId.size) {
-            val encoded = undoSlotId[i]
-            if (encoded == RETIRED_UNDO) continue
-            val oldSlot = if (encoded >= 0) encoded else encoded.inv()
-            val nextSlot = slotRemap[oldSlot]
-            undoSlotId[i] = when {
-                nextSlot < 0 -> RETIRED_UNDO
-                encoded >= 0 -> nextSlot
-                else -> nextSlot.inv()
-            }
-        }
-        var keptUnsynced = 0
-        for (i in 0 until unsyncedBaseSlots.size) {
-            val nextSlot = slotRemap[unsyncedBaseSlots[i]]
-            if (nextSlot >= 0) unsyncedBaseSlots[keptUnsynced++] = nextSlot
-        }
-        unsyncedBaseSlots.truncateTo(keptUnsynced)
-        var keptPending = 0
-        for (i in 0 until pendingChecks.size) {
-            val nextSlot = slotRemap[pendingChecks[i]]
-            if (nextSlot >= 0) pendingChecks[keptPending++] = nextSlot
-        }
-        pendingChecks.truncateTo(keptPending)
-        for (i in entries.indices) {
-            val target = slotRemap[i]
-            if (target >= 0 && target != i) entries[target] = entries[i]
-        }
-        while (entries.size > survivors) entries.removeAt(entries.size - 1)
-        retiredCount = 0
+        compactRows(slotRemap, survivors)
         slotByLearned.fill(-1)
-        for (slot in entries.indices) {
-            val idx = entries[slot].factorId - baseFactorCount
+        for (slot in rows.indices) {
+            val idx = rows[slot].factorId - baseFactorCount
             ensureSlotCapacity(idx)
             slotByLearned[idx] = slot
         }
         lastConflictFactor = -1
     }
 
-    private fun logSlack(slot: Int, oldSlack: Long) {
-        if (!state.undoLogging) return
-        undoSlotId.add(slot)
-        undoOldValue.add(oldSlack)
-    }
-
-    private fun logPrefix(slot: Int, oldPrefix: Int) {
-        if (!state.undoLogging) return
-        undoSlotId.add(slot.inv())
-        undoOldValue.add(oldPrefix.toLong())
-    }
-
-    private fun commitUndoFrame(startUndo: Int) {
-        if (undoSlotId.size > startUndo) {
-            undoFrameStart.add(startUndo)
-            state.logReversible(this)
-        }
-    }
-
-    override fun restore() {
-        val frameIdx = undoFrameStart.size - 1
-        val target = undoFrameStart[frameIdx]
-        undoFrameStart.truncateTo(frameIdx)
-        var i = undoSlotId.size - 1
-        while (i >= target) {
-            val encoded = undoSlotId[i]
-            if (encoded != RETIRED_UNDO) {
-                val value = undoOldValue[i]
-                if (encoded >= 0) {
-                    entries[encoded].slack = value
-                } else {
-                    entries[encoded.inv()].prefix = value.toInt()
-                }
-            }
-            i--
-        }
-        undoSlotId.truncateTo(target)
-        undoOldValue.truncateTo(target)
-    }
-
     fun sharingMemory(sample: SharingMemoryObservation, protected: SharingMemoryObservation.Seen<Int>): Long {
         val base = state.baseFactorCount
         var anyProtected = false
-        for (entry in entries) {
+        for (entry in rows) {
             sample.step()
             val idx = entry.factorId - base
             val isProt = !entry.retired && idx >= 0 && sample.contains(protected, idx)
             if (isProt) anyProtected = true
             sample.owned(entry, ENTRY_BYTES, isProt)
         }
-        sample.owned(this, OBJECT_BYTES, anyProtected)
-        sample.ownedReferences(entries, entries.size.toLong(), anyProtected)
-        sample.ownedReferences(watches, watches.size.toLong(), anyProtected)
-        sample.owned(watchHasRetired, watchHasRetired.size.toLong(), anyProtected)
-        sample.owned(slotByLearned, slotByLearned.size.toLong() * Int.SIZE_BYTES, anyProtected)
-        var bytes = OBJECT_BYTES + watchHasRetired.size.toLong() + slotByLearned.size.toLong() * Int.SIZE_BYTES
-        for (col in listOf(unsyncedBaseSlots, pendingChecks, undoSlotId, undoFrameStart)) {
-            val arr = col.borrowBackingArray()
-            val b = arr.size.toLong() * Int.SIZE_BYTES
-            sample.owned(arr, b, anyProtected)
-            bytes += b
-        }
-        val undoVals = undoOldValue.borrowBackingArray()
-        val undoBytes = undoVals.size.toLong() * Long.SIZE_BYTES
-        sample.owned(undoVals, undoBytes, anyProtected)
-        bytes += undoBytes
+        val slotBytes = slotByLearned.size.toLong() * Int.SIZE_BYTES
+        var bytes = ownColumns(sample, anyProtected) + slotBytes
+        sample.owned(slotByLearned, slotBytes, anyProtected)
         for (list in watches) {
             if (list == null) continue
             sample.step()
             var listProt = false
             for (k in 0 until list.size) {
-                val entry = entries[list[k].toInt()]
+                val entry = rows[list[k].toInt()]
                 val idx = entry.factorId - base
                 if (!entry.retired && idx >= 0 && sample.contains(protected, idx)) {
                     listProt = true
@@ -687,64 +496,8 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
         return bytes
     }
 
-    private fun stopRequested(cancellation: ExecutionControl, count: Int, floor: Int): Boolean {
-        if (cancellation === ExecutionControl.Never || count < floor) return false
-        val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CANCEL_POLL_MASK) == 0)
-        return due && cancellation()
-    }
-
     internal companion object {
-        private const val RETIRED_UNDO = Int.MIN_VALUE
-        private const val OBJECT_BYTES = 128L
         private const val ENTRY_BYTES = 72L
-
-        private fun packPosting(slot: Int, termIndex: Int): Long =
-            (termIndex.toLong() shl 32) or (slot.toLong() and 0xFFFFFFFFL)
-
-        fun sortDescending(weights: LongArray, literals: IntArray): Pair<LongArray, IntArray> {
-            val n = literals.size
-            var minW = Long.MAX_VALUE
-            var descending = true
-            for (i in 0 until n) {
-                val w = weights[i]
-                if (w < minW) minW = w
-                if (i > 0 && w > weights[i - 1]) descending = false
-            }
-            if (descending) return weights.copyOf() to literals.copyOf()
-            var heavyCount = 0
-            for (i in 0 until n) if (weights[i] > minW) heavyCount++
-            if (heavyCount * PB_HEAVY_SORT_RATIO <= n) {
-                val sortedW = LongArray(n)
-                val sortedL = IntArray(n)
-                val heavyIdx = IntArray(heavyCount)
-                var h = 0
-                var tail = heavyCount
-                for (i in 0 until n) {
-                    if (weights[i] > minW) {
-                        heavyIdx[h++] = i
-                    } else {
-                        sortedW[tail] = weights[i]
-                        sortedL[tail] = literals[i]
-                        tail++
-                    }
-                }
-                if (heavyCount > 1) {
-                    val order = argsortBy(heavyCount) { a, b -> weights[heavyIdx[b]].compareTo(weights[heavyIdx[a]]) }
-                    for (i in 0 until heavyCount) {
-                        val src = heavyIdx[order[i]]
-                        sortedW[i] = weights[src]
-                        sortedL[i] = literals[src]
-                    }
-                } else if (heavyCount == 1) {
-                    val src = heavyIdx[0]
-                    sortedW[0] = weights[src]
-                    sortedL[0] = literals[src]
-                }
-                return sortedW to sortedL
-            }
-            val order = argsortBy(n) { a, b -> weights[b].compareTo(weights[a]) }
-            return LongArray(n) { weights[order[it]] } to IntArray(n) { literals[order[it]] }
-        }
 
         fun explainRow(
             state: PropagationState,
