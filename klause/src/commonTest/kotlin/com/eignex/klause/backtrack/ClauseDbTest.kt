@@ -344,7 +344,6 @@ class ClauseDbTest {
         }
     }
 
-    // A session over the chain with one learned clause per entry of `lbds`.
     private fun chainSession(native: Boolean, vararg lbds: Int): PropagationSession {
         val session = PropagationSession(chainProblem().bake(), nativeSat = native)
         assertEquals(native, session.usesNativeSat)

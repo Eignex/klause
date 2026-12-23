@@ -132,7 +132,6 @@ class RootLearnedRetirementTest {
         for (native in listOf(false, true)) RetirementRun(native, base, grant).test()
     }
 
-    // A session with the base clause `base` and one learned clause, whose retirements spend from one root grant.
     private class RetirementRun(native: Boolean, base: IntArray, grant: Long) {
         val session = PropagationSession(Problem(4, 0, emptyArray(), arrayOf(Clause(base))), nativeSat = native)
         val retirement = RootLearnedRetirement()

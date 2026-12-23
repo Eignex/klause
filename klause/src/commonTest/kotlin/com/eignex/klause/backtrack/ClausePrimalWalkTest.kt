@@ -113,7 +113,6 @@ class ClausePrimalWalkTest {
         assertEquals(1L, budget.spent)
     }
 
-    // A walk from the assignment where only variable 0, the one costed variable, is true.
     private fun costedWalk(
         clauses: List<Clause>,
         variables: Int,

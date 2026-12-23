@@ -221,7 +221,6 @@ class RootProbingGeneralAdmissionTest {
         for (variable in 0..2) assertNull(session.boolValue(variable))
     }
 
-    // Of variables 1, 2 and 3 at most one holds, and at least two of the negated first and the last two do.
     private fun generalSession(): PropagationSession = PropagationSession(Problem(4, 0, emptyArray(), arrayOf<Factor>(
         PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(2, 4, 6), PbOp.LE, 1),
         PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(3, 4, 6), PbOp.GE, 2),
