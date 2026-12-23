@@ -65,22 +65,30 @@ class SparseRegular private constructor(
             for (i in accepting.indices) {
                 require(accepting[i] in 1..numStates) { "sparseRegular: accepting($i) out of [1, $numStates]" }
             }
-            val order = argsortBy(srcStates.size) { a, b ->
-                val cmpSrc = srcStates[a].compareTo(srcStates[b])
-                if (cmpSrc != 0) cmpSrc else symbols[a].compareTo(symbols[b])
-            }
-            for (i in 1 until order.size) {
-                val prev = order[i - 1]
-                val cur = order[i]
-                require(
-                    srcStates[prev] != srcStates[cur] ||
-                        symbols[prev] != symbols[cur] ||
-                        dstStates[prev] == dstStates[cur],
-                ) {
-                    "sparseRegular: nondeterministic transition (${srcStates[cur]}, ${symbols[cur]})"
-                }
+            val clash = nondeterministicTransition(symbols)
+            require(clash < 0) {
+                "sparseRegular: nondeterministic transition (${srcStates[clash]}, ${symbols[clash]})"
             }
         }
+    }
+
+    // A transition whose state and label another one sends to a different state, or -1.
+    private fun nondeterministicTransition(labels: LongArray): Int {
+        val order = argsortBy(labels.size) { a, b ->
+            val cmpSrc = srcStates[a].compareTo(srcStates[b])
+            if (cmpSrc != 0) cmpSrc else labels[a].compareTo(labels[b])
+        }
+        for (i in 1 until order.size) {
+            val prev = order[i - 1]
+            val cur = order[i]
+            if (srcStates[prev] == srcStates[cur] &&
+                labels[prev] == labels[cur] &&
+                dstStates[prev] != dstStates[cur]
+            ) {
+                return cur
+            }
+        }
+        return -1
     }
 
     override fun remap(mapping: VarRemap): Factor =
@@ -115,20 +123,7 @@ class SparseRegular private constructor(
 
     override fun remapValues(valueMap: (Long) -> Long): Factor? {
         val mapped = LongArray(symbols.size) { valueMap(symbols[it]) }
-        val order = argsortBy(mapped.size) { a, b ->
-            val cmpSrc = srcStates[a].compareTo(srcStates[b])
-            if (cmpSrc != 0) cmpSrc else mapped[a].compareTo(mapped[b])
-        }
-        for (i in 1 until order.size) {
-            val prev = order[i - 1]
-            val cur = order[i]
-            if (srcStates[prev] == srcStates[cur] &&
-                mapped[prev] == mapped[cur] &&
-                dstStates[prev] != dstStates[cur]
-            ) {
-                return null
-            }
-        }
+        if (nondeterministicTransition(mapped) >= 0) return null
         return SparseRegular(seq, numStates, srcStates, mapped, dstStates, q0, accepting)
     }
 
