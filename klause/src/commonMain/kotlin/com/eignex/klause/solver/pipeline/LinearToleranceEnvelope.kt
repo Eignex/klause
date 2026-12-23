@@ -156,10 +156,17 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
     }
     if (stop()) return null
     // The widened sides already state the accepted set; a second feasibility band would enlarge it again.
-    val interpretation = EffectiveSourceSemantics(semantics.declared,
-        semantics.effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true)
-    return LinearSourceProblem(variables, rows, objective, interpretation, binaryColumns, extensions)
+    return LinearSourceProblem(variables, rows, objective, semantics.withConsumedSlack(), binaryColumns, extensions)
 }
+
+private fun EffectiveSourceSemantics.withConsumedSlack(): EffectiveSourceSemantics = EffectiveSourceSemantics(
+    declared, effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true,
+)
+
+// The rows of an all-integer source after `withAbsoluteToleranceOnIntegers`, whose thresholds already hold the slack.
+internal fun LinearSourceProblem.withConsumedSlack(): LinearSourceProblem = LinearSourceProblem(
+    variableValues, rowValues, objective, semantics.withConsumedSlack(), binaryColumns, extensions,
+)
 
 // Exact integer propagation consumes source slack before rounding to the coefficient lattice.
 internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: ExecutionControl): LinearSourceProblem? {

@@ -1278,6 +1278,54 @@ class LinearSourceExecutionTest {
         assertFalse(witness.exact)
     }
 
+    @Test
+    fun `integer rows no slack can move should keep their source bound under relative tolerance`() {
+        val source = assertNotNull(Mps.parse(
+            """
+            ROWS
+             N COST
+             G R
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             X COST 1 R 2
+             Y COST 3 R 1
+             M1 'MARKER' 'INTEND'
+            RHS
+             RHS R 5
+            BOUNDS
+             UP B X 2
+             UP B Y 4
+            ENDATA
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(
+                relative = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000_000L)))),
+        ).toLinearSourceProblem())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
+
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        assertEquals(BigFraction.ofLong(5), outcome.incumbent?.objective)
+        assertTrue(outcome.nominalSourceExact)
+    }
+
+    @Test
+    fun `integer rows rounded by their slack should reach the solver without a second one`() {
+        val source = assertNotNull(Mps.parse(
+            "ROWS\n N COST\n E BALANCE\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" +
+                "BOUNDS\n UP B X 3\n UP B Y 15\nENDATA\n",
+        ).toLinearSourceProblem())
+
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+
+        assertTrue(source.semantics.relaxesFeasibility)
+        assertFalse(invocation.source.semantics.relaxesFeasibility)
+    }
+
     private fun openMpsResult(text: String): SourceExecutionResult {
         val source = checkNotNull(Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
             .toLinearSourceProblem())
