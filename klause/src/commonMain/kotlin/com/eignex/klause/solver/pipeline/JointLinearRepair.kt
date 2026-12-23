@@ -65,7 +65,6 @@ internal class JointLinearRepair(
     private val onIncumbentUse: (() -> Unit)? = null,
     private val observeExternalIncumbents: Boolean = false,
     private val onComparison: ((JointRepairComparison) -> Unit)? = null,
-    private val repairGuidance: LinearRepairGuidance? = null,
     onObservation: ((JointRepairObservation) -> Unit)? = null,
 ) : ExactNeighborhoodCompletion, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)

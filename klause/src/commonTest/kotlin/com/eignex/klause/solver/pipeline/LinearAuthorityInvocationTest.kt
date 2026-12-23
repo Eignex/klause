@@ -298,21 +298,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `a paid root relaxation should supply advisory guidance to its captured context`() {
-        val source = SourceProofContext(scope, setOf(integer), mapOf(
-            "lower" to premise(-1L, integer to -2L),
-            "upper" to premise(1L, integer to 1L),
-        ), mapOf(integer to BigFraction.ONE))
-        val guidance = LinearRepairGuidance()
-
-        val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false), boundOrdered = true,
-            repairGuidance = guidance).use { it.run { _, _ -> } }
-
-        assertEquals(0.5, assertNotNull(guidance.find(source)).integer(0))
-        assertEquals(1L, result.stats.smt.completeSearchStages?.get("numericalRepairGuidancePublished"))
-    }
-
-    @Test
     fun `external admission should distinguish missing exact coordinates from rejected points`() {
         val source = SourceProofContext(scope, setOf(real), mapOf(
             "upper" to premise(0L, real to 1L),

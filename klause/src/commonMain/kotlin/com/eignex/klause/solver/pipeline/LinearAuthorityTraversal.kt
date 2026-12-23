@@ -70,7 +70,6 @@ internal class LinearAuthorityTraversal(
     private val useCuts: Boolean = true,
     useActiveRows: Boolean = false,
     aggregateBranching: Boolean = false,
-    private val repairGuidance: LinearRepairGuidance? = null,
     private val gap: OptimalityGap? = null,
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
@@ -376,9 +375,6 @@ internal class LinearAuthorityTraversal(
         )
         if (pNode === root) rootBound = result.bound
         result.incumbent?.let(onIncumbent)
-        if (pNode === root && repairGuidance?.remember(source, result.relaxedPoint, budget, stop) == true) {
-            observe("numericalRepairGuidancePublished")
-        }
         linkCapture(node, branch.scope)
         observe("numericalChecks")
 
