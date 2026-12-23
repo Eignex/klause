@@ -89,6 +89,7 @@ internal fun attachedSourceSolvable(
             continuousObjectiveValue = realObjective?.let { linear -> { sample -> linear.evaluate(sample) } },
             routingLpStats = lpStats,
             routingElapsedMs = admissionElapsedMs + elapsed,
+            sourceInvocation = invocation,
             exactObjectiveValue = exactObjective,
         )
     }
@@ -152,6 +153,7 @@ internal fun preparedSourceSolvable(
         },
         routingLpStats = routingLpStats,
         routingElapsedMs = routingElapsedMs,
+        sourceInvocation = invocation,
         exactObjectiveValue = exactObjective,
     )
 }

@@ -16,7 +16,6 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -61,10 +60,9 @@ class SourceSolvableTest(private val direction: String) {
         val optimum = if (maximize) 3L else 2L
         assertEquals("x=$optimum" to optimum, points.last())
         assertEquals(Verdict.OPTIMAL, completed)
-        assertSame(assertNotNull(solvable.sourceInvocation), solvable.finiteShape.sourceInvocation)
-        assertSame(source, solvable.sourceInvocation.source.originalSource)
-        assertNull(solvable.definitionalSweep)
-        assertNull(solvable.lsObjective)
+        val invocation = assertNotNull(solvable.sourceInvocation)
+        assertSame(invocation.finiteShape().problem, solvable.finiteProblem)
+        assertSame(source, invocation.source.originalSource)
     }
 
     @Test
