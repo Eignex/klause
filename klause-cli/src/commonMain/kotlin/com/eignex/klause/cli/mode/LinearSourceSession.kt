@@ -306,11 +306,8 @@ internal class LinearSourceOutput(
     override fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> {
         val pairs = super.lpStatisticPairs(stats)
         val qualified = linearSource
-        val key = if (qualified != null) when {
-            !qualified.nativeClaimsUnrestricted -> "restrictedModelLpRootBound"
-            qualified.nominalSourceExact -> "lpRootBound"
-            else -> "workingModelLpRootBound"
-        } else "lpRootBound"
+        val key = qualified?.byScope("restrictedModelLpRootBound", "lpRootBound", "workingModelLpRootBound")
+            ?: "lpRootBound"
         val scoped = pairs.map { (name, value) -> (if (name == "lpRootBound") key else name) to value }
         return if (pairs.any { it.first == "lpRootBound" }) {
             scoped + ("${key}Scale" to (qualified?.objectiveScale?.toString() ?: "1"))
@@ -345,7 +342,8 @@ internal class LinearSourceOutput(
             }
             if (source.nativeConclusion != LinearSourceConclusion.OPTIMAL) return emptyList()
             val status = if (source.nativeGapBound != null) "gap-optimum" else "attained-optimum"
-            return listOf("${source.nativeScope()}OptimizationStatus=$status")
+            val scope = source.byScope("restrictedModel", "nominalSource", "workingModel")
+            return listOf("${scope}OptimizationStatus=$status")
         }
         if (verdict != Verdict.OPTIMAL || best == null || sourceWitness() == null) return emptyList()
         return listOf("optimizationStatus=attained-optimum")
@@ -365,11 +363,7 @@ internal class LinearSourceOutput(
     private fun linearSourceReason(source: LinearSourceOutcome, cause: String?): String? {
         val declaration = if (effectiveDeclarations) "$format source scope=effective declaration defaults" else null
         val witness = source.incumbent?.let(::witnessQualification)
-        val scope = when {
-            !source.nativeClaimsUnrestricted -> "restricted-model"
-            source.nominalSourceExact -> "nominal"
-            else -> "working-model"
-        }
+        val scope = source.byScope("restricted-model", "nominal", "working-model")
         val qualification = when {
             !source.nativeClaimsUnrestricted && source.nativeConclusion in setOf(
                 LinearSourceConclusion.OPTIMAL, LinearSourceConclusion.UNSATISFIABLE,
@@ -401,8 +395,8 @@ internal class LinearSourceOutput(
     private val sourceScope: String get() = if (effectiveDeclarations) "effective" else "original"
 }
 
-private fun LinearSourceOutcome.nativeScope(): String = when {
-    !nativeClaimsUnrestricted -> "restrictedModel"
-    nominalSourceExact -> "nominalSource"
-    else -> "workingModel"
+private fun LinearSourceOutcome.byScope(restricted: String, nominal: String, working: String): String = when {
+    !nativeClaimsUnrestricted -> restricted
+    nominalSourceExact -> nominal
+    else -> working
 }
