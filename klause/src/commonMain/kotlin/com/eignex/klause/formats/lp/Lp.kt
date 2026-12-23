@@ -363,45 +363,39 @@ class LpModel internal constructor(
         return result
     }
 
-    private fun coalesceLinearTerms(
-        raw: List<LpRawTerm>,
-        cancellation: ExecutionControl,
-    ): List<LinearSourceTerm>? {
-        if (raw.isEmpty()) return emptyList()
-        val sums = LinkedHashMap<Int, BigFraction>(raw.size)
-        for (term in raw) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
-            sums[term.column] = (sums[term.column] ?: BigFraction.ZERO) + term.coefficient
+    private fun coalesceLinearTerms(raw: List<LpRawTerm>, cancellation: ExecutionControl): List<LinearSourceTerm>? =
+        coalesceTerms(raw, cancellation, { it.column }, { it.coefficient }) { column, coefficient ->
+            LinearSourceTerm(column, coefficient)
         }
-        val result = ArrayList<LinearSourceTerm>(sums.size)
-        for ((column, sum) in sums) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
-            val coefficient = project(sum)
-            if (!coefficient.isZero) result += LinearSourceTerm(column, coefficient.semantic())
-        }
-        return result
-    }
 
     private fun coalesceQuadraticTerms(
         raw: List<LpRawQuadraticTerm>,
         cancellation: ExecutionControl,
-    ): List<QuadraticSourceTerm>? {
+    ): List<QuadraticSourceTerm>? = coalesceTerms(
+        raw, cancellation, { minOf(it.first, it.second) to maxOf(it.first, it.second) }, { it.coefficient },
+    ) { pair, coefficient -> QuadraticSourceTerm(pair.first, pair.second, coefficient) }
+
+    private inline fun <T, K, R> coalesceTerms(
+        raw: List<T>,
+        cancellation: ExecutionControl,
+        key: (T) -> K,
+        coefficient: (T) -> BigFraction,
+        term: (K, SemanticRational) -> R,
+    ): List<R>? {
         if (raw.isEmpty()) return emptyList()
-        val sums = LinkedHashMap<Pair<Int, Int>, BigFraction>(raw.size)
-        for (term in raw) {
+        val sums = LinkedHashMap<K, BigFraction>(raw.size)
+        for (entry in raw) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            val pair = minOf(term.first, term.second) to maxOf(term.first, term.second)
-            sums[pair] = (sums[pair] ?: BigFraction.ZERO) + term.coefficient
+            val column = key(entry)
+            sums[column] = (sums[column] ?: BigFraction.ZERO) + coefficient(entry)
         }
-        val result = ArrayList<QuadraticSourceTerm>(sums.size)
-        for ((pair, sum) in sums) {
+        val result = ArrayList<R>(sums.size)
+        for ((column, sum) in sums) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            val coefficient = project(sum)
-            if (!coefficient.isZero) result += QuadraticSourceTerm(pair.first, pair.second, coefficient.semantic())
+            val projected = project(sum)
+            if (!projected.isZero) result += term(column, projected.semantic())
         }
         return result
     }
