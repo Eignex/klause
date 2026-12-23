@@ -204,6 +204,14 @@ internal object PresolveMatrixCodec {
         markAsModified: Boolean = false,
     ): Int {
         val columns = matrix.columns
+        fun addSourceRow(row: MatrixRow): Int = matrix.addRow(
+            row = row,
+            implied = isImplied,
+            origin = factor,
+            foldSingleVar = foldSingleVar,
+            markAsModified = markAsModified,
+            control = scan,
+        )
         return when (factor) {
             is Clause -> {
                 if (!scan.fitsPresolveWork(1L + factor.literals.size)) return INGEST_STOPPED
@@ -243,73 +251,23 @@ internal object PresolveMatrixCodec {
                     )
                 }
             } else {
-                matrix.addRow(
-                    row = rowFromLinear(factor),
-                    implied = isImplied,
-                    origin = factor,
-                    foldSingleVar = foldSingleVar,
-                    markAsModified = markAsModified,
-                    control = scan,
-                )
+                addSourceRow(rowFromLinear(factor))
             }
 
-            is PseudoBoolean -> matrix.addRow(
-                row = rowFromPseudoBoolean(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is PseudoBoolean -> addSourceRow(rowFromPseudoBoolean(factor))
 
-            is ReifiedPseudoBoolean -> matrix.addRow(
-                row = rowFromReifiedPseudoBoolean(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is ReifiedPseudoBoolean -> addSourceRow(rowFromReifiedPseudoBoolean(factor))
 
-            is Cardinality -> matrix.addRow(
-                row = rowFromCardinality(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is Cardinality -> addSourceRow(rowFromCardinality(factor))
 
-            is ReifiedCardinality -> matrix.addRow(
-                row = rowFromReifiedCardinality(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is ReifiedCardinality -> addSourceRow(rowFromReifiedCardinality(factor))
 
-            is ExactSearchRow -> matrix.addRow(
-                row = rowFromLinearRow(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is ExactSearchRow -> addSourceRow(rowFromLinearRow(factor))
 
             else -> {
                 val singleRow = (factor.linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull()
                 if (singleRow != null) {
-                    val mRow = rowFromLinearRowOrNull(singleRow, scan) ?: return INGEST_STOPPED
-                    matrix.addRow(
-                        row = mRow,
-                        implied = isImplied,
-                        origin = factor,
-                        foldSingleVar = foldSingleVar,
-                        markAsModified = markAsModified,
-                        control = scan,
-                    )
+                    addSourceRow(rowFromLinearRowOrNull(singleRow, scan) ?: return INGEST_STOPPED)
                 } else {
                     matrix.addFactor(factor, implied = isImplied, markAsModified = markAsModified, control = scan)
                 }
