@@ -251,18 +251,7 @@ internal class SmtLibIncrementalBackend(
 
                 "define-fun" -> {
                     val key = smtSessionSymbol((command.items[1] as SExpr.Atom).text)
-                    val paramPairs = (command.items[2] as SExpr.SList).items.map { it as SExpr.SList }
-                    val paramNames = paramPairs.map { smtSessionSymbol((it.items[0] as SExpr.Atom).text) }
-                    val paramSmtSorts = paramPairs.map { resolveSmtSort(it.items[1], emptyMap()) }
-                    val resultSmtSort = resolveSmtSort(command.items[3], emptyMap())
-                    paramSmtSorts.forEach(::toTermSort)
-                    toTermSort(resultSmtSort)
-                    targetFrame.definitions[key] = FunDefinition(
-                        paramNames,
-                        paramSmtSorts,
-                        resultSmtSort,
-                        command.items[4],
-                    )
+                    targetFrame.definitions[key] = funDefinition(command)
                 }
 
                 "assert" -> {
@@ -276,6 +265,16 @@ internal class SmtLibIncrementalBackend(
         } catch (_: Bailout) {
             disableCurrentScope()
         }
+    }
+
+    private fun funDefinition(command: SExpr.SList): FunDefinition {
+        val params = (command.items[2] as SExpr.SList).items.map { it as SExpr.SList }
+        val names = params.map { smtSessionSymbol((it.items[0] as SExpr.Atom).text) }
+        val sorts = params.map { resolveSmtSort(it.items[1], emptyMap()) }
+        val result = resolveSmtSort(command.items[3], emptyMap())
+        sorts.forEach(::toTermSort)
+        toTermSort(result)
+        return FunDefinition(names, sorts, result, command.items[4])
     }
 
     fun checkSat(
@@ -295,16 +294,7 @@ internal class SmtLibIncrementalBackend(
                 val head = (def.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
                 if (head != "define-fun") bail()
                 val key = smtSessionSymbol((def.items[1] as SExpr.Atom).text)
-                val paramPairs = (def.items[2] as SExpr.SList).items.map { it as SExpr.SList }
-                val paramNames = paramPairs.map { smtSessionSymbol((it.items[0] as SExpr.Atom).text) }
-                val paramSmtSorts = paramPairs.map { resolveSmtSort(it.items[1], emptyMap()) }
-                val resultSmtSort = resolveSmtSort(def.items[3], emptyMap())
-                paramSmtSorts.forEach(::toTermSort)
-                toTermSort(resultSmtSort)
-                val previous = targetFrame.definitions.put(
-                    key,
-                    FunDefinition(paramNames, paramSmtSorts, resultSmtSort, def.items[4]),
-                )
+                val previous = targetFrame.definitions.put(key, funDefinition(def))
                 addedDefKeys.add(key to previous)
             }
             assumptions.map { expr ->
@@ -1267,35 +1257,23 @@ internal class SmtLibIncrementalBackend(
         }
     }
 
-    private fun findDatatypeEpoch(key: String): Int? {
-        for (i in frames.lastIndex downTo 0) frames[i].datatypeEpochs[key]?.let { return it }
+    // The innermost frame's entry wins.
+    private inline fun <T : Any> innermost(entry: (Frame) -> T?): T? {
+        for (i in frames.lastIndex downTo 0) entry(frames[i])?.let { return it }
         return null
     }
 
-    private fun findFreeSort(key: String): Pair<String, Int>? {
-        for (i in frames.lastIndex downTo 0) frames[i].freeSorts[key]?.let { return it }
-        return null
-    }
+    private fun findDatatypeEpoch(key: String): Int? = innermost { it.datatypeEpochs[key] }
 
-    private fun findSortAlias(key: String): SortAlias? {
-        for (i in frames.lastIndex downTo 0) frames[i].sortAliases[key]?.let { return it }
-        return null
-    }
+    private fun findFreeSort(key: String): Pair<String, Int>? = innermost { it.freeSorts[key] }
 
-    private fun findConstant(key: String): DeclaredConstant? {
-        for (i in frames.lastIndex downTo 0) frames[i].constants[key]?.let { return it }
-        return null
-    }
+    private fun findSortAlias(key: String): SortAlias? = innermost { it.sortAliases[key] }
 
-    private fun findFunction(key: String): DeclaredFunction? {
-        for (i in frames.lastIndex downTo 0) frames[i].functions[key]?.let { return it }
-        return null
-    }
+    private fun findConstant(key: String): DeclaredConstant? = innermost { it.constants[key] }
 
-    private fun findDefinition(key: String): FunDefinition? {
-        for (i in frames.lastIndex downTo 0) frames[i].definitions[key]?.let { return it }
-        return null
-    }
+    private fun findFunction(key: String): DeclaredFunction? = innermost { it.functions[key] }
+
+    private fun findDefinition(key: String): FunDefinition? = innermost { it.definitions[key] }
 
     private fun isDecimal(text: String): Boolean {
         val dot = text.indexOf('.')
