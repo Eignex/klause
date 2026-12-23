@@ -151,79 +151,52 @@ class NativePbRowsTest {
     }
 
     @Test
-    fun `native PB row reduction above root should protect trail reasons and restore batched undo`() {
-        val session = nativeSession(12)
-        // Row 0: 2·x0 + 2·x1 + x2 >= 3 (limit = 2). Setting x0=false at level 1 forces x1=true with row 0 as reason.
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                longArrayOf(2, 2, 1),
-                intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-                degree = 3,
-                lbd = 8,
-            ),
-        )
-        // Add 20 idle rows that will not be used as reasons at level 1.
-        repeat(20) { i ->
-            val lits = intArrayOf(
-                Lit.make(3 + (i % 3), true),
-                Lit.make(6 + (i % 3), true),
-                Lit.make(9 + (i % 3), true),
+    fun `PB row reduction above root should protect trail reasons and restore batched undo in either store`() {
+        for (native in listOf(true, false)) {
+            val session = PropagationSession(
+                Problem(12, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))))),
+                nativeSat = native,
+                pbLearning = true,
             )
+            assertEquals(native, session.usesNativeSat)
+            // Row 0: 2·x0 + 2·x1 + x2 >= 3 (limit = 2). Setting x0=false at level 1 forces x1=true
+            // with row 0 as reason.
             assertIs<PropagationResult.Implied>(
-                session.addLearnedPb(longArrayOf(2, 2, 1), lits, degree = 2, lbd = 8),
+                session.addLearnedPb(
+                    longArrayOf(2, 2, 1),
+                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
+                    degree = 3,
+                    lbd = 8,
+                ),
             )
+            // Add 20 idle rows that will not be used as reasons at level 1.
+            repeat(20) { i ->
+                val lits = intArrayOf(
+                    Lit.make(3 + (i % 3), true),
+                    Lit.make(6 + (i % 3), true),
+                    Lit.make(9 + (i % 3), true),
+                )
+                assertIs<PropagationResult.Implied>(
+                    session.addLearnedPb(longArrayOf(2, 2, 1), lits, degree = 2, lbd = 8),
+                )
+            }
+            assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+            assertEquals(true, session.boolValue(1))
+            assertEquals(1, session.decisionLevel)
+
+            val retired = if (native) {
+                session.reduceNativePb(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6)
+            } else {
+                session.reducePbRows(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6)
+            }
+            assertTrue(retired > 0)
+
+            // Backtrack to level 0; row 0 survived reduction and its batched undo restores slack cleanly.
+            session.popToLevel(0)
+            assertNull(session.boolValue(1))
+            assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+            assertEquals(true, session.boolValue(0))
         }
-        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
-        assertEquals(true, session.boolValue(1))
-        assertEquals(1, session.decisionLevel)
-
-        val retired = session.reduceNativePb(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6)
-        assertTrue(retired > 0)
-
-        // Backtrack to level 0; row 0 survived reduction and its batched undo restores slack cleanly.
-        session.popToLevel(0)
-        assertNull(session.boolValue(1))
-        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
-        assertEquals(true, session.boolValue(0))
-    }
-
-    @Test
-    fun `general PB row reduction above root should protect trail reasons and restore batched undo`() {
-        val session = PropagationSession(
-            Problem(12, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))))),
-            nativeSat = false,
-            pbLearning = true,
-        )
-        assertTrue(!session.usesNativeSat)
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(
-                longArrayOf(2, 2, 1),
-                intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-                degree = 3,
-                lbd = 8,
-            ),
-        )
-        repeat(20) { i ->
-            val lits = intArrayOf(
-                Lit.make(3 + (i % 3), true),
-                Lit.make(6 + (i % 3), true),
-                Lit.make(9 + (i % 3), true),
-            )
-            assertIs<PropagationResult.Implied>(
-                session.addLearnedPb(longArrayOf(2, 2, 1), lits, degree = 2, lbd = 8),
-            )
-        }
-        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
-        assertEquals(true, session.boolValue(1))
-        assertEquals(1, session.decisionLevel)
-
-        val retired = session.reducePbRows(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6)
-        assertTrue(retired > 0)
-
-        session.popToLevel(0)
-        assertNull(session.boolValue(1))
-        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
-        assertEquals(true, session.boolValue(0))
     }
 
     @Test

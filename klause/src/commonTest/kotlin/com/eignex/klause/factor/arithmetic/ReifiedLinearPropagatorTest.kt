@@ -244,30 +244,37 @@ class ReifiedLinearPropagatorTest {
     }
 
     @Test
-    fun `reified linear deductions should be implied by their reasons under carved holes`() {
+    fun `compact and wide reified linear deductions should be implied by their reasons under carved holes`() {
+        val aux = Lit.make(0, true)
+        val variables = intArrayOf(0, 1, 2)
         for (op in LinearOp.entries) {
-            val factor = Linear.reified(Lit.make(0, true), intArrayOf(1, -1, 1), intArrayOf(0, 1, 2), op, 1)
-            val problem = Problem(1, 3, Array(3) { IntDomain(0, 3) }, listOf(factor))
-            fun check(expected: Outcome, f: PropagationState.() -> Boolean) {
-                val res = PropagationReasonOracle.assertReasonsImply(problem, "reified-lin-$op-$expected") { state ->
-                    state.pinBool(0, true) && state.f()
+            for ((label, factor) in listOf(
+                "reified-lin" to Linear.reified(aux, intArrayOf(1, -1, 1), variables, op, 1),
+                "wide-reified" to
+                    Linear.reified(aux, variables, arrayOf(wideUnit, -wideUnit, wideUnit), op, wideUnit),
+            )) {
+                val problem = Problem(1, 3, Array(3) { IntDomain(0, 3) }, listOf(factor))
+                fun check(expected: Outcome, f: PropagationState.() -> Boolean) {
+                    val res = PropagationReasonOracle.assertReasonsImply(problem, "$label-$op-$expected") { state ->
+                        state.pinBool(0, true) && state.f()
+                    }
+                    assertEquals(expected, res, "$label $op $expected")
                 }
-                assertEquals(expected, res, "$op $expected")
-            }
-            fun ded(f: PropagationState.() -> Boolean) = check(Outcome.DEDUCTION, f)
-            fun con(f: PropagationState.() -> Boolean) = check(Outcome.CONFLICT, f)
-            when (op) {
-                LinearOp.LE, LinearOp.EQ -> {
-                    ded { tightenIntMin(0, 2L) && excludeIntValue(1, 2L) && tightenIntMax(2, 1L) }
-                    con { tightenIntMin(0, 2L) && tightenIntMax(1, 0L) && excludeIntValue(2, 1L) }
-                }
-                LinearOp.GE -> {
-                    ded { tightenIntMax(0, 1L) && excludeIntValue(1, 2L) && tightenIntMax(2, 1L) }
-                    con { tightenIntMax(0, 0L) && tightenIntMin(1, 1L) && tightenIntMax(2, 0L) }
-                }
-                LinearOp.NE -> {
-                    ded { setInt(0, 2L) && setInt(1, 1L) && excludeIntValue(2, 2L) }
-                    con { setInt(0, 2L) && setInt(1, 1L) && setInt(2, 0L) }
+                fun ded(f: PropagationState.() -> Boolean) = check(Outcome.DEDUCTION, f)
+                fun con(f: PropagationState.() -> Boolean) = check(Outcome.CONFLICT, f)
+                when (op) {
+                    LinearOp.LE, LinearOp.EQ -> {
+                        ded { tightenIntMin(0, 2L) && excludeIntValue(1, 2L) && tightenIntMax(2, 1L) }
+                        con { tightenIntMin(0, 2L) && tightenIntMax(1, 0L) && excludeIntValue(2, 1L) }
+                    }
+                    LinearOp.GE -> {
+                        ded { tightenIntMax(0, 1L) && excludeIntValue(1, 2L) && tightenIntMax(2, 1L) }
+                        con { tightenIntMax(0, 0L) && tightenIntMin(1, 1L) && tightenIntMax(2, 0L) }
+                    }
+                    LinearOp.NE -> {
+                        ded { setInt(0, 2L) && setInt(1, 1L) && excludeIntValue(2, 2L) }
+                        con { setInt(0, 2L) && setInt(1, 1L) && setInt(2, 0L) }
+                    }
                 }
             }
         }
@@ -385,42 +392,6 @@ class ReifiedLinearPropagatorTest {
             val session = PropagationSession(wideProblem(factor, xHi = 4L, yHi = 0L))
 
             assertEquals(op == LinearOp.NE, session.boolValue(0))
-        }
-    }
-
-    @Test
-    fun `wide reified linear deductions should be implied by their reasons under carved holes`() {
-        for (op in LinearOp.entries) {
-            val factor = Linear.reified(
-                Lit.make(0, true),
-                intArrayOf(0, 1, 2),
-                arrayOf(wideUnit, -wideUnit, wideUnit),
-                op,
-                wideUnit,
-            )
-            val problem = Problem(1, 3, Array(3) { IntDomain(0, 3) }, listOf(factor))
-            fun check(expected: Outcome, f: PropagationState.() -> Boolean) {
-                val res = PropagationReasonOracle.assertReasonsImply(problem, "wide-reified-$op-$expected") { state ->
-                    state.pinBool(0, true) && state.f()
-                }
-                assertEquals(expected, res, "$op $expected")
-            }
-            fun ded(f: PropagationState.() -> Boolean) = check(Outcome.DEDUCTION, f)
-            fun con(f: PropagationState.() -> Boolean) = check(Outcome.CONFLICT, f)
-            when (op) {
-                LinearOp.LE, LinearOp.EQ -> {
-                    ded { tightenIntMin(0, 2L) && excludeIntValue(1, 2L) && tightenIntMax(2, 1L) }
-                    con { tightenIntMin(0, 2L) && tightenIntMax(1, 0L) && excludeIntValue(2, 1L) }
-                }
-                LinearOp.GE -> {
-                    ded { tightenIntMax(0, 1L) && excludeIntValue(1, 2L) && tightenIntMax(2, 1L) }
-                    con { tightenIntMax(0, 0L) && tightenIntMin(1, 1L) && tightenIntMax(2, 0L) }
-                }
-                LinearOp.NE -> {
-                    ded { setInt(0, 2L) && setInt(1, 1L) && excludeIntValue(2, 2L) }
-                    con { setInt(0, 2L) && setInt(1, 1L) && setInt(2, 0L) }
-                }
-            }
         }
     }
 }

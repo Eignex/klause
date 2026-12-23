@@ -812,23 +812,25 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `an incidental hole should preserve a learned row guard`() {
-        val native = PropagationSession(Problem(1, 3,
-            arrayOf(IntDomain(0, 6), IntDomain(0, 12).excludeValue(2), IntDomain(0, 24)), arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ))).apply { enableIntegerRowLearning() }
-        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
-        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+    fun `a reified source reason should retain its guard in the row and fallback despite an incidental hole`() {
+        for (y in listOf(IntDomain(0, 12), IntDomain(0, 12).excludeValue(2))) {
+            val native = PropagationSession(Problem(1, 3,
+                arrayOf(IntDomain(0, 6), y, IntDomain(0, 24)), arrayOf(
+                    Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                ))).apply { enableIntegerRowLearning() }
+            assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+            assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
 
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+            val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
 
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
-        assertEquals(Lit.make(0, true), learned.row.guard)
-        assertTrue(learned.fallbackClause.literals.contains(Lit.make(0, false)))
-        native.popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))
-        assertEquals(1L, native.intDomain(0).max)
+            val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+            assertEquals(Lit.make(0, true), learned.row.guard)
+            assertTrue(learned.fallbackClause.literals.contains(Lit.make(0, false)))
+            native.popToLevel(learned.backjumpLevel)
+            assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))
+            assertEquals(1L, native.intDomain(0).max)
+        }
     }
 
     @Test
@@ -1224,22 +1226,5 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
 
             assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
         }
-    }
-
-    @Test
-    fun `a reified source reason should retain its Boolean condition in the row and fallback`() {
-        val native = PropagationSession(Problem(1, 3,
-            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ))).apply { enableIntegerRowLearning() }
-        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
-        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
-
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
-
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
-        assertEquals(Lit.make(0, true), learned.row.guard)
-        assertTrue(learned.fallbackClause.literals.contains(Lit.make(0, false)))
     }
 }

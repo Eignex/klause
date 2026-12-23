@@ -90,30 +90,16 @@ class DisjunctivePropagatorTest {
     }
 
     @Test
-    fun `overload deductions over duration ranges and optional tasks should be implied by their reasons`() {
-        for (shape in overloadShapes) {
-            val problem = shape.problem()
-            for (conflict in listOf(false, true)) {
-                val outcome = PropagationReasonOracle.assertReasonsImply(problem, "${shape.label} conflict=$conflict") {
-                    shape.narrowForOverload(it, conflict)
-                }
-
-                assertEquals(if (conflict) Outcome.CONFLICT else Outcome.DEDUCTION, outcome, shape.label)
-            }
-        }
-    }
-
-    @Test
-    fun `guard exclusions should be implied by their reasons`() {
+    fun `overload deductions and guard exclusions should be implied by their reasons`() {
         val guards = IntArray(3) { Lit.make(it / 2, true) }
-        val shapes = listOf(
+        val guardShapes = listOf(
             OverloadShape("shared guard", presents = guards),
             OverloadShape("shared guard and start", starts = intArrayOf(0, 0, 1), presents = guards),
             OverloadShape("shared guard and duration", durationVars = intArrayOf(3, 3, 4), presents = guards),
             OverloadShape("shared guard zero minima", presents = guards, minDuration = 0),
             OverloadShape("one guard", presents = IntArray(3) { Lit.make(0, false) }),
         )
-        for (shape in shapes) {
+        for (shape in overloadShapes + guardShapes) {
             val problem = shape.problem()
             for (conflict in listOf(false, true)) {
                 val outcome = PropagationReasonOracle.assertReasonsImply(problem, "${shape.label} conflict=$conflict") {

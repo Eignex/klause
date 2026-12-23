@@ -356,41 +356,27 @@ class ElementInvariantTest {
     }
 
     @Test
-    fun `an affine index repair should not select a fractional input value`() {
-        val factors = arrayOf<Factor>(
-            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            Element(1, 2, longArrayOf(1, 1, 1, 9), arrIsVars = false, indexOffset = 0),
-        )
-        val problem = Problem(0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 3), IntDomain(9, 9)), factors)
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 9)
-        state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 3, intArrayOf(1))).network(3, 0)
-        state.recompute()
+    fun `an affine index repair without an exact input value should not produce a move`() {
+        val fractional = Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 0)
+        val overflowing = Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, Long.MAX_VALUE)
+        for ((definition, cells) in listOf(
+            fractional to longArrayOf(1, 1, 1, 9),
+            overflowing to longArrayOf(1, 9),
+        )) {
+            val factors = arrayOf<Factor>(definition, Element(1, 2, cells, arrIsVars = false, indexOffset = 0))
+            val domains = arrayOf(IntDomain(0, 1), IntDomain(0, cells.lastIndex.toLong()), IntDomain(9, 9))
+            val problem = Problem(0, 3, domains, factors)
+            val state = LocalSearchState(problem.bake(), Random(0))
+            state.assignment.setInt(0, 0)
+            state.assignment.setInt(1, 0)
+            state.assignment.setInt(2, 9)
+            state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 3, intArrayOf(1))).network(3, 0)
+            state.recompute()
 
-        state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
+            state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
 
-        assertTrue(state.moveSink.list.isEmpty())
-    }
-
-    @Test
-    fun `an overflowing affine inverse should not produce an input move`() {
-        val factors = arrayOf<Factor>(
-            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, Long.MAX_VALUE),
-            Element(1, 2, longArrayOf(1, 9), arrIsVars = false, indexOffset = 0),
-        )
-        val problem = Problem(0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(9, 9)), factors)
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 9)
-        state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 3, intArrayOf(1))).network(3, 0)
-        state.recompute()
-
-        state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
-
-        assertTrue(state.moveSink.list.isEmpty())
+            assertTrue(state.moveSink.list.isEmpty(), "${cells.size} cells")
+        }
     }
 
     @Test

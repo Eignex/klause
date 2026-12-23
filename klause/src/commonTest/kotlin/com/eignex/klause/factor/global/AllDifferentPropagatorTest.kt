@@ -254,23 +254,31 @@ class AllDifferentPropagatorTest {
         }.toSet()
 
     @Test
-    fun `alldifferent matching deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0xAD01)
-        repeat(2) { iter ->
-            val n = 4
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, 4) },
-                factors = arrayOf<Factor>(AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = 5)),
-            )
-            val hall = (0L..4L).shuffled(rng).take(2)
-            val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
-            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "alldiff#$iter") { state ->
-                members.all { v -> (0L..4L).filter { it !in hall }.all { state.excludeIntValue(v, it) } }
-            }
+    fun `alldifferent matching deductions should be implied by their reasons with and without an excepted zero`() {
+        for ((seed, lowest, excepted) in listOf(
+            Triple(0xAD01, 0L, longArrayOf()),
+            Triple(0xAD04, 1L, longArrayOf(0)),
+        )) {
+            val rng = Random(seed)
+            repeat(2) { iter ->
+                val n = 4
+                val problem = Problem(
+                    numBoolVars = 0,
+                    numIntVars = n,
+                    intDomains = Array(n) { IntDomain(0, 4) },
+                    factors = arrayOf<Factor>(
+                        AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = 5, exceptSet = excepted),
+                    ),
+                )
+                val hall = (lowest..4L).shuffled(rng).take(2)
+                val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
+                val label = "alldiff except ${excepted.toList()}#$iter"
+                val outcome = PropagationReasonOracle.assertReasonsImply(problem, label) { state ->
+                    members.all { v -> (0L..4L).filter { it !in hall }.all { state.excludeIntValue(v, it) } }
+                }
 
-            assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
+                assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome, label)
+            }
         }
     }
 
@@ -294,29 +302,6 @@ class AllDifferentPropagatorTest {
                 members.all { v ->
                     state.tightenIntMin(v, lo) && state.tightenIntMax(v, lo + 1)
                 } && state.tightenIntMin(outside, lo)
-            }
-
-            assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
-        }
-    }
-
-    @Test
-    fun `alldifferent except zero deductions should be implied by their reasons under carved holes`() {
-        val rng = Random(0xAD04)
-        repeat(2) { iter ->
-            val n = 4
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, 4) },
-                factors = arrayOf<Factor>(
-                    AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = 5, exceptSet = longArrayOf(0)),
-                ),
-            )
-            val hall = (1L..4L).shuffled(rng).take(2)
-            val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
-            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "alldiff-except0#$iter") { state ->
-                members.all { v -> (0L..4L).filter { it !in hall }.all { state.excludeIntValue(v, it) } }
             }
 
             assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
@@ -364,34 +349,21 @@ class AllDifferentPropagatorTest {
     }
 
     @Test
-    fun `incremental matching repair should preserve GAC and Hall reasons across multiple broken edges`() {
-        val factor = AllDifferent(IntArray(5) { it }, boundsConsistent = false)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(factor),
-        )
-        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "alldiff-repair-multi") { state ->
-            check(state.factorAt(0).propagate(state, 0))
-            state.tightenIntMin(0, 3) && state.tightenIntMin(1, 3) && state.excludeIntValue(2, 2)
-        }
-        assertEquals(Outcome.DEDUCTION, outcome)
-    }
+    fun `incremental matching repair should report sound Hall reasons whether or not broken edges can be augmented`() {
+        for (conflict in listOf(false, true)) {
+            val problem = Problem(
+                numBoolVars = 0,
+                numIntVars = 5,
+                intDomains = Array(5) { IntDomain(0, 4) },
+                factors = arrayOf<Factor>(AllDifferent(IntArray(5) { it }, boundsConsistent = false)),
+            )
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "repair conflict=$conflict") { state ->
+                check(state.factorAt(0).propagate(state, 0))
+                state.tightenIntMin(0, 3) && state.tightenIntMin(1, 3) &&
+                    if (conflict) state.tightenIntMin(2, 3) else state.excludeIntValue(2, 2)
+            }
 
-    @Test
-    fun `incremental matching repair should report a sound Hall conflict when broken matches cannot be augmented`() {
-        val factor = AllDifferent(IntArray(5) { it }, boundsConsistent = false)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(factor),
-        )
-        val conflict = PropagationReasonOracle.assertReasonsImply(problem, "alldiff-repair-conflict") { state ->
-            check(state.factorAt(0).propagate(state, 0))
-            state.tightenIntMin(0, 3) && state.tightenIntMin(1, 3) && state.tightenIntMin(2, 3)
+            assertEquals(if (conflict) Outcome.CONFLICT else Outcome.DEDUCTION, outcome)
         }
-        assertEquals(Outcome.CONFLICT, conflict)
     }
 }
