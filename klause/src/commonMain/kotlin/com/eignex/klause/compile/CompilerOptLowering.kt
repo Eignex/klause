@@ -83,9 +83,7 @@ internal fun Lowering.reifyAllDifferentOpt(expr: AllDifferentOpt): Int {
 // a value window the global can index.
 private fun Lowering.witnessAllDifferent(terms: List<IntExpr>): Int? {
     if (terms.size < ALL_DIFFERENT_WITNESS_MIN_ARITY) return null
-    if (!terms.all { it is IntColumn }) return null
-    val ids = IntArray(terms.size) { (terms[it] as IntColumn).id }
-    if (ids.toHashSet().size != ids.size) return null
+    val ids = distinctColumnIdsOrNull(terms) ?: return null
     var lo = Long.MAX_VALUE
     var hi = Long.MIN_VALUE
     for (id in ids) {

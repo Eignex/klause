@@ -33,21 +33,17 @@ internal fun Lowering.assertMddNative(
     recordStride: Int,
     costRef: IntColumn? = null,
 ) {
-    val lifted = seqExpr.map { lift(it) }
-    if (lifted.all { it is IntColumn }) {
-        val seqIds = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
-        val costId = costRef?.id ?: -1
-        factors += Mdd(
-            seq = seqIds,
-            numStatesPerLayer = numStatesPerLayer.toIntArray(),
-            layerStarts = layerStarts.toIntArray(),
-            transitions = LongArray(transitions.size) { transitions[it].toLong() },
-            initial = initial,
-            accepting = accepting.toIntArray(),
-            recordStride = recordStride,
-            cost = costId,
-        )
-    }
+    val seqIds = columnIdsOrNull(seqExpr.map { lift(it) }) ?: return
+    factors += Mdd(
+        seq = seqIds,
+        numStatesPerLayer = numStatesPerLayer.toIntArray(),
+        layerStarts = layerStarts.toIntArray(),
+        transitions = LongArray(transitions.size) { transitions[it].toLong() },
+        initial = initial,
+        accepting = accepting.toIntArray(),
+        recordStride = recordStride,
+        cost = costRef?.id ?: -1,
+    )
 }
 
 internal fun Lowering.assertMdd(expr: MddExpr) {
