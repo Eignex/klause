@@ -115,68 +115,18 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
 
     @Test
     fun `satisfaction node LP should learn Farkas clauses and backjump over guarded linear contradictions`() {
-        val dummies = 10
-        val g0 = dummies
-        val g1 = dummies + 1
-        val factors = buildList<Factor> {
-            for (i in 0 until dummies - 1) {
-                add(Clause(intArrayOf(Lit.make(i, true), Lit.make(i + 1, true))))
-            }
-            add(Clause(intArrayOf(Lit.make(g0, true), Lit.make(g1, false))))
-            add(Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 100L))
-            add(Linear(longArrayOf(1L, 1L), intArrayOf(1, 2), LinearOp.LE, 100L))
-            add(Linear(longArrayOf(1L, 1L), intArrayOf(2, 0), LinearOp.LE, 100L))
-            add(Linear.reified(Lit.make(g0, true), longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.GE, 151L))
-            add(Linear.reified(Lit.make(g1, true), longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.LE, 150L))
-        }
-        val problem = Problem(
-            numBoolVars = dummies + 2,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 100) },
-            factors = factors,
-        )
+        val chain = (0 until 9).map { Clause(intArrayOf(Lit.make(it, true), Lit.make(it + 1, true))) }
 
-        val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(
-                randomSeed = 0L,
-                variableSelector = InputOrder,
-                lpConfig = LpConfig.AUTO,
-                maxDecisions = 30L,
-            ),
-        )
+        val result = solveGuardedTriangle(chain, secondGuardHolds = false, LinearOp.LE, 150L)
 
         assertIs<SolveResult.Unsat>(result)
     }
 
     @Test
     fun `satisfaction node LP should refute linear contradictions alongside decoupled Boolean constraints`() {
-        val dummies = 10
-        val g0 = dummies
-        val g1 = dummies + 1
-        val factors = buildList<Factor> {
-            add(Cardinality(IntArray(dummies) { Lit.make(it, true) }, min = 1, max = dummies))
-            add(Clause(intArrayOf(Lit.make(g0, true), Lit.make(g1, true))))
-            add(Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 100L))
-            add(Linear(longArrayOf(1L, 1L), intArrayOf(1, 2), LinearOp.LE, 100L))
-            add(Linear(longArrayOf(1L, 1L), intArrayOf(2, 0), LinearOp.LE, 100L))
-            add(Linear.reified(Lit.make(g0, true), longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.GE, 151L))
-            add(Linear.reified(Lit.make(g1, true), longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.GE, 152L))
-        }
-        val problem = Problem(
-            numBoolVars = dummies + 2,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 100) },
-            factors = factors,
-        )
+        val decoupled = Cardinality(IntArray(10) { Lit.make(it, true) }, min = 1, max = 10)
 
-        val result = BacktrackSolver(problem.bake()).solve(
-            BacktrackParams(
-                randomSeed = 0L,
-                variableSelector = InputOrder,
-                lpConfig = LpConfig.AUTO,
-                maxDecisions = 30L,
-            ),
-        )
+        val result = solveGuardedTriangle(listOf(decoupled), secondGuardHolds = true, LinearOp.GE, 152L)
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -216,4 +166,36 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
         ),
     )
+
+    private fun solveGuardedTriangle(
+        decoupled: List<Factor>,
+        secondGuardHolds: Boolean,
+        secondOp: LinearOp,
+        secondBound: Long,
+    ): SolveResult {
+        val first = Lit.make(10, true)
+        val second = Lit.make(11, true)
+        val sum = longArrayOf(1L, 1L, 1L)
+        val problem = Problem(
+            numBoolVars = 12,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 100) },
+            factors = decoupled + listOf<Factor>(
+                Clause(intArrayOf(first, Lit.make(11, secondGuardHolds))),
+                Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 100L),
+                Linear(longArrayOf(1L, 1L), intArrayOf(1, 2), LinearOp.LE, 100L),
+                Linear(longArrayOf(1L, 1L), intArrayOf(2, 0), LinearOp.LE, 100L),
+                Linear.reified(first, sum, intArrayOf(0, 1, 2), LinearOp.GE, 151L),
+                Linear.reified(second, sum, intArrayOf(0, 1, 2), secondOp, secondBound),
+            ),
+        )
+        return BacktrackSolver(problem.bake()).solve(
+            BacktrackParams(
+                randomSeed = 0L,
+                variableSelector = InputOrder,
+                lpConfig = LpConfig.AUTO,
+                maxDecisions = 30L,
+            ),
+        )
+    }
 }
