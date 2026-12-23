@@ -126,9 +126,33 @@ class CliModeVerdictTest {
             }
 
             assertTrue("unbounded-int-lo=-20 unbounded-int-hi=1000000" in out, out)
-            assertTrue("no default-source proof" in out, out)
+            assertTrue("${verdict.name.lowercase()} under caller integer bounds; no default-source proof" in out, out)
             assertTrue("=====UNSATISFIABLE=====" !in out && "=====UNBOUNDED=====" !in out, out)
             assertTrue("==========" !in out, out)
+        }
+    }
+
+    @Test
+    fun `opened integer bounds should keep a refutation and qualify the other terminal claims`() {
+        val semantics = flatZincSemantics.resolve(
+            SemanticOverrides(undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open)),
+        )
+        val withheld = "under caller integer bounds; no default-source proof"
+        val terminals = mapOf(
+            Verdict.UNSATISFIABLE to "=====UNSATISFIABLE=====",
+            Verdict.UNBOUNDED to "% klause-source-claim: unbounded $withheld",
+            Verdict.OPTIMAL to "% klause-source-claim: optimal $withheld",
+        )
+        for ((verdict, line) in terminals) {
+            val out = captureStdout {
+                MiniZincOutput(sourceSemantics = semantics).apply {
+                    begin(optimize = verdict != Verdict.UNSATISFIABLE, maximize = false)
+                    onComplete(verdict)
+                }
+            }
+
+            assertTrue(line in out.lines(), out)
+            assertTrue("=====UNBOUNDED=====" !in out && "==========" !in out.lines(), out)
         }
     }
 

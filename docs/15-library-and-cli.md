@@ -159,7 +159,9 @@ settled the problem before they start.
 arithmetic](08-numbers.md). It is the thing to try when a numerical solve ends undecided
 or when the last digit matters. Other flags replace the format's tolerance and the ranges
 of undeclared variables. In the default output, answers obtained that way are labeled with
-the interpretation used. The `json`, `human` and `status` outputs do not carry the label.
+the interpretation used, and a conclusion that need not hold for the format's own ranges is
+stated in a comment instead of the usual closing line. The `json`, `human` and `status`
+outputs do not carry the label.
 
 **Limits.** `-t` sets a time limit. `--param node-limit=N` limits search effort instead,
 and together with `--reproducible`, a fixed seed and a single core it makes runs
