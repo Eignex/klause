@@ -55,8 +55,6 @@ internal class LocalSearchEngine(
         fun release() {
             if (released) return
             released = true
-            repairTrace?.finish(tracedRestart, RepairEndpoint.Censored)
-            tracedRestart = null
             searchOwned.store(false)
         }
     }
@@ -117,32 +115,8 @@ internal class LocalSearchEngine(
 
     internal val configuredRestart: RestartPolicy =
         strategy.schedule.restart ?: restartPolicy
-    internal var repairTrace: RepairTrace? = null
     internal var compoundTally: CompoundTally? = null
     internal var sharedRootLpPoint: SharedRootLpPoint? = null
-    private var tracedRestart: RepairTrace.Attempt? = null
-
-    internal fun traceStart(state: LocalSearchState, anchor: Sample?, seed: Long?, owner: String) {
-        val trace = repairTrace ?: return
-        if (!trace.admits(problem.numBoolVars, problem.numIntVars, problem.numRealVars)) return
-        tracedRestart = trace.begin(owner, seed, state.assignment.snapshot(), anchor)
-    }
-
-    internal fun traceStage(stage: String, state: LocalSearchState) {
-        if (tracedRestart != null) {
-            repairTrace?.record(
-                tracedRestart, stage, state.assignment.snapshot(),
-                state.cost.takeUnless { stage == "perturbed" },
-            )
-        }
-    }
-
-    internal fun traceEnd(endpoint: RepairEndpoint, state: LocalSearchState) {
-        if (tracedRestart != null) {
-            repairTrace?.finish(tracedRestart, endpoint, state.assignment.snapshot(), state.cost)
-            tracedRestart = null
-        }
-    }
 
     // Every restart call site gets the same post-randomization seeding, sweep and recompute.
     internal val restarts: RestartPolicy = if (definitionalSweep == null && !seedImplicitOnRestart) {
@@ -160,7 +134,6 @@ internal class LocalSearchEngine(
 
             override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
                 configuredRestart.restart(state, bestSoFar)
-                traceStage("perturbed", state)
                 prepareAssignment(state)
                 state.recompute()
             }
@@ -681,20 +654,14 @@ internal class LocalSearchEngine(
         onPause: () -> Unit,
         lpSeed: RootLpPoint? = null,
     ) = state.phaseTimer.inPhase("seeding") {
-        traceEnd(RepairEndpoint.Restarted, state)
-        traceStart(state, anchor, params.randomSeed, "restart")
         if (lpSeed != null && anchor == null) {
             seedFromRootLpPoint(state, lpSeed)
         } else {
             restarts.restart(state, anchor)
         }
-        if (definitionalSweep == null && !seedImplicitOnRestart) {
-            traceStage("perturbed", state)
-        }
-        traceStage("prepared", state)
-        val repaired = !greedyRepairOnRestart || !isLargeEnoughForGreedy() ||
+        if (greedyRepairOnRestart && isLargeEnoughForGreedy()) {
             greedyRepairPass(state, params, checkpoint, onPause)
-        if (repaired) traceStage("repaired", state)
+        }
     }
 
     private fun seedFromRootLpPoint(state: LocalSearchState, point: RootLpPoint) {
@@ -751,15 +718,15 @@ internal class LocalSearchEngine(
         params: LocalSearchParams,
         checkpoint: LocalSearchCheckpoint?,
         onPause: () -> Unit = {},
-    ): Boolean {
+    ) {
         if (checkpoint == null) {
-            return greedyInit.pass(state).advance { params.cancellation() }
+            greedyInit.pass(state).advance { params.cancellation() }
+            return
         }
         val pass = preparedValue(greedyInit.preparation(state), params, checkpoint, onPause)
         while (!pass.advance { params.cancellation() }) {
             onPause()
             yield(null)
         }
-        return true
     }
 }

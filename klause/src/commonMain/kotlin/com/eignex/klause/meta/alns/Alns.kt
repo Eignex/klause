@@ -5,8 +5,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
-import com.eignex.klause.localsearch.RepairEndpoint
-import com.eignex.klause.localsearch.RepairTrace
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
@@ -137,7 +135,6 @@ internal class Alns(
     )
 
     internal var incumbentToleranceCheck: ((Sample) -> Boolean)? = backtrackParams?.toleranceCheck
-    internal var repairTrace: RepairTrace? = null
 
     private var activeSearch = false
 
@@ -280,7 +277,6 @@ internal class Alns(
             val linear = objective as? LinearObjective ?: return@let null
             ConnectedDiffnRepair(solver, linear, params, lp)
         }
-        private var tracedRepair: RepairTrace.Attempt? = null
         private var repairOpened = false
         private var closed = false
         private var currentCancellation = params.cancellation
@@ -405,24 +401,11 @@ internal class Alns(
                 val freed = if (params.cancellation()) null else {
                     RepairScope.effective(destroyed, params.assumptions, literalSweep, params.cancellation)
                 }
-                val attempt = repairTrace?.begin(
-                    "alns:$destroyIdx:$repairIdx", params.randomSeed, bestSample, bestSample,
-                    destroyed.bools, destroyed.ints, freed?.bools ?: intArrayOf(), freed?.ints ?: intArrayOf(),
-                )
-                tracedRepair = attempt
-                if (attempt != null) {
-                    attempt.scopeComplete = freed != null
-                    val exact = bestScore.exact ?: (objective as? LinearObjective)?.takeIf { problem.numRealVars == 0 }
-                        ?.evaluateExact(bestSample)
-                    repairTrace?.recordBest(attempt, bestObj, bestSample, exact)
-                }
                 if (freed == null || params.cancellation()) {
-                    repairTrace?.finish(attempt, RepairEndpoint.Censored)
                     iter++
                     break
                 }
                 if (freed.isEmpty) {
-                    repairTrace?.finish(attempt, RepairEndpoint.Unresolved)
                     destroyBandit.update(destroyIdx, rejectedReward)
                     repairBandit.update(repairIdx, rejectedReward)
                     iter++
@@ -431,7 +414,6 @@ internal class Alns(
 
                 val pinAssumptions = RepairScope.pins(inner.problem, bestSample, freed).mergedWith(params.assumptions)
                 if (params.cancellation()) {
-                    repairTrace?.finish(attempt, RepairEndpoint.Censored)
                     iter++
                     break
                 }
@@ -443,12 +425,7 @@ internal class Alns(
                         telemetry.repairCpNodes += nodes
                         telemetry.repairLsMoves += moves
                     },
-                    recordRepairResult = if (scored == null && attempt == null) null else {
-                        { result ->
-                            scored?.hold(result)
-                            attempt?.let { repairTrace?.recordResult(it, result) }
-                        }
-                    },
+                    recordRepairResult = scored?.let { score -> { result: MinimizeResult -> score.hold(result) } },
                     weightedObjective = weighted?.objective,
                     incumbentScore = scored?.let { bestObj },
                 )
@@ -456,7 +433,6 @@ internal class Alns(
                 val repaired = repairOperators[repairIdx].repair(context)
                 telemetry.repairNanos += repairStarted.elapsedNow().inWholeNanoseconds
                 if (repaired == null) {
-                    repairTrace?.finish(attempt, RepairEndpoint.Unresolved)
                     destroyBandit.update(destroyIdx, rejectedReward)
                     repairBandit.update(repairIdx, rejectedReward)
                     iter++
@@ -466,8 +442,6 @@ internal class Alns(
                     it.objective.evaluateExact(repaired, params.cancellation) ?: break
                 }
                 val repairedScore = repairedExact?.let(ObjectiveScore::exact) ?: scoreOf(objective, repaired)
-                repairTrace?.record(attempt, "repaired", repaired)
-                repairTrace?.finish(attempt, RepairEndpoint.Repaired)
 
                 val isNewBest = improves(repaired, repairedExact)
                 val reward = if (isNewBest) newBestReward else rejectedReward
@@ -562,8 +536,6 @@ internal class Alns(
         override fun close() {
             if (closed) return
             closed = true
-            repairTrace?.finish(tracedRepair, RepairEndpoint.Censored)
-            tracedRepair = null
             closeSearches(listOf(repairSearch, connected))
         }
     }
