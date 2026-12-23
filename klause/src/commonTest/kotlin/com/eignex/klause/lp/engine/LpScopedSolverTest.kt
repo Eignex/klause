@@ -1266,8 +1266,8 @@ class LpScopedSolverTest {
 
         LpScopedSolver(LpExactState(source)).use { owner ->
             val result = assertNotNull(owner.solve(claim = LpClaim.BOUND))
+            assertEquals(LpVerdict.CERTIFIED_BOUND, result.verdict)
             assertEquals(BigFraction.of(1L, 3L), assertNotNull(result.bound).value)
-            assertNull(assertNotNull(result.reconstruction).decline)
         }
     }
 
@@ -1278,8 +1278,6 @@ class LpScopedSolverTest {
             assertNotNull(owner.solve(claim = LpClaim.BOUND))
         }
         val optimal = assertNotNull(full.float)
-        val needed = assertNotNull(full.reconstruction).work
-        assertTrue(needed > 0L)
         val spent = 10_000L
         val factory = object : LpEngineFactory by ProductionLpEngineFactory {
             override fun newPersistentSolver(
@@ -1305,16 +1303,17 @@ class LpScopedSolverTest {
 
         LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), workLimit = spent).use { starved ->
             val limited = assertNotNull(starved.solve(claim = LpClaim.BOUND))
+            assertEquals(LpVerdict.UNKNOWN, limited.verdict)
             assertNull(limited.bound)
-            assertEquals(ReconstructionDecline.WORK, limited.reconstruction?.decline)
         }
         val generous = LpScopedSolver(
             LpExactState(source),
             context = LpSolveContext(factory),
-            workLimit = spent + needed + 50_000L,
+            workLimit = spent + 50_000L,
         ).use { funded ->
             assertNotNull(funded.solve(claim = LpClaim.BOUND))
         }
+        assertEquals(LpVerdict.CERTIFIED_BOUND, generous.verdict)
         assertEquals(BigFraction.ZERO, assertNotNull(generous.bound).value)
     }
 
