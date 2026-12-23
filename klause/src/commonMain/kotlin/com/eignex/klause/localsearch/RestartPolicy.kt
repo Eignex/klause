@@ -19,10 +19,7 @@ interface RestartPolicy {
      *  assignment since its last published sample; initialization and post-publication restarts pass null. */
     fun restart(state: LocalSearchState, bestSoFar: Sample?)
 
-    /**
-     * Clears per-solve state so another problem's incumbents cannot affect the next solve; called at solve start.
-     * [ScheduleBundle][com.eignex.klause.localsearch.schedule.ScheduleBundle] excludes it from adaptive-member resets.
-     */
+    /** Clears per-solve state so another problem's incumbents cannot affect the next solve; called at solve start. */
     fun reset() {}
 }
 

@@ -7,19 +7,12 @@ import com.eignex.klause.localsearch.RestartPolicy
  *
  *  - [temperature] — the annealing [Schedule].
  *  - [weights] — the violation-[WeightSchedule].
- *  - [noise] — the diversification-noise policy.
+ *  - [noise] — the diversification-[NoiseSchedule].
  *  - [restart] — the restart and perturbation cadence, which the engine pulls by step count.
  */
 data class ScheduleBundle(
     val temperature: Schedule? = null,
     val weights: WeightSchedule? = null,
-    val noise: AdaptivePolicy? = null,
+    val noise: NoiseSchedule? = null,
     val restart: RestartPolicy? = null,
-) : AdaptivePolicy {
-    private val adaptiveMembers: List<AdaptivePolicy> = listOfNotNull(temperature, weights, noise)
-
-    /** Reset every adaptive member; the restart policy's reset is state-coupled and stays with the engine. */
-    override fun reset() {
-        for (member in adaptiveMembers) member.reset()
-    }
-}
+)

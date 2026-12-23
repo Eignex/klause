@@ -19,14 +19,6 @@ class ScheduleTest {
     }
 
     @Test
-    fun `geometric reset should restore the start temperature`() {
-        val s = Geometric(initialTemperature = 100.0, coolingRate = 0.5, minTemperature = 1.0)
-        s.step()
-        s.reset()
-        assertEquals(100.0, s.temperature, 1e-9)
-    }
-
-    @Test
     fun `degenerate temperature bounds should be rejected`() {
         assertFailsWith<IllegalArgumentException> { Geometric(initialTemperature = -1.0) }
         assertFailsWith<IllegalArgumentException> { Geometric(initialTemperature = 1.0, minTemperature = 2.0) }

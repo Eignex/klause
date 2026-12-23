@@ -238,19 +238,16 @@ class SourceDrivenStrategyTest {
     }
 
     @Test
-    fun `plateau feedback should re-anchor fractional progress on restart and reset`() {
-        for (reset in listOf(false, true)) {
-            val stall = StallSchedule(1, 0.0, 1.0)
-            stall.update(2L, 23L, 0.1)
-            if (reset) stall.reset()
+    fun `plateau feedback should re-anchor fractional progress on restart`() {
+        val stall = StallSchedule(1, 0.0, 1.0)
+        stall.update(2L, 23L, 0.1)
 
-            stall.update(0L, 23L, 0.9)
-            stall.update(1L, 23L, 0.8)
+        stall.update(0L, 23L, 0.9)
+        stall.update(1L, 23L, 0.8)
 
-            assertEquals(false, stall.stalled, "reset=$reset")
-            stall.update(2L, 23L, 0.8)
-            assertTrue(stall.stalled, "reset=$reset")
-        }
+        assertEquals(false, stall.stalled)
+        stall.update(2L, 23L, 0.8)
+        assertTrue(stall.stalled)
     }
 
     private fun satisfiableProblem(): Problem = Problem(

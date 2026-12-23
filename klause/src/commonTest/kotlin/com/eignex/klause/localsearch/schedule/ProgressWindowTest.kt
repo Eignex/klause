@@ -50,17 +50,4 @@ class ProgressWindowTest {
 
         assertEquals(1L, progress.elapsed(4L))
     }
-
-    @Test
-    fun `reset should restore the configured initial progress timestamp`() {
-        for (initialStep in listOf(-1L, 0L)) {
-            val progress = ProgressWindow(initialProgressStep = initialStep)
-            progress.observe(10L, 1L)
-
-            progress.reset()
-            progress.observe(0L, Long.MAX_VALUE)
-
-            assertEquals(-initialStep, progress.elapsed(0L))
-        }
-    }
 }

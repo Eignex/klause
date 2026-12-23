@@ -5,17 +5,19 @@ import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
 import com.eignex.kumulant.bandit.univariate.UCB1
 import kotlin.random.Random
 
-// `level` in `[0, 1]` scales diversification. The per-step `observe(cost)` serves focused-LS strategies
-// that retune every flip.
-internal interface NoiseSchedule : AdaptivePolicy {
+/** Diversification noise of a strategy, retuned from the violation cost as the search runs. */
+sealed interface NoiseSchedule {
+    /** Diversification level in `[0, 1]`. */
     val level: Double
+
+    /** Retune the level from the current violation [cost]. */
     fun observe(cost: Long)
 }
 
 // After H. H. Hoos, "An adaptive noise mechanism for WalkSAT", AAAI 2002,
 // https://aaai.org/papers/00655-an-adaptive-noise-mechanism-for-walksat/: `theta` observations without
 // improvement raise the level by `(1 - level)·phi`; an improvement lowers it by `(2/3)·level·phi`.
-// Improvement is against the best cost since the last reset.
+// Improvement is against the best cost so far.
 internal class NoiseController(
     initial: Double,
     val theta: Int = 50,
@@ -48,12 +50,6 @@ internal class NoiseController(
             }
         }
     }
-
-    // The level is preserved across a reset.
-    override fun reset() {
-        bestCostSeen = Double.POSITIVE_INFINITY
-        stallCount = 0
-    }
 }
 
 // Every `window` observations the active profile is rewarded by whether the cost improved, and the bandit
@@ -83,14 +79,6 @@ internal class BanditNoiseController(
             sinceSwitch = 0
             windowStartCost = cost
         }
-    }
-
-    // The bandit keeps its arm values: they are session-level, not per-restart.
-    override fun reset() {
-        profiles.forEach { it.reset() }
-        sinceSwitch = 0
-        windowStartCost = Long.MAX_VALUE
-        current = bandit.choose()
     }
 
     companion object {
