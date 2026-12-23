@@ -3361,38 +3361,13 @@ sealed interface com.eignex.klause.localsearch.acceptance/AcceptanceRule { // co
 }
 
 sealed interface com.eignex.klause.localsearch/AcceptanceCriterion { // com.eignex.klause.localsearch/AcceptanceCriterion|null[0]
-    abstract fun accept(kotlin/Double, kotlin/Double, kotlin.random/Random): kotlin/Boolean // com.eignex.klause.localsearch/AcceptanceCriterion.accept|accept(kotlin.Double;kotlin.Double;kotlin.random.Random){}[0]
-
-    final class SimulatedAnnealing : com.eignex.klause.localsearch/AcceptanceCriterion { // com.eignex.klause.localsearch/AcceptanceCriterion.SimulatedAnnealing|null[0]
-        constructor <init>(com.eignex.klause.localsearch.schedule/Schedule) // com.eignex.klause.localsearch/AcceptanceCriterion.SimulatedAnnealing.<init>|<init>(com.eignex.klause.localsearch.schedule.Schedule){}[0]
-        constructor <init>(kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ...) // com.eignex.klause.localsearch/AcceptanceCriterion.SimulatedAnnealing.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double){}[0]
-
-        final val temperature // com.eignex.klause.localsearch/AcceptanceCriterion.SimulatedAnnealing.temperature|{}temperature[0]
-            final fun <get-temperature>(): kotlin/Double // com.eignex.klause.localsearch/AcceptanceCriterion.SimulatedAnnealing.temperature.<get-temperature>|<get-temperature>(){}[0]
-
-        final fun accept(kotlin/Double, kotlin/Double, kotlin.random/Random): kotlin/Boolean // com.eignex.klause.localsearch/AcceptanceCriterion.SimulatedAnnealing.accept|accept(kotlin.Double;kotlin.Double;kotlin.random.Random){}[0]
-        final fun reset() // com.eignex.klause.localsearch/AcceptanceCriterion.SimulatedAnnealing.reset|reset(){}[0]
-    }
-
-    final object BetterOrEqual : com.eignex.klause.localsearch/AcceptanceCriterion { // com.eignex.klause.localsearch/AcceptanceCriterion.BetterOrEqual|null[0]
-        final fun accept(kotlin/Double, kotlin/Double, kotlin.random/Random): kotlin/Boolean // com.eignex.klause.localsearch/AcceptanceCriterion.BetterOrEqual.accept|accept(kotlin.Double;kotlin.Double;kotlin.random.Random){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/AcceptanceCriterion.BetterOrEqual.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/AcceptanceCriterion.BetterOrEqual.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.localsearch/AcceptanceCriterion.BetterOrEqual.toString|toString(){}[0]
-    }
+    abstract fun accept(kotlin/Double, kotlin/Double): kotlin/Boolean // com.eignex.klause.localsearch/AcceptanceCriterion.accept|accept(kotlin.Double;kotlin.Double){}[0]
 
     final object Improving : com.eignex.klause.localsearch/AcceptanceCriterion { // com.eignex.klause.localsearch/AcceptanceCriterion.Improving|null[0]
-        final fun accept(kotlin/Double, kotlin/Double, kotlin.random/Random): kotlin/Boolean // com.eignex.klause.localsearch/AcceptanceCriterion.Improving.accept|accept(kotlin.Double;kotlin.Double;kotlin.random.Random){}[0]
+        final fun accept(kotlin/Double, kotlin/Double): kotlin/Boolean // com.eignex.klause.localsearch/AcceptanceCriterion.Improving.accept|accept(kotlin.Double;kotlin.Double){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/AcceptanceCriterion.Improving.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/AcceptanceCriterion.Improving.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch/AcceptanceCriterion.Improving.toString|toString(){}[0]
-    }
-
-    final object RandomWalk : com.eignex.klause.localsearch/AcceptanceCriterion { // com.eignex.klause.localsearch/AcceptanceCriterion.RandomWalk|null[0]
-        final fun accept(kotlin/Double, kotlin/Double, kotlin.random/Random): kotlin/Boolean // com.eignex.klause.localsearch/AcceptanceCriterion.RandomWalk.accept|accept(kotlin.Double;kotlin.Double;kotlin.random.Random){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/AcceptanceCriterion.RandomWalk.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/AcceptanceCriterion.RandomWalk.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.localsearch/AcceptanceCriterion.RandomWalk.toString|toString(){}[0]
     }
 }
 

@@ -53,27 +53,12 @@ class IteratedLocalSearchRestartTest {
     }
 
     @Test
-    fun `each acceptance criterion should accept candidates per its semantics`() {
-        val rng = Random(0)
-        val cases = listOf(
-            Triple(AcceptanceCriterion.Improving, 1.0 to 2.0, true),
-            Triple(AcceptanceCriterion.Improving, 2.0 to 2.0, false),
-            Triple(AcceptanceCriterion.Improving, 3.0 to 2.0, false),
-            Triple(AcceptanceCriterion.BetterOrEqual, 1.0 to 2.0, true),
-            Triple(AcceptanceCriterion.BetterOrEqual, 2.0 to 2.0, true),
-            Triple(AcceptanceCriterion.BetterOrEqual, 3.0 to 2.0, false),
-            Triple(AcceptanceCriterion.RandomWalk, 1.0 to 2.0, true),
-            Triple(AcceptanceCriterion.RandomWalk, 2.0 to 2.0, true),
-            Triple(AcceptanceCriterion.RandomWalk, 3.0 to 2.0, true),
-        )
-        for ((criterion, candidateAndBaseline, expected) in cases) {
-            val (candidate, baseline) = candidateAndBaseline
-            assertEquals(
-                expected,
-                criterion.accept(candidate, baseline, rng),
-                "$criterion candidate=$candidate baseline=$baseline",
-            )
-        }
+    fun `improving acceptance should accept only strictly better candidates`() {
+        val criterion = AcceptanceCriterion.Improving
+
+        assertTrue(criterion.accept(1.0, 2.0))
+        assertFalse(criterion.accept(2.0, 2.0))
+        assertFalse(criterion.accept(3.0, 2.0))
     }
 
     @Test
@@ -83,10 +68,7 @@ class IteratedLocalSearchRestartTest {
         val state = LocalSearchState(problem.bake(), Random(0))
         for (i in 0 until problem.numFactors) state.factors[i].initialize(state, i)
 
-        val policy = IteratedLocalSearchRestart(
-            populationSize = 3,
-            acceptance = AcceptanceCriterion.BetterOrEqual,
-        )
+        val policy = IteratedLocalSearchRestart(populationSize = 3)
         policy.onLocalOptimum(state, Sample(booleanArrayOf(true, false), longArrayOf()), 10.0)
         policy.onLocalOptimum(state, Sample(booleanArrayOf(true, false), longArrayOf()), 8.0)
         policy.onLocalOptimum(state, Sample(booleanArrayOf(true, false), longArrayOf()), 12.0)
