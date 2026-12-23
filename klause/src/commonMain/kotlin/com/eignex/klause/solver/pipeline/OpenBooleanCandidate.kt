@@ -23,7 +23,7 @@ internal fun observedCandidateHints(
         if (component === SearchCandidateHints.None) return@SearchCandidateHints null
         usage.componentConsulted()
         component.preferredBool(variable)?.also {
-            usage.componentSelected(null, false)
+            usage.componentSelected()
         }
     }
 }
