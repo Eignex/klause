@@ -12,9 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.PresolveMatrix
-import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
-import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
@@ -27,14 +25,11 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.saturatedAdd
 
 // Budgeted optional lowering of compact XCSP3 factors (BinPacking, ConflictTable, SparseRegular) onto
 // stronger presolve/search encodings when candidate sizes are narrow. Construction runs off-matrix under
 // PresolveScan so interruption or oversized expansions leave the matrix and source Problem untouched.
 internal object CompactFactorExpansion {
-
-    enum class Outcome { EXPANDED, SKIPPED, INTERRUPTED }
 
     private enum class BuildStatus { READY, INFEASIBLE, SKIPPED, INTERRUPTED }
 
@@ -43,75 +38,33 @@ internal object CompactFactorExpansion {
         slot: Int,
         factor: Factor,
         scan: PresolveScan,
-    ): Outcome {
-        val wasImplied = matrix.isImplied(slot)
-        val sourceBoolVars = matrix.numBoolVars
-        var nextBool = sourceBoolVars
-        val emitted = ArrayList<Factor>()
-
-        fun visit(): Boolean {
-            if (scan.poll()) return false
-            scan.charge(COMPACT_EXPANSION_WORK_WEIGHT)
-            return !scan.poll()
-        }
-
-        fun freshBool(): Int = nextBool++
-
+    ): ExpansionOutcome {
+        val expansion = FactorExpansion(matrix, slot, scan, COMPACT_EXPANSION_WORK_WEIGHT)
+        val emitted = expansion.emitted
         val status = when (factor) {
-            is BinPacking -> buildBinPacking(matrix, factor, emitted, ::visit, ::freshBool)
-            is ConflictTable -> buildConflictTable(matrix, factor, emitted, ::visit)
-            is SparseRegular -> buildSparseRegular(factor, emitted, ::visit)
+            is BinPacking -> buildBinPacking(matrix, factor, emitted, expansion::visit, expansion::freshBool)
+            is ConflictTable -> buildConflictTable(matrix, factor, emitted, expansion::visit)
+            is SparseRegular -> buildSparseRegular(factor, emitted, expansion::visit)
             else -> BuildStatus.SKIPPED
         }
         when (status) {
-            BuildStatus.SKIPPED -> return Outcome.SKIPPED
-            BuildStatus.INTERRUPTED -> return Outcome.INTERRUPTED
+            BuildStatus.SKIPPED -> return ExpansionOutcome.SKIPPED
+            BuildStatus.INTERRUPTED -> return ExpansionOutcome.INTERRUPTED
             BuildStatus.INFEASIBLE -> {
                 val commitWork = 2L + factor.boolVars.size + factor.intVars.size
-                if (!scan.fitsPresolveWork(commitWork) || scan.isCancelled()) return Outcome.INTERRUPTED
+                if (!scan.fitsPresolveWork(commitWork) || scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
                 matrix.tombstone(slot, scan)
                 matrix.markInfeasible()
-                return Outcome.EXPANDED
+                return ExpansionOutcome.EXPANDED
             }
             BuildStatus.READY -> Unit
         }
-        if (scan.isCancelled()) return Outcome.INTERRUPTED
+        if (scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
 
-        val addedBools = nextBool - sourceBoolVars
-        val commitWork = estimateCommitWork(factor, addedBools, emitted)
-        if (!scan.fitsPresolveWork(commitWork) || scan.isCancelled()) return Outcome.INTERRUPTED
-
-        if (addedBools > 0) matrix.appendBoolColumns(addedBools, scan)
-        matrix.tombstone(slot, scan)
-        for (rep in emitted) {
-            val slotId = PresolveMatrixCodec.ingestFactor(
-                matrix = matrix,
-                factor = rep,
-                isImplied = wasImplied,
-                scan = scan,
-                foldSingleVar = false,
-                markAsModified = true,
-            )
-            check(slotId != PresolveMatrixCodec.INGEST_STOPPED) {
-                "reserved compact factor expansion commit work unexpectedly exhausted during ingestion"
-            }
+        return expansion.commit(factor) { rep ->
+            val extra = if (rep is PseudoBoolean) rep.literals.size.toLong() else 0L
+            4L + 3L * (rep.boolVars.size + rep.intVars.size) + extra
         }
-        if (addedBools > 0) matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
-        return Outcome.EXPANDED
-    }
-
-    private fun estimateCommitWork(original: Factor, addedBools: Int, emitted: List<Factor>): Long {
-        var work = addedBools.toLong()
-        work = saturatedAdd(work, 2L + original.boolVars.size + original.intVars.size)
-        for (rep in emitted) {
-            val extra = when (rep) {
-                is PseudoBoolean -> rep.literals.size.toLong()
-                else -> 0L
-            }
-            val perFactor = 4L + 3L * (rep.boolVars.size + rep.intVars.size) + extra
-            work = saturatedAdd(work, perFactor)
-        }
-        return work
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")

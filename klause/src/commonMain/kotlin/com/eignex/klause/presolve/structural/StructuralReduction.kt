@@ -142,9 +142,9 @@ internal object StructuralReduction {
                 }
                 if (target is Reified) {
                     when (ReifiedGlobalExpansion.expandOnMatrix(matrix, slot, target, scan)) {
-                        ReifiedGlobalExpansion.Outcome.EXPANDED -> changed = true
-                        ReifiedGlobalExpansion.Outcome.SKIPPED -> Unit
-                        ReifiedGlobalExpansion.Outcome.INTERRUPTED -> {
+                        ExpansionOutcome.EXPANDED -> changed = true
+                        ExpansionOutcome.SKIPPED -> Unit
+                        ExpansionOutcome.INTERRUPTED -> {
                             interrupted = true
                             break@slotLoop
                         }
@@ -153,7 +153,7 @@ internal object StructuralReduction {
                 }
                 if (target is BinPacking || target is ConflictTable || target is SparseRegular) {
                     when (CompactFactorExpansion.expandOnMatrix(matrix, slot, target, scan)) {
-                        CompactFactorExpansion.Outcome.EXPANDED -> {
+                        ExpansionOutcome.EXPANDED -> {
                             changed = true
                             if (matrix.infeasible) {
                                 matrix.syncCursor(cursor)
@@ -164,8 +164,8 @@ internal object StructuralReduction {
                                 )
                             }
                         }
-                        CompactFactorExpansion.Outcome.SKIPPED -> Unit
-                        CompactFactorExpansion.Outcome.INTERRUPTED -> {
+                        ExpansionOutcome.SKIPPED -> Unit
+                        ExpansionOutcome.INTERRUPTED -> {
                             interrupted = true
                             break@slotLoop
                         }
