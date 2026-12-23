@@ -106,6 +106,18 @@ internal class MatrixChangeLog(
     fun hasPendingRealCols(cursor: MatrixChangeCursor): Boolean =
         cursor.realColPos < 0 || cursor.realColPos < realColLog.size
 
+    // Whether `cursor` has seen every slot change and every change to the selected column kinds. A cursor that has not
+    // visited one of those streams is never unchanged.
+    fun unchangedSince(
+        cursor: MatrixChangeCursor,
+        bools: Boolean = false,
+        ints: Boolean = false,
+        reals: Boolean = false,
+    ): Boolean = !hasPendingSlots(cursor) &&
+        !(bools && hasPendingBoolCols(cursor)) &&
+        !(ints && hasPendingIntCols(cursor)) &&
+        !(reals && hasPendingRealCols(cursor))
+
     fun drainSlots(cursor: MatrixChangeCursor, slotCount: Int, include: (Int) -> Boolean): IntArray =
         drainSlotLog(cursor, slotCount, include, include)
 

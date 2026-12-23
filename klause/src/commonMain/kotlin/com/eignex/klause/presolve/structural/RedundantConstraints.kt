@@ -50,10 +50,7 @@ internal object RedundantConstraints {
             matrix.syncCursor(cursor)
             return false
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
             return false
         }
         var changed = false

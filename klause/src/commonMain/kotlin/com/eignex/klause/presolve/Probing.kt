@@ -49,10 +49,9 @@ internal object Probing {
         control: ExecutionControl,
     ): ProbeResult? {
         if (matrix.infeasible) return ProbeResult(changed = false, infeasible = true, interrupted = false)
-        val log = matrix.changeLog
-        val unchanged = cursor.hasVisitedSlots && !log.hasPendingSlots(cursor) && !log.hasPendingBoolCols(cursor) &&
-            !log.hasPendingIntCols(cursor) && !log.hasPendingRealCols(cursor)
-        if (unchanged) return ProbeResult(changed = false, infeasible = false, interrupted = false)
+        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)) {
+            return ProbeResult(changed = false, infeasible = false, interrupted = false)
+        }
         return if (control()) ProbeResult(changed = false, infeasible = false, interrupted = true) else null
     }
 

@@ -40,7 +40,7 @@ internal object AmoCliqueMerge {
             matrix.syncCursor(cursor)
             return AmoCliqueMergeResult(changed = false, interrupted = false)
         }
-        if (cursor.hasVisitedSlots && !matrix.changeLog.hasPendingSlots(cursor)) {
+        if (matrix.changeLog.unchangedSince(cursor)) {
             return AmoCliqueMergeResult(changed = false, interrupted = false)
         }
         if (control()) return AmoCliqueMergeResult(changed = false, interrupted = true)

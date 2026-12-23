@@ -33,10 +33,7 @@ internal object OriginalClauseSubsumption {
             matrix.syncCursor(cursor)
             return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingBoolCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, bools = true)) {
             return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = false)
         }
         if (control() || !control.fitsPresolveEntry(matrix.slotCount.toLong())) {
