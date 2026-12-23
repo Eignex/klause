@@ -592,6 +592,9 @@ class SearchSession(
         return resolver.resolveConflict(this)
     }
 
+    internal val hasPeerComponents: Boolean
+        get() = components.size > 1
+
     internal val hasNativeConflictResolver: Boolean
         get() = conflictResolver?.prefersNativeConflictAnalysis == true
 
