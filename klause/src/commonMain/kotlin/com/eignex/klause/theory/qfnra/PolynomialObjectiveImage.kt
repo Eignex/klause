@@ -15,7 +15,6 @@ import com.eignex.klause.ir.requireVariableCounts
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
@@ -131,7 +130,7 @@ internal fun preparePolynomialObjectiveImage(
                 projection = projecting.next()
             }
             work.projected = projection.polynomialCount
-            val roots = objectiveRoots(projection, algebraic, arithmetic)
+            val roots = distinctRoots(projection, 0, 0, emptyMap(), algebraic, arithmetic)
             var result: PolynomialObjectiveResult? = null
             for (cell in 0..2L * roots.size) {
                 arithmetic.step()
@@ -227,26 +226,6 @@ internal fun preparePolynomialObjectiveImage(
         }
         yield(decided)
     }.iterator()
-}
-
-private suspend fun SequenceScope<PolynomialObjectiveResult?>.objectiveRoots(
-    projection: PolynomialProjection,
-    algebraic: AlgebraicArithmetic,
-    arithmetic: PolynomialArithmetic,
-): List<AlgebraicReal> {
-    val roots = mutableListOf<AlgebraicReal>()
-    for (polynomial in projection.polynomials(0)) {
-        arithmetic.step()
-        val specialized = algebraic.specialize(polynomial, 0, emptyMap())
-        if (!specialized.isZero) roots.addAll(resumeArithmetic(algebraic.prepareRoots(specialized)))
-    }
-    roots.sortWith(Comparator { left, right -> algebraic.compare(left, right) })
-    val distinct = mutableListOf<AlgebraicReal>()
-    for (root in roots) {
-        arithmetic.step()
-        if (distinct.isEmpty() || algebraic.compare(distinct.last(), root) != 0) distinct += root
-    }
-    return distinct
 }
 
 internal fun algebraicFixing(

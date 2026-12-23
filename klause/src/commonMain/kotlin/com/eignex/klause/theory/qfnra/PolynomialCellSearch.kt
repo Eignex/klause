@@ -139,6 +139,18 @@ private suspend fun SequenceScope<PolynomialCellSearchResult?>.liftFrame(
         } else emptyList()
         return CadFrame(level, variable, roots, rootsOnly = true)
     }
+    return CadFrame(level, variable, distinctRoots(projection, level, variable, coordinates, algebraic, arithmetic))
+}
+
+// The ordered roots, without repeats, of the polynomials projected onto one level.
+internal suspend fun <R : Any> SequenceScope<R?>.distinctRoots(
+    projection: PolynomialProjection,
+    level: Int,
+    variable: Int,
+    coordinates: Map<Int, AlgebraicReal>,
+    algebraic: AlgebraicArithmetic,
+    arithmetic: PolynomialArithmetic,
+): List<AlgebraicReal> {
     val roots = mutableListOf<AlgebraicReal>()
     for (polynomial in projection.polynomials(level)) {
         arithmetic.step()
@@ -151,7 +163,7 @@ private suspend fun SequenceScope<PolynomialCellSearchResult?>.liftFrame(
         arithmetic.step()
         if (distinct.isEmpty() || algebraic.compare(distinct.last(), root) != 0) distinct.add(root)
     }
-    return CadFrame(level, variable, distinct)
+    return distinct
 }
 
 internal fun regionFeasible(

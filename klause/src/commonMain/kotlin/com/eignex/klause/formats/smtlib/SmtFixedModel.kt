@@ -708,29 +708,12 @@ internal class SmtFixedModel(
             "fp.eq", "fp.leq", "fp.lt", "fp.geq", "fp.gt" -> {
                 val fps = args.map(::fp)
                 SmtValue.Boolean((1 until fps.size).all { i ->
-                    when (name) {
-                        "fp.eq" -> FloatingPointMath.fpEq(fps[i - 1], fps[i])
-                        "fp.leq" -> FloatingPointMath.fpLeq(fps[i - 1], fps[i])
-                        "fp.lt" -> FloatingPointMath.fpLt(fps[i - 1], fps[i])
-                        "fp.geq" -> FloatingPointMath.fpGeq(fps[i - 1], fps[i])
-                        else -> FloatingPointMath.fpGt(fps[i - 1], fps[i])
-                    }
+                    smtFpCompares(name, fps[i - 1], fps[i])
                 })
             }
             "fp.isNormal", "fp.isSubnormal", "fp.isZero", "fp.isInfinite",
             "fp.isNaN", "fp.isNegative", "fp.isPositive" -> {
-                val x = fp(args[0])
-                SmtValue.Boolean(
-                    when (name) {
-                        "fp.isNormal" -> x.isNormal
-                        "fp.isSubnormal" -> x.isSubnormal
-                        "fp.isZero" -> x.isZero
-                        "fp.isInfinite" -> x.isInfinite
-                        "fp.isNaN" -> x.isNaN
-                        "fp.isNegative" -> x.isNegative
-                        else -> x.isPositive
-                    },
-                )
+                SmtValue.Boolean(smtFpHasClass(name, fp(args[0])))
             }
             "fp.to_real" -> {
                 val x = fp(args[0])

@@ -158,28 +158,14 @@ internal class SmtFloatingPointCheck(
             "fp.eq", "fp.leq", "fp.lt", "fp.geq", "fp.gt" -> {
                 val fps = arguments.map { fpVal(it as SmtFpCoordinate.Fp) }
                 val expected = (1 until fps.size).all { i ->
-                    when (operator) {
-                        "fp.eq" -> FloatingPointMath.fpEq(fps[i - 1], fps[i])
-                        "fp.leq" -> FloatingPointMath.fpLeq(fps[i - 1], fps[i])
-                        "fp.lt" -> FloatingPointMath.fpLt(fps[i - 1], fps[i])
-                        "fp.geq" -> FloatingPointMath.fpGeq(fps[i - 1], fps[i])
-                        else -> FloatingPointMath.fpGt(fps[i - 1], fps[i])
-                    }
+                    smtFpCompares(operator, fps[i - 1], fps[i])
                 }
                 boolVal((result as SmtFpCoordinate.Bool).name) == expected
             }
             "fp.isNormal", "fp.isSubnormal", "fp.isZero", "fp.isInfinite",
             "fp.isNaN", "fp.isNegative", "fp.isPositive" -> {
                 val x = fpVal(arguments[0] as SmtFpCoordinate.Fp)
-                val expected = when (operator) {
-                    "fp.isNormal" -> x.isNormal
-                    "fp.isSubnormal" -> x.isSubnormal
-                    "fp.isZero" -> x.isZero
-                    "fp.isInfinite" -> x.isInfinite
-                    "fp.isNaN" -> x.isNaN
-                    "fp.isNegative" -> x.isNegative
-                    else -> x.isPositive
-                }
+                val expected = smtFpHasClass(operator, x)
                 boolVal((result as SmtFpCoordinate.Bool).name) == expected
             }
             "to_fp_bv" -> {
@@ -407,4 +393,22 @@ internal class SmtFpToBvTableReconstruction(
         val defaultVal = renderedEntries.lastOrNull()?.second ?: SmtValue.BitVector("0".repeat(width))
         return SmtValue.Function(listOf(SmtSort.RoundingMode, fpSort), renderedEntries, defaultVal)
     }
+}
+
+internal fun smtFpCompares(operator: String, a: FloatingPointBits, b: FloatingPointBits): Boolean = when (operator) {
+    "fp.eq" -> FloatingPointMath.fpEq(a, b)
+    "fp.leq" -> FloatingPointMath.fpLeq(a, b)
+    "fp.lt" -> FloatingPointMath.fpLt(a, b)
+    "fp.geq" -> FloatingPointMath.fpGeq(a, b)
+    else -> FloatingPointMath.fpGt(a, b)
+}
+
+internal fun smtFpHasClass(operator: String, x: FloatingPointBits): Boolean = when (operator) {
+    "fp.isNormal" -> x.isNormal
+    "fp.isSubnormal" -> x.isSubnormal
+    "fp.isZero" -> x.isZero
+    "fp.isInfinite" -> x.isInfinite
+    "fp.isNaN" -> x.isNaN
+    "fp.isNegative" -> x.isNegative
+    else -> x.isPositive
 }

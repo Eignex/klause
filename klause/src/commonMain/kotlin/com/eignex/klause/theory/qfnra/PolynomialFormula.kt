@@ -107,44 +107,8 @@ internal class PolynomialFormula private constructor(
         maximumAtoms: Int,
         atomIndices: MutableList<Int>? = null,
     ): List<PolynomialAtom>? {
-        val result = ArrayList<PolynomialAtom>()
         val indices = if (atomIndices != null) ArrayList<Int>() else null
-        val pending = IntArrayDeque()
-        val visited = HashSet<Int>()
-        pending.addLast(root)
-        while (pending.isNotEmpty()) {
-            arithmetic.step()
-            val index = pending.removeLast()
-            if (!visited.add(index)) continue
-            when (val node = nodes[index]) {
-                is FormulaNode.Constant -> if (!node.value) return null
-                is FormulaNode.Atom -> {
-                    result.add(atoms[node.atom])
-                    if (indices != null) {
-                        arithmetic.step()
-                        indices.add(node.atom)
-                    }
-                }
-                is FormulaNode.Not -> {
-                    val child = nodes[node.child] as? FormulaNode.Atom ?: return null
-                    val atom = atoms[child.atom]
-                    if (indices != null) {
-                        arithmetic.step()
-                        indices.add(child.atom)
-                    }
-                    result.add(atom.complemented())
-                }
-                is FormulaNode.Junction -> {
-                    if (!node.conjunction) return null
-                    for (child in node.children.indices.reversed()) {
-                        arithmetic.step()
-                        pending.addLast(node.children[child])
-                    }
-                }
-                is FormulaNode.BooleanVariable -> return null
-            }
-            if (result.size > maximumAtoms) return null
-        }
+        val result = conjuncts(arithmetic, maximumAtoms, indices, partial = false) ?: return null
         if (indices != null) {
             repeat(indices.size) { arithmetic.step() }
             atomIndices?.addAll(indices)
@@ -152,7 +116,17 @@ internal class PolynomialFormula private constructor(
         return result
     }
 
-    fun witnessAtoms(arithmetic: PolynomialArithmetic, maximumAtoms: Int): List<PolynomialAtom>? {
+    fun witnessAtoms(arithmetic: PolynomialArithmetic, maximumAtoms: Int): List<PolynomialAtom>? =
+        conjuncts(arithmetic, maximumAtoms, indices = null, partial = true)
+
+    // The atoms every model satisfies. A `partial` answer skips the parts that are not atoms of the top conjunction;
+    // otherwise such a part leaves no answer.
+    private fun conjuncts(
+        arithmetic: PolynomialArithmetic,
+        maximumAtoms: Int,
+        indices: MutableList<Int>?,
+        partial: Boolean,
+    ): List<PolynomialAtom>? {
         val result = ArrayList<PolynomialAtom>()
         val pending = IntArrayDeque()
         val visited = HashSet<Int>()
@@ -161,21 +135,25 @@ internal class PolynomialFormula private constructor(
             arithmetic.step()
             val index = pending.removeLast()
             if (!visited.add(index)) continue
-            when (val node = nodes[index]) {
-                is FormulaNode.Constant -> if (!node.value) return null
-                is FormulaNode.Atom -> result.add(atoms[node.atom])
-                is FormulaNode.Not -> {
-                    val child = nodes[node.child] as? FormulaNode.Atom ?: continue
-                    val atom = atoms[child.atom]
-                    result.add(atom.complemented())
+            val node = nodes[index]
+            val atom = node as? FormulaNode.Atom
+                ?: (node as? FormulaNode.Not)?.let { nodes[it.child] as? FormulaNode.Atom }
+            when {
+                node is FormulaNode.Constant -> if (!node.value) return null
+                atom != null -> {
+                    if (indices != null) {
+                        arithmetic.step()
+                        indices.add(atom.atom)
+                    }
+                    result.add(if (atom === node) atoms[atom.atom] else atoms[atom.atom].complemented())
                 }
-                is FormulaNode.Junction -> if (node.conjunction) {
+                node is FormulaNode.Junction && node.conjunction -> {
                     for (child in node.children.indices.reversed()) {
                         arithmetic.step()
                         pending.addLast(node.children[child])
                     }
                 }
-                is FormulaNode.BooleanVariable -> Unit
+                !partial -> return null
             }
             if (result.size > maximumAtoms) return null
         }

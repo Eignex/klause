@@ -621,10 +621,7 @@ internal class MatrixColumns private constructor(
         internal fun normalizeZero(value: Double): Double = if (value == 0.0) 0.0 else value
 
         fun fromProblem(problem: Problem): MatrixColumns {
-            val numBools = problem.numBoolVars
             val numInts = problem.numIntVars
-            val numReals = problem.numRealVars
-            val semantics = problem.semantics
 
             val intBounds = problem.intBounds
             val intLo = LongArray(numInts)
@@ -660,27 +657,41 @@ internal class MatrixColumns private constructor(
                 if (clipped.holeCount > 0L) domains[v] = clipped
             }
 
-            val rLo = DoubleArray(numReals) { normalizeZero(problem.realLower[it]) }
-            val rHi = DoubleArray(numReals) { normalizeZero(problem.realUpper[it]) }
-            if (!meetCrossedReals(semantics, rLo, rHi)) infeasible = true
+            return assemble(problem, intLo, intHi, openLo, openHi, domains, infeasible)
+        }
 
+        private fun assemble(
+            problem: Problem,
+            intLower: LongArray,
+            intUpper: LongArray,
+            openIntLower: Bits,
+            openIntUpper: Bits,
+            intDomains: Array<IntDomain?>,
+            infeasible: Boolean,
+            boolState: ByteArray = ByteArray(problem.numBoolVars),
+            initialBoolPins: Bits = Bits(problem.numBoolVars),
+            baseBoolPinCount: Int = 0,
+        ): MatrixColumns {
+            val realLower = DoubleArray(problem.numRealVars) { normalizeZero(problem.realLower[it]) }
+            val realUpper = DoubleArray(problem.numRealVars) { normalizeZero(problem.realUpper[it]) }
+            val realsMeet = meetCrossedReals(problem.semantics, realLower, realUpper)
             return MatrixColumns(
-                numBoolVars = numBools,
-                numIntVars = numInts,
-                numRealVars = numReals,
-                semantics = semantics,
+                numBoolVars = problem.numBoolVars,
+                numIntVars = problem.numIntVars,
+                numRealVars = problem.numRealVars,
+                semantics = problem.semantics,
                 storageSettings = problem.settings.storage,
-                boolState = ByteArray(numBools),
-                initialBoolPins = Bits(numBools),
-                intLower = intLo,
-                intUpper = intHi,
-                openIntLower = openLo,
-                openIntUpper = openHi,
-                intDomains = domains,
-                realLower = rLo,
-                realUpper = rHi,
-                baseBoolPinCount = 0,
-                infeasibleOnLoad = infeasible,
+                boolState = boolState,
+                initialBoolPins = initialBoolPins,
+                intLower = intLower,
+                intUpper = intUpper,
+                openIntLower = openIntLower,
+                openIntUpper = openIntUpper,
+                intDomains = intDomains,
+                realLower = realLower,
+                realUpper = realUpper,
+                baseBoolPinCount = baseBoolPinCount,
+                infeasibleOnLoad = infeasible || !realsMeet,
             )
         }
 
@@ -718,8 +729,6 @@ internal class MatrixColumns private constructor(
         fun fromBakedProblem(problem: BakedProblem): MatrixColumns {
             val numBools = problem.numBoolVars
             val numInts = problem.numIntVars
-            val numReals = problem.numRealVars
-            val semantics = problem.semantics
 
             val rootDomains = problem.rootIntDomainsInPlace
             val intLo = LongArray(numInts) { rootDomains[it].min }
@@ -730,7 +739,6 @@ internal class MatrixColumns private constructor(
                 val d = rootDomains[v]
                 if (d.holeCount > 0L) d else null
             }
-            var infeasible = false
 
             val boolState = ByteArray(numBools)
             val initialBoolPins = Bits(numBools)
@@ -747,27 +755,9 @@ internal class MatrixColumns private constructor(
                 }
             }
 
-            val rLo = DoubleArray(numReals) { normalizeZero(problem.realLower[it]) }
-            val rHi = DoubleArray(numReals) { normalizeZero(problem.realUpper[it]) }
-            if (!meetCrossedReals(semantics, rLo, rHi)) infeasible = true
-
-            return MatrixColumns(
-                numBoolVars = numBools,
-                numIntVars = numInts,
-                numRealVars = numReals,
-                semantics = semantics,
-                storageSettings = problem.settings.storage,
-                boolState = boolState,
-                initialBoolPins = initialBoolPins,
-                intLower = intLo,
-                intUpper = intHi,
-                openIntLower = openLo,
-                openIntUpper = openHi,
-                intDomains = domains,
-                realLower = rLo,
-                realUpper = rHi,
-                baseBoolPinCount = baseBoolPinCount,
-                infeasibleOnLoad = infeasible,
+            return assemble(
+                problem, intLo, intHi, openLo, openHi, domains, infeasible = false,
+                boolState, initialBoolPins, baseBoolPinCount,
             )
         }
     }

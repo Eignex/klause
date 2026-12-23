@@ -43,12 +43,6 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: GlobalCardinality
     val cover = factor.cover
 
     if (countVars == null || presents.isNotEmpty()) return null
-    if (!prepareStatesBothBounds(boxes, xs)) return null
-    var cells = 0L
-    for ((position, x) in xs.withIndex()) {
-        cells += boxes.domain(x).values.size.toLong()
-        if ((position + 1) % 256 == 0) yield(Unit)
-    }
-    if (cells == 0L || cells > MAX_GCC_CELLS) return null
+    val cells = prepareValueCells(boxes, xs, MAX_GCC_CELLS) ?: return null
     return LpSizeEstimate(cols = cells, rows = 2L * xs.size + cover.size)
 }
