@@ -7,7 +7,6 @@ import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
@@ -46,26 +45,18 @@ class LinearSourcePublicationTest {
             val loaded = MpsMode.newSession().load(source.absolutePath, stopping)
             if (loaded.rendering is SourceRendering.LinearSource) stopping to loaded else null
         }
-        var completed: Verdict? = null
-        var retained: SourceExecutionResult? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput(SmtLibOutput()) {
             override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {
                 error("a stopped preparation published a point")
             }
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
                 error("a stopped preparation published a point")
-            override fun onLinearSourceResult(result: SourceExecutionResult) {
-                retained = result
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
         }
 
         SolveCore.solve(solvable, context, output)
 
-        assertIs<SourceExecutionResult.Declined>(retained)
-        assertEquals(Verdict.UNKNOWN, completed)
+        assertIs<SourceExecutionResult.Declined>(output.sourceResult)
+        assertEquals(Verdict.UNKNOWN, output.verdict)
     }
 
     @Test
@@ -91,29 +82,16 @@ class LinearSourcePublicationTest {
         )
         val context = RunContext(CliOptions(engine = "fixed", exact = true))
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
-        val values = mutableListOf<BigFraction>()
-        var retained: SourceExecutionResult? = null
-        var completed: Verdict? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                assertEquals("v n=3", rendered)
-                values += assertIs<SourceValue.Rational>(objective).value
-                return true
-            }
-            override fun onLinearSourceResult(result: SourceExecutionResult) {
-                retained = result
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-        }
+        val output = RecordingOutput(SmtLibOutput())
 
         SolveCore.solve(solvable, context, output)
 
-        assertEquals(listOf(BigFraction.ofLong(31) * BigFraction.ofLong(10).reciprocal()), values)
-        val native = assertIs<OpenTheoryExecution.Optimize>(assertIs<SourceExecutionResult.Linear>(retained).result)
+        assertEquals(listOf("v n=3" to BigFraction.ofLong(31) * BigFraction.ofLong(10).reciprocal()),
+            output.rationalIncumbents)
+        val linear = assertIs<SourceExecutionResult.Linear>(output.sourceResult)
+        val native = assertIs<OpenTheoryExecution.Optimize>(linear.result)
         assertEquals(BigFraction.ofLong(31), assertNotNull(native.result.linearResult).value)
-        assertEquals(Verdict.OPTIMAL, completed)
+        assertEquals(Verdict.OPTIMAL, output.verdict)
     }
 
     @Test
@@ -145,23 +123,15 @@ class LinearSourcePublicationTest {
             ),
         )
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
-        var completed: Verdict? = null
-        var reason: TerminationReason? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
                 error("a stopped execution published a point")
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-            override fun onVerdictContext(context: VerdictContext) {
-                reason = context.terminationReason
-            }
         }
 
         SolveCore.solve(solvable, context, output)
 
-        assertEquals(Verdict.UNKNOWN, completed)
-        assertEquals(TerminationReason.BudgetExhausted, reason)
+        assertEquals(Verdict.UNKNOWN, output.verdict)
+        assertEquals(TerminationReason.BudgetExhausted, output.verdictContext?.terminationReason)
     }
 
     @Test

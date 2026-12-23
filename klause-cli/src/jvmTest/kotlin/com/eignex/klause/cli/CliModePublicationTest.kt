@@ -51,6 +51,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -67,22 +68,17 @@ class CliModePublicationTest {
                 feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
                 optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve())
         val result = OpenTheoryPipeline.optimizeLinear(context, TheoryParams(sourceCuts = false))
-        var completed: Verdict? = null
         var retained: LinearOptimizationResult? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean = true
+        val output = object : RecordingOutput(SmtLibOutput()) {
             override fun onLinearResult(result: LinearOptimizationResult) {
                 retained = result
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
             }
         }
 
         reportLinearOptimization(result, { "point" }, output, ArithmeticPublication(output), false, 0L, true)
 
         assertTrue(result.gapClosed)
-        assertEquals(Verdict.OPTIMAL, completed)
+        assertEquals(Verdict.OPTIMAL, output.verdict)
         assertSame(result.bound, assertNotNull(retained).bound)
     }
 
@@ -104,17 +100,7 @@ class CliModePublicationTest {
                 terminal = true
             }
         }
-        val values = mutableListOf<BigFraction>()
-        var completed: Verdict? = null
-        val healthy = object : ForwardingOutput(session.output(context)) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                values += assertIs<SourceValue.Rational>(objective).value
-                return true
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-        }
+        val healthy = RecordingOutput(session.output(context))
 
         try {
             val solvable = session.load(source.absolutePath, context)
@@ -127,8 +113,9 @@ class CliModePublicationTest {
         }
 
         assertFalse(terminal)
-        assertEquals(listOf(BigFraction.ofLong(22) * BigFraction.ofLong(3).reciprocal()), values)
-        assertEquals(Verdict.OPTIMAL, completed)
+        assertEquals(listOf(BigFraction.ofLong(22) * BigFraction.ofLong(3).reciprocal()),
+            healthy.rationalIncumbents.map { it.second })
+        assertEquals(Verdict.OPTIMAL, healthy.verdict)
     }
 
     @Test
@@ -139,8 +126,7 @@ class CliModePublicationTest {
         val context = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
         val session = SmtLibMode.newSession()
         var checked = 0
-        var completed: Verdict? = null
-        val output = object : ForwardingOutput(session.output(context)) {
+        val output = object : RecordingOutput(session.output(context)) {
             override fun arithmeticSourceValue(objective: SourceValue): SourceValue? {
                 checked++
                 return null
@@ -150,10 +136,6 @@ class CliModePublicationTest {
 
             override fun onLinearResult(result: LinearOptimizationResult) =
                 error("a rejected source rendering cannot justify terminal metadata")
-
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
         }
 
         try {
@@ -165,7 +147,7 @@ class CliModePublicationTest {
         }
 
         assertTrue(checked > 0)
-        assertEquals(Verdict.UNKNOWN, completed)
+        assertEquals(Verdict.UNKNOWN, output.verdict)
     }
 
     @Test
@@ -180,16 +162,12 @@ class CliModePublicationTest {
         val session = SmtLibMode.newSession()
         val expected = CancellationException("consumer cancelled")
         val values = mutableListOf<BigFraction>()
-        var terminal = false
-        val output = object : ForwardingOutput(session.output(context)) {
+        val output = object : RecordingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                assertFalse(terminal)
+                assertNull(verdictContext)
                 values += assertNotNull(assertIs<SourceValue.Algebraic>(objective).value.rational)
                 if (values.size == 2) throw expected
                 return true
-            }
-            override fun onVerdictContext(context: VerdictContext) {
-                terminal = true
             }
             override fun onComplete(verdict: Verdict) = error("cancelled publication cannot emit a terminal claim")
         }
@@ -206,7 +184,7 @@ class CliModePublicationTest {
         }
 
         assertEquals(listOf(BigFraction.ofLong(7), BigFraction.ofLong(6)), values)
-        assertFalse(terminal)
+        assertNull(output.verdictContext)
     }
 
     @Test
@@ -365,13 +343,7 @@ class CliModePublicationTest {
         val receipt = SourceIncumbentPublication(
             1L, assertNotNull(result.incumbent), SourceValue.Rational(assertNotNull(result.value)),
         )
-        var completed: Verdict? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean = true
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-        }
+        val output = RecordingOutput(SmtLibOutput())
         val publication = ArithmeticPublication(output)
         publication.publish("x=0", receipt.value, receipt.version)
 
@@ -380,7 +352,7 @@ class CliModePublicationTest {
                 false, 0L, true, receipt = receipt)
         }
 
-        assertEquals(Verdict.OPTIMAL, completed)
+        assertEquals(Verdict.OPTIMAL, output.verdict)
     }
 
     @Test

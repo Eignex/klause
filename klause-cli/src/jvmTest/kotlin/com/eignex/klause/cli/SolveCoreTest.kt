@@ -4,9 +4,7 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
@@ -15,8 +13,9 @@ import org.junit.runners.Parameterized
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -43,19 +42,14 @@ class SolveCoreTest(private val route: String) {
         val context = RunContext(options)
         val session = if (route == "mixed-product") MiniZincMode.newSession() else SmtLibMode.newSession()
         val values = mutableListOf<BigFraction>()
-        var terminal = false
-        var completed: Verdict? = null
-        val output = object : ForwardingOutput(session.output(context)) {
+        val output = object : RecordingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                assertFalse(terminal, rendered)
+                assertNull(verdictContext, rendered)
                 values += when (objective) {
                     is SourceValue.Rational -> objective.value
                     else -> requireNotNull(assertIs<SourceValue.Algebraic>(objective).value.rational)
                 }
                 return true
-            }
-            override fun onVerdictContext(context: VerdictContext) {
-                terminal = true
             }
             override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
                 assertEquals(null, rendered)
@@ -65,9 +59,6 @@ class SolveCoreTest(private val route: String) {
             }
             override fun onExactSolution(rendered: String, objective: BigFraction) {
                 fail("accepted arithmetic publication must not render another solution: $rendered")
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
             }
         }
 
@@ -85,8 +76,8 @@ class SolveCoreTest(private val route: String) {
         }
         assertEquals(BigFraction.ofLong(expectedLast), values.last())
         assertTrue(values.zipWithNext().all { (previous, next) -> next < previous })
-        assertTrue(terminal)
-        assertEquals(if (route == "quadratic-integer") Verdict.BEST_FOUND else Verdict.OPTIMAL, completed)
+        assertNotNull(output.verdictContext)
+        assertEquals(if (route == "quadratic-integer") Verdict.BEST_FOUND else Verdict.OPTIMAL, output.verdict)
     }
 
     private fun sourceText(): String = when (route) {
