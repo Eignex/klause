@@ -33,10 +33,7 @@ internal object SingletonInequalityProjection {
             matrix.syncCursor(cursor)
             return SingletonProjectionResult(changed = false, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
             return SingletonProjectionResult(changed = false, interrupted = false)
         }
         if (control()) return SingletonProjectionResult(changed = false, interrupted = true)

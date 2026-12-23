@@ -47,11 +47,7 @@ internal object ImplicationGraph {
             matrix.syncCursor(cursor)
             return ImplicationGraphResult(changed = false, infeasible = false, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingBoolCols(cursor) &&
-            (!isFinite || !matrix.changeLog.hasPendingIntCols(cursor))
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = isFinite)) {
             return ImplicationGraphResult(changed = false, infeasible = false, interrupted = false)
         }
         val work = GraphWork(control)

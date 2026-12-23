@@ -34,10 +34,7 @@ internal object BlockedClauseElimination {
             matrix.syncCursor(cursor)
             return BceResult(changed = false, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingBoolCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, bools = true)) {
             return BceResult(changed = false, interrupted = false)
         }
         if (control()) return BceResult(changed = false, interrupted = true)

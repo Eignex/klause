@@ -44,10 +44,7 @@ internal object StructuralReduction {
         if (matrix.infeasible) {
             return StructuralReductionResult(changed = false, infeasible = true, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
             return StructuralReductionResult(changed = false, infeasible = false, interrupted = false)
         }
         if (control()) {

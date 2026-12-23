@@ -67,12 +67,7 @@ internal object SymmetryBreaking {
             matrix.syncCursor(cursor)
             return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingBoolCols(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor) &&
-            !matrix.changeLog.hasPendingRealCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)) {
             return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = false)
         }
         if (control()) return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)

@@ -34,11 +34,7 @@ internal object XorUnits {
         if (matrix.infeasible) {
             return XorUnitsResult(changed = false, infeasible = true, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingBoolCols(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true)) {
             return XorUnitsResult(changed = false, infeasible = false, interrupted = false)
         }
         return ScanMeter(control).use { work ->

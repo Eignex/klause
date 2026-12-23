@@ -209,7 +209,7 @@ internal object LinearSubSumAggregation {
             matrix.syncCursor(cursor)
             return SubSumMatrixResult()
         }
-        if (cursor.hasVisitedSlots && !matrix.changeLog.hasPendingSlots(cursor)) return SubSumMatrixResult()
+        if (matrix.changeLog.unchangedSince(cursor)) return SubSumMatrixResult()
         return if (control()) SubSumMatrixResult(interrupted = true) else null
     }
 

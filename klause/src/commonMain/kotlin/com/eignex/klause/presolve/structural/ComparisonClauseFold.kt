@@ -59,10 +59,7 @@ internal object ComparisonClauseFold {
             matrix.syncCursor(cursor)
             return ComparisonClauseFoldResult(changed = false, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
             return ComparisonClauseFoldResult(changed = false, interrupted = false)
         }
         if (control()) return ComparisonClauseFoldResult(changed = false, interrupted = true)
