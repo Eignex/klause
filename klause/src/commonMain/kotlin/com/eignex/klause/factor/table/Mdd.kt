@@ -134,6 +134,15 @@ class Mdd(
         return if (lo == hi) lo in d else d.overlapsRange(lo, hi)
     }
 
+    private inline fun forEachRecord(layer: Int, visit: (p: Int, src: Int, dst: Int) -> Unit) {
+        var p = layerStarts[layer]
+        val end = layerStarts[layer + 1]
+        while (p < end) {
+            visit(p, transitions[p].toInt(), transitions[p + 2].toInt())
+            p += recordStride
+        }
+    }
+
     // Drops states that are not both reachable and co-reachable under `domains` and renumbers the survivors
     // densely, baking in once what propagation would redo for the whole solve. An emptied layer is left to the
     // propagator to refute.
@@ -148,32 +157,22 @@ class Mdd(
         fwd[0][initial] = true
         for (i in 0 until n) {
             val d = domains[seq[i]]
-            var p = layerStarts[i]
-            val end = layerStarts[i + 1]
-            while (p < end) {
-                val src = transitions[p].toInt()
-                val dst = transitions[p + 2].toInt()
+            forEachRecord(i) { p, src, dst ->
                 if (src in fwd[i].indices && fwd[i][src] && recordMatches(d, p) && dst in fwd[i + 1].indices) {
                     fwd[i + 1][dst] = true
                 }
-                p += recordStride
             }
         }
         val bwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
         for (a in accepting) if (a in 0 until numStatesPerLayer[n] && fwd[n][a]) bwd[n][a] = true
         for (i in n - 1 downTo 0) {
             val d = domains[seq[i]]
-            var p = layerStarts[i]
-            val end = layerStarts[i + 1]
-            while (p < end) {
-                val src = transitions[p].toInt()
-                val dst = transitions[p + 2].toInt()
+            forEachRecord(i) { p, src, dst ->
                 if (src in fwd[i].indices && fwd[i][src] && recordMatches(d, p) &&
                     dst in bwd[i + 1].indices && bwd[i + 1][dst]
                 ) {
                     bwd[i][src] = true
                 }
-                p += recordStride
             }
         }
         val liveId = Array(n + 1) { l -> IntArray(numStatesPerLayer[l]) { -1 } }
@@ -192,11 +191,7 @@ class Mdd(
         for (i in 0 until n) {
             newStarts[i] = newTransitions.size
             val d = domains[seq[i]]
-            var p = layerStarts[i]
-            val end = layerStarts[i + 1]
-            while (p < end) {
-                val src = transitions[p].toInt()
-                val dst = transitions[p + 2].toInt()
+            forEachRecord(i) { p, src, dst ->
                 if (src in liveId[i].indices && liveId[i][src] >= 0 && dst in liveId[i + 1].indices &&
                     liveId[i + 1][dst] >= 0 && recordMatches(d, p)
                 ) {
@@ -211,7 +206,6 @@ class Mdd(
                         newSymbolHi.add(hi)
                     }
                 }
-                p += recordStride
             }
         }
         newStarts[n] = newTransitions.size
