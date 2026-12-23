@@ -196,20 +196,6 @@ internal class DisjunctAtom(
     val address: RowAddress,
 ) {
     val row = (holds.payload as? SourceBoundPredicate)?.sourceBound
-    val complement = (fails.payload as? SourceBoundPredicate)?.sourceBound
-}
-
-// The source branches search made. A decided disjunct restates a model row the size limits already count.
-internal fun SearchNode.searchedBranches(disjunctionAtoms: Map<Int, List<DisjunctAtom>>): List<SourceBoundAtom> {
-    if (disjunctionAtoms.isEmpty()) return sourceBranches
-    val restated = HashSet<SourceBoundAtom>()
-    for (disjuncts in disjunctionAtoms.values) {
-        for (disjunct in disjuncts) {
-            disjunct.row?.let { restated += it }
-            disjunct.complement?.let { restated += it }
-        }
-    }
-    return sourceBranches.filter { it !in restated }
 }
 
 internal fun SearchContext.truth(decision: RegisteredTheoryDecision): Boolean? =

@@ -354,24 +354,25 @@ class ExactLiraSearchComponent internal constructor(
             cancellation = lpStop,
             certificationObserver = object : LpCertificationObserver {
                 override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                    if (cost is LpCertifierCost.Metered) lpStop.charge(cost.work)
+                    if (cost is LpCertifierCost.Metered) chargeRelaxation(cost.work)
                     primaryLpObserver?.observe(certifier, success, cost)
                 }
                 override fun observeExactInput(accepted: Boolean) {
                     primaryLpObserver?.observeExactInput(accepted)
                 }
                 override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) {
+                    reduction.observeSearch(metrics.workOps)
                     primaryLpObserver?.observeSolve(metrics, component)
                 }
                 override fun observePhase(metrics: LpPhaseMetrics) {
                     primaryLpObserver?.observePhase(metrics)
                 }
                 override fun observeBasisVerification(metrics: ExactBasisMetrics) {
-                    lpStop.charge(metrics.work)
+                    chargeRelaxation(metrics.work)
                     primaryLpObserver?.observeBasisVerification(metrics)
                 }
                 override fun observeContinuation(metrics: ExactContinuationMetrics) {
-                    lpStop.charge(metrics.work)
+                    chargeRelaxation(metrics.work)
                     primaryLpObserver?.observeContinuation(metrics)
                     smtStats?.observeContinuation(metrics)
                 }
@@ -383,6 +384,12 @@ class ExactLiraSearchComponent internal constructor(
         )
     }
     private val lp: LpPropagator by lpDelegate
+
+    private fun chargeRelaxation(work: Long) {
+        lpStop.charge(work)
+        reduction.observeSearch(work)
+    }
+
     private val systemDelegate = lazy {
         LiveQfLraSystem(model, lp, exactForms, strictMargin = model.numIntVars == 0, preparationStop = lpStop)
     }
@@ -2896,7 +2903,7 @@ class ExactLiraSearchComponent internal constructor(
             outcome = ComponentCheck.Indeterminate
             return null
         }
-        when (val bounded = reduced.solver.solve(node, node.searchedBranches(disjunctionAtoms), operationStop)) {
+        when (val bounded = reduced.solver.solve(node, operationStop)) {
             is ExactReducedSearchResult.Split -> {
                 if (completeWithGmiTrial(gmiTrial, context)) return null
                 return registeredSplit(reduced, bounded.integer, bounded.floor.asFraction(), context)
