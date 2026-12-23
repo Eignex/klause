@@ -263,4 +263,21 @@ class OpenPresolveResultTest {
 
         assertEquals(listOf(2L, 3L, 4L), (0 until 3).map { result.spec.intBounds.upper(it) })
     }
+
+    @Test
+    fun `a contradictory row over fixed integers should refute open bound presolve`() {
+        val spec = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(
+                longArrayOf(5, 0),
+                longArrayOf(5, 0),
+                null,
+                Bits(2).also { it.set(1) },
+            ),
+            factors = arrayOf<Factor>(row(0 to 1L, op = LinearOp.LE, bound = 4L)),
+        )
+
+        assertIs<OpenPresolveResult.Refuted>(spec.closeOpenBounds())
+        assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds(refutes = false))
+    }
 }
