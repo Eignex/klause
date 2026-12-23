@@ -341,7 +341,6 @@ internal class RevisedSimplex(
     )
     private var pendingSolveQuality: BasisSolveQuality? = null
 
-    internal val lastBasisRepairMetrics: BasisRepairMetrics get() = basisRepairer.metrics
     internal val lastRefactorPolicyMetrics: RefactorPolicyMetrics get() = refactorPolicy.metrics
 
     override val exactBasisCache = ExactBasisCache(if (reuseRationalOrder) ::proposedRationalOrder else null)
