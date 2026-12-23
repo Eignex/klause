@@ -53,17 +53,12 @@ internal class LpNodeQueryFunding(private val opsPerNode: Long, warmup: Int) {
     // Small assemblies are cheap enough to keep the ordinary cadence. Compare by division
     // because a configured per-node allowance can be close to Long.MAX_VALUE.
     fun recordPreparation(missed: Boolean, work: Long) {
-        if (!missed || opsPerNode <= 0L || work / opsPerNode < MIN_PREPARATION_NODES) {
+        if (!missed || opsPerNode <= 0L || work / opsPerNode < MIN_QUERY_PREPARATION_NODES) {
             delay = 0
             remaining = 0
             return
         }
         remaining = delay
-        delay = if (delay == 0) LpEffortLadder.DEFAULT_WARMUP else minOf(delay * 2, MAX_DELAY)
-    }
-
-    private companion object {
-        const val MIN_PREPARATION_NODES = LpEffortLadder.DEFAULT_WARMUP / 4
-        const val MAX_DELAY = LpEffortLadder.DEFAULT_WARMUP * LpEffortLadder.DEFAULT_WARMUP
+        delay = if (delay == 0) LADDER_WARMUP else minOf(delay * 2, MAX_QUERY_DELAY)
     }
 }

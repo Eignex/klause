@@ -31,7 +31,7 @@ internal class CircuitSeparator : CutSeparator {
         val cuts = ArrayList<Cut>()
         for (model in ctx.relaxation.circuitArcs) {
             separateModel(model, ctx, cuts)
-            if (cuts.size >= MAX_CUTS) break
+            if (cuts.size >= MAX_CIRCUIT_CUTS) break
         }
         return cuts
     }
@@ -83,7 +83,7 @@ internal class CircuitSeparator : CutSeparator {
             cuts.add(
                 Cut(SparseLongRow.take(cols.toIntArray(), LongArray(cols.size) { 1L }), Relation.GE, 1L, global = true),
             )
-            if (cuts.size >= MAX_CUTS) return
+            if (cuts.size >= MAX_CIRCUIT_CUTS) return
         }
     }
 
@@ -158,7 +158,6 @@ internal class CircuitSeparator : CutSeparator {
     }
 
     private companion object {
-        const val MAX_CUTS: Int = 64
         const val HASH_SEED: Long = 1125899906842597L
         const val HASH_MULT: Long = 1000003L
     }

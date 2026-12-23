@@ -20,24 +20,13 @@ internal enum class LpEffort {
 // loses pruning, not solutions.
 internal class LpEffortLadder(
     private val top: LpEffort,
-    private val warmup: Int = DEFAULT_WARMUP,
+    private val warmup: Int = LADDER_WARMUP,
     private val window: Int = 64,
     private val minWindowPrunes: Int = 1,
-    private val cutCostWeight: Int = DEFAULT_CUT_COST_WEIGHT,
-    private val reprobeBase: Int = DEFAULT_REPROBE_BASE,
+    private val cutCostWeight: Int = LADDER_CUT_COST_WEIGHT,
+    private val reprobeBase: Int = LADDER_REPROBE_BASE,
     private val reprobeMax: Int = 8192,
 ) {
-    companion object {
-        // Shared by LpEffortGovernor; each consumer admits observations under its own conditions.
-        const val DEFAULT_WARMUP: Int = 64
-
-        // `Int.MAX_VALUE` instead makes a demotion irreversible.
-        const val DEFAULT_REPROBE_BASE: Int = 64
-
-        // Node cut separation runs a few extra LP re-solves, so the cut rung must earn more prunes to hold.
-        const val DEFAULT_CUT_COST_WEIGHT: Int = 3
-    }
-
     private val rungs = LpEffort.entries
     private var ceiling = top
     private var current = top

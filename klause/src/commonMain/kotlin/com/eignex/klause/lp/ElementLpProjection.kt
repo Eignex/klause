@@ -101,7 +101,7 @@ private fun Element.retainedChoices(domain: IntDomain): LongArray? {
     var value = maxOf(lo, domain.min)
     if (value !in domain) value = domain.higher(value)
     while (value <= hi) {
-        if (retained.size == MAX_CHOICES) return null
+        if (retained.size == MAX_ELEMENT_CHOICES) return null
         retained.add(value)
         if (value == domain.max) break
         value = domain.higher(value)
@@ -177,5 +177,3 @@ private fun Element.emitResultBigM(builder: RelaxationBuilder, selCols: IntArray
         builder.row(intArrayOf(arrCol, resCol, y), longArrayOf(1L, -1L, m), LinearOp.LE, m, Contribution.HULL)
     }
 }
-
-private const val MAX_CHOICES: Int = 1024

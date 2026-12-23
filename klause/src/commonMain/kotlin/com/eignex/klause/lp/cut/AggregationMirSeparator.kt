@@ -25,8 +25,6 @@ import com.eignex.util.numbers.subExact
 internal class AggregationMirSeparator : CutSeparator {
     override val family: CutFamily = CutFamily.AGGREGATION_MIR
 
-    private val tol = 1e-6
-
     override fun separate(ctx: CutContext): List<Cut> {
         val loOf = MutableIntLongMap()
         val rows = collectRows(ctx, loOf)
@@ -34,12 +32,12 @@ internal class AggregationMirSeparator : CutSeparator {
         val cuts = ArrayList<Cut>()
         for (i in rows.indices) {
             halfCut(ctx, loOf, rows[i], null)?.let { cuts.add(it) }
-            if (cuts.size >= MAX_CUTS) return cuts
+            if (cuts.size >= MAX_AGGREGATION_CUTS) return cuts
         }
         for (i in rows.indices) {
             for (j in i + 1 until rows.size) {
                 halfCut(ctx, loOf, rows[i], rows[j])?.let { cuts.add(it) }
-                if (cuts.size >= MAX_CUTS) return cuts
+                if (cuts.size >= MAX_AGGREGATION_CUTS) return cuts
             }
         }
         return cuts
@@ -91,7 +89,7 @@ internal class AggregationMirSeparator : CutSeparator {
 
                 else -> Unit
             }
-            if (rows.size >= MAX_ROWS) break
+            if (rows.size >= MAX_AGGREGATION_ROWS) break
         }
         return rows
     }
@@ -186,7 +184,7 @@ internal class AggregationMirSeparator : CutSeparator {
             rhsX = addExact(rhsX, mulExact(c, loOf.getOrDefault(col, 0L)))
             lhs += c.toDouble() * ctx.primalOf(col)
         }
-        if (lhs <= rhsX.toDouble() + tol) return null
+        if (lhs <= rhsX.toDouble() + CUT_VIOLATION_TOLERANCE) return null
         Cut(terms, Relation.LE, rhsX, global = true)
     } catch (_: CheckedLongOverflowException) {
         null
@@ -197,12 +195,5 @@ internal class AggregationMirSeparator : CutSeparator {
             val column = row.columnAt(index)
             agg.put(column, addExact(agg.getOrDefault(column, 0L), row.coefficientAt(index)))
         }
-    }
-
-    internal companion object {
-        // Bounds the `O(rows²)` pair sweep.
-        const val MAX_ROWS = 48
-
-        const val MAX_CUTS = 16
     }
 }

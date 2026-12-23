@@ -24,8 +24,8 @@ import kotlin.math.sqrt
 // context; raw cuts belong to their original column layout and are unavailable after remapping. Eviction
 // only loosens a relaxation.
 internal class CutPool(
-    val maxCuts: Int = DEFAULT_MAX_CUTS,
-    private val maxConsecutiveInactive: Int = DEFAULT_MAX_CONSECUTIVE_INACTIVE,
+    val maxCuts: Int = CUT_POOL_MAX_CUTS,
+    private val maxConsecutiveInactive: Int = CUT_POOL_MAX_CONSECUTIVE_INACTIVE,
     private val prepareSources: Boolean = false,
     private val cancellation: ExecutionControl = ExecutionControl.Never,
     private val onPreparationWork: (Long) -> Unit = {},
@@ -231,10 +231,12 @@ internal class CutPool(
             releaseColumnLayout()
             return null
         }
-        val bound = CutColumnLayout.capture(map, MAX_PREPARATION_UNITS - preparationStorageUnits,
+        val bound = CutColumnLayout.capture(map, CUT_POOL_MAX_PREPARATION_UNITS - preparationStorageUnits,
             cancellation, onPreparationWork) ?: return null
         val layout = requireNotNull(bound.layoutFor(map))
-        if (layout.storageUnits > MAX_PREPARATION_UNITS - preparationStorageUnits || cancellation()) return null
+        if (layout.storageUnits > CUT_POOL_MAX_PREPARATION_UNITS - preparationStorageUnits || cancellation()) {
+            return null
+        }
         columnLayout = layout
         preparationStorageUnits += layout.storageUnits
         observe(CutFamily.UNSPECIFIED, "PROJECTION_LAYOUT", "RETAINED")
@@ -252,7 +254,7 @@ internal class CutPool(
         val upgrade = columns != null && prepared?.supportsProjection == true && !prepared.projection
         val units = if (upgrade) source.projectedPreparationUnits else SourceCutPreparation.STORAGE_UNITS
         val eligible = prepareSources && entry.mappedOnce && (prepared == null || upgrade)
-        val room = units <= MAX_PREPARATION_UNITS - preparationStorageUnits + (prepared?.storageUnits ?: 0L)
+        val room = units <= CUT_POOL_MAX_PREPARATION_UNITS - preparationStorageUnits + (prepared?.storageUnits ?: 0L)
         val capture: ((SourceCutPreparation) -> Unit)? = if (eligible && room && source.preparationExtent >= units) {
             { next -> retainPreparation(entry, prepared, next) }
         } else null
@@ -272,7 +274,7 @@ internal class CutPool(
         val family = entry.source?.family ?: CutFamily.UNSPECIFIED
         onPreparationWork(next.storageUnits)
         if (previous != null) onPreparationWork(1L)
-        val available = MAX_PREPARATION_UNITS - preparationStorageUnits + (previous?.storageUnits ?: 0L)
+        val available = CUT_POOL_MAX_PREPARATION_UNITS - preparationStorageUnits + (previous?.storageUnits ?: 0L)
         if (cancellation() || next.storageUnits > available) {
             observe(family, if (next.projection) "PROJECTION" else "PREPARATION", "CANCELLED")
             return
@@ -328,7 +330,7 @@ internal class CutPool(
             val cut = entry.cut ?: continue
             val active = slack(cut, primal) <= CUT_ACTIVE_TOLERANCE
             observe(cut.family, "AGING", if (active) "TIGHT" else "SLACK")
-            entry.activity *= ACTIVITY_DECAY
+            entry.activity *= CUT_ACTIVITY_DECAY
             if (active) {
                 entry.activity += 1.0
                 entry.inactiveCount = 0
@@ -392,7 +394,7 @@ internal class CutPool(
         objective: DoubleArray,
         max: Int,
         minEfficacy: Double = MIN_CUT_EFFICACY,
-        minOrthogonality: Double = MIN_ORTHOGONALITY,
+        minOrthogonality: Double = CUT_POOL_MIN_ORTHOGONALITY,
     ): List<Cut> {
         if (max <= 0) return emptyList()
         val objectiveNorm = l2(objective)
@@ -483,15 +485,5 @@ internal class CutPool(
 
     internal companion object {
         const val NO_ORIGIN: Int = -1
-
-        // Bounds the per-node LP cost of a pathological root over-harvest; a normal harvest stays well below.
-        const val DEFAULT_MAX_CUTS: Int = 2048
-        private const val MAX_PREPARATION_UNITS = 262_144L
-
-        const val MIN_ORTHOGONALITY: Double = 0.05
-
-        const val ACTIVITY_DECAY: Double = 0.8
-
-        const val DEFAULT_MAX_CONSECUTIVE_INACTIVE: Int = 100
     }
 }

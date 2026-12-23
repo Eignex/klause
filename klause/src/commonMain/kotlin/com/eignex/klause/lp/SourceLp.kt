@@ -34,9 +34,6 @@ import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.TimeSource.Monotonic
 
-// Every admission attempt consumes work even when it declines or resumes a retained query.
-internal const val SOURCE_LP_ADMISSION_WORK = 1024L
-
 internal data class SourceLpInput(
     val rows: List<ExactRationalInequality>,
     val variables: Int,

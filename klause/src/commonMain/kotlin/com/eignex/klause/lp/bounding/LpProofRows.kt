@@ -13,13 +13,11 @@ internal class LpProofRows private constructor(val source: LpProofRowIndex?, val
     }
 
     companion object {
-        const val MAX_PRIMITIVE_BYTES: Long = 64L * 1024 * 1024
-
         fun create(
             source: LpModel,
             transformed: LpModel,
             cancellation: ExecutionControl,
-            maxPrimitiveBytes: Long = MAX_PRIMITIVE_BYTES,
+            maxPrimitiveBytes: Long = MAX_PROOF_ROW_BYTES,
         ): LpProofRows {
             val sourceShape = proofRowShape(source, cancellation)
             val transformedShape = proofRowShape(transformed, cancellation)

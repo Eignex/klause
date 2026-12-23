@@ -17,13 +17,11 @@ internal class LpComponentNodeCadence {
     private fun observeOwner(currentOwner: Any?, bound: Double): LpEffortLadder? {
         if (currentOwner !== owner || bound < cutoff) {
             owner = currentOwner
-            ladder = currentOwner?.let { LpEffortLadder(LpEffort.BOUND, warmup = WINDOW, window = WINDOW) }
+            ladder = currentOwner?.let {
+                LpEffortLadder(LpEffort.BOUND, warmup = COMPONENT_LADDER_WINDOW, window = COMPONENT_LADDER_WINDOW)
+            }
         }
         cutoff = bound
         return ladder
-    }
-
-    private companion object {
-        const val WINDOW = 16
     }
 }

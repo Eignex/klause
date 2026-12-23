@@ -5,11 +5,6 @@ import com.eignex.klause.lp.engine.LpComponentEditDecline
 import com.eignex.klause.lp.engine.LpComponentShape
 import com.eignex.klause.lp.engine.simplexWorkspaceWork
 
-private const val MIN_COMPONENT_CELLS = 4096L
-private const val MAX_COMPONENT_BYTES = 16L * 1024 * 1024
-private const val MAX_COMPONENTS = 1024
-private const val MAX_COMPONENT_PREPARATION_WORK = 16_000_000L
-
 internal fun componentReuseMergeWork(): Long = simplexWorkspaceWork(0, 0)
 
 // Component construction must fit a bounded fraction of the available worker horizon.
@@ -61,7 +56,7 @@ internal fun componentReuseInspection(columns: Int, rows: Int, entries: Int): St
 }
 
 internal fun componentReuseAdmission(shape: LpComponentShape): String = when {
-    shape.blocks !in 2..MAX_COMPONENTS -> "COMPONENT_COUNT"
+    shape.blocks !in 2..MAX_REUSE_COMPONENTS -> "COMPONENT_COUNT"
     shape.monolithicCells < MIN_COMPONENT_CELLS -> "SMALL_MODEL"
     shape.modeledBytes > MAX_COMPONENT_BYTES -> "STORAGE"
     shape.componentCells > shape.monolithicCells - shape.monolithicCells / 4L -> "DOMINANT_COMPONENT"
@@ -100,10 +95,6 @@ internal class LpComponentGuidanceEvidence {
         if (points == 0) return false
         val lead = refutations.toLong() - points
         val observations = points.toLong() + refutations
-        return lead <= 0L || lead * lead <= REFUTATION_MARGIN * REFUTATION_MARGIN * observations
-    }
-
-    private companion object {
-        const val REFUTATION_MARGIN = 2L
+        return lead <= 0L || lead * lead <= COMPONENT_REFUTATION_MARGIN * COMPONENT_REFUTATION_MARGIN * observations
     }
 }

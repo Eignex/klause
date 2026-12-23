@@ -25,10 +25,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.CheckedLongOverflowException
 
-private const val MIN_PARENT_CELLS = 4096L
-private const val MAX_COMPONENTS = 64
-private const val MAX_PROOF_DIMENSION = 16
-
 internal fun BakedProblem.admitsPresolveComponentProof(token: ExecutionControl = ExecutionControl.Never): Boolean {
     if (numRealVars != 0 || numBoolVars != 0 || intBounds.hasOpenSides ||
         factorProjections?.builtInRelaxation == false
@@ -40,7 +36,7 @@ internal fun BakedProblem.admitsPresolveComponentProof(token: ExecutionControl =
     val maximumRows = 4L * columns
     if (minimumRows > maximumRows) return false
     fun largeEnough(rows: Long): Boolean =
-        rows > (MIN_PARENT_CELLS - 1L) / (columns + rows + 1L)
+        rows > (MIN_PROOF_PARENT_CELLS - 1L) / (columns + rows + 1L)
 
     val upperEstimate = 2L * minimumRows
     if (!largeEnough(upperEstimate)) return false
@@ -153,7 +149,7 @@ private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean
         if (isCompactProofBlock(rows[root], columns[root])) compact = true
     }
     val assemblyWork = LpNodeOverhead.BUILD * (numIntVars + emittedRows + entries)
-    return blocks in 2..MAX_COMPONENTS && compact && token.canAffordProofWork(assemblyWork)
+    return blocks in 2..MAX_PROOF_COMPONENTS && compact && token.canAffordProofWork(assemblyWork)
 }
 
 private fun Factor.proofRowVariables(token: ExecutionControl): IntArray? = when (this) {
@@ -187,7 +183,9 @@ private class ProofBlock {
 }
 
 private fun LpModel.compactProofBlocks(token: ExecutionControl): List<ProofBlock> {
-    if (m.toLong() * (numVars + 1L) < MIN_PARENT_CELLS || m > 4L * n || doubleView != null || exactState != null) {
+    if (m.toLong() * (numVars + 1L) < MIN_PROOF_PARENT_CELLS || m > 4L * n ||
+        doubleView != null || exactState != null
+    ) {
         return emptyList()
     }
     val entries = csc.colPtr[n]
@@ -208,7 +206,7 @@ private fun LpModel.compactProofBlocks(token: ExecutionControl): List<ProofBlock
         val count = csc.colPtr[column + 1] - csc.colPtr[column]
         if (count == 0) continue
         val block = blocks.getOrPut(connected.find(column)) { ProofBlock() }
-        if (blocks.size > MAX_COMPONENTS) return emptyList()
+        if (blocks.size > MAX_PROOF_COMPONENTS) return emptyList()
         block.columns.add(column)
         block.entries += count
     }
