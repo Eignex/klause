@@ -1,0 +1,106 @@
+package com.eignex.klause.lp.cut
+
+import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpScopedRow
+import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.util.ExecutionControl
+import kotlin.math.abs
+
+// What re-solving the LP under a round's cuts gave, with the caller's own form of it.
+internal sealed interface RootCutStep<out R> {
+    val result: R
+}
+
+internal class RootCutInfeasible<out R>(override val result: R) : RootCutStep<R>
+
+internal class RootCutPoint<out R>(
+    override val result: R,
+    val objective: Double,
+    val primal: DoubleArray,
+    val basis: Basis?,
+) : RootCutStep<R>
+
+internal class RootCutRound(val model: LpModel, private val previousCuts: Int, previousWork: Long) {
+    val rows = ArrayList<LpScopedRow>()
+    var candidates: Int = 0
+    var work: Long = previousWork
+        private set
+
+    val totalCuts: Int get() = previousCuts + rows.size
+    val workSpent: Boolean get() = work >= ROOT_CUT_WORK_LIMIT
+
+    fun charge(units: Long) {
+        work += units
+    }
+}
+
+// Bounded root cut rounds over the LP this solver holds. Each round separates the current point, first through the
+// caller's `separateStructure` and then through `ModelCutSeparator`, and hands the rows to `resolve`, which appends
+// them for good and re-solves. The rounds end when their number, work or cuts run out, when nothing separates, when
+// the bound tails off, or when `resolve` returns null for a re-solve that is no better start than the last point.
+// Returns the result of the last point, or that of an infeasible re-solve. `admit` may refuse a model cut, and
+// `onModelCutWork` receives the work of model cut separation for the caller to charge.
+@Suppress("LongParameterList", "CyclomaticComplexMethod")
+internal fun <R> LpScopedSolver.separateRootCuts(
+    initial: RootCutPoint<R>,
+    maxRounds: Int,
+    numericalMode: Boolean,
+    feasibilityTolerance: Double,
+    stop: ExecutionControl,
+    nextRowId: () -> Long,
+    separateStructure: (RootCutRound, RootCutPoint<R>) -> Unit = { _, _ -> },
+    admit: (ModelCut) -> Boolean = { true },
+    onModelCutWork: (Long) -> Unit = {},
+    resolve: (RootCutRound, RootCutPoint<R>) -> RootCutStep<R>?,
+): R {
+    var current = initial
+    var work = 0L
+    var totalCuts = 0
+    var stalledRounds = 0
+    for (index in 0 until maxRounds) {
+        if (stop() || work >= ROOT_CUT_WORK_LIMIT || totalCuts >= MAX_ROOT_CUTS) break
+        val round = RootCutRound(state.ownerWorkingModel() ?: break, totalCuts, work)
+        separateStructure(round, current)
+        if (!round.workSpent) {
+            val cuts = ModelCutSeparator.separate(
+                exactModel = state.model,
+                lpModel = round.model,
+                basis = current.basis,
+                primal = current.primal,
+                numericalMode = numericalMode,
+                globalBoundsOnly = true,
+                maxCuts = (MAX_ROOT_CUTS_PER_ROUND - round.rows.size).coerceAtLeast(4),
+                workLimit = (ROOT_CUT_WORK_LIMIT - round.work).coerceAtMost(ROOT_CUT_ROUND_WORK_LIMIT),
+                stop = stop,
+                onWork = { units ->
+                    round.charge(units)
+                    onModelCutWork(units)
+                },
+                feasibilityTolerance = feasibilityTolerance,
+            )
+            round.candidates += cuts.size
+            for (cut in cuts) {
+                if (!admit(cut)) continue
+                round.rows.add(cut.toScopedRow(nextRowId()))
+                if (round.rows.size >= MAX_ROOT_CUTS_PER_ROUND) break
+            }
+        }
+        if (round.rows.isEmpty()) break
+        val next = when (val step = resolve(round, current) ?: break) {
+            is RootCutInfeasible -> return step.result
+            is RootCutPoint -> step
+        }
+        work = round.work
+        totalCuts = round.totalCuts
+        val previous = current.objective
+        current = next
+        if (next.objective - previous <= CUT_TAILING_OFF_RELATIVE * maxOf(1.0, abs(previous))) {
+            stalledRounds++
+            if (stalledRounds >= 2) break
+        } else {
+            stalledRounds = 0
+        }
+    }
+    return current.result
+}

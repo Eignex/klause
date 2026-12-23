@@ -7,8 +7,12 @@ import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpDecline
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
-import com.eignex.klause.lp.cut.CUT_TAILING_OFF_RELATIVE
+import com.eignex.klause.lp.cut.DEFAULT_ROOT_CUT_ROUNDS
 import com.eignex.klause.lp.cut.ModelCutSeparator
+import com.eignex.klause.lp.cut.RootCutInfeasible
+import com.eignex.klause.lp.cut.RootCutPoint
+import com.eignex.klause.lp.cut.RootCutStep
+import com.eignex.klause.lp.cut.separateRootCuts
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -24,7 +28,6 @@ import com.eignex.klause.lp.engine.probeColumn
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import kotlin.math.abs
 
 internal sealed interface NumericalLinearLpResult {
     data object Infeasible : NumericalLinearLpResult
@@ -106,82 +109,56 @@ internal class NumericalLinearLp(
         cancellation: ExecutionControl,
     ): NumericalLinearLpResult {
         val retained = region?.takeIf { it.rows === rows } ?: return initial
-        var current: NumericalLinearLpResult.Optimal = initial
-        var cutWork = 0L
-        var totalAdded = 0
-        var stalled = 0
-        for (round in 0 until NUM_ROOT_CUT_ROUNDS) {
-            if (cancellation() || cutWork >= NUM_ROOT_CUT_WORK_LIMIT || totalAdded >= NUM_MAX_ROOT_CUTS) break
-            val owner = retained.solver
-            val workingModel = owner.state.ownerWorkingModel() ?: break
-            val exactModel = owner.state.model
-            val cuts = ModelCutSeparator.separate(
-                exactModel = exactModel,
-                lpModel = workingModel,
-                basis = current.basis,
-                primal = current.point,
-                numericalMode = true,
-                globalBoundsOnly = true,
-                maxCuts = NUM_MAX_CUTS_PER_ROUND,
-                workLimit = (NUM_ROOT_CUT_WORK_LIMIT - cutWork).coerceAtMost(NUM_ROOT_ROUND_WORK_LIMIT),
-                stop = cancellation,
-                onWork = { w ->
-                    cutWork += w
-                    budget.observe(floatWork = w)
-                },
-                feasibilityTolerance = budget.context.feasibilityTolerance,
-            )
-            if (cuts.isEmpty()) break
-            val scopedRows = ArrayList<LpScopedRow>(cuts.size)
-            for (cut in cuts) {
-                scopedRows.add(cut.toScopedRow(nextCutRowId++))
-            }
-            val next = budget.resumeSparse(retained.admission, cancellation) { _, active ->
-                currentStop = active
-                val appended = owner.append(emptyList(), scopedRows, scoped = false, token = active)
-                if (!appended || active()) return@resumeSparse null
-                totalAdded += scopedRows.size
-                rootCutsAdded += scopedRows.size
-                rootCutRounds++
-                val available = budget.funding?.availableWork ?: policy.floating.work
-                if (available <= 0L) return@resumeSparse NumericalLinearLpResult.Stopped(LpFloatTermination.WORK)
-                val allowance = policy.floating.copy(work = minOf(available, policy.floating.work))
-                val warm = current.basis?.adaptedTo(owner.state.model)
-                val solved = if (warm != null) {
-                    owner.solveRefinementFloat(warm, active, allowance)
-                } else {
-                    owner.solveFloat(warm = null, token = active, allowance = allowance)
-                }
-                budget.observe(floatWork = owner.lastMetrics.workOps)
-                when (val term = owner.lastFloatTermination) {
-                    LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalLinearLpResult.Infeasible
-                    LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second
-                        ?.takeIf { it.optimal && it.objective.isFinite() }
-                        ?.let {
-                            NumericalLinearLpResult.Optimal(
-                                it.objective, it.primal, it.duals, it.basis, owner.lastMetrics.pivots,
-                            )
-                        }
-                    else -> NumericalLinearLpResult.Stopped(term)
-                }
-            } ?: break
-            when (next) {
-                is NumericalLinearLpResult.Infeasible -> return next
-                is NumericalLinearLpResult.Optimal -> {
-                    val prev = current.bound
-                    val gain = next.bound - prev
-                    current = next
-                    if (gain <= CUT_TAILING_OFF_RELATIVE * maxOf(1.0, abs(prev))) {
-                        stalled++
-                        if (stalled >= 2) break
-                    } else {
-                        stalled = 0
-                    }
-                }
-                else -> break
-            }
+        return retained.solver.separateRootCuts(
+            initial = rootCutPoint(initial),
+            maxRounds = DEFAULT_ROOT_CUT_ROUNDS,
+            numericalMode = true,
+            feasibilityTolerance = budget.context.feasibilityTolerance,
+            stop = cancellation,
+            nextRowId = { nextCutRowId++ },
+            onModelCutWork = { units -> budget.observe(floatWork = units) },
+            resolve = { round, point -> resolveRootCuts(retained, round.rows, point.basis, cancellation) },
+        )
+    }
+
+    private fun rootCutPoint(result: NumericalLinearLpResult.Optimal): RootCutPoint<NumericalLinearLpResult> =
+        RootCutPoint(result, result.bound, result.point, result.basis)
+
+    private fun resolveRootCuts(
+        retained: Region,
+        rows: List<LpScopedRow>,
+        warmBasis: Basis?,
+        cancellation: ExecutionControl,
+    ): RootCutStep<NumericalLinearLpResult>? = budget.resumeSparse(retained.admission, cancellation) { _, active ->
+        currentStop = active
+        val owner = retained.solver
+        val appended = owner.append(emptyList(), rows, scoped = false, token = active)
+        if (!appended || active()) return@resumeSparse null
+        rootCutsAdded += rows.size
+        rootCutRounds++
+        val available = budget.funding?.availableWork ?: policy.floating.work
+        if (available <= 0L) return@resumeSparse null
+        val allowance = policy.floating.copy(work = minOf(available, policy.floating.work))
+        val warm = warmBasis?.adaptedTo(owner.state.model)
+        val solved = if (warm != null) {
+            owner.solveRefinementFloat(warm, active, allowance)
+        } else {
+            owner.solveFloat(warm = null, token = active, allowance = allowance)
         }
-        return current
+        budget.observe(floatWork = owner.lastMetrics.workOps)
+        when (owner.lastFloatTermination) {
+            LpFloatTermination.INFEASIBLE_CANDIDATE -> RootCutInfeasible(NumericalLinearLpResult.Infeasible)
+            LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second
+                ?.takeIf { it.optimal && it.objective.isFinite() }
+                ?.let {
+                    rootCutPoint(
+                        NumericalLinearLpResult.Optimal(
+                            it.objective, it.primal, it.duals, it.basis, owner.lastMetrics.pivots,
+                        ),
+                    )
+                }
+            else -> null
+        }
     }
 
     /**

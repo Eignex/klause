@@ -10,17 +10,23 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.AggregationMirSeparator
 import com.eignex.klause.lp.cut.AllDifferentSeparator
-import com.eignex.klause.lp.cut.CUT_TAILING_OFF_RELATIVE
 import com.eignex.klause.lp.cut.CliqueCutSeparator
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutSeparator
+import com.eignex.klause.lp.cut.DEFAULT_ROOT_CUT_ROUNDS
 import com.eignex.klause.lp.cut.FlowCoverSeparator
 import com.eignex.klause.lp.cut.GccSeparator
 import com.eignex.klause.lp.cut.ImpliedBoundSeparator
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
-import com.eignex.klause.lp.cut.ModelCutSeparator
+import com.eignex.klause.lp.cut.MAX_ROOT_CUTS
+import com.eignex.klause.lp.cut.MAX_ROOT_CUTS_PER_ROUND
+import com.eignex.klause.lp.cut.RootCutInfeasible
+import com.eignex.klause.lp.cut.RootCutPoint
+import com.eignex.klause.lp.cut.RootCutRound
+import com.eignex.klause.lp.cut.RootCutStep
 import com.eignex.klause.lp.cut.SchedulingCompletionSeparator
+import com.eignex.klause.lp.cut.separateRootCuts
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.Cut
@@ -508,7 +514,6 @@ internal class FiniteBnbAdapter(
     // Bounded root cut rounds through unified `lp/cut` (structural separators + `ModelCutSeparator`
     // Gomory/MIR/c-MIR/`{0, 1/2}`), appending global cuts permanently to `driver.solver` and
     // re-solving warm-started.
-    @Suppress("CyclomaticComplexMethod", "LongMethod")
     override fun separateRootCuts(
         node: BnbNode,
         initial: BnbNodeLpResult.Optimal,
@@ -524,105 +529,77 @@ internal class FiniteBnbAdapter(
         } else {
             DEFAULT_ROOT_CUT_ROUNDS
         }
-        var current: BnbNodeLpResult.Optimal = initial
-        var totalCutWork = 0L
-        var totalCutsAdded = 0
-        var stalledRounds = 0
+        return driver.solver.separateRootCuts(
+            initial = rootCutPoint(initial),
+            maxRounds = maxRounds,
+            numericalMode = numericalMode,
+            feasibilityTolerance = feasibilityTolerance,
+            stop = cutStop,
+            nextRowId = ::takeCutRowId,
+            separateStructure = { round, point -> separateStructuralCuts(round, point.primal, cutStop) },
+            admit = { cut -> cut.integerCut == null || cutPool.add(cut.integerCut) },
+            resolve = { round, point -> resolveRootCuts(node, round, point.basis, cutStop) },
+        )
+    }
 
-        for (round in 0 until maxRounds) {
-            if (cutStop() || totalCutWork >= ROOT_CUT_WORK_LIMIT || totalCutsAdded >= MAX_ROOT_CUTS) break
-            val workingModel = driver.solver.state.ownerWorkingModel() ?: break
-            val exactModel = driver.solver.state.model
-            val curRel = relaxation.withModel(workingModel)
-            relaxation = curRel
+    private fun rootCutPoint(result: BnbNodeLpResult.Optimal): RootCutPoint<BnbNodeLpResult> =
+        RootCutPoint(result, result.objective, result.primal, result.basis)
 
-            val scopedRows = ArrayList<LpScopedRow>()
-            // A conditional row that binds at the root takes ids too.
-            nextCutRowId = maxOf(nextCutRowId, driver.solver.state.rows.lastId + 1L)
-            var candidatesSeen = 0
+    private fun takeCutRowId(): Long {
+        // A conditional row that binds at the root takes ids too.
+        nextCutRowId = maxOf(nextCutRowId, driver.solver.state.rows.lastId + 1L)
+        return nextCutRowId++
+    }
 
-            // 1. Structural separators from lp/cut (KnapsackCover, Clique, AggregationMir, FlowCover, etc.)
-            if (structuralSeparators.isNotEmpty() && !cutStop()) {
-                val ctx = CutContext(
-                    problem, curRel, current.primal, session, cutStop,
-                    onWork = { w -> totalCutWork += w },
-                    feasibilityTolerance = feasibilityTolerance,
-                )
-                val structural = ArrayList<Cut>()
-                for (sep in structuralSeparators) {
-                    if (cutStop() || totalCutWork >= ROOT_CUT_WORK_LIMIT) break
-                    val produced = sep.separate(ctx)
-                    candidatesSeen += produced.size
-                    for (cut in produced) {
-                        if (cut.global && cutPool.add(cut)) {
-                            structural.add(cut)
-                        }
-                    }
+    // Structural separators from lp/cut (KnapsackCover, Clique, AggregationMir, FlowCover, etc.)
+    private fun separateStructuralCuts(round: RootCutRound, primal: DoubleArray, stop: ExecutionControl) {
+        val curRel = relaxation.withModel(round.model)
+        relaxation = curRel
+        if (structuralSeparators.isEmpty() || stop()) return
+        val ctx = CutContext(
+            problem, curRel, primal, session, stop,
+            onWork = round::charge,
+            feasibilityTolerance = feasibilityTolerance,
+        )
+        val structural = ArrayList<Cut>()
+        for (sep in structuralSeparators) {
+            if (stop() || round.workSpent) break
+            val produced = sep.separate(ctx)
+            round.candidates += produced.size
+            for (cut in produced) {
+                if (cut.global && cutPool.add(cut)) {
+                    structural.add(cut)
                 }
-                for (cut in structural.take(MAX_ROOT_CUTS_PER_ROUND / 2)) {
-                    cutToScopedRow(cut, nextCutRowId++)?.let(scopedRows::add)
-                }
-            }
-
-            // 2. Unified ModelCutSeparator (integer tableau Gomory + MIR, row c-MIR, {0, 1/2} pairs).
-            if (!cutStop() && totalCutWork < ROOT_CUT_WORK_LIMIT) {
-                val remainingSlots = (MAX_ROOT_CUTS_PER_ROUND - scopedRows.size).coerceAtLeast(4)
-                val modelCuts = ModelCutSeparator.separate(
-                    exactModel = exactModel,
-                    lpModel = workingModel,
-                    basis = current.basis,
-                    primal = current.primal,
-                    numericalMode = numericalMode,
-                    globalBoundsOnly = true,
-                    maxCuts = remainingSlots,
-                    workLimit = (ROOT_CUT_WORK_LIMIT - totalCutWork).coerceAtMost(ROOT_CUT_ROUND_WORK_LIMIT),
-                    stop = cutStop,
-                    onWork = { w -> totalCutWork += w },
-                    feasibilityTolerance = feasibilityTolerance,
-                )
-                candidatesSeen += modelCuts.size
-                for (mc in modelCuts) {
-                    if (mc.integerCut != null && !cutPool.add(mc.integerCut)) continue
-                    scopedRows.add(mc.toScopedRow(nextCutRowId++))
-                    if (scopedRows.size >= MAX_ROOT_CUTS_PER_ROUND) break
-                }
-            }
-
-            if (scopedRows.isEmpty()) break
-
-            val appended = driver.solver.append(emptyList(), scopedRows, scoped = false, token = cutStop)
-            if (!appended || cutStop()) break
-            totalCutsAdded += scopedRows.size
-            rootCutsAddedCount += scopedRows.size
-            rootCutRoundsRun++
-            sink.lp.observeCuts(scopedRows.size)
-            sink.lp.observeCutAccounting(candidatesSeen, scopedRows.size, totalCutsAdded)
-
-            // Re-solve warm-started from the previous optimal basis (extended with new cut slacks).
-            sink.lp.observeSolve()
-            val (term, floatRes) = driver.solveCurrentFloat(node, current.basis, cutStop)
-            val metrics = driver.solver.lastMetrics
-            sink.lp.observeEngineCost(LpRoute.ROOT, metrics)
-            val nextRes = interpretLpResult(node, term, floatRes, metrics.pivots, cutStop)
-            when (nextRes) {
-                is BnbNodeLpResult.Infeasible -> return nextRes
-                is BnbNodeLpResult.Optimal -> {
-                    if (nextRes.isFallback) break
-                    val prevObj = current.objective
-                    val gain = nextRes.objective - prevObj
-                    current = nextRes
-                    val scale = maxOf(1.0, abs(prevObj))
-                    if (gain <= CUT_TAILING_OFF_RELATIVE * scale) {
-                        stalledRounds++
-                        if (stalledRounds >= 2) break
-                    } else {
-                        stalledRounds = 0
-                    }
-                }
-                else -> break
             }
         }
-        return current
+        for (cut in structural.take(MAX_ROOT_CUTS_PER_ROUND / 2)) {
+            cutToScopedRow(cut, takeCutRowId())?.let(round.rows::add)
+        }
+    }
+
+    // Re-solve warm-started from the previous optimal basis (extended with new cut slacks).
+    private fun resolveRootCuts(
+        node: BnbNode,
+        round: RootCutRound,
+        warm: Basis?,
+        stop: ExecutionControl,
+    ): RootCutStep<BnbNodeLpResult>? {
+        val appended = driver.solver.append(emptyList(), round.rows, scoped = false, token = stop)
+        if (!appended || stop()) return null
+        rootCutsAddedCount += round.rows.size
+        rootCutRoundsRun++
+        sink.lp.observeCuts(round.rows.size)
+        sink.lp.observeCutAccounting(round.candidates, round.rows.size, round.totalCuts)
+
+        sink.lp.observeSolve()
+        val (term, floatRes) = driver.solveCurrentFloat(node, warm, stop)
+        val metrics = driver.solver.lastMetrics
+        sink.lp.observeEngineCost(LpRoute.ROOT, metrics)
+        return when (val next = interpretLpResult(node, term, floatRes, metrics.pivots, stop)) {
+            is BnbNodeLpResult.Infeasible -> RootCutInfeasible(next)
+            is BnbNodeLpResult.Optimal -> if (next.isFallback) null else rootCutPoint(next)
+            else -> null
+        }
     }
 
     private fun cutToScopedRow(cut: Cut, id: Long): LpScopedRow? {

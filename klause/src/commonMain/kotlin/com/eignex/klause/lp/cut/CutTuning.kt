@@ -38,3 +38,10 @@ internal const val MODEL_CUT_WORK_LIMIT: Long = 250_000L
 internal const val MODEL_CUT_MAX_INT_COEFF: Long = 1_000_000_000L
 internal const val MODEL_CUT_MAX_INT_RHS: Long = 1_000_000_000_000L
 internal const val MODEL_CUT_MAX_EXACT_BITS: Int = 128
+
+// Root cut rounds.
+internal const val DEFAULT_ROOT_CUT_ROUNDS: Int = 6
+internal const val MAX_ROOT_CUTS_PER_ROUND: Int = 24
+internal const val MAX_ROOT_CUTS: Int = 128
+internal const val ROOT_CUT_WORK_LIMIT: Long = 2_000_000L
+internal const val ROOT_CUT_ROUND_WORK_LIMIT: Long = 400_000L
