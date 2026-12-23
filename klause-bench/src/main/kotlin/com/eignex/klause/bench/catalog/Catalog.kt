@@ -153,10 +153,6 @@ internal sealed interface ProblemSource {
 
     // `relPath` is relative to the collection root; the collection is fetched into a cache on first use.
     data class External(val collection: ExternalCollection, val relPath: String) : ProblemSource
-
-    // The index-th file with extension `ext`, sorted by name, for collections whose member names are not
-    // predictable (SATLIB random-3SAT pads inconsistently: `uf50-031.cnf`, `uf50-0433.cnf`).
-    data class ExternalIndexed(val collection: ExternalCollection, val index: Int, val ext: String) : ProblemSource
 }
 
 internal fun corpus(relPath: String): ProblemSource.Vendored = ProblemSource.Vendored(
