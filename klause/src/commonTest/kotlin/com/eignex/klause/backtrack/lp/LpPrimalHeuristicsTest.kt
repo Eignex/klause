@@ -14,14 +14,11 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
@@ -94,31 +91,13 @@ class LpPrimalHeuristicsTest {
             val objective = LinearObjective(intCoefficients = longArrayOf(1))
             val sink = SolveStatsSink(backend = "stopped-primal")
             var offered = 0
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newTableauSolver(
-                    model: LpModel,
-                    cancellation: ExecutionControl,
-                    iterationLimit: Int,
-                    workLimit: Long,
-                    trackDegeneracy: Boolean,
-                    pricing: LpPricingOptions,
-                    feasibilityTolerance: Double,
-                ): TableauCutSolver {
-                    val delegate = ProductionLpEngineFactory.newTableauSolver(
-                        model,
-                        cancellation,
-                        iterationLimit,
-                        workLimit,
-                        trackDegeneracy,
-                        pricing,
-                    )
-                    return object : TableauCutSolver by delegate {
-                        override val lastTermination = LpFloatTermination.WORK
-                        override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.let { result ->
-                            FloatLpResult(result.basis, result.objective, result.duals, result.primal, optimal = false)
-                        }
-                        override fun solvePrimal(warm: Basis?): FloatLpResult? = solve(warm)
+            val factory = tableauEngineFactory { delegate, _ ->
+                object : TableauCutSolver by delegate {
+                    override val lastTermination = LpFloatTermination.WORK
+                    override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.let { result ->
+                        FloatLpResult(result.basis, result.objective, result.duals, result.primal, optimal = false)
                     }
+                    override fun solvePrimal(warm: Basis?): FloatLpResult? = solve(warm)
                 }
             }
 
@@ -147,32 +126,14 @@ class LpPrimalHeuristicsTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val limits = ArrayList<Long>()
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newTableauSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): TableauCutSolver {
-                limits += workLimit
-                val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model,
-                    cancellation,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
-                return object : TableauCutSolver by delegate {
-                    private var spent = 0L
-                    override val lastMetrics get() = LpSolveMetrics(workOps = spent)
-                    override fun solvePrimal(warm: Basis?): FloatLpResult? {
-                        spent = 5_000L
-                        return null
-                    }
+        val factory = tableauEngineFactory { delegate, workLimit ->
+            limits += workLimit
+            object : TableauCutSolver by delegate {
+                private var spent = 0L
+                override val lastMetrics get() = LpSolveMetrics(workOps = spent)
+                override fun solvePrimal(warm: Basis?): FloatLpResult? {
+                    spent = 5_000L
+                    return null
                 }
             }
         }
