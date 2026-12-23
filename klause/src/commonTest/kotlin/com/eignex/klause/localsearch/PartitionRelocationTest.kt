@@ -3,8 +3,8 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.localsearch.strategy.Cbls
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test

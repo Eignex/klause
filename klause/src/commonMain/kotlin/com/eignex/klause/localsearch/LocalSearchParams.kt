@@ -2,7 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolverParams
 import com.eignex.klause.solver.incumbent.IncumbentExchange

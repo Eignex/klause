@@ -11,9 +11,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.Invariant
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.executionCapabilities

@@ -30,11 +30,11 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.selectOptimum
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectProblem
 import com.eignex.klause.meta.alns.AlnsTestFixtures.starvedBootstrap
 import com.eignex.klause.portfolio.TrackingResumableSearch
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.DeducedRestrictions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.Optimizer

@@ -1,8 +1,8 @@
 package com.eignex.klause.meta.alns
 
 import com.eignex.klause.localsearch.LocalSearchProblem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.objective.LinearObjective

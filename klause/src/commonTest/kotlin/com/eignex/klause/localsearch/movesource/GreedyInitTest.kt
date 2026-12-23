@@ -12,7 +12,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.localsearch.equalityDefinition
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import kotlin.test.Test
 import kotlin.test.assertEquals

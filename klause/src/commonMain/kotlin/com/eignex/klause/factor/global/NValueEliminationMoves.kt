@@ -8,7 +8,7 @@ import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.buildRepairChain
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet

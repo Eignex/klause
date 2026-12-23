@@ -6,7 +6,7 @@ import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.checkWitness
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.objective.LinearObjective

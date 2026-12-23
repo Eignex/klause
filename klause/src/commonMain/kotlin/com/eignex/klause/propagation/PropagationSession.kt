@@ -7,6 +7,8 @@ import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.stats.ValueOrderingStatsSink

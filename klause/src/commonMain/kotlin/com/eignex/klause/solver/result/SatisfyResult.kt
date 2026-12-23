@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.result
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 
 /**

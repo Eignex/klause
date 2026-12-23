@@ -1,4 +1,4 @@
-package com.eignex.klause.propagation
+package com.eignex.klause.solution
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -2,8 +2,8 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.collections.MutableLongIntMap

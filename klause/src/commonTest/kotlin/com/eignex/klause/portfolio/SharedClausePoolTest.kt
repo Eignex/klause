@@ -308,7 +308,7 @@ class SharedClausePoolTest {
         assertEquals(24L, suspended.getValue("learnedObjects"))
         assertTrue(suspended.getValue("seenKeys") > suspended.getValue("poolClauses"))
         val count = session.learnedClauseCount
-        session.reseedFrom(com.eignex.klause.propagation.Assumptions.None.withBool(boolVars - 1, true))
+        session.reseedFrom(com.eignex.klause.solution.Assumptions.None.withBool(boolVars - 1, true))
         exchange.onSearchStart(session)
         assertEquals(count, session.learnedClauseCount)
         assertEquals(suspended.getValue("seenCapacityBytes"), meter.snapshot().clauses.getValue("seenCapacityBytes"))

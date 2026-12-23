@@ -1,4 +1,4 @@
-package com.eignex.klause.propagation
+package com.eignex.klause.solution
 
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyBooleanArray

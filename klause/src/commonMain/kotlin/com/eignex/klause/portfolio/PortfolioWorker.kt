@@ -2,9 +2,9 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.SharedPropagationIndexes
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve

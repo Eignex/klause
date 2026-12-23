@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.*
 import kotlin.test.Test
 import kotlin.test.assertEquals

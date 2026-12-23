@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.resolveSearchClauses
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt

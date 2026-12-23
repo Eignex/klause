@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

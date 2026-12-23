@@ -1,4 +1,4 @@
-package com.eignex.klause.propagation
+package com.eignex.klause.solution
 
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.binarySearchInt
