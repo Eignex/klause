@@ -15,3 +15,8 @@ internal const val GUARDED_ROW_TOL: Double = 1e-7
 
 // Relative slack between a local-search arm's claimed objective and the exact one when continuous terms weigh in.
 internal const val OPEN_OBJECTIVE_TOLERANCE: Double = 1e-6
+
+// Relative distance within which a binary64 ray rate reads as a fraction, and the share of the largest rate under which
+// it reads as zero. Two fractions with denominators up to 1e5 lie at least 1e-10 apart, so no other fraction that small
+// is this close, and the distance stays far above the few ulps that a basis solve leaves on a rate.
+internal const val RAY_RATE_TOL: Double = 1e-10
