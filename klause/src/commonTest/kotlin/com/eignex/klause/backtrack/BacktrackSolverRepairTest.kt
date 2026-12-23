@@ -18,6 +18,7 @@ import com.eignex.klause.lp.engine.LpQueryRoute
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
@@ -128,9 +129,7 @@ class BacktrackSolverRepairTest {
             assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
             assertFalse(repair.beginExact(pins, 100L, cutoff, ExecutionControl.Never, work = 1L))
             var bindingPolls = 0
-            val interrupted = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = ++bindingPolls >= 3
-            }
+            val interrupted = ExecutionControl { ++bindingPolls >= 3 }
             assertFalse(repair.beginExact(pins, 100L, cutoff, interrupted, work = 10_000L))
             assertTrue(bindingPolls >= 3)
             val committed = (0 until 16).any {
@@ -326,8 +325,10 @@ class BacktrackSolverRepairTest {
 
     @Test
     fun `repair should leave an unconsumed improving ray unavailable`() {
-        val model = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)).bake()
+        val model = realProblem(
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
         BacktrackSolver(model).openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
             val step = repair.repairStep(Assumptions.None, 100L, -1.0, ExecutionControl.Never)

@@ -16,6 +16,7 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -158,8 +159,7 @@ class CutSourceMapTest {
 
     @Test
     fun `appended duplicate real coordinates should withhold ambiguous source identities`() {
-        val problem = Problem(0, 0, emptyArray(), emptyList(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val catalog = LpAuxiliarySources()
         val initial = cpCutSourceLayout(problem, intArrayOf(-1), booleanArrayOf(false),
             intArrayOf(0), intArrayOf(1), listOf(null), catalog)

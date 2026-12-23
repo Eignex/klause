@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,8 +17,7 @@ class IndependentSourceWitnessTest {
             Double.NEGATIVE_INFINITY to Double.NEGATIVE_INFINITY,
             2.0 to 1.0,
         )) {
-            val source = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-                realLower = doubleArrayOf(lower), realUpper = doubleArrayOf(upper))
+            val source = realProblem(realLower = doubleArrayOf(lower), realUpper = doubleArrayOf(upper))
 
             val point = joinIndependentWitnesses(source, emptyList(), ExecutionControl.Never)
 
@@ -33,8 +32,7 @@ class IndependentSourceWitnessTest {
             Triple(Double.NEGATIVE_INFINITY, -2.0, "-2"),
             Triple(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, "0"),
         )) {
-            val source = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-                realLower = doubleArrayOf(lower), realUpper = doubleArrayOf(upper))
+            val source = realProblem(realLower = doubleArrayOf(lower), realUpper = doubleArrayOf(upper))
 
             val point = joinIndependentWitnesses(source, emptyList(), ExecutionControl.Never)
 

@@ -12,6 +12,7 @@ import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.defaultIrSemantics
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.RationalPolynomial
@@ -79,12 +80,7 @@ class AffineOptimizationExecutionLimitsTest(private val sense: ObjectiveSense, p
 
     @Test
     fun `affine unboundedness should keep a feasible point and source direction`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val source = realProblem(
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -118,15 +114,7 @@ class AffineOptimizationExecutionLimitsTest(private val sense: ObjectiveSense, p
 
     @Test
     fun `affine infeasibility should not produce an incumbent`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(0.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(0.0))
 
         val result = if (affine) {
             OpenTheoryPipeline.optimize(

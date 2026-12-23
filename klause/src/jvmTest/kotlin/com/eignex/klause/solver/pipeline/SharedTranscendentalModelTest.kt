@@ -30,6 +30,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.result.TerminationReason
@@ -313,8 +314,7 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `preparation interruption should retain its resource cause`() {
-        val model = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val source = functions(TranscendentalFormula.Constant(true)).withFactors(model)
         var charged = 0L
         val stop = object : ExecutionControl() {
@@ -352,9 +352,10 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `function composition should decline operations without installed procedures`() {
-        val source = functions(TranscendentalFormula.Constant(true)).withFactors(Problem(
-            0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)))
+        val source = functions(TranscendentalFormula.Constant(true)).withFactors(realProblem(
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(0.0),
+        ))
 
         val plan = source.prepareExecutionPlan()
 

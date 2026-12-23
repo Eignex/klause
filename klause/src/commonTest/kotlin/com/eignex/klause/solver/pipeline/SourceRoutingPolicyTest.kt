@@ -5,6 +5,7 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -125,15 +126,7 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `pure real setup should select exact arithmetic independently of the requested engine`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
 
         for (engine in FiniteEngine.entries) {
             val invocation = prepareSource(SourceAttachment(source), engine = engine)

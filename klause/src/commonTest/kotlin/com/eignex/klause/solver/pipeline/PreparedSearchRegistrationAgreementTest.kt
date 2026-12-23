@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -43,15 +44,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PreparedSearchRegistrationAgreementTest {
-    private fun freeReal(upper: Double) = Problem(
-        0,
-        0,
-        emptyArray(),
-        emptyArray(),
-        numRealVars = 1,
-        realLower = doubleArrayOf(0.0),
-        realUpper = doubleArrayOf(upper),
-    )
+    private fun freeReal(upper: Double) = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(upper))
 
     // One component per factor of [source]; the first owns its only numeric column and [ownedBools].
     private fun registrations(source: Problem, ownedBools: List<Int> = emptyList()) =
@@ -368,10 +361,7 @@ class PreparedSearchRegistrationAgreementTest {
         val source = freeReal(1.0)
         var armed = false
         var cancelled = false
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = cancelled
-            override val accounting: WorkMeter get() = WorkMeter { if (armed) cancelled = true }
-        }
+        val stop = ExecutionControl({ cancelled }, WorkMeter { if (armed) cancelled = true })
         ExactLiraSearchComponent(source).use { component ->
             val session = SearchComponentSet(listOf(component)).session(cancellation = stop)
             assertIs<ComponentResult.Consistent>(session.initialize())

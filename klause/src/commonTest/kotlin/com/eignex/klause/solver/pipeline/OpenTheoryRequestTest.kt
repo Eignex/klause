@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.presolvedModelSignature
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceInequality
@@ -31,12 +32,7 @@ class OpenTheoryRequestTest {
 
     @Test
     fun `ordinary real optimization should certify a free improving ray`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val model = realProblem(
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -51,12 +47,7 @@ class OpenTheoryRequestTest {
 
     @Test
     fun `ordinary requests should use the source owner exact rows and objective`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val model = realProblem(
             realLower = doubleArrayOf(1.0 / 3.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )

@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -30,8 +31,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `public route overloads should retain canonical pure real ownership`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
+        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
         val expected = prepareSource(SourceAttachment(source), engine = FiniteEngine.MIXED)
 
         for (real in listOf(false, true)) {
@@ -401,15 +401,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `pure linear real sources should keep their routing and source objective`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
         val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(1.0))
 
         val route = source.pipelineRoute(objective, routePureRealToTheory = true, routeLinearToTheory = true)

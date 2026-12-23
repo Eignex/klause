@@ -28,6 +28,7 @@ import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.result.QuadraticClaim
@@ -170,12 +171,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `continuous rational optimum should be published with a matching exact bound`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val source = realProblem(
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -227,12 +223,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `maximization should keep source objective direction and exact values`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val source = realProblem(
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -253,15 +244,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `zero native allowance should not publish an optimization certificate`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
 
@@ -281,15 +264,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `local optimization should keep a source incumbent without promoting its neighborhood proof`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(2.0))
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), x, x)))
         val params = PolynomialTheoryParams(
@@ -344,15 +319,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `exhausted heuristic should keep a global box bound without a feasibility claim`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(2.0))
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
@@ -379,15 +346,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `private worker cancellation should keep a checked incumbent without an optimum certificate`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
         var cancelled = false
@@ -480,15 +439,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `closed pending quadratic traversal should reject more slices`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0))
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
         val request = source.pipelineRequest()
@@ -511,15 +462,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `quadratic neighborhood preparation should be charged once before its first repair`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0))
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
         val request = source.pipelineRequest()
@@ -595,15 +538,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `cancellation exception from exact publication should propagate after cleanup`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0))
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
         val request = source.pipelineRequest()
@@ -628,15 +563,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `fixed quadratic execution should ignore extra lane requests`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0))
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
         val request = source.pipelineRequest()

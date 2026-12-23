@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -73,15 +74,7 @@ class AssignmentTest {
         val exact = AlgebraicArithmetic().rational(BigFraction.ofLong(2))
         val values = mutableListOf(exact)
         val sample = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(2.0), algebraicReals = values)
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
         val runtime = EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source))
         val publication = CompletedEnginePublication.Witness(runtime, sample, null)
         sample.witnessCertificate = EvidenceCertificate.published(publication)
@@ -99,15 +92,7 @@ class AssignmentTest {
     fun `copy with new reals should discard algebraic coordinates and certificate`() {
         val exact = AlgebraicArithmetic().rational(BigFraction.ofLong(2))
         val sample = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(2.0), algebraicReals = listOf(exact))
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
         val runtime = EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source))
         val publication = CompletedEnginePublication.Witness(runtime, sample, null)
         sample.witnessCertificate = EvidenceCertificate.published(publication)
