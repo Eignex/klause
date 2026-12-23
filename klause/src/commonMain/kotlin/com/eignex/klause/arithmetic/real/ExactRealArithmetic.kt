@@ -502,72 +502,129 @@ internal class ExactRealArithmetic(
             if (upper <= BigFraction.ONE) upper else BigFraction.ONE)
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun same(left: ExactRealExpression, right: ExactRealExpression): Boolean {
-        val pending = ArrayDeque<Pair<ExactRealExpression, ExactRealExpression>>()
-        pending.addLast(left to right)
-        while (pending.isNotEmpty()) {
+        val groups = ArrayDeque<UnorderedMatch>()
+        var first = left
+        var second = right
+        fun nextAfterMatch(): Boolean {
+            while (groups.isNotEmpty()) {
+                val group = groups.last()
+                if (group.advance()) {
+                    val candidate = group.nextCandidate()
+                    first = group.first[group.firstIndex]
+                    second = group.second[candidate]
+                    return true
+                }
+                groups.removeLast()
+            }
+            return false
+        }
+        fun nextAfterMismatch(): Boolean {
+            while (groups.isNotEmpty()) {
+                val group = groups.last()
+                val candidate = group.nextCandidate()
+                if (candidate >= 0) {
+                    first = group.first[group.firstIndex]
+                    second = group.second[candidate]
+                    return true
+                }
+                groups.removeLast()
+            }
+            return false
+        }
+        fun beginGroup(leftOperands: List<ExactRealExpression>, rightOperands: List<ExactRealExpression>): Boolean {
+            if (leftOperands.isEmpty()) return false
+            val group = UnorderedMatch(leftOperands, rightOperands)
+            val candidate = group.nextCandidate()
+            groups.addLast(group)
+            first = group.first[0]
+            second = group.second[candidate]
+            return true
+        }
+        while (true) {
             transcendental.step()
-            val (first, second) = pending.removeLast()
-            if (first === second) continue
-            when (first) {
-                is ExactRealExpression.Algebraic -> {
-                    if (second !is ExactRealExpression.Algebraic || algebraic.compare(first.value, second.value) != 0) {
-                        return false
-                    }
-                }
-                is ExactRealExpression.Root -> {
-                    if (second !is ExactRealExpression.Root || first.rootIndex != second.rootIndex ||
-                        first.definingPolynomial != second.definingPolynomial
-                    ) {
-                        return false
-                    }
-                }
-                ExactRealExpression.Pi -> if (second !== ExactRealExpression.Pi) return false
-                is ExactRealExpression.Function -> {
-                    if (second !is ExactRealExpression.Function || first.function != second.function) return false
-                    pending.addLast(first.argument to second.argument)
-                }
-                is ExactRealExpression.Power -> {
-                    if (second !is ExactRealExpression.Power || first.exponent != second.exponent) return false
-                    pending.addLast(first.base to second.base)
-                }
-                is ExactRealExpression.Sum -> {
-                    if (second !is ExactRealExpression.Sum || !sameUnordered(first.operands, second.operands)) {
-                        return false
-                    }
-                }
-                is ExactRealExpression.Product -> {
-                    if (second !is ExactRealExpression.Product || !sameUnordered(first.operands, second.operands)) {
-                        return false
-                    }
-                }
+            if (first === second) {
+                if (!nextAfterMatch()) return true
+                continue
+            }
+            var descend = false
+            val matched = when (first) {
+                is ExactRealExpression.Algebraic ->
+                    second is ExactRealExpression.Algebraic && algebraic.compare(first.value, second.value) == 0
+                is ExactRealExpression.Root ->
+                    second is ExactRealExpression.Root && first.rootIndex == second.rootIndex &&
+                        first.definingPolynomial == second.definingPolynomial
+                ExactRealExpression.Pi -> second === ExactRealExpression.Pi
+                is ExactRealExpression.Function ->
+                    if (second is ExactRealExpression.Function && first.function == second.function) {
+                        first = first.argument
+                        second = second.argument
+                        descend = true
+                        true
+                    } else false
+                is ExactRealExpression.Power ->
+                    if (second is ExactRealExpression.Power && first.exponent == second.exponent) {
+                        first = first.base
+                        second = second.base
+                        descend = true
+                        true
+                    } else false
+                is ExactRealExpression.Sum ->
+                    if (second is ExactRealExpression.Sum && first.operands.size == second.operands.size) {
+                        descend = beginGroup(first.operands, second.operands)
+                        true
+                    } else false
+                is ExactRealExpression.Product ->
+                    if (second is ExactRealExpression.Product && first.operands.size == second.operands.size) {
+                        descend = beginGroup(first.operands, second.operands)
+                        true
+                    } else false
+            }
+            if (descend) continue
+            if (matched) {
+                if (!nextAfterMatch()) return true
+            } else if (!nextAfterMismatch()) {
+                return false
             }
         }
-        return true
     }
 
-    private fun sameUnordered(first: List<ExactRealExpression>, second: List<ExactRealExpression>): Boolean {
-        if (first.size != second.size) return false
-        val used = BooleanArray(second.size)
-        for (index in first.indices) {
-            val candidate = first[index]
-            var matched = false
-            if (!used[index] && same(candidate, second[index])) {
-                used[index] = true
-                matched = true
-            } else {
-                for (other in second.indices) {
-                    transcendental.step()
-                    if (other != index && !used[other] && same(candidate, second[other])) {
-                        used[other] = true
-                        matched = true
-                        break
-                    }
+    private class UnorderedMatch(
+        val first: List<ExactRealExpression>,
+        val second: List<ExactRealExpression>,
+    ) {
+        private val used = BooleanArray(second.size)
+        var firstIndex = 0
+            private set
+        private var activeCandidate = -1
+        private var triedPositional = false
+        private var nextScan = 0
+
+        fun nextCandidate(): Int {
+            if (!triedPositional && !used[firstIndex]) {
+                triedPositional = true
+                activeCandidate = firstIndex
+                return firstIndex
+            }
+            while (nextScan < second.size) {
+                val candidate = nextScan++
+                if (!used[candidate] && !(triedPositional && candidate == firstIndex)) {
+                    activeCandidate = candidate
+                    return candidate
                 }
             }
-            if (!matched) return false
+            return -1
         }
-        return true
+
+        fun advance(): Boolean {
+            used[activeCandidate] = true
+            firstIndex++
+            activeCandidate = -1
+            triedPositional = false
+            nextScan = 0
+            return firstIndex < first.size
+        }
     }
 
     private fun signed(node: ExactRealExpression): Pair<AlgebraicReal, ExactRealExpression> {

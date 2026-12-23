@@ -264,6 +264,20 @@ class ExactRealArithmeticTest {
         assertNull(arithmetic.compare(left, right))
     }
 
+    @Test
+    fun `deep alternating sums and functions should compare equal iteratively`() {
+        val arithmetic = arithmetic()
+        val pi = arithmetic.pi()
+        var left = pi
+        var right = pi
+        repeat(3_000) {
+            left = arithmetic.add(listOf(arithmetic.function(ExactRealFunction.SIN, left), pi))
+            right = arithmetic.add(listOf(pi, arithmetic.function(ExactRealFunction.SIN, right)))
+        }
+
+        assertEquals(0, arithmetic.compare(left, right))
+    }
+
     private fun arithmetic(): ExactRealArithmetic = ExactRealArithmetic(
         TranscendentalArithmetic(),
         AlgebraicArithmetic(),
