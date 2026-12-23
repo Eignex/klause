@@ -1203,6 +1203,7 @@ private fun searchNumericalNonlinearInteger(
             val bakedFinite = if (identityCp) cp.problem.bake(stop) else null
             val discreteFormula = (projection.discreteWitnessFormula ?: projection.formula.formula)
                 .takeUnless { it is PolynomialRealFormula.Constant && it.value }
+
             // Why the source refuses the point, or null when it is feasible.
             fun refusal(sample: Sample, checkStop: ExecutionControl): SpatialWitnessOutcome? {
                 if (cpCheck != null) {

@@ -115,6 +115,7 @@ internal class NumericalSourceRays(
             falls[column(reference)] = false
             rises[column(reference)] = false
         }
+
         // rate(result) = sum of the scaled operand rates
         fun follows(result: Int, vararg operands: Pair<Int, BigFraction>) {
             val terms = HashMap<Int, BigFraction>()
