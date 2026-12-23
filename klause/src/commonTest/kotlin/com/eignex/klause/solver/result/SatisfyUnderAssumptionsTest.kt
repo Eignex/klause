@@ -17,7 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class SatisfyResultTest {
+class SatisfyUnderAssumptionsTest {
 
     @Test
     fun `generic core minimization should retain pins shadowing parameter restrictions`() {

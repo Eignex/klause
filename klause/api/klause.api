@@ -15098,7 +15098,7 @@ public final class com/eignex/klause/solver/result/SatisfyResult$UnsatUnderAssum
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/solver/result/SatisfyResultKt {
+public final class com/eignex/klause/solver/result/SatisfyUnderAssumptionsKt {
 	public static final fun satisfyUnderAssumptions (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/SolverParams;Z)Lcom/eignex/klause/solver/result/SatisfyResult;
 	public static synthetic fun satisfyUnderAssumptions$default (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/propagation/Assumptions;Lcom/eignex/klause/solver/SolverParams;ZILjava/lang/Object;)Lcom/eignex/klause/solver/result/SatisfyResult;
 }

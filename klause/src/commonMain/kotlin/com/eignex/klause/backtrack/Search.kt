@@ -21,7 +21,6 @@ import com.eignex.klause.propagation.projectTreeCore
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.result.UnsatCore
-import com.eignex.klause.solver.result.projectSeedConflictToAssumptions
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
@@ -64,6 +63,53 @@ import com.eignex.util.arrays.emptyIntArray
 internal fun BacktrackSolver.projectTouchedToAssumptions(input: Assumptions, levels: IntArray): Assumptions? {
     if (input.isEmpty || levels.isEmpty()) return null
     return projectSeedConflictToAssumptions(input, levels)
+}
+
+// Seed order is bools first, one level each from 1 in `Assumptions.boolKeys` order, then ints from
+// `numBools + 1`. Levels outside the seed range are dropped so the result stays a subset of the input.
+internal fun projectSeedConflictToAssumptions(input: Assumptions, conflictLevels: IntArray): Assumptions {
+    if (!input.deductions.isEmpty) return input
+    val nb = input.boolKeys.size
+    val ni = input.intKeys.size
+    val boolHit = BooleanArray(nb)
+    val intHit = BooleanArray(ni)
+    for (lvl in conflictLevels) {
+        val idx = lvl - 1
+        if (idx in 0 until nb) {
+            boolHit[idx] = true
+        } else if (idx in nb until nb + ni) {
+            intHit[idx - nb] = true
+        }
+    }
+    var bc = 0
+    for (h in boolHit) if (h) bc++
+    var ic = 0
+    for (h in intHit) if (h) ic++
+    if (bc == 0 && ic == 0) {
+        // No level maps to a seed assumption; the full input is still a sound core.
+        return input
+    }
+    val bk = IntArray(bc)
+    val bv = BooleanArray(bc)
+    var w = 0
+    for (i in 0 until nb) {
+        if (boolHit[i]) {
+            bk[w] = input.boolKeys[i]
+            bv[w] = input.boolValues[i]
+            w++
+        }
+    }
+    val ik = IntArray(ic)
+    val iv = LongArray(ic)
+    w = 0
+    for (i in 0 until ni) {
+        if (intHit[i]) {
+            ik[w] = input.intKeys[i]
+            iv[w] = input.intValues[i]
+            w++
+        }
+    }
+    return Assumptions(bk, bv, ik, iv)
 }
 
 // A seed-only contradiction has no factor core, reported as absent rather than empty.
