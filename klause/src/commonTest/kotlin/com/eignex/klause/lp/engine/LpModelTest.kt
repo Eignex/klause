@@ -85,7 +85,7 @@ class LpModelTest {
     }
 
     @Test
-    fun `objective helpers should clear every previous structural and logical cost`() {
+    fun `a row objective should clear every previous structural and logical cost`() {
         val source = LpBuilder().apply {
             addVar(0L, 2L, cost = 7L)
             addVar(0L, 2L, cost = 11L)
@@ -93,10 +93,8 @@ class LpModelTest {
         }.build(Sense.MINIMIZE)
         source.cost[2] = 13L
 
-        val single = source.withSingleColumnObjective(1, -1L)
         val row = source.withRowObjective(intArrayOf(0), longArrayOf(3L))
 
-        assertContentEquals(longArrayOf(0L, -1L, 0L), single.cost)
         assertContentEquals(longArrayOf(3L, 0L, 0L), row.cost)
         assertContentEquals(longArrayOf(7L, 11L, 13L), source.cost)
     }
