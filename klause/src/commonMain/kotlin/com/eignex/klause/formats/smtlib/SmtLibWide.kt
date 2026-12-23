@@ -25,20 +25,15 @@ import com.eignex.util.numbers.toLongExact
 
 private val LONG_MAX = bigIntOf(Long.MAX_VALUE)
 
-private fun Compiler.Builder.domainBounds(v: Int): Pair<Long?, Long?> = when (val d = intDomains[v]) {
-    is PresolveDomain.Finite -> d.domain.min to d.domain.max
-    is PresolveDomain.Open -> d.lo to d.hi
-}
-
 // Null when a side is open: the open theory pipeline carries such a quantity as an ordinary open integer.
 internal fun Compiler.Builder.wideRange(w: WideLinComb): Pair<BigInt, BigInt>? {
     var lo = w.constant
     var hi = w.constant
     for ((v, c) in w.coeffs) {
         if (c.isZero()) continue
-        val (dLo, dHi) = domainBounds(v)
-        val loBound = if (c.signum() > 0) dLo else dHi
-        val hiBound = if (c.signum() > 0) dHi else dLo
+        val domain = intDomains[v]
+        val loBound = if (c.signum() > 0) domain.lo else domain.hi
+        val hiBound = if (c.signum() > 0) domain.hi else domain.lo
         if (loBound == null || hiBound == null) return null
         lo += c * bigIntOf(loBound)
         hi += c * bigIntOf(hiBound)

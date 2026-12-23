@@ -144,6 +144,13 @@ class LpModel internal constructor(
             ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
         val names = rowNames
         return when {
+            semantics.relaxesFeasibility && (hasFunctionConstraints || captured.isQuadratic) -> {
+                val source = captureQuadraticSource(captured, cancellation, functions, expressions)
+                    ?: return DeferredSourceOutcome.Declined(
+                        if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
+                    )
+                DeferredSourceOutcome.Ready(SourceAttachment(source, settings), metadata = MipPreparedMetadata(names))
+            }
             hasFunctionConstraints -> prepareFunctions(captured, names, settings, cancellation)
             captured.isQuadratic -> prepareQuadratic(captured, names, settings, cancellation)
             else -> DeferredSourceOutcome.Ready(
@@ -159,15 +166,6 @@ class LpModel internal constructor(
         settings: ProblemSettings,
         cancellation: ExecutionControl,
     ): DeferredSourceOutcome {
-        if (semantics.relaxesFeasibility) {
-            val source = captureQuadraticSource(captured, cancellation, functions, expressions)
-                ?: return DeferredSourceOutcome.Declined(
-                    if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
-                )
-            return DeferredSourceOutcome.Ready(
-                SourceAttachment(source, settings), metadata = MipPreparedMetadata(names),
-            )
-        }
         val view = if (captured.isQuadratic) {
             val source = captureQuadraticSource(captured, cancellation, foldDeclarations = true)
                 ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
@@ -200,15 +198,6 @@ class LpModel internal constructor(
         settings: ProblemSettings,
         cancellation: ExecutionControl,
     ): DeferredSourceOutcome {
-        if (semantics.relaxesFeasibility) {
-            val source = captureQuadraticSource(captured, cancellation)
-                ?: return DeferredSourceOutcome.Declined(
-                    if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
-                )
-            return DeferredSourceOutcome.Ready(
-                SourceAttachment(source, settings), metadata = MipPreparedMetadata(names),
-            )
-        }
         val source = captureQuadraticSource(captured, cancellation, foldDeclarations = true)
             ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
         val view = lowerQuadraticSource(source, source.linearized, settings, cancellation)

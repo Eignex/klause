@@ -158,45 +158,20 @@ internal fun FlatZincCompiler.evalIntConstArrayLong(e: FznExpr): LongArray = whe
     else -> failHere("expected int array, got ${e::class.simpleName}")
 }
 
-internal fun FlatZincCompiler.tryEvalIntConstArray(e: FznExpr): IntArray? = when (e) {
-    is FznExpr.ArrayLit -> {
-        val out = IntArray(e.elements.size)
-        var ok = true
-        for (i in e.elements.indices) {
-            val v = evalIntConstOrNull(e.elements[i]) ?: run {
-                ok = false
-                0L
-            }
-            out[i] = checkedIntConstant(v)
-            if (!ok) break
-        }
-        if (ok) out else null
-    }
-
-    is FznExpr.Ident -> (arrays[e.name] as? FlatZincArray.IntParam)?.values
-        ?.let { v -> IntArray(v.size) { checkedIntConstant(v[it]) } }
-
-    else -> null
-}
+internal fun FlatZincCompiler.tryEvalIntConstArray(e: FznExpr): IntArray? =
+    tryIntConstants(e) { checkedIntConstant(it).toLong() }?.let { v -> IntArray(v.size) { v[it].toInt() } }
 
 // For durations and rectangle sizes past 32-bit range, where the caller must tell a constant array from a
 // variable one.
-internal fun FlatZincCompiler.tryEvalIntConstArrayLong(e: FznExpr): LongArray? = when (e) {
-    is FznExpr.ArrayLit -> {
-        val out = LongArray(e.elements.size)
-        var ok = true
-        for (i in e.elements.indices) {
-            val v = evalIntConstOrNull(e.elements[i]) ?: run {
-                ok = false
-                0L
-            }
-            out[i] = v
-            if (!ok) break
-        }
-        if (ok) out else null
+internal fun FlatZincCompiler.tryEvalIntConstArrayLong(e: FznExpr): LongArray? = tryIntConstants(e) { it }
+
+private inline fun FlatZincCompiler.tryIntConstants(e: FznExpr, checked: (Long) -> Long): LongArray? = when (e) {
+    is FznExpr.ArrayLit -> LongArray(e.elements.size) { i ->
+        checked(evalIntConstOrNull(e.elements[i]) ?: return null)
     }
 
-    is FznExpr.Ident -> (arrays[e.name] as? FlatZincArray.IntParam)?.values?.copyOf()
+    is FznExpr.Ident -> (arrays[e.name] as? FlatZincArray.IntParam)?.values
+        ?.let { v -> LongArray(v.size) { checked(v[it]) } }
 
     else -> null
 }

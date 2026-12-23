@@ -8,6 +8,7 @@ import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.reifyRealLinear
 import com.eignex.klause.model.AllDifferent
 import com.eignex.klause.model.AllDifferentOpt
@@ -249,10 +250,12 @@ internal fun Lowering.assertAllDifferent(terms: List<IntExpr>) {
 // Channeling globals need concrete var ids, so a lifted residual is materialised as a pinned aux var.
 internal fun Lowering.varIdOfLifted(e: IntExpr): Int = materializeIntVar(lift(e))
 
-private fun Lowering.liftToColumns(exprs: List<IntExpr>, context: String, term: String = "start"): IntArray {
-    val lifted = exprs.map { lift(it) }
+private fun Lowering.liftToColumns(exprs: List<IntExpr>, context: String, term: String = "start"): IntArray =
+    bareColumns(exprs.map { lift(it) }, context, "$term term")
+
+private fun bareColumns(lifted: List<IntExpr>, context: String, role: String): IntArray {
     require(lifted.all { it is IntColumn }) {
-        "$context: every $term term must be a bare variable reference (no arithmetic)."
+        "$context: every $role must be a bare variable reference (no arithmetic)."
     }
     return IntArray(lifted.size) { (lifted[it] as IntColumn).id }
 }
@@ -354,18 +357,18 @@ internal fun Lowering.assertNValueOpt(expr: NValueExprOpt) {
     val xsIds = liftToColumns(expr.xs, "nvalueOpt", term = "xs")
     val nLifted = lift(expr.n)
     require(nLifted is IntColumn) { "nvalueOpt: n must be a bare variable reference." }
-    val nId = nLifted.id
-    val factorMode = when (expr.mode) {
-        NValueMode.EQ -> NValueFactor.Mode.Eq
-        NValueMode.AT_LEAST -> NValueFactor.Mode.AtLeast
-        NValueMode.AT_MOST -> NValueFactor.Mode.AtMost
-    }
     factors += NValueFactor(
-        n = nId,
+        n = nLifted.id,
         xs = xsIds,
-        mode = factorMode,
+        mode = expr.mode.toFactorMode(),
         presents = lowerPresences(expr.presents),
     )
+}
+
+internal fun NValueMode.toFactorMode(): NValueFactor.Mode = when (this) {
+    NValueMode.EQ -> NValueFactor.Mode.Eq
+    NValueMode.AT_LEAST -> NValueFactor.Mode.AtLeast
+    NValueMode.AT_MOST -> NValueFactor.Mode.AtMost
 }
 
 internal fun Lowering.assertGccOpt(expr: GccExprOpt) {
@@ -391,48 +394,29 @@ internal fun Lowering.assertDisjunctive(expr: DisjunctiveExpr) {
 internal fun Lowering.assertSort(expr: SortExpr) {
     val liftedXs = expr.xs.map { lift(it) }
     val liftedYs = expr.ys.map { lift(it) }
-    require(liftedXs.all { it is IntColumn } && liftedYs.all { it is IntColumn }) {
-        "sort: every term must be a bare variable reference (no arithmetic)."
-    }
-    val xsIds = IntArray(liftedXs.size) { (liftedXs[it] as IntColumn).id }
-    val ysIds = IntArray(liftedYs.size) { (liftedYs[it] as IntColumn).id }
-    factors += SortFactor(xs = xsIds, ys = ysIds)
+    factors += SortFactor(xs = bareColumns(liftedXs, "sort", "term"), ys = bareColumns(liftedYs, "sort", "term"))
 }
 
 internal fun Lowering.assertIncreasing(expr: IncreasingExpr) {
-    val lifted = expr.xs.map { lift(it) }
-    require(lifted.all { it is IntColumn }) {
-        "increasing: every term must be a bare variable reference (no arithmetic)."
-    }
-    if (lifted.size < 2) return
-    val ids = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
+    val ids = bareColumns(expr.xs.map { lift(it) }, "increasing", "term")
+    if (ids.size < 2) return
     factors += IncreasingFactor(xs = ids, strict = expr.strict)
 }
 
 internal fun Lowering.assertDiffn(expr: DiffnExpr) {
     val liftedX = expr.xs.map { lift(it) }
     val liftedY = expr.ys.map { lift(it) }
-    require(liftedX.all { it is IntColumn } && liftedY.all { it is IntColumn }) {
-        "diffn: every coordinate term must be a bare variable reference (no arithmetic)."
-    }
-    val xIds = IntArray(liftedX.size) { (liftedX[it] as IntColumn).id }
-    val yIds = IntArray(liftedY.size) { (liftedY[it] as IntColumn).id }
     factors += DiffnFactor(
-        xs = xIds,
-        ys = yIds,
+        xs = bareColumns(liftedX, "diffn", "coordinate term"),
+        ys = bareColumns(liftedY, "diffn", "coordinate term"),
         widths = LongArray(expr.widths.size) { expr.widths[it].toLong() },
         heights = LongArray(expr.heights.size) { expr.heights[it].toLong() },
     )
 }
 
 internal fun Lowering.assertRegular(expr: RegularExpr) {
-    val lifted = expr.seq.map { lift(it) }
-    require(lifted.all { it is IntColumn }) {
-        "regular: every sequence term must be a bare variable reference (no arithmetic)."
-    }
-    val seqIds = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
     factors += RegularFactor(
-        seq = seqIds,
+        seq = liftToColumns(expr.seq, "regular", term = "sequence"),
         numStates = expr.numStates,
         alphabetSize = expr.alphabetSize,
         transitions = expr.transitions.map { it.toLong() }.toLongArray(),
@@ -451,14 +435,7 @@ internal fun Lowering.assertIntCompare(expr: IntCompare) {
 
 internal fun Lowering.emitTopLevelCmp(coeffs: Map<Int, Int>, op: IntCmpOp, bound: Long) {
     if (coeffs.isEmpty()) {
-        val holds = when (op) {
-            IntCmpOp.LE -> 0L <= bound
-            IntCmpOp.GE -> 0L >= bound
-            IntCmpOp.EQ -> 0L == bound
-            IntCmpOp.NE -> 0L != bound
-            IntCmpOp.LT, IntCmpOp.GT -> error("LT/GT should have been normalized away")
-        }
-        if (!holds) {
+        if (!constRelationHolds(op.toLinearOp(), bound)) {
             error(
                 "Constraint reduces to a constant-false comparison ($op against $bound) " +
                     "and is unsatisfiable as written.",
@@ -472,47 +449,31 @@ internal fun Lowering.emitTopLevelCmp(coeffs: Map<Int, Int>, op: IntCmpOp, bound
         return
     }
     val (varIds, coeffArr) = coeffsToArrays(coeffs)
-    when (op) {
-        IntCmpOp.LE -> factors += Linear(coeffArr, varIds, LinearOp.LE, bound)
-
-        IntCmpOp.GE -> factors += Linear(coeffArr, varIds, LinearOp.GE, bound)
-
-        IntCmpOp.EQ -> factors += Linear(coeffArr, varIds, LinearOp.EQ, bound)
-
-        IntCmpOp.NE -> {
-            // aux ↔ Σ = bound; assert ¬aux.
-            val aux = newBoolVar()
-            factors += Linear.reified(Lit.make(aux, true), coeffArr, varIds, LinearOp.EQ, bound)
-            factors += Clause(intArrayOf(Lit.make(aux, positive = false)))
-        }
-
-        IntCmpOp.LT, IntCmpOp.GT -> error("LT/GT should have been normalized away")
+    if (op == IntCmpOp.NE) {
+        // aux ↔ Σ = bound; assert ¬aux.
+        val aux = newBoolVar()
+        factors += Linear.reified(Lit.make(aux, true), coeffArr, varIds, LinearOp.EQ, bound)
+        factors += Clause(intArrayOf(Lit.make(aux, positive = false)))
+    } else {
+        factors += Linear(coeffArr, varIds, op.toLinearOp(), bound)
     }
 }
 
 internal fun Lowering.emitSingleVar(varId: Int, coeff: Int, op: IntCmpOp, bound: Long) {
     // For c ≠ ±1 a Linear factor avoids dividing the bound by c.
-    if (coeff == 1) {
-        emitSingleVarCanonical(varId, op, bound)
-        return
+    factors += if (coeff == -1) {
+        Linear(longArrayOf(1L), intArrayOf(varId), op.mirrored().toLinearOp(), -bound)
+    } else {
+        Linear(longArrayOf(coeff.toLong()), intArrayOf(varId), op.toLinearOp(), bound)
     }
-    if (coeff == -1) {
-        // -x op b ⟺ x op' -b with op flipped.
-        val flipped = when (op) {
-            IntCmpOp.LE -> IntCmpOp.GE
-            IntCmpOp.GE -> IntCmpOp.LE
-            IntCmpOp.EQ -> IntCmpOp.EQ
-            IntCmpOp.NE -> IntCmpOp.NE
-            IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
-        }
-        emitSingleVarCanonical(varId, flipped, -bound)
-        return
-    }
-    factors += Linear(longArrayOf(coeff.toLong()), intArrayOf(varId), op.toLinearOp(), bound)
 }
 
-internal fun Lowering.emitSingleVarCanonical(varId: Int, op: IntCmpOp, bound: Long) {
-    factors += Linear(longArrayOf(1L), intArrayOf(varId), op.toLinearOp(), bound)
+// `-x op b ⟺ x mirrored(op) -b`.
+internal fun IntCmpOp.mirrored(): IntCmpOp = when (this) {
+    IntCmpOp.LE -> IntCmpOp.GE
+    IntCmpOp.GE -> IntCmpOp.LE
+    IntCmpOp.EQ, IntCmpOp.NE -> this
+    IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
 }
 
 internal fun IntCmpOp.toLinearOp(): LinearOp = when (this) {

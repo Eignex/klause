@@ -29,7 +29,6 @@ import com.eignex.klause.model.IntIfThenElse
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.NValueExprOpt
-import com.eignex.klause.model.NValueMode
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.Or
 import com.eignex.klause.model.SubcircuitExpr
@@ -155,13 +154,8 @@ internal fun Lowering.reifyNValueOpt(expr: NValueExprOpt): Int {
     val xsIds = IntArray(expr.xs.size) { varIdOfLifted(expr.xs[it]) }
     val nId = varIdOfLifted(expr.n)
     val presentLits = lowerPresences(expr.presents)
-    val factorMode = when (expr.mode) {
-        NValueMode.EQ -> NValue.Mode.Eq
-        NValueMode.AT_LEAST -> NValue.Mode.AtLeast
-        NValueMode.AT_MOST -> NValue.Mode.AtMost
-    }
     val aux = newBoolVar()
-    factors += Reified(aux, NValue(nId, xsIds, factorMode, presentLits))
+    factors += Reified(aux, NValue(nId, xsIds, expr.mode.toFactorMode(), presentLits))
     return Lit.make(aux, positive = true)
 }
 
@@ -192,28 +186,26 @@ internal fun Lowering.reifyGccOpt(expr: GccExprOpt): Int {
     return tseitinAnd(pieces)
 }
 
-internal fun Lowering.reifyDisjunctive(expr: DisjunctiveExpr): Int {
-    val pieces = mutableListOf<BoolExpr>()
-    for (i in expr.starts.indices) {
-        for (j in i + 1 until expr.starts.size) {
-            val di = expr.durations[i]
-            val dj = expr.durations[j]
-            if (di == 0 || dj == 0) continue
-            pieces += pairwiseNoOverlap(expr.starts[i], di, expr.starts[j], dj)
-        }
-    }
-    return if (pieces.isEmpty()) trueLit() else tseitinAnd(pieces)
-}
+internal fun Lowering.reifyDisjunctive(expr: DisjunctiveExpr): Int =
+    reifyPairwiseNoOverlap(expr.starts, expr.durations) { _, _, noOverlap -> noOverlap }
 
-internal fun Lowering.reifyDisjunctiveOpt(expr: DisjunctiveExprOpt): Int {
+internal fun Lowering.reifyDisjunctiveOpt(expr: DisjunctiveExprOpt): Int =
+    reifyPairwiseNoOverlap(expr.starts, expr.durations) { i, j, noOverlap ->
+        Or(listOf(Not(expr.presents[i]), Not(expr.presents[j]), noOverlap))
+    }
+
+private inline fun Lowering.reifyPairwiseNoOverlap(
+    starts: List<IntExpr>,
+    durations: List<Int>,
+    piece: (Int, Int, BoolExpr) -> BoolExpr,
+): Int {
     val pieces = mutableListOf<BoolExpr>()
-    for (i in expr.starts.indices) {
-        for (j in i + 1 until expr.starts.size) {
-            val di = expr.durations[i]
-            val dj = expr.durations[j]
+    for (i in starts.indices) {
+        for (j in i + 1 until starts.size) {
+            val di = durations[i]
+            val dj = durations[j]
             if (di == 0 || dj == 0) continue
-            val noOverlap = pairwiseNoOverlap(expr.starts[i], di, expr.starts[j], dj)
-            pieces += Or(listOf(Not(expr.presents[i]), Not(expr.presents[j]), noOverlap))
+            pieces += piece(i, j, pairwiseNoOverlap(starts[i], di, starts[j], dj))
         }
     }
     return if (pieces.isEmpty()) trueLit() else tseitinAnd(pieces)

@@ -18,6 +18,7 @@ import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.reifyRealLinear
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinIff
@@ -311,89 +312,35 @@ internal class Lowering(
         val combined = subtract(affine(lift(expr.left)), affine(lift(expr.right)))
         val coeffs = combined.coeffs
         val bound = normBound - combined.constant.toLong()
-        if (coeffs.isEmpty()) {
-            val holds = when (op) {
-                IntCmpOp.LE -> 0L <= bound
-                IntCmpOp.GE -> 0L >= bound
-                IntCmpOp.EQ -> 0L == bound
-                IntCmpOp.NE -> 0L != bound
-                IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
-            }
-            return if (holds) trueLit() else falseLit()
-        }
+        if (coeffs.isEmpty()) return if (constRelationHolds(op.toLinearOp(), bound)) trueLit() else falseLit()
         if (coeffs.size == 1) {
             val (id, c) = coeffs.entries.first()
             return reifySingleVar(id, c, op, bound)
         }
         val (varIds, coeffArr) = coeffsToArrays(coeffs)
+        return reifyRow(coeffArr, varIds, op, bound)
+    }
+
+    // A disequality is the negation of the reified equality.
+    private fun reifyRow(coeffs: LongArray, varIds: IntArray, op: IntCmpOp, bound: Long): Int {
         val aux = newBoolVar()
-        val linOp = when (op) {
-            IntCmpOp.LE -> LinearOp.LE
-
-            IntCmpOp.GE -> LinearOp.GE
-
-            IntCmpOp.EQ -> LinearOp.EQ
-
-            IntCmpOp.NE -> {
-                factors += Linear.reified(Lit.make(aux, true), coeffArr, varIds, LinearOp.EQ, bound)
-                return Lit.make(aux, positive = false)
-            }
-
-            IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
-        }
-        factors += Linear.reified(Lit.make(aux, true), coeffArr, varIds, linOp, bound)
-        return Lit.make(aux, positive = true)
+        val negated = op == IntCmpOp.NE
+        val rowOp = if (negated) LinearOp.EQ else op.toLinearOp()
+        factors += Linear.reified(Lit.make(aux, true), coeffs, varIds, rowOp, bound)
+        return Lit.make(aux, positive = !negated)
     }
 
     internal fun reifySingleVar(varId: Int, coeff: Int, op: IntCmpOp, bound: Long): Int {
         // Normalize so the var has unit coefficient when possible; else fall back to a reified Linear.
         val (effectiveOp, effectiveBound) = when (coeff) {
             1 -> op to bound
-
-            -1 -> {
-                val flipped = when (op) {
-                    IntCmpOp.LE -> IntCmpOp.GE
-                    IntCmpOp.GE -> IntCmpOp.LE
-                    IntCmpOp.EQ -> IntCmpOp.EQ
-                    IntCmpOp.NE -> IntCmpOp.NE
-                    IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
-                }
-                flipped to -bound
-            }
-
-            else -> {
-                val aux = newBoolVar()
-                val linOp = when (op) {
-                    IntCmpOp.LE -> LinearOp.LE
-
-                    IntCmpOp.GE -> LinearOp.GE
-
-                    IntCmpOp.EQ -> LinearOp.EQ
-
-                    IntCmpOp.NE -> {
-                        factors += Linear.reified(
-                            Lit.make(aux, true), longArrayOf(coeff.toLong()), intArrayOf(varId), LinearOp.EQ, bound,
-                        )
-                        return Lit.make(aux, positive = false)
-                    }
-
-                    IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
-                }
-                factors += Linear.reified(
-                    Lit.make(aux, true), longArrayOf(coeff.toLong()), intArrayOf(varId), linOp, bound,
-                )
-                return Lit.make(aux, positive = true)
-            }
+            -1 -> op.mirrored() to -bound
+            else -> return reifyRow(longArrayOf(coeff.toLong()), intArrayOf(varId), op, bound)
         }
         val aux = newBoolVar()
-        val linOp = when (effectiveOp) {
-            IntCmpOp.LE -> LinearOp.LE
-            IntCmpOp.GE -> LinearOp.GE
-            IntCmpOp.EQ -> LinearOp.EQ
-            IntCmpOp.NE -> LinearOp.NE
-            IntCmpOp.LT, IntCmpOp.GT -> error("normalized away")
-        }
-        factors += Linear.reified(Lit.make(aux, true), longArrayOf(1L), intArrayOf(varId), linOp, effectiveBound)
+        factors += Linear.reified(
+            Lit.make(aux, true), longArrayOf(1L), intArrayOf(varId), effectiveOp.toLinearOp(), effectiveBound,
+        )
         return Lit.make(aux, positive = true)
     }
 

@@ -15,18 +15,8 @@ import com.eignex.util.numbers.mulExactOrNull
 // The bounds justify finite auxiliary ranges without imposing bounds on open declarations.
 internal fun Compiler.Builder.inferBounds() {
     if (intNames.isEmpty()) return
-    val lo = Array<Long?>(nextInt) { v ->
-        when (val domain = intDomains[v]) {
-            is PresolveDomain.Finite -> domain.domain.min
-            is PresolveDomain.Open -> domain.lo
-        }
-    }
-    val hi = Array<Long?>(nextInt) { v ->
-        when (val domain = intDomains[v]) {
-            is PresolveDomain.Finite -> domain.domain.max
-            is PresolveDomain.Open -> domain.hi
-        }
-    }
+    val lo = Array<Long?>(nextInt) { intDomains[it].lo }
+    val hi = Array<Long?>(nextInt) { intDomains[it].hi }
     fun tighten(variable: Int, coefficient: Long, op: LinearOp, bound: Long) {
         if (bound == Long.MIN_VALUE && coefficient == -1L) return
         val upperOp = if (coefficient > 0L) LinearOp.LE else LinearOp.GE
@@ -60,19 +50,11 @@ internal fun Compiler.Builder.modelIntBounds(): IntBounds {
     var openLo: Bits? = null
     var openHi: Bits? = null
     for (v in 0 until nextInt) {
-        when (val domain = intDomains[v]) {
-            is PresolveDomain.Finite -> {
-                lower[v] = domain.domain.min
-                upper[v] = domain.domain.max
-            }
-
-            is PresolveDomain.Open -> {
-                lower[v] = domain.lo ?: 0L
-                upper[v] = domain.hi ?: 0L
-                if (domain.lo == null) (openLo ?: Bits(nextInt).also { openLo = it }).set(v)
-                if (domain.hi == null) (openHi ?: Bits(nextInt).also { openHi = it }).set(v)
-            }
-        }
+        val domain = intDomains[v]
+        lower[v] = domain.lo ?: 0L
+        upper[v] = domain.hi ?: 0L
+        if (domain.lo == null) (openLo ?: Bits(nextInt).also { openLo = it }).set(v)
+        if (domain.hi == null) (openHi ?: Bits(nextInt).also { openHi = it }).set(v)
     }
     return IntBounds.fromModelBounds(lower, upper, openLo, openHi)
 }

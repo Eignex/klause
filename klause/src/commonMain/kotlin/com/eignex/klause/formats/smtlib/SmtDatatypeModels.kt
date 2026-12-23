@@ -83,24 +83,12 @@ internal fun finishSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
                 form("<", SExpr.Atom(name), SExpr.Atom(cardinality.toString()))))
         }
     }
-    val query = commands.indexOfFirst {
-        (it as? SExpr.SList)?.polynomialHead() in
-            setOf("check-sat", "check-sat-assuming", "get-model", "get-value", "exit")
-    }
-    commands.addAll(if (query < 0) commands.size else query, constraints)
+    commands.addAll(commands.firstQueryPosition(), constraints)
     val groups = datatypeModelGroups(registry, coordinates, cancellation)
     val context = SmtDatatypeModelContext(state, coordinates.toList(), groups)
     val usedNames = HashSet<String>()
-    val names = ArrayDeque<SExpr>()
-    input.commands.forEach(names::addLast)
-    input.original?.commands?.forEach(names::addLast)
-    while (names.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        when (val expression = names.removeLast()) {
-            is SExpr.Atom -> usedNames += polynomialSymbol(expression.text)
-            is SExpr.SList -> expression.items.forEach(names::addLast)
-        }
-    }
+    (input.commands + input.original?.commands.orEmpty())
+        .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { usedNames += polynomialSymbol(it.text) }
     val recipes = LinkedHashMap<String, SmtReconstruction>()
     var nextTable = 0
     for (group in coordinates.groupBy { groups.getValue(it.sort) }.values) {

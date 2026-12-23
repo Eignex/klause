@@ -343,17 +343,8 @@ private fun interpretationTuples(candidates: List<List<SExpr>>): Sequence<List<S
         prefixes.flatMap { prefix -> terms.asSequence().map { prefix + it } }
     }
 
-private inline fun forEachSymbol(root: SExpr, cancellation: ExecutionControl, action: (String) -> Unit) {
-    val pending = ArrayDeque<SExpr>()
-    pending += root
-    while (pending.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        when (val node = pending.removeLast()) {
-            is SExpr.Atom -> action(smtSessionSymbol(node.text))
-            is SExpr.SList -> pending.addAll(node.items)
-        }
-    }
-}
+private inline fun forEachSymbol(root: SExpr, cancellation: ExecutionControl, action: (String) -> Unit) =
+    listOf(root).forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { action(smtSessionSymbol(it.text)) }
 
 // Without proven termination the source equations do not determine these functions, so the response states the
 // interpretation that was checked.
@@ -473,14 +464,7 @@ private fun recursiveCalls(
 }
 
 private fun containsRecName(term: SExpr, names: Set<String>): Boolean {
-    val work = ArrayDeque<SExpr>()
-    work += term
-    while (work.isNotEmpty()) {
-        when (val node = work.removeLast()) {
-            is SExpr.Atom -> if (smtSessionSymbol(node.text) in names) return true
-            is SExpr.SList -> work.addAll(node.items)
-        }
-    }
+    listOf(term).forEachAtom({}) { if (smtSessionSymbol(it.text) in names) return true }
     return false
 }
 
@@ -525,19 +509,8 @@ private data class RecursiveDefinition(val fields: List<SExpr>) {
                 work.addAll(term.items.drop(1))
             }
         }
-        fun containsRecursive(term: SExpr): Boolean {
-            val pending = ArrayDeque<SExpr>()
-            pending += term
-            while (pending.isNotEmpty()) {
-                when (val node = pending.removeLast()) {
-                    is SExpr.Atom -> if (smtSessionSymbol(node.text) in recursiveNames) return true
-                    is SExpr.SList -> pending.addAll(node.items)
-                }
-            }
-            return false
-        }
-        val safe = values.filterNot(::containsRecursive).distinct().toMutableList()
-        if (!containsRecursive(body)) safe += body
+        val safe = values.filterNot { containsRecName(it, recursiveNames) }.distinct().toMutableList()
+        if (!containsRecName(body, recursiveNames)) safe += body
         return safe.distinct()
     }
 }

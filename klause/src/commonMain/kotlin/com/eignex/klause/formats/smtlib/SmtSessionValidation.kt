@@ -194,13 +194,6 @@ internal fun prepareSmtSessionQueries(
 
 private fun sessionSymbols(expressions: List<SExpr>): MutableSet<String> {
     val names = HashSet<String>()
-    val pending = ArrayDeque<SExpr>()
-    pending.addAll(expressions)
-    while (pending.isNotEmpty()) {
-        when (val term = pending.removeLast()) {
-            is SExpr.Atom -> names += smtSessionSymbol(term.text)
-            is SExpr.SList -> pending.addAll(term.items)
-        }
-    }
+    expressions.forEachAtom({}) { names += smtSessionSymbol(it.text) }
     return names
 }

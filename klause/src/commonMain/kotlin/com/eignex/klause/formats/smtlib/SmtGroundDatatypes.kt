@@ -111,12 +111,8 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                 setOf("declare-sort", "define-sort", "declare-const", "declare-fun")
         }
         val remaining = output.filter { it !in declarations }
-        val query = remaining.indexOfFirst {
-            (it as? SExpr.SList)?.polynomialHead() in
-                setOf("check-sat", "check-sat-assuming", "get-model", "get-value", "exit")
-        }
         val body = remaining.toMutableList()
-        body.addAll(if (query < 0) body.size else query, axioms)
+        body.addAll(remaining.firstQueryPosition(), axioms)
         return input.copy(commands = declarations + generated + body, privateBindings = privateBindings.toMap(),
             datatypes = SmtDatatypeReduction(registry.snapshot(ExecutionControl.Never),
                 explicit.toList() + defined.values, selectors.toList(), selectorDefinitions.toList()))
@@ -450,17 +446,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
             dot > 0 && dot < text.lastIndex && text.indices.all { it == dot || text[it] in '0'..'9' }
         }
 
-    private fun collectNames() {
-        val work = ArrayDeque<SExpr>()
-        input.commands.forEach(work::addLast)
-        while (work.isNotEmpty()) {
-            step()
-            when (val expression = work.removeLast()) {
-                is SExpr.Atom -> usedNames += polynomialSymbol(expression.text)
-                is SExpr.SList -> expression.items.forEach(work::addLast)
-            }
-        }
-    }
+    private fun collectNames() = input.commands.forEachAtom(::step) { usedNames += polynomialSymbol(it.text) }
 
     private fun Term.name() = (expression as SExpr.Atom).text
     private fun step() = cancellation.polynomialSourceCheckpoint(1)
