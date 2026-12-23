@@ -24,12 +24,14 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_WEIGHTS
 import com.eignex.klause.meta.alns.AlnsTestFixtures.bootstrapAt
 import com.eignex.klause.meta.alns.AlnsTestFixtures.chainProblem
 import com.eignex.klause.meta.alns.AlnsTestFixtures.chainSweep
+import com.eignex.klause.meta.alns.AlnsTestFixtures.opening
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectAlns
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectExchangeHolding
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectObjective
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectOptimum
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectProblem
 import com.eignex.klause.meta.alns.AlnsTestFixtures.starvedBootstrap
+import com.eignex.klause.portfolio.TrackingResumableSearch
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.DeducedRestrictions
@@ -37,7 +39,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.Optimizer
-import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -369,14 +370,8 @@ class AlnsTest {
                 lsCloses++
             }
         }
-        val backtrack = object :
-            ResumableOptimizer<BacktrackParams>, Optimizer<BacktrackParams> by BacktrackSolver(problem) {
-            override fun resumable(objective: Objective, params: BacktrackParams) = cp
-        }
-        val inner = object :
-            ResumableOptimizer<LocalSearchParams>, Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
-            override fun resumable(objective: Objective, params: LocalSearchParams) = ls
-        }
+        val backtrack = BacktrackSolver(problem).opening(cp)
+        val inner = NoFeasibleLs(problem).opening(ls)
         val alns = Alns(
             inner = inner,
             backtrack = backtrack,
@@ -628,35 +623,10 @@ class AlnsTest {
     fun `adoption close failures should release all children and solver ownership exactly once`() {
         val problem = selectProblem()
         val exchange = IncumbentExchange.minimizing<Sample>()
-        var cpCloses = 0
-        var lsCloses = 0
-        val cp = object : ResumableSearch {
-            override val isDone: Boolean get() = false
-            override val stats: SolveStats get() = SolveStats.EMPTY
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? = null
-            override fun close() {
-                cpCloses++
-                error("CP close")
-            }
-        }
-        val ls = object : ResumableSearch by cp {
-            override fun close() {
-                lsCloses++
-            }
-        }
-        val backtrack = object :
-            ResumableOptimizer<BacktrackParams>, Optimizer<BacktrackParams> by BacktrackSolver(problem) {
-            override fun resumable(objective: Objective, params: BacktrackParams) = cp
-        }
-        val inner = object :
-            ResumableOptimizer<LocalSearchParams>, Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
-            override fun resumable(objective: Objective, params: LocalSearchParams) = ls
-        }
+        val cp = TrackingResumableSearch(null, closeFailure = "CP close")
+        val ls = TrackingResumableSearch(null)
+        val backtrack = BacktrackSolver(problem).opening(cp)
+        val inner = NoFeasibleLs(problem).opening(ls)
         val alns = Alns(inner, backtrack = backtrack, pooledIncumbents = exchange, maxIterations = 0)
         val handle = alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L))
         assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {})
@@ -670,8 +640,8 @@ class AlnsTest {
         alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)).close()
 
         assertEquals("CP close", failure.message)
-        assertEquals(1, cpCloses)
-        assertEquals(1, lsCloses)
+        assertEquals(1, cp.closes)
+        assertEquals(1, ls.closes)
     }
 
     @Test

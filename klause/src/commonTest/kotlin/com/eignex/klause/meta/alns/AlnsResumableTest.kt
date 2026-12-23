@@ -9,6 +9,7 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.NoFeasibleLs
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_DEAREST
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_WEIGHTS
 import com.eignex.klause.meta.alns.AlnsTestFixtures.bootstrapAt
+import com.eignex.klause.meta.alns.AlnsTestFixtures.opening
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectObjective
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectOptimum
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectProblem
@@ -177,33 +178,12 @@ class AlnsResumableTest {
     fun `terminal CP bootstrap should close before local bootstrap`() {
         val problem = selectProblem()
         val terminal = MinimizeResult.Unknown(TerminationReason.BudgetExhausted, SolveStats.EMPTY)
-        var cpClosed = false
         var cpClosedAtLocalStart = false
-        val backtrack = object :
-            ResumableOptimizer<BacktrackParams>,
-            Optimizer<BacktrackParams> by BacktrackSolver(problem) {
-            override fun resumable(objective: Objective, params: BacktrackParams) = object : ResumableSearch {
-                override var isDone = false
-                    private set
-                override val stats: SolveStats get() = terminal.stats
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult {
-                    isDone = true
-                    return terminal
-                }
-
-                override fun close() {
-                    cpClosed = true
-                }
-            }
-        }
+        val cp = TrackingResumableSearch(terminal)
+        val backtrack = BacktrackSolver(problem).opening(cp)
         val inner = object : Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
             override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult {
-                cpClosedAtLocalStart = cpClosed
+                cpClosedAtLocalStart = cp.closes > 0
                 return terminal
             }
         }
@@ -402,31 +382,10 @@ class AlnsResumableTest {
     fun `a bootstrap callback failure should close the child and release the ALNS handle`() {
         val problem = selectProblem()
         val sample = selectOptimum()
-        var closes = 0
-        val inner = object :
-            ResumableOptimizer<LocalSearchParams>,
-            Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
-            override fun resumable(objective: Objective, params: LocalSearchParams) = object : ResumableSearch {
-                override val isDone: Boolean get() = false
-                override val stats: SolveStats get() = SolveStats.EMPTY
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    onIncumbent(
-                        MinimizeResult.BestFound(sample, objective.evaluate(sample), TerminationReason.BudgetExhausted),
-                    )
-                    return null
-                }
-                override fun close() {
-                    closes++
-                    error("child close")
-                }
-            }
-        }
-        val alns = Alns(inner = inner)
+        val incumbent =
+            MinimizeResult.BestFound(sample, selectObjective.evaluate(sample), TerminationReason.BudgetExhausted)
+        val child = TrackingResumableSearch(null, incumbent, closeFailure = "child close")
+        val alns = Alns(inner = NoFeasibleLs(problem).opening(child))
         val handle = alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L))
 
         val failure = assertFailsWith<IllegalArgumentException> {
@@ -437,43 +396,16 @@ class AlnsResumableTest {
 
         assertEquals("callback", failure.message)
         assertEquals("child close", failure.suppressedExceptions.single().message)
-        assertEquals(1, closes)
+        assertEquals(1, child.closes)
     }
 
     @Test
     fun `closing a paused bootstrap should release both searches when one close fails`() {
         val problem = selectProblem()
-        var cpCloses = 0
-        var lsCloses = 0
-        val cp = object : ResumableSearch {
-            override val isDone: Boolean get() = false
-            override val stats: SolveStats get() = SolveStats.EMPTY
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? = null
-            override fun close() {
-                cpCloses++
-                error("CP close")
-            }
-        }
-        val ls = object : ResumableSearch by cp {
-            override fun close() {
-                lsCloses++
-            }
-        }
-        val backtrack = object :
-            ResumableOptimizer<BacktrackParams>,
-            Optimizer<BacktrackParams> by BacktrackSolver(problem) {
-            override fun resumable(objective: Objective, params: BacktrackParams) = cp
-        }
-        val inner = object :
-            ResumableOptimizer<LocalSearchParams>,
-            Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
-            override fun resumable(objective: Objective, params: LocalSearchParams) = ls
-        }
+        val cp = TrackingResumableSearch(null, closeFailure = "CP close")
+        val ls = TrackingResumableSearch(null)
+        val backtrack = BacktrackSolver(problem).opening(cp)
+        val inner = NoFeasibleLs(problem).opening(ls)
         val alns = Alns(inner = inner, backtrack = backtrack)
         val handle = alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L))
 
@@ -483,8 +415,8 @@ class AlnsResumableTest {
         alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)).close()
 
         assertEquals("CP close", failure.message)
-        assertEquals(1, cpCloses)
-        assertEquals(1, lsCloses)
+        assertEquals(1, cp.closes)
+        assertEquals(1, ls.closes)
     }
 
     @Test
