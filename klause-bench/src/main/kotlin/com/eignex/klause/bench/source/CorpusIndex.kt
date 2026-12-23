@@ -139,9 +139,7 @@ internal object CommittedCorpusIndexes {
     fun write(index: CorpusIndex, workspace: File) {
         val target = file(workspace, index.collection)
         val kinds = index.files.any { it.kind != null }
-        target.parentFile.mkdirs()
-        val pending = Files.createTempFile(target.parentFile.toPath(), ".${index.collection}.", ".tmp")
-        try {
+        CorpusFiles.replace(target, ".${index.collection}.") { pending ->
             GZIPOutputStream(Files.newOutputStream(pending)).bufferedWriter().use { out ->
                 out.write(if (kinds) KIND_HEADER else HEADER)
                 out.write("\n")
@@ -150,12 +148,9 @@ internal object CommittedCorpusIndexes {
                     out.write("${entry.path}\t${entry.sha256}\t${entry.bytes}$kind\n")
                 }
             }
-            Files.move(pending, target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-            val normalized = target.toPath().toAbsolutePath().normalize().toString()
-            cache.keys.removeIf { it.path == normalized }
-        } finally {
-            Files.deleteIfExists(pending)
         }
+        val normalized = target.toPath().toAbsolutePath().normalize().toString()
+        cache.keys.removeIf { it.path == normalized }
     }
 
     fun capture(cache: File, workspace: File, selection: File) {
@@ -240,13 +235,8 @@ internal class CorpusIndexes(private val root: File) {
         ?.takeIf { it.collection == id }
 
     fun save(index: CorpusIndex) {
-        directory.mkdirs()
-        val pending = Files.createTempFile(directory.toPath(), "${index.collection}.", ".tmp")
-        try {
+        CorpusFiles.replace(File(directory, "${index.collection}.json"), "${index.collection}.") { pending ->
             Files.writeString(pending, CorpusIndex.encode(index))
-            Files.move(pending, File(directory, "${index.collection}.json").toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(pending)
         }
     }
 

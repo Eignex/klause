@@ -104,7 +104,7 @@ internal object OpbFormat : ProblemFormat {
     }
 }
 
-private fun refutedBenchProblem(semantics: EffectiveSourceSemantics, settings: ProblemSettings): Problem = Problem.of(
+internal fun refutedBenchProblem(semantics: EffectiveSourceSemantics, settings: ProblemSettings): Problem = Problem.of(
     1,
     0,
     emptyArray(),

@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.lab
 
+import com.eignex.klause.bench.catalog.ExternalCollection
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
@@ -37,12 +38,14 @@ internal object LabInputs {
         }.distinct()
     }
 
+    private fun externalCollection(source: ProblemSource): ExternalCollection? = when (source) {
+        is ProblemSource.External -> source.collection
+        is ProblemSource.ExternalIndexed -> source.collection
+        else -> null
+    }
+
     private fun declared(source: ProblemSource, role: String): BenchInput? {
-        val collection = when (source) {
-            is ProblemSource.External -> source.collection
-            is ProblemSource.ExternalIndexed -> source.collection
-            else -> return null
-        }
+        val collection = externalCollection(source) ?: return null
         val index = CorpusFetcher.knownIndex(collection)
         val entry = if (source is ProblemSource.External && index != null) {
             index.entry(CorpusFiles.plainPath(source.relPath))
@@ -97,11 +100,7 @@ internal object LabInputs {
     }.distinct()
 
     private fun indexedContent(source: ProblemSource, file: File): CorpusIndex.Entry? {
-        val collection = when (source) {
-            is ProblemSource.External -> source.collection
-            is ProblemSource.ExternalIndexed -> source.collection
-            else -> return null
-        }
+        val collection = externalCollection(source) ?: return null
         val index = CorpusFetcher.knownIndex(collection) ?: return null
         val relative = file.relativeTo(File(CorpusFetcher.cacheRoot, collection.id)).invariantSeparatorsPath
         return index.entry(CorpusFiles.plainPath(relative))

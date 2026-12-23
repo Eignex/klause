@@ -11,8 +11,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -95,10 +93,7 @@ internal object CommittedCorpusFeatures {
     }
 
     fun write(table: CorpusFeatureTable, workspace: File) {
-        val target = file(workspace, table.collection)
-        target.parentFile.mkdirs()
-        val pending = Files.createTempFile(target.parentFile.toPath(), ".${table.collection}.", ".tmp")
-        try {
+        CorpusFiles.replace(file(workspace, table.collection), ".${table.collection}.") { pending ->
             GZIPOutputStream(Files.newOutputStream(pending)).bufferedWriter().use { out ->
                 out.write(HEADER)
                 out.write("\n")
@@ -107,9 +102,6 @@ internal object CommittedCorpusFeatures {
                     out.write("${entry.path}\t${entry.structure}\t${entry.logic}\t$themes\n")
                 }
             }
-            Files.move(pending, target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(pending)
         }
     }
 

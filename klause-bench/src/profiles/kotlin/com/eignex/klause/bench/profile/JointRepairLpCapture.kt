@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.profile
 
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.profile.NumericalResidualProfile.call
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
@@ -301,7 +302,4 @@ internal object JointRepairLpCapture {
 
     private fun field(owner: Any, name: String): Any? =
         owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(owner)
-
-    private fun call(owner: Any, name: String, vararg args: Any?): Any? =
-        NumericalResidualProfile.call(owner, name, *args)
 }

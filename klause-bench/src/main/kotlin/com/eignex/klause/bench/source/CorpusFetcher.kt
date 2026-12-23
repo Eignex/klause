@@ -260,12 +260,16 @@ internal object CorpusFetcher {
 
     private fun member(collection: ExternalCollection, relative: String): File {
         val zip = requireNotNull(selectiveZip(collection))
+        return storedMember(collection, relative) { directory -> zip.fetch(relative, directory) }
+    }
+
+    private fun storedMember(collection: ExternalCollection, relative: String, fetch: (File) -> File): File {
         val cache = cache()
         cache.markUsed(collection.id)
         var fetched = false
         val file = CorpusStore(storageRoot, cacheRoot).member(collection.id, relative) { directory ->
             cache.enforce()
-            zip.fetch(relative, directory).also { fetched = true }
+            fetch(directory).also { fetched = true }
         }
         if (fetched) {
             cache.recordSize(collection.id)
@@ -396,19 +400,9 @@ internal object CorpusFetcher {
         val entry = requireNotNull(method.files.firstOrNull { it.localRelPath == plainPath }) {
             "instance '$relative' absent from HTTP collection '${collection.id}'"
         }
-        val storedRel = plainPath + CorpusFiles.SUFFIX
-        val cache = cache()
-        cache.markUsed(collection.id)
-        var fetched = false
-        val file = CorpusStore(storageRoot, cacheRoot).member(collection.id, storedRel) { directory ->
-            cache.enforce()
-            fetchHttpFile(collection, entry, directory).also { fetched = true }
+        return storedMember(collection, plainPath + CorpusFiles.SUFFIX) { directory ->
+            fetchHttpFile(collection, entry, directory)
         }
-        if (fetched) {
-            cache.recordSize(collection.id)
-            cache.enforce()
-        }
-        return file
     }
 
     // One file at a time so multi-GB LP collections never hold more than one unpacked instance on disk.

@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.profile
 
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.profile.NumericalResidualProfile.call
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.objective.LinearObjective
@@ -174,8 +175,4 @@ internal object MpsLpCheckpoint {
 
     private fun field(owner: Any, name: String): Any? =
         owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(owner)
-
-    @Suppress("SpreadOperator")
-    private fun call(owner: Any, name: String, vararg arguments: Any?): Any? =
-        NumericalResidualProfile.call(owner, name, *arguments)
 }
