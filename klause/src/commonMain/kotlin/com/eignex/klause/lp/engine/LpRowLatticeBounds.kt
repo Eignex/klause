@@ -144,7 +144,7 @@ private fun targetInterval(
     return RowIntegerInterval(first, last)
 }
 
-private fun integerEndpoint(value: BigFraction, strict: Boolean, upper: Boolean): Long? = when {
+internal fun integerEndpoint(value: BigFraction, strict: Boolean, upper: Boolean): Long? = when {
     upper && strict -> value.ceilLongOrNull()?.takeIf { it != Long.MIN_VALUE }?.minus(1L)
     upper -> value.floorLongOrNull()
     strict -> value.floorLongOrNull()?.takeIf { it != Long.MAX_VALUE }?.plus(1L)

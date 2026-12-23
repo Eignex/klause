@@ -68,29 +68,19 @@ internal fun CnfLowering.tseitinIff(x: Int, y: Int): Int {
 }
 
 // A relation whose terms all cancel reifies to the constant literal without a factor.
-internal fun CnfLowering.reifyLinear(coeffs: IntArray, vars: IntArray, op: LinearOp, bound: Int): Int {
-    if (vars.isEmpty()) return if (constRelationHolds(op, bound)) trueLit() else Lit.negate(trueLit())
-    val aux = newBool()
-    val lit = Lit.make(aux, true)
-    factors.add(Linear.reified(lit, coeffs, vars, op, bound))
-    return lit
-}
+internal fun CnfLowering.reifyLinear(coeffs: IntArray, vars: IntArray, op: LinearOp, bound: Int): Int =
+    reifyLinear(vars, { constRelationHolds(op, bound) }) { Linear.reified(it, coeffs, vars, op, bound) }
 
-internal fun CnfLowering.reifyLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Int {
-    if (vars.isEmpty()) return if (constRelationHolds(op, bound)) trueLit() else Lit.negate(trueLit())
-    val aux = newBool()
-    val lit = Lit.make(aux, true)
-    factors.add(Linear.reified(lit, coeffs, vars, op, bound))
-    return lit
-}
+internal fun CnfLowering.reifyLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Int =
+    reifyLinear(vars, { constRelationHolds(op, bound) }) { Linear.reified(it, coeffs, vars, op, bound) }
 
-internal fun CnfLowering.reifyLinear(coeffs: Array<BigInt>, vars: IntArray, op: LinearOp, bound: BigInt): Int {
-    if (vars.isEmpty()) {
-        return if (constRelationHolds(op, bound)) trueLit() else Lit.negate(trueLit())
-    }
-    val aux = newBool()
-    val lit = Lit.make(aux, true)
-    factors.add(Linear.reified(lit, vars, coeffs, op, bound))
+internal fun CnfLowering.reifyLinear(coeffs: Array<BigInt>, vars: IntArray, op: LinearOp, bound: BigInt): Int =
+    reifyLinear(vars, { constRelationHolds(op, bound) }) { Linear.reified(it, vars, coeffs, op, bound) }
+
+private inline fun CnfLowering.reifyLinear(vars: IntArray, constantHolds: () -> Boolean, row: (Int) -> Factor): Int {
+    if (vars.isEmpty()) return if (constantHolds()) trueLit() else Lit.negate(trueLit())
+    val lit = Lit.make(newBool(), true)
+    factors.add(row(lit))
     return lit
 }
 

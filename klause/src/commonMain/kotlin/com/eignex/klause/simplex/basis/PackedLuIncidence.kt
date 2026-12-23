@@ -265,40 +265,52 @@ internal class PackedLuIncidence(private val n: Int, private val compactScratch:
     }
 
     private fun compactColumns() {
-        val rows = colRows
         val vals = colVals
-        for (j in 0 until n) {
-            val start = colStart[j]
-            val end = colEnd[j]
-            if (end == start) {
-                colStart[j] = 0
-                colEnd[j] = 0
+        colTail = compactLines(colRows, colStart, colEnd, colTail) { write, read, len ->
+            vals.copyInto(vals, write, read, read + len)
+        }
+    }
+
+    // Closes the gaps between the lines packed in [entries] and returns the new tail. Each live line's first entry
+    // is parked in scratch and replaced by a marker naming the line. [moved] shifts any parallel array the same way.
+    private inline fun compactLines(
+        entries: IntArray,
+        starts: IntArray,
+        ends: IntArray,
+        tail: Int,
+        moved: (write: Int, read: Int, len: Int) -> Unit,
+    ): Int {
+        for (line in 0 until n) {
+            val start = starts[line]
+            if (ends[line] == start) {
+                starts[line] = 0
+                ends[line] = 0
             } else {
-                compactScratch[j] = rows[start]
-                rows[start] = -(j + 2)
+                compactScratch[line] = entries[start]
+                entries[start] = -(line + 2)
             }
         }
         var read = 0
         var write = 0
-        while (read < colTail) {
-            val marker = rows[read]
+        while (read < tail) {
+            val marker = entries[read]
             if (marker == -1) {
                 read++
                 continue
             }
-            val j = -(marker + 2)
-            val len = colEnd[j] - colStart[j]
-            rows[read] = compactScratch[j]
-            colStart[j] = write
+            val line = -(marker + 2)
+            val len = ends[line] - starts[line]
+            entries[read] = compactScratch[line]
+            starts[line] = write
             if (write != read) {
-                rows.copyInto(rows, write, read, read + len)
-                vals.copyInto(vals, write, read, read + len)
+                entries.copyInto(entries, write, read, read + len)
+                moved(write, read, len)
             }
             write += len
-            colEnd[j] = write
+            ends[line] = write
             read += len
         }
-        colTail = write
+        return write
     }
 
     private fun ensureRowSpace(needed: Int) {
@@ -330,38 +342,7 @@ internal class PackedLuIncidence(private val n: Int, private val compactScratch:
     }
 
     private fun compactRows() {
-        val cols = rowCols
-        for (i in 0 until n) {
-            val start = rowStart[i]
-            val end = rowEnd[i]
-            if (end == start) {
-                rowStart[i] = 0
-                rowEnd[i] = 0
-            } else {
-                compactScratch[i] = cols[start]
-                cols[start] = -(i + 2)
-            }
-        }
-        var read = 0
-        var write = 0
-        while (read < rowTail) {
-            val marker = cols[read]
-            if (marker == -1) {
-                read++
-                continue
-            }
-            val i = -(marker + 2)
-            val len = rowEnd[i] - rowStart[i]
-            cols[read] = compactScratch[i]
-            rowStart[i] = write
-            if (write != read) {
-                cols.copyInto(cols, write, read, read + len)
-            }
-            write += len
-            rowEnd[i] = write
-            read += len
-        }
-        rowTail = write
+        rowTail = compactLines(rowCols, rowStart, rowEnd, rowTail) { _, _, _ -> }
     }
 
     private fun initialCapacity(totalNnz: Int): Int {
