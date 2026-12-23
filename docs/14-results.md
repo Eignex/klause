@@ -55,10 +55,10 @@ misses each constraint by no more than the slack. For the plant, a flow of
 12. Acceptance is all that the tolerance promises. A model whose only solutions lie within
 the slack may be reported feasible or infeasible.
 
-Candidate points are measured with exact arithmetic even in numerical mode. The point
-itself came from floating point, but how far it misses each source constraint is computed
-exactly and compared with the declared slack. This does not make the solve exact. It only
-means that the acceptance rule itself has no rounding error in it.
+Candidate points in numerical mode are measured in floating point too. How far the point
+misses each source constraint is summed in pairs of doubles that carry the rounding error
+along, about twice the usual digits, and compared with the declared slack. Rounding can
+decide the comparison only when a miss equals the slack in all of those digits.
 
 Claims in numerical mode rest on the engine's own tolerance. "Infeasible" and "optimal"
 are what the floating-point engine proves about the constraints as written, and Klause

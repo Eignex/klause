@@ -28,8 +28,11 @@ internal fun verifyProjectedSourceWitness(
             source.intDomainOrNull(id)?.let { value !in it } == true
         ) return Verification.Rejected("assignment violates an original integer declaration")
     }
-    checkProjectedRealBounds(source, sample, cancellation)?.let { return it }
     val policy = source.semantics.effective.feasibilityTolerance
+    // The tolerance check reads rational coordinates against their declarations itself.
+    if (policy == null || policy.isExact || sample.exactReals == null) {
+        checkProjectedRealBounds(source, sample, cancellation)?.let { return it }
+    }
     val checked = if (policy == null || policy.isExact) verifyRealCoordinates(source, sample, cancellation)
     else verifyCapturedRealTolerance(source, sample, policy, cancellation)
     if (cancellation()) return Verification.Indeterminate("source verification cancelled")
