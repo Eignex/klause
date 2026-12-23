@@ -310,6 +310,30 @@ class MpsQuadraticModeTest {
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
+    @Test
+    fun `a numerical quadratic optimum should be proved on the source rows`() {
+        val output = solveMip(
+            """
+            NAME QP_SOURCE_BOUND
+            ROWS
+             N OBJ
+            COLUMNS
+                X OBJ -4
+            BOUNDS
+             LO B X 3
+             UP B X 5
+            QUADOBJ
+                X X 2
+            ENDATA
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.5", "--source-relative-tolerance", "0",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(kotlin.math.abs(objective - (-3.0)) < 1e-4, output)
+    }
+
     private val combinedObjective = """
         NAME QP
         ROWS

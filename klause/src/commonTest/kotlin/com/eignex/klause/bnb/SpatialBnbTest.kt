@@ -711,4 +711,138 @@ class SpatialBnbTest {
         assertEquals(12.0, store.pseudocostDown(0), 1e-12)
         assertEquals(4.0, store.pseudocostUp(0), 1e-12)
     }
+
+    @Test
+    fun `spatial bnb proves dual bound on unwidened source rows`() {
+        // Minimize y subject to x in [2, 3], y = x^2, y >= 5 with row slack 0.5 -> source optimum is 5, not 4.5.
+        val slack = BigFraction.ofLong(2L).reciprocal()
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 2.0, 3.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 10.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    intArrayOf(1),
+                    doubleArrayOf(1.0),
+                    lower = 5.0,
+                    readsSlack = true,
+                    exactRowAbsTol = slack,
+                ),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            val x = pt[0]
+            val y = pt[1]
+            if (x in 2.0..3.0 && y >= 5.0 - 0.5 && abs(y - x * x) <= 0.5) {
+                SpatialWitnessOutcome.Accepted(y, BigFraction.ofDouble(y), pt.copyOf())
+            } else {
+                SpatialWitnessOutcome.Rejected
+            }
+        }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5)
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
+        adapter.use {
+            val terminal = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7)).run(ExecutionControl.Never)
+            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+            assertTrue(opt.dualBound >= 5.0 - 1e-6, "Expected source-row dual bound >= 5.0, got ${opt.dualBound}")
+            assertEquals(5.0, opt.objective, 1e-5)
+        }
+    }
+
+    @Test
+    fun `spatial bnb keeps slack feasible node when unwidened lp is infeasible`() {
+        // Minimize y subject to x in [2, 3], y = x^2, y <= 3.75 with row slack 0.5 -> feasible at x = 2, y = 4.
+        val slack = BigFraction.ofLong(2L).reciprocal()
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 2.0, 3.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 10.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(
+                    intArrayOf(1),
+                    doubleArrayOf(1.0),
+                    upper = 3.75,
+                    readsSlack = true,
+                    exactRowAbsTol = slack,
+                ),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            val x = pt[0]
+            val y = pt[1]
+            if (x in 2.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5) {
+                SpatialWitnessOutcome.Accepted(y, BigFraction.ofDouble(y), pt.copyOf())
+            } else {
+                SpatialWitnessOutcome.Rejected
+            }
+        }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5, satisfactionOnly = true)
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
+        adapter.use {
+            val terminal = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7)).run(ExecutionControl.Never)
+            assertIs<BnbTerminal.Optimal>(terminal)
+        }
+    }
+
+    @Test
+    fun `spatial bnb preserves guarded local row slack through row stamping`() {
+        val slack = BigFraction.ofLong(2L).reciprocal()
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("a", BnbColumnKind.BINARY, 0.0, 1.0),
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 2.0, 3.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 10.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(1), 2)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
+            guardedRows = listOf(
+                SpatialGuardedRow(
+                    activatorColumn = 0,
+                    activeWhenTrue = true,
+                    row = SpatialLinearRow(
+                        intArrayOf(2),
+                        doubleArrayOf(1.0),
+                        upper = 3.75,
+                        readsSlack = true,
+                        exactRowAbsTol = slack,
+                    ),
+                ),
+                SpatialGuardedRow(
+                    activatorColumn = 0,
+                    activeWhenTrue = false,
+                    row = SpatialLinearRow(
+                        intArrayOf(2),
+                        doubleArrayOf(1.0),
+                        upper = 2.0,
+                        readsSlack = true,
+                        exactRowAbsTol = slack,
+                    ),
+                ),
+            ),
+        )
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            val a = pt[0]
+            val x = pt[1]
+            val y = pt[2]
+            val okGuard = (a < 0.5 && y <= 2.5) || (a >= 0.5 && y <= 4.25)
+            if (x in 2.0..3.0 && okGuard && abs(y - x * x) <= 0.5) {
+                SpatialWitnessOutcome.Accepted(y, BigFraction.ofDouble(y), pt.copyOf())
+            } else {
+                SpatialWitnessOutcome.Rejected
+            }
+        }
+        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5, satisfactionOnly = true)
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, config, checker))
+        adapter.use {
+            val terminal = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7)).run(ExecutionControl.Never)
+            assertIs<BnbTerminal.Optimal>(terminal)
+        }
+    }
 }

@@ -252,27 +252,13 @@ private class NumericalPolynomialExecution(
         if (source != null) {
             val checked = source.check(sample, stop) as? LinearSourceCheck.Accepted
             if (checked != null) return acceptSource(sample, checked, source)
-            val inward = if (source.workingToleranceDeclarations != null) {
-                source.inwardDeclarationPoint(sample, stop)
-            } else null
-            if (inward != null) {
-                val candidate = source.check(inward, stop) as? LinearSourceCheck.Accepted
-                if (candidate != null) return acceptSource(inward, candidate, source)
-            }
-            val guided = analyticCandidate(inward ?: sample, source, inverse = true)
+            val guided = analyticCandidate(sample, source, inverse = true)
                 ?: nominalAnalyticCandidate(sample, source)
             if (guided != null) {
                 val candidate = source.check(guided, stop) as? LinearSourceCheck.Accepted
                 if (candidate != null) return acceptSource(guided, candidate, source)
-                val guidedInward = if (source.workingToleranceDeclarations != null) {
-                    source.inwardDeclarationPoint(guided, stop)
-                } else null
-                if (guidedInward != null) {
-                    val checkedInward = source.check(guidedInward, stop) as? LinearSourceCheck.Accepted
-                    if (checkedInward != null) return acceptSource(guidedInward, checkedInward, source)
-                }
             }
-            val forward = analyticCandidate(inward ?: sample, source, inverse = false)
+            val forward = analyticCandidate(sample, source, inverse = false)
             if (forward != null) {
                 val candidate = source.check(forward, stop) as? LinearSourceCheck.Accepted
                 if (candidate != null) return acceptSource(forward, candidate, source)

@@ -163,7 +163,7 @@ internal fun lowerQuadraticSource(
         working.binaryColumns, working.extensions)
     val view = lowerLinearSource(linked, settings, numerical = false, stop, allowIntegralRealBounds = false,
         projectedRealBounds = nonlinearRanges?.projected.orEmpty(), hardExtensions = hardExtensions,
-        allowBooleanIndicators = allowBooleanIndicators) ?: return null
+        allowBooleanIndicators = allowBooleanIndicators, sourceRowCount = working.rowValues.size) ?: return null
     fun real(id: Int): Int = Term.realVar(view.columns[id])
     val factors = products.map { product ->
         stop.charge(1L)
@@ -184,7 +184,8 @@ internal fun lowerQuadraticSource(
                 negativeZeroOrdinate = it.negativeZeroOrdinate?.let(::real),
                 negativeZeroAbscissa = it.negativeZeroAbscissa?.let(::real), result = real(it.result))
         },
-        elementaries.map { it.copy(argument = real(it.argument), result = real(it.result)) })
+        elementaries.map { it.copy(argument = real(it.argument), result = real(it.result)) },
+        sourceRowByFactor = view.sourceRowByFactor)
 }
 
 private val NEGATIVE_ONE = SemanticRational.ofLong(-1L)

@@ -936,18 +936,25 @@ internal fun floatRayRefutes(
     model: LpModel,
     ray: DoubleArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    rowSlack: DoubleArray? = null,
 ): Boolean {
     if (ray.size != model.m || !model.finiteExactInput(cancellation)) return false
+    if (rowSlack != null && rowSlack.size != model.m) return false
     val normalized = normalizedRay(ray) ?: return false
     val view = FloatEvidenceModel(model)
     val rows = lazy { RowView(view) }
-    return refutesUnderRounding(view, normalized, rows) && !cancellation()
+    return refutesUnderRounding(view, normalized, rows, rowSlack) && !cancellation()
 }
 
-private fun refutesUnderRounding(view: FloatEvidenceModel, normalized: DoubleArray, rows: Lazy<RowView>): Boolean {
+private fun refutesUnderRounding(
+    view: FloatEvidenceModel,
+    normalized: DoubleArray,
+    rows: Lazy<RowView>,
+    rowSlack: DoubleArray? = null,
+): Boolean {
     val rounding = ExactDoubleArithmetic()
-    return farkasSign(view, normalized, rows, rounding) != null ||
-        farkasSign(view, wholeMultiples(normalized), rows, rounding) != null
+    return farkasSign(view, normalized, rows, rounding, rowSlack) != null ||
+        farkasSign(view, wholeMultiples(normalized), rows, rounding, rowSlack) != null
 }
 
 // `ray` over its smallest multiplier, with the ones that come out next to a whole number rounded to it. A multiplier
@@ -1125,12 +1132,20 @@ private fun farkasSign(
     ray: DoubleArray,
     rows: Lazy<RowView>,
     rounding: ExactDoubleArithmetic? = null,
+    rowSlack: DoubleArray? = null,
 ): Int? {
     var activity = 0.0
     var magnitude = 0.0
+    var slackMargin = 0.0
     for (i in 0 until view.m) {
         activity += ray[i] * view.rhs(i)
         magnitude += abs(ray[i] * view.rhs(i))
+        if (rowSlack != null && ray[i] != 0.0 && rowSlack[i] > 0.0) {
+            val slack = rowSlack[i]
+            if (!slack.isFinite()) return null
+            slackMargin += abs(ray[i]) * slack
+            if (!slackMargin.isFinite()) return null
+        }
     }
     var most = 0.0
     var least = 0.0
@@ -1145,7 +1160,7 @@ private fun farkasSign(
         if (r == 0.0 && error == 0.0) continue
         var lower = view.lower(j)
         var upper = view.upper(j)
-        if (!lower.isFinite() || !upper.isFinite()) {
+        if (rowSlack == null && (!lower.isFinite() || !upper.isFinite())) {
             val (low, high) = rows.value.impliedBounds(j)
             lower = low
             upper = high
@@ -1171,7 +1186,7 @@ private fun farkasSign(
         least += low
         magnitude += max(if (high.isFinite()) abs(high) else 0.0, if (low.isFinite()) abs(low) else 0.0)
     }
-    val margin = FLOAT_EVIDENCE_TOLERANCE * magnitude
+    val margin = FLOAT_EVIDENCE_TOLERANCE * magnitude + slackMargin
     return when {
         most.isFinite() && activity - most > margin + mostError -> 1
         least.isFinite() && least - activity > margin + leastError -> -1
