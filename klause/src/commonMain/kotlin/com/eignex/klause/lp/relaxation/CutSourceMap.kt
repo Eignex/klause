@@ -131,9 +131,6 @@ internal class CutSourceMap private constructor(
     val assumptions: Set<String> get() = sourceDefinition.assumptions.toSet()
     fun column(index: Int): CutColumnSource? = sourceDefinition.columns.getOrNull(index)
     fun columnIndex(source: CutSource): Int = sourceDefinition.columnIndexes[source] ?: -1
-    fun columnForInt(variable: Int): CutColumnSource? = sourceDefinition.columns.firstOrNull {
-        it?.source == CutSource(CutSourceKind.INTEGER, variable)
-    }
     fun parent(row: Int): CutProvenance? = parentSnapshot[row]
     fun parentFamilies(): Map<Int, CutFamily> = parentSnapshot.mapValues { it.value.family }
     fun auxiliarySource(source: CutSource, definition: CutAuxiliaryDefinition): CutSource? {
