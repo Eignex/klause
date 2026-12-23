@@ -2,6 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.reginTryAugment
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
@@ -41,16 +42,14 @@ internal class InverseInvariant(
         val current = state.assignment.intValue(intVar)
         if (current == newValue) return 0
         val after = simulateViolations(state, intVar, newValue)
-        return compressViolation(after.toLong(), state.violationSoftCap) -
-            compressViolation(s.violated.toLong(), state.violationSoftCap)
+        return state.violationChange(before = s.violated.toLong(), after = after.toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
         val s = state.refPayload[factorId] as InverseState
         val before = s.violated
         s.violated = countBrokenPairs(state)
-        return compressViolation(s.violated.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
+        return state.violationChange(before = before.toLong(), after = s.violated.toLong())
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true

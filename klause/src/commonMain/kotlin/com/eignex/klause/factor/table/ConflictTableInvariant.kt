@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -62,8 +63,7 @@ internal class ConflictTableInvariant(
             if (before != after) delta += if (after) 1 else -1
         }
         val prev = state.intPayload[factorId]
-        return compressViolation((prev + delta).toLong(), state.violationSoftCap) -
-            compressViolation(prev.toLong(), state.violationSoftCap)
+        return state.violationChange(before = prev.toLong(), after = (prev + delta).toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
@@ -79,8 +79,7 @@ internal class ConflictTableInvariant(
         val prev = state.intPayload[factorId]
         val next = prev + delta
         state.intPayload[factorId] = next
-        return compressViolation(next.toLong(), state.violationSoftCap) -
-            compressViolation(prev.toLong(), state.violationSoftCap)
+        return state.violationChange(before = prev.toLong(), after = next.toLong())
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

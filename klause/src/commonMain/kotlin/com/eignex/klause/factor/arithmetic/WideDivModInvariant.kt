@@ -1,7 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.lowering.wideDivModRows
@@ -17,37 +17,25 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
-internal class WideDivModInvariant(private val relation: DivMod) : Invariant {
+internal class WideDivModInvariant(private val relation: DivMod) : RescoredInvariant() {
     private val wideDividend = checkNotNull(relation.wideDividend)
     private val wideQuotient = checkNotNull(relation.wideQuotient)
     private val wideRemainder = checkNotNull(relation.wideRemainder)
     private val constantDivisor = checkNotNull(relation.constantDivisor)
     private val identity = wideDivModRows(relation).first()
 
-    private fun grade(state: LocalSearchState, value: (Int) -> Long): Int {
-        val expected = integerDivMod(wideDividend.evaluate(value), constantDivisor, relation.convention)
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
+        val at: (Int) -> Long = { if (it == changed) value else state.assignment.intValue(it) }
+        val expected = integerDivMod(wideDividend.evaluate(at), constantDivisor, relation.convention)
             ?: return compressViolation(Long.MAX_VALUE, state.violationSoftCap)
-        val error = (expected.first - wideQuotient.evaluate(value)).abs() +
-            (expected.second - wideRemainder.evaluate(value)).abs()
+        val error = (expected.first - wideQuotient.evaluate(at)).abs() +
+            (expected.second - wideRemainder.evaluate(at)).abs()
         return compressViolation(if (error > bigIntOf(Long.MAX_VALUE)) Long.MAX_VALUE else error.toLongExact(),
             state.violationSoftCap)
     }
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        grade(state, state.assignment::intValue) != 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int = grade(state, state.assignment::intValue)
-
-    override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int =
-        grade(state) { if (it == intVar) newValue else state.assignment.intValue(it) } -
-            grade(state, state.assignment::intValue)
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int =
-        grade(state, state.assignment::intValue) -
-            grade(state) { if (it == intVar) oldValue else state.assignment.intValue(it) }
-
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        val current = grade(state, state.assignment::intValue)
+        val current = score(state)
         if (current == 0) return
         val constants = checkNotNull(identity.integralConstants)
         var residual = BIG_ZERO - constants.exactBound
@@ -63,7 +51,7 @@ internal class WideDivModInvariant(private val relation: DivMod) : Invariant {
             val variable = identity.vars[i]
             val value = target.toLongExact()
             if (value in state.rootDomains[variable] && value != state.assignment.intValue(variable) &&
-                grade(state) { if (it == variable) value else state.assignment.intValue(it) } <= current) {
+                score(state, variable, value) <= current) {
                 sink.addChannelingIntSet(state, variable, value)
             }
         }

@@ -1,7 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.util.numbers.Int128
@@ -10,49 +10,10 @@ import com.eignex.util.numbers.saturatedDistance
 import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.saturatedSub
 
-internal class ProductInvariant(private val a: Int, private val b: Int, private val result: Int) : Invariant {
+internal class ProductInvariant(private val a: Int, private val b: Int, private val result: Int) : RescoredInvariant() {
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
-        val av = state.assignment.intValue(a)
-        val bv = state.assignment.intValue(b)
-        val rv = state.assignment.intValue(result)
-        return residual(av, bv, rv) != 0L
-    }
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int {
-        val av = state.assignment.intValue(a)
-        val bv = state.assignment.intValue(b)
-        val rv = state.assignment.intValue(result)
-        return compressViolation(residual(av, bv, rv), state.violationSoftCap)
-    }
-
-    override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val av = state.assignment.intValue(a)
-        val bv = state.assignment.intValue(b)
-        val rv = state.assignment.intValue(result)
-        if (intVar != a && intVar != b && intVar != result) return 0
-        val after = residual(
-            if (intVar == a) newValue else av,
-            if (intVar == b) newValue else bv,
-            if (intVar == result) newValue else rv,
-        )
-        return compressViolation(after, state.violationSoftCap) -
-            compressViolation(residual(av, bv, rv), state.violationSoftCap)
-    }
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val av = state.assignment.intValue(a)
-        val bv = state.assignment.intValue(b)
-        val rv = state.assignment.intValue(result)
-        if (intVar != a && intVar != b && intVar != result) return 0
-        val before = residual(
-            if (intVar == a) oldValue else av,
-            if (intVar == b) oldValue else bv,
-            if (intVar == result) oldValue else rv,
-        )
-        return compressViolation(residual(av, bv, rv), state.violationSoftCap) -
-            compressViolation(before, state.violationSoftCap)
-    }
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int =
+        compressViolation(residualAfterSet(state, changed, value), state.violationSoftCap)
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val av = state.assignment.intValue(a)

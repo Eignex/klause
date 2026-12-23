@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
@@ -19,8 +20,7 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOff
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val after = brokenPositions(state, ov = intVar, nv = newValue)
-        return compressViolation(after.toLong(), state.violationSoftCap) -
-            compressViolation(brokenPositions(state, ov = -1, nv = 0L).toLong(), state.violationSoftCap)
+        return state.violationChange(before = brokenPositions(state, ov = -1, nv = 0L).toLong(), after = after.toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int = 0

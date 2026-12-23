@@ -276,17 +276,9 @@ internal class ReginGraphScratch {
     private var radjBuf: Array<IntArrayList> = emptyArray()
 
     fun buffers(total: Int): Pair<Array<IntArrayList>, Array<IntArrayList>> {
-        if (adjBuf.size < total) {
-            val oldA = adjBuf
-            val oldR = radjBuf
-            adjBuf = Array(total) { if (it < oldA.size) oldA[it] else IntArrayList() }
-            radjBuf = Array(total) { if (it < oldR.size) oldR[it] else IntArrayList() }
-        }
-        for (i in 0 until total) {
-            adjBuf[i].clear()
-            radjBuf[i].clear()
-        }
-        return adjBuf to radjBuf
+        val forward = forwardBuffers(total)
+        for (i in 0 until total) radjBuf[i].clear()
+        return forward to radjBuf
     }
 
     fun forwardBuffers(total: Int): Array<IntArrayList> {
