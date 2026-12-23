@@ -14,6 +14,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.propagation.CpIntId
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.search.BooleanSearchResult
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
@@ -36,21 +38,10 @@ class PlannedSearchTest {
 
     @Test
     fun `planned pure real search should use the shared Boolean engine`() {
-        val model = Problem(
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 2.0),
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    2.0,
-                ),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(3.0),
         )
@@ -131,16 +122,10 @@ class PlannedSearchTest {
 
     @Test
     fun `hybrid QF LIRA rows should receive CP-owned values through the shared trail`() {
-        val model = Problem(
-            numBoolVars = 0,
+        val model = realProblem(
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
             intBounds = IntBounds.fromModelBounds(longArrayOf(0, 1), longArrayOf(1, 1), null, null),
-            factors = arrayOf(
-                AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
         val planned = model.componentPlan().search(
             model,

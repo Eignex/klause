@@ -38,6 +38,7 @@ import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
@@ -461,15 +462,10 @@ class FinitePipelineTest {
     @Test
     fun `an unbounded leaf ray should survive presolve as a source model verdict`() {
         // y = x + 1 is eliminated by presolve; x in [0,3], r >= 0 with x - r <= 1 lets minimizing -r descend for ever.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
+        val problem = realProblem(
+            Linear(longArrayOf(1L, -1L), intArrayOf(1, 0), LinearOp.EQ, 1L),
+            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L),
             intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1L, -1L), intArrayOf(1, 0), LinearOp.EQ, 1L),
-                Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )

@@ -2,8 +2,8 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -17,12 +17,9 @@ import kotlin.test.assertNotNull
 class PolynomialWitnessVerifierTest {
     @Test
     fun `private native witness should transfer to its containing invocation`() {
-        val source = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val source = realProblem(
+            Product.mixed(0, 0, 0),
             intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -40,12 +37,9 @@ class PolynomialWitnessVerifierTest {
 
     @Test
     fun `native witness from another prepared invocation should be rejected`() {
-        val source = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val source = realProblem(
+            Product.mixed(0, 0, 0),
             intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -62,12 +56,9 @@ class PolynomialWitnessVerifierTest {
 
     @Test
     fun `native witness violating consumer pins should be rejected`() {
-        val source = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val source = realProblem(
+            Product.mixed(0, 0, 0),
             intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )

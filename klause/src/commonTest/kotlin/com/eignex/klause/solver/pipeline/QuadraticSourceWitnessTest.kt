@@ -21,6 +21,7 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.witnessCertificate
@@ -83,12 +84,8 @@ class QuadraticSourceWitnessTest {
 
     @Test
     fun `shared IR checking should reject a point that violates a continuous product`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 2.0),
         )

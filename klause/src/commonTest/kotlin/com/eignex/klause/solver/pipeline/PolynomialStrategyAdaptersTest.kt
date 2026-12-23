@@ -13,7 +13,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
@@ -25,6 +24,7 @@ import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -136,12 +136,11 @@ class PolynomialStrategyAdaptersTest {
     @Test
     fun `polynomial finite preparation should open the selected source deduction`() {
         val clause = Clause(intArrayOf(0))
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(1, 1)),
-            arrayOf(clause, Product.mixed(0, 0, 0)),
-            numRealVars = 1,
+        val source = realProblem(
+            clause,
+            Product.mixed(0, 0, 0),
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(1, 1)),
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -172,12 +171,9 @@ class PolynomialStrategyAdaptersTest {
 
     @Test
     fun `shared finite objective should keep exact completion across optimization strategies`() {
-        val source = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val source = realProblem(
+            Product.mixed(0, 0, 0),
             intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -210,15 +206,7 @@ class PolynomialStrategyAdaptersTest {
     @Test
     fun `complete finite exhaustion should refute every conditioned polynomial branch`() {
         val formula = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))")
-        val source = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 0)),
-            factors = arrayOf(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(Product.mixed(0, 0, 0), intDomains = arrayOf(IntDomain(0, 0)))
         val shared = assertNotNull(SharedPolynomialModel.assemble(source, formula.formula))
 
         shared.service.invocation().use { invocation ->
@@ -237,15 +225,7 @@ class PolynomialStrategyAdaptersTest {
     @Test
     fun `finite assumptions should not leak across polynomial invocations`() {
         val formula = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))")
-        val source = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(Product.mixed(0, 0, 0), intDomains = arrayOf(IntDomain(0, 1)))
         val shared = assertNotNull(SharedPolynomialModel.assemble(source, formula.formula))
 
         for (pin in listOf(0L, 1L, 0L)) {
@@ -318,12 +298,9 @@ class PolynomialStrategyAdaptersTest {
 
     @Test
     fun `complete polynomial portfolio should keep cost improvements below floating precision`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
+        val source = realProblem(
+            Product.mixed(0, 0, 0),
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -354,12 +331,9 @@ class PolynomialStrategyAdaptersTest {
 
     @Test
     fun `parallel polynomial replicas should preserve original finite and algebraic coordinates`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
+        val source = realProblem(
+            Product.mixed(0, 0, 0),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -414,12 +388,9 @@ class PolynomialStrategyAdaptersTest {
         val pureReal = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (= (* x x) 2))",
         ).realSource().pipelineRequest()
-        val fixedDiscrete = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val fixedDiscrete = realProblem(
+            Product.mixed(0, 0, 0),
             intDomains = arrayOf(IntDomain(1, 1)),
-            factors = arrayOf(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         ).pipelineRequest()

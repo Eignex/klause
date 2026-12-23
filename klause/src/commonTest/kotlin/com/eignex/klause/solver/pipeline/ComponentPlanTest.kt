@@ -18,6 +18,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchResult
@@ -158,9 +160,8 @@ class ComponentPlanTest {
 
     @Test
     fun `a selected complete real candidate should not install an unused difference candidate`() {
-        val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val source = Problem(0, 0, emptyArray(), arrayOf<Factor>(row), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
+        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
+        val source = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val installations = mutableMapOf<EncodingTarget, Int>()
         val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
             if (target == EncodingTarget.POLYNOMIAL) BuiltInEncoderProvider.select(factor, target)
@@ -183,9 +184,8 @@ class ComponentPlanTest {
     @Test
     fun `a composed theory fragment should leave native clauses to the shared watcher`() {
         val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
-        val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0)
-        val source = Problem(2, 0, emptyArray(), arrayOf(clause, row), numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
+        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0)
+        val source = realProblem(clause, row, numBoolVars = 2)
 
         val plan = source.componentPlan()
 
@@ -269,21 +269,18 @@ class ComponentPlanTest {
 
     @Test
     fun `component plan should keep a bounded column on CP beside fractional theory rows`() {
-        val spec = Problem(
+        val spec = realProblem(
+            Linear.reified(
+                activatorLit = Lit.make(0, true),
+                intVars = intArrayOf(0),
+                intCoeffs = doubleArrayOf(0.5),
+                realVars = intArrayOf(0),
+                realCoeffs = doubleArrayOf(1.0),
+                op = LinearOp.LE,
+                bound = 3.0,
+            ),
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(10), null, null),
-            factors = arrayOf(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    intVars = intArrayOf(0),
-                    intCoeffs = doubleArrayOf(0.5),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.LE,
-                    bound = 3.0,
-                ),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(3.0),
         )

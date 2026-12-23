@@ -11,6 +11,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.portfolio.PortfolioIncumbents
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -41,12 +44,8 @@ import kotlin.test.assertSame
 class OpenWitnessTest {
     @Test
     fun `real absolute value should check the exact source magnitude before publication`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Abs.real(0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Abs.real(0, 1),
             realLower = doubleArrayOf(-2.0, 0.0),
             realUpper = doubleArrayOf(2.0, 2.0),
         )
@@ -70,19 +69,13 @@ class OpenWitnessTest {
 
     @Test
     fun `native publication metadata should not rescue an invalid exact row witness`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                ExactSearchRow.of(
-                    intArrayOf(Term.ofRealVar(0)),
-                    listOf(BigFraction.ofLong(3)),
-                    LinearOp.EQ,
-                    BigFraction.ONE,
-                ),
+        val source = realProblem(
+            ExactSearchRow.of(
+                intArrayOf(Term.ofRealVar(0)),
+                listOf(BigFraction.ofLong(3)),
+                LinearOp.EQ,
+                BigFraction.ONE,
             ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -104,24 +97,7 @@ class OpenWitnessTest {
 
     @Test
     fun `ordinary theory workers should publish the retained source runtime`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val request = OpenTheoryRequest(source)
 
         val result = assertIs<OpenTheoryExecution.Satisfy>(
@@ -149,15 +125,7 @@ class OpenWitnessTest {
 
     @Test
     fun `theory conversion should keep its invocation and execution value`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val invocation = EngineInvocation(
             source.prepareExecutionPlan(objective),
@@ -205,7 +173,7 @@ class OpenWitnessTest {
     fun `a copied mixed theory witness should keep its assignment and exact exchanged objective`() {
         val wide = parseBigInt("9223372036854775808")
         val third = BigFraction.ofLong(3).reciprocal()
-        val source = Problem(
+        val source = realProblem(
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(
                 longArrayOf(0),
@@ -213,10 +181,6 @@ class OpenWitnessTest {
                 Bits(1).also { it.set(0) },
                 Bits(1).also { it.set(0) },
             ),
-            factors = emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
         val witness = OpenTheoryAssignment.ExactLira(
             ExactLiraAssignment(booleanArrayOf(true), arrayOf(wide), listOf(third)),
@@ -290,23 +254,9 @@ class OpenWitnessTest {
 
     @Test
     fun `exact real coordinates should satisfy strict reification and source bounds`() {
-        val source = Problem(
+        val source = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0, strict = true),
             numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.LE,
-                    bound = 1.0,
-                    strict = true,
-                ),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -331,15 +281,7 @@ class OpenWitnessTest {
 
     @Test
     fun `missing exact real coordinates should leave an open witness indeterminate`() {
-        val source = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val point = Sample(BooleanArray(0), LongArray(0), reals = doubleArrayOf(1.0))
 
         val verdict = openWitnessVerifier(source, null).verify(Candidate(point, null))

@@ -8,6 +8,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -121,14 +123,8 @@ class OpenPortfolioTest {
 
     @Test
     fun `real only models should solve through the theory without exact neighborhood arms`() {
-        val model = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 3.0),
-            ),
-            numRealVars = 2,
+        val model = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 3.0),
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
@@ -162,14 +158,7 @@ class OpenPortfolioTest {
         val model = Problem(
             numBoolVars = 0,
             intBounds = integerModel.intBounds,
-            factors = integerModel.factors + Linear(
-                intArrayOf(),
-                doubleArrayOf(),
-                intArrayOf(0),
-                doubleArrayOf(3.0),
-                LinearOp.EQ,
-                1.0,
-            ),
+            factors = integerModel.factors + realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
             numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),

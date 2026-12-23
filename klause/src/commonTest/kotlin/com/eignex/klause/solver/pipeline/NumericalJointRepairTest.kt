@@ -11,6 +11,8 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
@@ -142,8 +144,7 @@ class NumericalJointRepairTest {
     @Test
     fun `repair completes a pinned pose admitted by the source bands`() {
         val bounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null)
-        fun row(op: LinearOp, rhs: Double) =
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), op, rhs)
+        fun row(op: LinearOp, rhs: Double) = realRow(intArrayOf(0), doubleArrayOf(1.0), op, rhs)
         val nominal = Problem(0, intBounds = bounds, numRealVars = 1, realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0), factors = arrayOf(
                 row(LinearOp.GE, 1.000000075), row(LinearOp.LE, 0.999999925),
@@ -196,15 +197,11 @@ class NumericalJointRepairTest {
     @Test
     fun `unpinned dive recovers when fixing root zero variables blocks feasibility`() {
         val bounds = IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(1, 1, 1), null, null)
-        val model = Problem(
-            0,
+        val model = realProblem(
+            Linear(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), intArrayOf(), doubleArrayOf(), LinearOp.LE, 1.5),
+            Linear(intArrayOf(0, 1, 2), doubleArrayOf(2.0, 1.0, 1.0), intArrayOf(0), doubleArrayOf(-1.0),
+                LinearOp.GE, 0.0),
             intBounds = bounds,
-            factors = arrayOf(
-                Linear(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), intArrayOf(), doubleArrayOf(), LinearOp.LE, 1.5),
-                Linear(intArrayOf(0, 1, 2), doubleArrayOf(2.0, 1.0, 1.0), intArrayOf(0), doubleArrayOf(-1.0),
-                    LinearOp.GE, 0.0),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(1.5),
             realUpper = doubleArrayOf(2.0),
         )

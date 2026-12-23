@@ -12,8 +12,8 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.evidence.sourceResultCapture
 import com.eignex.klause.solver.objective.LinearObjective
@@ -29,12 +29,10 @@ class AffineObjectiveOperationTest {
 
     @Test
     fun `affine operation capture should preserve original namespaces exact weights and pins`() {
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -66,12 +64,8 @@ class AffineObjectiveOperationTest {
 
     @Test
     fun `a changed affine constant should not reuse an earlier source upper bound`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )

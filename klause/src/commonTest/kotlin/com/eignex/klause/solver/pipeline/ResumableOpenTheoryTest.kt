@@ -14,6 +14,8 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.SourceRebuilds
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -134,15 +136,10 @@ class ResumableOpenTheoryTest {
     @Test
     fun `mixed point guidance should keep finite holes`() {
         val holes = assertNotNull(IntDomain(0, 2).excludeValues(longArrayOf(1)))
-        val source = Problem(
-            0,
-            1,
-            arrayOf(holes),
-            arrayOf<Factor>(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
+            intDomains = arrayOf(holes),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -155,16 +152,11 @@ class ResumableOpenTheoryTest {
 
     @Test
     fun `mixed point guidance should keep finite global enforcement`() {
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-                Linear(intArrayOf(1), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
+            Linear(intArrayOf(1), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
+            intDomains = Array(2) { IntDomain(0, 2) },
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )

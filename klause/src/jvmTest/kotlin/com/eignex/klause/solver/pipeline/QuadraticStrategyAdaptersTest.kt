@@ -15,6 +15,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -39,12 +40,8 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
 
     @Test
     fun `mixed quadratic terms should optimize source integers and exact real completions`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-1, 2)),
-            emptyArray(),
-            numRealVars = 1,
+        val source = realProblem(
+            intDomains = arrayOf(IntDomain(-1, 2)),
             realLower = doubleArrayOf(-3.0),
             realUpper = doubleArrayOf(3.0),
         )
@@ -89,12 +86,8 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
 
     @Test
     fun `quadratic workers should enforce the same captured source assumption`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 2)),
-            emptyArray(),
-            numRealVars = 1,
+        val source = realProblem(
+            intDomains = arrayOf(IntDomain(1, 2)),
             realLower = doubleArrayOf(-1.0),
             realUpper = doubleArrayOf(1.0),
         )

@@ -11,6 +11,7 @@ import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.TransformationGuarantees
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.SearchBoolValue
@@ -37,11 +38,9 @@ import kotlin.test.assertNull
 class SourceWitnessAssemblerTest {
     @Test
     fun `missing source coordinates should withhold a witness`() {
-        val source = Problem(
+        val source = realProblem(
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -60,11 +59,8 @@ class SourceWitnessAssemblerTest {
 
     @Test
     fun `two exact representations of one real coordinate should withhold a witness`() {
-        val source = Problem(
-            numBoolVars = 0,
+        val source = realProblem(
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -171,11 +167,8 @@ class SourceWitnessAssemblerTest {
 
     @Test
     fun `rational coordinates should keep their exact fraction`() {
-        val source = Problem(
-            numBoolVars = 0,
+        val source = realProblem(
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -196,11 +189,8 @@ class SourceWitnessAssemblerTest {
     fun `algebraic contributions should keep the selected conjugate root`() {
         val arithmetic = AlgebraicArithmetic(PolynomialArithmetic())
         val root = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val source = Problem(
-            numBoolVars = 0,
+        val source = realProblem(
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
