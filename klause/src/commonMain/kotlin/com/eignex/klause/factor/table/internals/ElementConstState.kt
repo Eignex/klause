@@ -81,9 +81,9 @@ internal class ElementConstState(
 
     // A domain that gained a value since the last fire (a backtrack restored it) cannot be patched incrementally.
     private fun widened(idxDom: IntDomain, resDom: IntDomain): Boolean =
-        widened(idxDom, domRefIdx.value) || widened(resDom, domRefResult.value)
+        gainedValue(idxDom, domRefIdx.value) || gainedValue(resDom, domRefResult.value)
 
-    private fun widened(current: IntDomain, previous: IntDomain?): Boolean {
+    private fun gainedValue(current: IntDomain, previous: IntDomain?): Boolean {
         if (previous == null || current === previous) return false
         // Neither widening detection nor the delta walk can touch a domain too large to walk.
         if (current.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null ||
