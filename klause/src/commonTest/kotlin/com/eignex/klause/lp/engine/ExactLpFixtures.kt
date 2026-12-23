@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.engine
 
+import kotlin.test.assertNotNull
+
 internal fun exactColumn(
     lower: Long? = null,
     upper: Long? = null,
@@ -28,3 +30,16 @@ internal fun exactModel(
     costs: LongArray = LongArray(columns.size),
     objective: ExactLpObjective = ExactLpObjective(costs.map { ExactLpNumber.of(it) }),
 ): ExactLpModel = ExactLpModel(matrix, rhs.map { ExactLpNumber.of(it) }, columns, rows, objective)
+
+// One refinement of `state` for the solver that owns it, charged to that solver's own cache.
+internal fun LpScopedSolver.refine(
+    state: LpExactState,
+    limits: LpRefinementLimits,
+    basis: Basis? = null,
+    witness: ExactLpWitness? = null,
+): LpRefinementResult = refineLp(
+    assertNotNull(state.toWorkingModel()),
+    LpRefinementRequest(this, refinementCache, limits),
+    basis = basis,
+    witness = witness,
+)

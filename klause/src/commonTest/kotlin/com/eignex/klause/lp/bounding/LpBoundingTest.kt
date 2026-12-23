@@ -30,7 +30,6 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -624,10 +623,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
         SolveStatsSink(backend = "held-row-bound"),
         LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
     ).use { engine ->
-        val cp = CpSearchComponent(session)
-        engine.cpAdapter.attach(session, feasibility = false)
-        val shared = SearchSession(listOf(cp, engine.propagator))
-        shared.initialize()
+        val shared = engine.initializedSearch(CpSearchComponent(session))
         if (decide) shared.push(SearchDecision.IntAtLeast(2, 1L))
         engine.heldObjectiveCutoff = held
         beforePrune()

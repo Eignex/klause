@@ -231,10 +231,7 @@ class RefinementTest {
             ),
         )
         LpScopedSolver(state).use { owner ->
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxBits = 64)),
-            )
+            val result = owner.refine(state, LpRefinementLimits(maxBits = 64))
 
             assertEquals(LpRefinementDecline.BITS, result.metrics.decline)
             assertNull(result.witness)

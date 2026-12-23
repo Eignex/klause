@@ -117,10 +117,7 @@ class RefinementLifecycleTest {
         val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
         LpScopedSolver(state).use { owner ->
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 7L))
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-            )
+            val result = owner.refine(state, LpRefinementLimits())
 
             assertEquals(LpRefinementDecline.AUTHORITY, result.metrics.decline)
             assertNull(result.witness)

@@ -25,10 +25,7 @@ class StrictFeasibilityTest {
         )
         for ((limits, decline) in cases) {
             LpScopedSolver(LpExactState(source)).use { owner ->
-                val result = refineLp(
-                    assertNotNull(owner.state.toWorkingModel()),
-                    LpRefinementRequest(owner, owner.refinementCache, limits),
-                )
+                val result = owner.refine(owner.state, limits)
 
                 assertEquals(decline, result.metrics.decline)
                 assertEquals(0, result.metrics.strictAttempts)
@@ -55,10 +52,7 @@ class StrictFeasibilityTest {
         LpScopedSolver(LpExactState(source)).use { owner ->
             assertTrue(owner.assertBound(1, false, ExactLpSide(one), 7L))
 
-            val result = refineLp(
-                assertNotNull(owner.state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-            )
+            val result = owner.refine(owner.state, LpRefinementLimits())
 
             val x = assertNotNull(result.witness).primal.single()
             assertTrue(x > BigFraction.ZERO && x <= BigFraction.ONE)
@@ -75,10 +69,7 @@ class StrictFeasibilityTest {
             listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(tiny)), integral = false)),
         )
         LpScopedSolver(LpExactState(source)).use { owner ->
-            val result = refineLp(
-                assertNotNull(owner.state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxBits = 24)),
-            )
+            val result = owner.refine(owner.state, LpRefinementLimits(maxBits = 24))
 
             assertEquals(LpRefinementDecline.BITS, result.metrics.decline)
             assertNull(result.witness)
@@ -100,10 +91,7 @@ class StrictFeasibilityTest {
             }
         }
         LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
-            val result = refineLp(
-                assertNotNull(owner.state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxRounds = 0)),
-            )
+            val result = owner.refine(owner.state, LpRefinementLimits(maxRounds = 0))
 
             assertEquals(BigFraction.ONE, assertNotNull(result.witness).primal.single() * BigFraction.ofLong(2L))
             assertEquals(1, result.metrics.strictWitnesses)
@@ -115,9 +103,9 @@ class StrictFeasibilityTest {
     fun `a strict endpoint should not be published as a source witness`() {
         val source = unitInterval()
         LpScopedSolver(LpExactState(source)).use { owner ->
-            val result = refineLp(
-                assertNotNull(owner.state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxAuxiliaries = 0)),
+            val result = owner.refine(
+                owner.state,
+                LpRefinementLimits(maxAuxiliaries = 0),
                 witness = ExactLpWitness(listOf(BigFraction.ZERO), BigFraction.ZERO),
             )
 
@@ -139,17 +127,11 @@ class StrictFeasibilityTest {
             rhs = longArrayOf(1L),
         )
         LpScopedSolver(LpExactState(source)).use { owner ->
-            val first = refineLp(
-                assertNotNull(owner.state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxPivots = 4)),
-            )
+            val first = owner.refine(owner.state, LpRefinementLimits(maxPivots = 4))
             val spent = first.metrics.pivots
             assertTrue(spent > 0)
             assertTrue(spent < 4)
-            val result = refineLp(
-                assertNotNull(owner.state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxPivots = spent)),
-            )
+            val result = owner.refine(owner.state, LpRefinementLimits(maxPivots = spent))
 
             assertNull(result.witness)
             assertEquals(LpRefinementDecline.PIVOTS, result.metrics.decline)
@@ -195,10 +177,7 @@ class StrictFeasibilityTest {
             assertTrue(owner.assertBound(2, false, ExactLpSide(zero, strict = true), 41L))
             assertTrue(owner.assertBound(3, false, ExactLpSide(zero), 43L))
             val state = owner.state
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxRounds = 0)),
-            )
+            val result = owner.refine(state, LpRefinementLimits(maxRounds = 0))
 
             val support = assertNotNull(result.support)
             assertEquals(state, support.state)
@@ -274,10 +253,7 @@ class StrictFeasibilityTest {
             }
             LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
                 assertFailsWith<IllegalStateException> {
-                    refineLp(
-                        assertNotNull(owner.state.toWorkingModel()),
-                        LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-                    )
+                    owner.refine(owner.state, LpRefinementLimits())
                 }
                 val spent = owner.refinementCache.work
                 assertEquals(owner.refinementCache.lastMetrics.observedPivots, owner.refinementCache.pivots)

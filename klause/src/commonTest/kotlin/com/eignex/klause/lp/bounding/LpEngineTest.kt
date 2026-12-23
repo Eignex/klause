@@ -34,7 +34,6 @@ import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -361,9 +360,7 @@ class LpEngineTest {
             sink, LpSolveContext(factory),
             nodeWorkAllowance = { offeredWork }).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
             offeredWork = 1_000_000L
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
@@ -444,9 +441,7 @@ class LpEngineTest {
             })
         engine.use {
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val before = engine.totalSolveWork()
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
             val rootCost = engine.totalSolveWork() - before
@@ -470,9 +465,7 @@ class LpEngineTest {
             LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
             nodeWorkAllowance = { 1_000_000L }).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
             assertNotNull(engine.propagator.componentOwnerIdentity)
             assertEquals(1.0, sink.snapshot().lp.nodePasses.sum)
@@ -523,9 +516,7 @@ class LpEngineTest {
         )
         engine.use {
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
             assertNotNull(engine.propagator.componentOwnerIdentity)
             assertEquals(1.0, sink.snapshot().lp.solves.sum)
@@ -572,9 +563,7 @@ class LpEngineTest {
                 rootCutHarvest = false)), SolveStatsSink("refreshed-root-preferences"),
             LpSolveContext(factory)).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
             assertTrue(engine.retainRootPrimalTargets(ExecutionControl.Never))
             engine.rootRoundingWarmStart = null
@@ -604,9 +593,7 @@ class LpEngineTest {
                 rootCutHarvest = false)), SolveStatsSink("nested-root-preference-refresh"),
             LpSolveContext(factory)).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
             engine.rootRoundingWarmStart = null
             shared.push(SearchDecision.IntAtLeast(0, 1L))
@@ -722,8 +709,7 @@ class LpEngineTest {
                 probe = false, rootCutHarvest = false)), SolveStatsSink("retained-root-preparation"),
             projections = FactorProjectionProviders.Default.prepare(problem)).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            SearchSession(listOf(cp, engine.propagator)).initialize()
+            engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
 
@@ -744,9 +730,7 @@ class LpEngineTest {
                 probe = false, rootCutHarvest = false)),
             SolveStatsSink("unconditional-source-root")).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
             shared.push(SearchDecision.IntAtLeast(0, 1L))
 
@@ -927,8 +911,7 @@ class LpEngineTest {
                 probe = false, rootCutHarvest = false), solveBudgetMillis = 30_000L),
             sink, LpSolveContext(factory)).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            SearchSession(listOf(cp, engine.propagator)).initialize()
+            engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             val base = relaxer.build(cp.session)
             val cut = engine.dualSimplex(base.model, ExecutionControl.Never).use { simplex ->

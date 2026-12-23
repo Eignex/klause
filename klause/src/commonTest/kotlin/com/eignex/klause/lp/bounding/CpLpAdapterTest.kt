@@ -45,7 +45,6 @@ import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -126,9 +125,7 @@ class CpLpAdapterTest {
             problem, LinearObjective(intCoefficients = longArrayOf(1)), SolveStatsSink(backend = "deferred-scopes"),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             shared.push(SearchDecision.IntAtLeast(0, 3))
@@ -170,9 +167,7 @@ class CpLpAdapterTest {
             SolveStatsSink(backend = "source-compaction"),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             val root = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             val rootRows = root.model.m
@@ -296,9 +291,7 @@ class CpLpAdapterTest {
             problem, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "source-rows"),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertFalse(relaxer.build(cp.session).persistentEligible)
             var owners = 0L
@@ -352,9 +345,7 @@ class CpLpAdapterTest {
         )
         boundingEngine(problem, LinearObjective(), SolveStatsSink(backend = "real-source-rows")).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             val root = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             assertEquals(0, root.model.n)
@@ -432,9 +423,7 @@ class CpLpAdapterTest {
             SolveStatsSink(backend = "local-tableau"),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val search = SearchSession(listOf(cp, engine.propagator))
-            search.initialize()
+            val search = engine.initializedSearch(cp)
             search.push(SearchDecision.IntAtLeast(2, 2))
             val relaxer = assertNotNull(engine.lpRelaxer)
             val local = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
@@ -569,9 +558,7 @@ class CpLpAdapterTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         boundingEngine(problem, objective, SolveStatsSink(backend = "guards")).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             shared.push(SearchDecision.Bool(0))
             shared.push(SearchDecision.IntAtLeast(0, 1))
             val relaxer = assertNotNull(engine.lpRelaxer)
@@ -648,9 +635,7 @@ class CpLpAdapterTest {
             SolveStatsSink(backend = "live-guard"),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             for (variable in 0..2) shared.push(SearchDecision.IntAtMost(variable, 1))
             val relaxer = assertNotNull(engine.lpRelaxer)
             val live = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
@@ -805,9 +790,7 @@ class CpLpAdapterTest {
             projections = FactorProjectionProviders.Default.prepare(problem),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertTrue(relaxer.persistentLayoutCandidate)
             assertTrue(relaxer.build(RootDomains(problem)).persistentEligible)
@@ -948,9 +931,7 @@ class CpLpAdapterTest {
             assertEquals(BigFraction.ZERO, assertNotNull(rootExact.column(xCol).bounds.lower).number.value)
 
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val node0 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             val obj0Init = assertNotNull(
                 engine.solveNode(node0.model, null, ExecutionControl.Never)?.second,
@@ -992,9 +973,7 @@ class CpLpAdapterTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
         boundingEngine(problem, objective, SolveStatsSink(backend = "wide-exact-fixed")).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
 
             val root = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
