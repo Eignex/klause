@@ -95,4 +95,93 @@ class NativeObjectiveCutoffTest {
 
         assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(indirectConflict.learnedClause)
     }
+
+    @Test
+    fun `a direct cutoff conflict with PB learning should derive a PB row combining resolved weights`() {
+        // Cutoff: x1 + x2 + x3 + x4 + x5 <= 2 (so at least 3 of {¬x1..¬x5} must hold).
+        // Clauses: d -> x2 and d -> x3 (so setting d=true falsifies both ¬x2 and ¬x3).
+        // At level 1: x1=true (slack 1). At level 2: d=true forces x2=true and x3=true -> conflict.
+        // Cutting planes merges ¬x2 and ¬x3 onto ¬d with weight 2: 2·¬d + ¬x1 + ¬x4 + ¬x5 >= 3,
+        // asserting ¬d=true at level 1 and pruning on any other single off term too.
+        val session = nativeSession(
+            6,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
+            pbLearning = true,
+        )
+        session.holdObjectiveCutoff(longArrayOf(0, 1, 1, 1, 1, 1), longArrayOf())
+        session.tightenObjectiveCutoff(bigIntOf(2))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertEquals(1, learned.backjumpLevel)
+        assertTrue(learned.asserting)
+        session.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
+        )
+        assertEquals(false, session.boolValue(0))
+        // Backtracking to root and setting a different objective term (x4=true) still forces d=false via the PB row.
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinBool(4, true))
+        assertEquals(false, session.boolValue(0))
+    }
+
+    @Test
+    fun `an indirect conflict through a cutoff pin with PB learning should derive a PB row`() {
+        // Cutoff: x1 + x2 + x3 + x4 + x5 <= 2.
+        // Level 1: x1=true (slack 1). Level 2: d=true forces x2=true (slack 0 -> cutoff pins x3=x4=x5=false),
+        // and hard clause (¬d ∨ x3) conflicts with the cutoff pin x3=false.
+        val session = nativeSession(
+            6,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
+            pbLearning = true,
+        )
+        session.holdObjectiveCutoff(longArrayOf(0, 2, 2, 2, 2, 2), longArrayOf())
+        session.tightenObjectiveCutoff(bigIntOf(4))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        session.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
+        )
+        assertEquals(false, session.boolValue(0))
+        session.popToLevel(0)
+        assertIs<PropagationResult.Implied>(session.pinBool(5, true))
+        assertEquals(false, session.boolValue(0))
+    }
+
+    @Test
+    fun `general lane Boolean-only cutoff with PB learning should derive a PB row`() {
+        val session = PropagationSession(
+            Problem(
+                6, 0, emptyArray(),
+                listOf(
+                    Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+                    Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
+                ),
+            ),
+            nativeSat = false,
+            pbLearning = true,
+        )
+        session.holdObjectiveCutoff(longArrayOf(0, 1, 1, 1, 1, 1), longArrayOf())
+        session.tightenObjectiveCutoff(bigIntOf(2))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertEquals(1, learned.backjumpLevel)
+        session.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
+        )
+        assertEquals(false, session.boolValue(0))
+    }
 }

@@ -15,6 +15,7 @@ import com.eignex.klause.propagation.removeBoolWatch
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 
 internal open class PseudoBooleanPropagator(
     private val coefficients: LongConstList,
@@ -137,8 +138,19 @@ internal class WatchedPseudoBooleanPropagator(
         val old = state.refPayload[factorId] as? IntArray ?: emptyIntArray()
         val (next, covered) = selectCover(state)
         // Safe to mutate the watcher index: propagate runs after the wakeup walk over the fired literal's list.
-        for (lit in old) if (!next.contains(lit)) state.removeBoolWatch(factorId, lit)
-        for (lit in next) if (!old.contains(lit)) state.installLitWatch(lit, factorId)
+        if (old.size <= 8 && next.size <= 8) {
+            for (lit in old) if (!next.contains(lit)) state.removeBoolWatch(factorId, lit)
+            for (lit in next) if (!old.contains(lit)) state.installLitWatch(lit, factorId)
+        } else {
+            val nextSet = IntHashSet(next.size)
+            for (lit in next) nextSet.add(lit)
+            val oldSet = IntHashSet(old.size)
+            for (lit in old) {
+                oldSet.add(lit)
+                if (!nextSet.contains(lit)) state.removeBoolWatch(factorId, lit)
+            }
+            for (lit in next) if (!oldSet.contains(lit)) state.installLitWatch(lit, factorId)
+        }
         state.refPayload[factorId] = next
         // An uncovered set watches every non-false literal so any further change re-fires.
         return covered || super<PseudoBooleanPropagator>.propagate(state, factorId)

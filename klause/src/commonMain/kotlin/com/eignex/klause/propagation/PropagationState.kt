@@ -547,7 +547,12 @@ class PropagationState private constructor(
         }
     }
     internal var admittedPbRows = 0L
-    internal val hasPbRowSource: Boolean get() = admittedPbRows > 0L || basePbRowSource
+    internal val hasPbRowSource: Boolean
+        get() = admittedPbRows > 0L || basePbRowSource ||
+            nativeEngine?.objectiveCutoff?.bound != null ||
+            (objectiveCutoffIndex >= 0 &&
+                (learned.store[objectiveCutoffIndex] as? ObjectiveCutoffPropagator)
+                    ?.let { it.intVars.isEmpty() && it.bound != null } == true)
 
     private val nonBoolWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
         projection.nonBoolWatcherBoolOccurrences
@@ -821,6 +826,9 @@ class PropagationState private constructor(
 
     // Whether the pending native conflict came from the objective cutoff.
     internal var nativeCutoffConflict = false
+
+    // Row id of a pending conflict from `NativePbRows`, or -1.
+    internal var nativeConflictPbRow = -1
 
     // Set during conflict analysis under a repair binding so cutoff reasons are never expanded.
     internal var declineCutoffReasons = false

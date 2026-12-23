@@ -20,7 +20,13 @@ import com.eignex.util.numbers.unaryMinus
 internal class PbAccumulator {
     private val coefficients = LinkedHashMap<Int, BigInt>()
     var budget: ArithmeticLearningBudget? = null
+    var onCoefChanged: ((Int, BigInt, BigInt) -> Unit)? = null
+    var onCleared: (() -> Unit)? = null
     private var rhs = BIG_ZERO
+    // Sum of `-c` over all negative coefficients in `coefficients`, so `positiveDegree()` is O(1).
+    private var negativeSum = BIG_ZERO
+    // Upper bound on `max |c|` in `coefficients`, so `saturate()` is an O(1) no-op while `maxAbsCoef <= degree`.
+    private var maxAbsCoef = BIG_ZERO
 
     fun forEachVar(action: (Int) -> Unit) {
         for (variable in coefficients.keys) {
@@ -32,6 +38,9 @@ internal class PbAccumulator {
     fun clear() {
         coefficients.clear()
         rhs = BIG_ZERO
+        negativeSum = BIG_ZERO
+        maxAbsCoef = BIG_ZERO
+        onCleared?.invoke()
     }
 
     fun isEmpty(): Boolean = coefficients.isEmpty()
@@ -39,20 +48,22 @@ internal class PbAccumulator {
     fun hasSafeActivity(): Boolean = positiveDegree() > BIG_ZERO
 
     private fun put(variable: Int, value: BigInt) {
-        if (value == BIG_ZERO) coefficients.remove(variable) else {
-            if (!coefficients.containsKey(variable)) budget?.spend(bytes = 64)
+        val old = coefficients[variable] ?: BIG_ZERO
+        if (old == value) return
+        if (old < BIG_ZERO) negativeSum += old
+        if (value == BIG_ZERO) {
+            coefficients.remove(variable)
+        } else {
+            if (old == BIG_ZERO) budget?.spend(bytes = 64)
             coefficients[variable] = value
+            if (value < BIG_ZERO) negativeSum -= value
+            val absVal = value.abs()
+            if (absVal > maxAbsCoef) maxAbsCoef = absVal
         }
+        onCoefChanged?.invoke(variable, old, value)
     }
 
-    fun positiveDegree(): BigInt {
-        var degree = rhs
-        for (coefficient in coefficients.values) {
-            budget?.scalar(degree, coefficient)
-            if (coefficient < BIG_ZERO) degree -= coefficient
-        }
-        return degree
-    }
+    fun positiveDegree(): BigInt = rhs + negativeSum
 
     fun conflicting(state: PropagationState): Boolean {
         var available = BIG_ZERO
@@ -109,6 +120,8 @@ internal class PbAccumulator {
                 budget?.scalar(coefficient, mulSelf)
                 coefficients[variable] = coefficient * mulSelf
             }
+            negativeSum *= mulSelf
+            maxAbsCoef *= mulSelf
         }
         budget?.scalar(rhs, mulSelf)
         budget?.scalar(other.rhs, mulOther)
@@ -138,7 +151,7 @@ internal class PbAccumulator {
 
     fun saturate() {
         val degree = positiveDegree()
-        if (degree <= BIG_ZERO) return
+        if (degree <= BIG_ZERO || maxAbsCoef <= degree) return
         var negatives = BIG_ZERO
         for ((variable, coefficient) in coefficients) {
             budget?.scalar(coefficient, degree)
@@ -147,6 +160,8 @@ internal class PbAccumulator {
             if (coefficient < BIG_ZERO) negatives += weight
         }
         budget?.scalar(degree, negatives)
+        negativeSum = negatives
+        maxAbsCoef = degree
         rhs = degree - negatives
     }
 
@@ -155,19 +170,25 @@ internal class PbAccumulator {
         for (coefficient in coefficients.values) {
             budget?.scalar(divisor, coefficient)
             divisor = divisor.gcd(coefficient.abs())
+            if (divisor == BIG_ONE) return
         }
         if (divisor <= BIG_ONE) return
         val priorDegree = positiveDegree()
         budget?.scalar(priorDegree, divisor)
         val degree = ceilDiv(priorDegree, divisor)
         var negatives = BIG_ZERO
+        var peak = BIG_ZERO
         for ((variable, coefficient) in coefficients) {
             budget?.scalar(coefficient, divisor)
             val next = coefficient / divisor
             coefficients[variable] = next
+            val absNext = next.abs()
+            if (absNext > peak) peak = absNext
             if (next < BIG_ZERO) negatives -= next
         }
         budget?.scalar(degree, negatives)
+        negativeSum = negatives
+        maxAbsCoef = peak
         rhs = degree - negatives
     }
 
@@ -178,11 +199,13 @@ internal class PbAccumulator {
             val (variable, coefficient) = iterator.next()
             budget?.spend()
             val value = fixedValue(variable) ?: continue
+            if (coefficient < BIG_ZERO) negativeSum += coefficient
             if (value) {
                 budget?.scalar(rhs, coefficient)
                 rhs -= coefficient
             }
             iterator.remove()
+            onCoefChanged?.invoke(variable, coefficient, BIG_ZERO)
         }
     }
 
@@ -204,6 +227,7 @@ internal class PbAccumulator {
             else weights[index]
         }
         var negatives = BIG_ZERO
+        var peak = BIG_ZERO
         for (index in variables.indices) {
             val weight = weights[index]
             if (weight == BIG_ZERO) {
@@ -212,12 +236,15 @@ internal class PbAccumulator {
             }
             val negative = signed[index] < BIG_ZERO
             coefficients[variables[index]] = if (negative) -weight else weight
+            if (weight > peak) peak = weight
             if (negative) {
                 budget?.scalar(negatives, weight)
                 negatives += weight
             }
         }
         budget?.scalar(degree, negatives)
+        negativeSum = negatives
+        maxAbsCoef = peak
         rhs = degree - negatives
     }
 

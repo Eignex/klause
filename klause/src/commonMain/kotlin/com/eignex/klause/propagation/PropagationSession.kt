@@ -2100,6 +2100,7 @@ class PropagationSession private constructor(
         // assumption against an earlier pin yields only the clause that made the pin, so it teaches nothing.
         val learned: ConflictAnalyzer.AnalysisResult? = run {
             val nativeReason = state.nativeConflictReason
+            val nativePbRow = state.nativeConflictPbRow
             val failingFid = state.currentFactor
             val cutoffDirect = state.nativeCutoffConflict ||
                 (failingFid >= 0 && nativeReason == null &&
@@ -2107,6 +2108,10 @@ class PropagationSession private constructor(
                     failingFid == state.baseFactorCount + state.objectiveCutoffIndex)
             when {
                 state.bindingLearnedFloor >= 0 && cutoffDirect -> null
+
+                nativePbRow >= 0 -> state.conflictAnalyzer.analyzeNativePbConflict(nativePbRow)
+
+                state.nativeCutoffConflict -> state.conflictAnalyzer.analyzeNativeCutoffConflict()
 
                 // Native lane: the conflicting clause's literals are stashed directly (its factor id
                 // does not index the general learned store), so seed 1UIP from them.

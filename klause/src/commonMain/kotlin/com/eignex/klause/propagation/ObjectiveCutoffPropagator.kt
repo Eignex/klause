@@ -69,6 +69,30 @@ internal class ObjectiveCutoffPropagator(
 
     val integerOnly: Boolean get() = boolVars.isEmpty()
 
+    // Loads an all-Boolean cutoff as `Σ |weights(k)|·minimizingLiteral(k) ≥ Σ |weights| − (bound − floor)`.
+    internal fun loadArithmeticReason(target: PbAccumulator, budget: ArithmeticLearningBudget): Boolean {
+        if (intVars.isNotEmpty()) return false
+        val current = bound ?: return false
+        val terms = row.terms
+        var floor = BIG_ZERO
+        var magnitudes = BIG_ZERO
+        val n = terms.vars.size
+        budget.spend(work = n.toLong() * 2L, bytes = n.toLong() * 40L)
+        val literals = IntArray(n)
+        val absWeights = Array(n) { k ->
+            val w = terms.weights[k]
+            val bw = bigIntOf(w)
+            if (w < 0L) floor += bw
+            val absW = bw.abs()
+            magnitudes += absW
+            literals[k] = terms.minimizingLiteral(k)
+            absW
+        }
+        val degree = magnitudes - (current - floor)
+        if (degree <= BIG_ZERO) return false
+        return target.loadPb(absWeights, literals, degree)
+    }
+
     internal val activeBoolVars: IntArray get() = residual?.terms?.vars ?: boolVars
 
     internal val activeIntVars: IntArray get() = residual?.intVars ?: intVars

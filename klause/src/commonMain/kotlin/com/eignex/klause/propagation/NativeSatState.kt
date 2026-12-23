@@ -99,6 +99,9 @@ internal class NativeSatState(
     // A minimization's incumbent cutoff, held for the session once installed; it runs whenever BCP drains.
     internal var objectiveCutoff: NativeObjectiveCutoff? = null
 
+    // Learned pseudo-Boolean rows, allocated lazily on the first PB admission so pure-clause sessions pay nothing.
+    internal var pbRows: NativePbRows? = null
+
     private var retiredRootSources: IntHashSet? = null
 
     private fun isRetired(handle: Int): Boolean = if (handle < baseCount) {
@@ -360,6 +363,7 @@ internal class NativeSatState(
         if (h >= baseCount && originOf(h - baseCount) == RETAINED_QUERY_ORIGIN) markUsed(h)
         // The general analyzer can use the original factor as an arithmetic seed.
         state.nativeCutoffConflict = false
+        state.nativeConflictPbRow = -1
         if (sourceOnly) state.currentFactor = h else state.nativeConflictReason = clauseLits(h)
         val levels = IntHashSet()
         val len = clauseLen(h)
@@ -431,6 +435,48 @@ internal class NativeSatState(
         return h
     }
 
+    fun addLearnedPb(
+        weights: LongArray,
+        literals: IntArray,
+        degree: Long,
+        lbd: Int,
+        permanent: Boolean,
+        origin: Int = OWN_ORIGIN,
+    ): Int {
+        check(!sourceOnly)
+        val store = pbRows ?: NativePbRows(state).also {
+            if (bindingFloor >= 0) it.beginBindingScope()
+            pbRows = it
+        }
+        val result = store.addRow(weights, literals, degree, lbd, permanent, origin, bcpHead)
+        if (result < 0) {
+            pendingConflict = true
+            return NativePbRows.NATIVE_PB_FACTOR_BASE - (-1 - result)
+        }
+        return NativePbRows.NATIVE_PB_FACTOR_BASE - result
+    }
+
+    fun addLearnedPb(
+        weights: Array<com.eignex.util.numbers.BigInt>,
+        literals: IntArray,
+        degree: com.eignex.util.numbers.BigInt,
+        lbd: Int,
+        permanent: Boolean,
+        origin: Int = OWN_ORIGIN,
+    ): Int {
+        check(!sourceOnly)
+        val store = pbRows ?: NativePbRows(state).also {
+            if (bindingFloor >= 0) it.beginBindingScope()
+            pbRows = it
+        }
+        val result = store.addRow(weights, literals, degree, lbd, permanent, origin, bcpHead)
+        if (result < 0) {
+            pendingConflict = true
+            return NativePbRows.NATIVE_PB_FACTOR_BASE - (-1 - result)
+        }
+        return NativePbRows.NATIVE_PB_FACTOR_BASE - result
+    }
+
     // A false watch must retract with the deepest premise: otherwise a backjump can leave it false
     // while an unwatched premise becomes open, and assigning that premise again misses a unit.
     private fun highestLevelLiteral(h: Int, excluded: Int = -1): Int {
@@ -492,6 +538,7 @@ internal class NativeSatState(
         }
         val protectedRows = protected.size > 0 || permanentCount > 0
         objectiveCutoff?.sharingMemory(sample)
+        pbRows?.sharingMemory(sample)
         capRanking.sharingMemory(sample, protectedRows)
         defaultCapIndex?.sharingMemory(sample, protectedRows)
         sample.ownedReferences(this, 1L, protectedRows)
@@ -702,7 +749,14 @@ internal class NativeSatState(
             capPreparationDefers++
             // Heap steps and pending retirement keep their handles across roots.
         }
-        return retiredCount - before
+        val pbRetired = pbRows?.reduceAtRoot(
+            cap = cap,
+            tiered = nativePolicy?.tiered ?: true,
+            glueThreshold = nativePolicy?.glue ?: 2,
+            midThreshold = nativePolicy?.mid ?: 6,
+            retiredPerMille = retiredPerMille,
+        ) ?: 0
+        return (retiredCount - before) + pbRetired
     }
 
     private fun advanceCapRanking(
@@ -813,6 +867,10 @@ internal class NativeSatState(
     }
 
     internal fun noteBoolReason(factor: Int, delta: Int) {
+        if (NativePbRows.isNativePbFactor(factor)) {
+            pbRows?.noteBoolReason(NativePbRows.rowIdOfFactor(factor), delta)
+            return
+        }
         val index = factor - baseCount
         if (index !in 0 until learnedCount) return
         state.work += 2L
@@ -865,6 +923,7 @@ internal class NativeSatState(
     internal fun beginBindingScope() {
         check(bindingFloor < 0)
         bindingFloor = learnedCount
+        pbRows?.beginBindingScope()
     }
 
     // Retires every own derivation admitted under the binding, units and rows awaiting a recheck included. The caller
@@ -873,6 +932,7 @@ internal class NativeSatState(
         val floor = bindingFloor
         if (floor < 0) return
         bindingFloor = -1
+        pbRows?.endBindingScope()
         val budget = ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }) { state.work += it }
         var units = false
         withOwnershipBudget(budget) {
@@ -951,6 +1011,10 @@ internal class NativeSatState(
 
     // Drives three-tier promotion.
     fun markUsed(fid: Int) {
+        if (NativePbRows.isNativePbFactor(fid)) {
+            pbRows?.markUsed(NativePbRows.rowIdOfFactor(fid))
+            return
+        }
         val i = fid - baseCount
         if (i !in 0 until learnedCount) return
         if (metadata[i, NativeLearnedMetadata.STAGES] and 1 == 0) {
@@ -1149,9 +1213,14 @@ internal class NativeSatState(
         unitsPending = learnedUnits.size > 0
         pendingConflict = false
         objectiveCutoff?.retract()
+        pbRows?.onRetraction(state.boolPinOrder.size, state.levelToDecisionVar.size)
     }
 
     fun recheckAfterUndo(fid: Int) {
+        if (NativePbRows.isNativePbFactor(fid)) {
+            pbRows?.recheckAfterUndo(NativePbRows.rowIdOfFactor(fid))
+            return
+        }
         val index = fid - baseCount
         if (index !in 0 until learnedCount || retiredOf(index) ||
             metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0
@@ -1207,6 +1276,9 @@ internal class NativeSatState(
         }
         state.conflictSeedFactors.clear()
         if (!recheck(cancellation)) return if (state.runCancelled) null else state.conflictLevels
+        if (pbRows != null && !pbRows!!.checkPending(cancellation)) {
+            return if (state.runCancelled) null else state.conflictLevels
+        }
         if (unitsPending) {
             unitsPending = false
             for (i in 0 until learnedUnits.size) {
@@ -1261,6 +1333,10 @@ internal class NativeSatState(
                 bcpHead++
                 val falseLit = Lit.make(v, !state.boolValueAt(v))
                 if (!propagateFalse(falseLit, truthPage)) return state.conflictLevels
+                val pbs = pbRows
+                if (pbs != null && !pbs.propagateFalse(falseLit, truthPage, cancellation)) {
+                    return if (state.runCancelled) null else state.conflictLevels
+                }
             }
             // The cutoff checks each clause fixpoint, so its conflicts surface on the level that caused them, and
             // the terms it pins feed BCP again.

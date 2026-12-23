@@ -28,6 +28,9 @@ private const val PREMISES = -3
 // The factor slot of a lazy reason for a pin the native lane's objective cutoff made ([objectiveCutoffReason]).
 private const val OBJECTIVE_CUTOFF = -4
 
+// The factor slot of a lazy reason for a pin a native-lane learned PB row made ([nativePbReason]).
+private const val NATIVE_PB_ROW = -5
+
 // A premise bound takes three payload slots: the variable and side, then the endpoint's high and low words.
 private const val PREMISE_BOUND_SLOTS = 3
 
@@ -160,6 +163,25 @@ internal fun PropagationState.objectiveCutoffReason(term: Int, excess: Long): In
     return out
 }
 
+// The native learned PB row and term that pinned a literal, plus the overshoot its clausal fallback may leave uncited.
+internal fun PropagationState.nativePbReason(rowId: Int, termIndex: Int, excess: Long): IntArray {
+    val out = IntArray(HEADER + 4)
+    out[0] = LAZY_MARKER
+    out[1] = NATIVE_PB_ROW
+    out[2] = undo.size
+    out[3] = currentLevel
+    out[LAZY_PAYLOAD] = rowId
+    out[LAZY_PAYLOAD + 1] = termIndex
+    writeCutoffExcess(out, LAZY_PAYLOAD + 2, excess)
+    return out
+}
+
+internal fun isNativeObjectiveCutoffLazyReason(reason: IntArray?): Boolean =
+    isLazyReason(reason) && requireNotNull(reason)[1] == OBJECTIVE_CUTOFF
+
+internal fun nativePbLazyReasonRowId(reason: IntArray?): Int =
+    if (isLazyReason(reason) && requireNotNull(reason)[1] == NATIVE_PB_ROW) reason[LAZY_PAYLOAD] else -1
+
 // A bound the root domain implies needs no premise.
 internal fun PropagationState.premiseLiterals(payload: IntArray, from: Int = 0): IntArray {
     val count = payload[from]
@@ -248,6 +270,11 @@ private fun PropagationState.buildLazyReason(marker: IntArray): IntArray {
     } else if (fid == OBJECTIVE_CUTOFF) {
         checkNotNull(nativeEngine?.objectiveCutoff).explain(
             marker[LAZY_PAYLOAD], readCutoffExcess(marker, LAZY_PAYLOAD + 1), marker[2], marker[3],
+        )
+    } else if (fid == NATIVE_PB_ROW) {
+        checkNotNull(nativeEngine?.pbRows).explain(
+            marker[LAZY_PAYLOAD], marker[LAZY_PAYLOAD + 1], readCutoffExcess(marker, LAZY_PAYLOAD + 2),
+            marker[2], marker[3],
         )
     } else {
         // A lazily recorded deduction is never a decision, so a reason with no literals (every premise a root

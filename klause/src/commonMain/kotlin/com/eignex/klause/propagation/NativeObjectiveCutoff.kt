@@ -53,6 +53,7 @@ internal class NativeObjectiveCutoff(
     // Exact checks run only when a term left its minimizing value in `boolPinOrder[scanned, size)` or the bound moved.
     private var scanned = 0
     private var exactPending = false
+    private var lastConflictExcess = 0L
 
     // Hold `Σ terms ≤ next`; false when [next] does not tighten the bound in force.
     fun tighten(next: BigInt): Boolean {
@@ -143,6 +144,7 @@ internal class NativeObjectiveCutoff(
 
     private fun conflict(excess: Long): Boolean {
         val currentLevel = state.levelToDecisionVar.size
+        state.nativeConflictPbRow = -1
         // Under a repair binding, cutoff conflicts step back chronologically without learning, so skip premises.
         if (state.bindingLearnedFloor >= 0) {
             state.nativeConflictReason = null
@@ -150,18 +152,48 @@ internal class NativeObjectiveCutoff(
             state.conflictLevels = if (currentLevel > 0) intArrayOf(currentLevel) else emptyIntArray()
             return false
         }
-        val literals = IntArrayList()
-        terms.premises(state, -1, currentLevel, -1, excess, literals)
-        val reason = literals.toIntArray()
+        lastConflictExcess = excess
         val levels = IntHashSet()
-        for (literal in reason) {
-            val level = state.booleanReasons.levelAt(Lit.variable(literal))
+        for (k in terms.vars.indices) {
+            state.work++
+            if (!terms.off(state, k)) continue
+            val level = state.booleanReasons.levelAt(terms.vars[k])
             if (level > 0) levels.add(level)
         }
-        state.nativeConflictReason = reason
+        state.nativeConflictReason = null
         state.nativeCutoffConflict = true
         state.conflictLevels = levels.toIntArray()
         return false
+    }
+
+    fun conflictLevel(): Int {
+        var max = 0
+        for (k in terms.vars.indices) {
+            if (!terms.off(state, k)) continue
+            val level = state.booleanReasons.levelAt(terms.vars[k])
+            if (level > max) max = level
+        }
+        return max
+    }
+
+    // Lazily builds the lifted clausal conflict reason when clausal analysis runs.
+    fun conflictClause(): IntArray {
+        val out = IntArrayList()
+        terms.premises(state, -1, state.levelToDecisionVar.size, -1, lastConflictExcess, out)
+        return out.toIntArray()
+    }
+
+    // Loads `Σ |weights(k)|·minimizingLiteral(k) ≥ magnitudes − (bound − floor)` into [target].
+    fun loadArithmeticReason(target: PbAccumulator, budget: ArithmeticLearningBudget): Boolean {
+        val current = bound ?: return false
+        val limit = current - floor
+        val degree = magnitudes - limit
+        if (degree <= BIG_ZERO) return false
+        val n = terms.vars.size
+        budget.spend(work = n.toLong(), bytes = n.toLong() * 40L)
+        val literals = IntArray(n) { terms.minimizingLiteral(it) }
+        val weights = Array(n) { bigIntOf(terms.weights[it]).abs() }
+        return target.loadPb(weights, literals, degree)
     }
 
     // The terms of a pin made at [atTrail] on [atLevel], less [term] itself, within the overshoot it recorded.

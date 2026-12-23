@@ -112,6 +112,7 @@ internal fun PropagationState.addLearnedPb(
     lbd: Int,
     permanent: Boolean = false,
 ): Int {
+    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent) }
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
     val prop = WatchedPseudoBooleanPropagator(
         literals.litVars(),
@@ -141,6 +142,7 @@ internal fun PropagationState.addLearnedPb(
     lbd: Int,
     permanent: Boolean = false,
 ): Int {
+    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent) }
     var total = com.eignex.util.numbers.BIG_ZERO
     var largest = total
     for (weight in weights) {

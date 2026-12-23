@@ -35,10 +35,28 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     // -1 for an external clause seed (LP Farkas, decision conflict).
     var seedFactorId: Int = -1
+    var seedNativeCutoff: Boolean = false
+    var seedNativePbRow: Int = -1
 
     private var conflictLevel = 0
+    private var currentLevelCount = 0
     private var seeded = false
     private var pendingPivot = -1
+
+    init {
+        acc.onCoefChanged = ::onAccChanged
+        acc.onCleared = { currentLevelCount = 0 }
+    }
+
+    private fun onAccChanged(v: Int, oldCoef: BigInt, newCoef: BigInt) {
+        if (resolvedVars.contains(v)) return
+        if (graph.levelOf(v) != conflictLevel) return
+        val wasLive = oldCoef != BIG_ZERO && state.litFalse(Lit.make(v, oldCoef > BIG_ZERO))
+        val nowLive = newCoef != BIG_ZERO && state.litFalse(Lit.make(v, newCoef > BIG_ZERO))
+        if (wasLive != nowLive) {
+            if (nowLive) currentLevelCount++ else currentLevelCount--
+        }
+    }
 
     var failed = false
         private set
@@ -79,19 +97,13 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         bumpIntVars.clear()
         offTrailFrontier.clear()
         conflictLevel = 0
+        currentLevelCount = 0
         seeded = false
         pendingPivot = -1
         failed = false
     }
 
-    override val liveAtCurrentLevel: Int
-        get() {
-            var n = 0
-            acc.forEachVar { v ->
-                if (isFrontier(v) && graph.levelOf(v) == conflictLevel) n++
-            }
-            return n
-        }
+    override val liveAtCurrentLevel: Int get() = currentLevelCount
 
     override fun isFrontier(v: Int): Boolean {
         if (resolvedVars.contains(v)) return false
@@ -102,6 +114,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     override fun resolveOut(pivot: Int) {
+        if (isFrontier(pivot) && graph.levelOf(pivot) == conflictLevel) currentLevelCount--
         resolvedVars.add(pivot)
         pendingPivot = pivot
     }
@@ -112,6 +125,26 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     override fun drainFrontier() {
         // `acc` already holds every lower-level literal.
+    }
+
+    // Seeds directly from a native PB row or objective cutoff without building a clause seed first.
+    fun resolveDirectSeed(currentLevel: Int) {
+        if (failed) return
+        conflictLevel = currentLevel
+        seeded = true
+        if (!loadSeed(null) || !acc.hasSafeActivity()) decline("seed-or-activity") else bumpAll(acc)
+    }
+
+    // Resolves the pending pivot directly from its PB row/cutoff reason without building a lazy clause reason.
+    fun resolveDirectPivot(currentLevel: Int) {
+        if (failed) return
+        val pivot = pendingPivot
+        pendingPivot = -1
+        if (pivot < 0) {
+            decline("missing-pivot")
+            return
+        }
+        cancel(pivot, null)
     }
 
     override fun resolve(reason: IntArray, currentLevel: Int) {
@@ -138,16 +171,26 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     // A seed has no forced literal, so cardinality and equality reasons, ambiguous without one, fall back to the
     // clause form.
-    private fun loadSeed(reasonLits: IntArray): Boolean {
+    private fun loadSeed(reasonLits: IntArray?): Boolean {
+        if (seedNativeCutoff) {
+            val cutoff = state.nativeEngine?.objectiveCutoff
+            if (cutoff != null && cutoff.loadArithmeticReason(acc, budget)) return true
+            return !failed && reasonLits != null && acc.loadClause(reasonLits)
+        }
+        if (seedNativePbRow >= 0) {
+            val pbs = state.nativeEngine?.pbRows
+            if (pbs != null && pbs.loadArithmeticReason(seedNativePbRow, acc, budget)) return true
+            return !failed && reasonLits != null && acc.loadClause(reasonLits)
+        }
         if (seedFactorId >= 0 && loadFactor(seedFactorId, acc, forcedLit = Lit.NONE)) return true
-        return !failed && acc.loadClause(reasonLits)
+        return !failed && reasonLits != null && acc.loadClause(reasonLits)
     }
 
     // Division rule of Elffers and Nordström ("Divide and Conquer: Towards Faster Pseudo-Boolean Solving",
     // IJCAI 2018, https://doi.org/10.24963/ijcai.2018/180): divide the reason by its pivot coefficient rounding
     // up (a Chvátal-Gomory cut, so still implied), then add `acc + |coefₐ(pivot)|·reason`. The conflict side is
     // never scaled, so coefficients stay bounded, which LCM-scaling resolution loses.
-    private fun cancel(pivot: Int, fallbackReasonLits: IntArray) {
+    private fun cancel(pivot: Int, fallbackReasonLits: IntArray?) {
         if (!loadPivotReason(pivot, fallbackReasonLits) || !reason.hasSafeActivity()) {
             decline("pivot-reason-or-activity")
             return
@@ -175,17 +218,39 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         bumpAll(reason)
     }
 
-    private fun loadPivotReason(pivot: Int, fallbackReasonLits: IntArray): Boolean {
+    private fun loadPivotReason(pivot: Int, fallbackReasonLits: IntArray?): Boolean {
         val forcingFid = state.booleanReasons.factorAt(pivot)
         val forced = Lit.make(pivot, state.boolValueAt(pivot))
-        if (loadFactor(forcingFid, reason, forced) && reason.coefOf(pivot) != BIG_ZERO) return true
+        if (NativePbRows.isNativePbFactor(forcingFid)) {
+            val rowId = NativePbRows.rowIdOfFactor(forcingFid)
+            val pbs = state.nativeEngine?.pbRows
+            if (pbs != null && pbs.loadArithmeticReason(rowId, reason, budget) &&
+                reason.coefOf(pivot) != BIG_ZERO
+            ) return true
+            if (failed) return false
+        } else if (state.nativeEngine != null &&
+            isNativeObjectiveCutoffLazyReason(state.booleanReasons.antecedentsAt(pivot))
+        ) {
+            val cutoff = state.nativeEngine.objectiveCutoff
+            if (cutoff != null && cutoff.loadArithmeticReason(reason, budget) &&
+                reason.coefOf(pivot) != BIG_ZERO
+            ) return true
+            if (failed) return false
+        } else if (loadFactor(forcingFid, reason, forced) && reason.coefOf(pivot) != BIG_ZERO) {
+            return true
+        }
         if (failed) return false
+        val fallback = fallbackReasonLits ?: graph.antecedentsOf(pivot) ?: return false
+        if (!booleanLiterals(fallback)) {
+            decline("non-boolean-reason")
+            return false
+        }
         // The driver's antecedents omit the forced literal; add it back so the clause mentions the pivot.
-        budget.spend(work = fallbackReasonLits.size.toLong() + 1,
-            bytes = (fallbackReasonLits.size.toLong() + 1) * Int.SIZE_BYTES)
-        val lits = IntArray(fallbackReasonLits.size + 1)
-        fallbackReasonLits.copyInto(lits)
-        lits[fallbackReasonLits.size] = forced
+        budget.spend(work = fallback.size.toLong() + 1,
+            bytes = (fallback.size.toLong() + 1) * Int.SIZE_BYTES)
+        val lits = IntArray(fallback.size + 1)
+        fallback.copyInto(lits)
+        lits[fallback.size] = forced
         return reason.loadClause(lits)
     }
 
@@ -210,6 +275,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
             is PseudoBooleanPropagator -> admitSource(f.literals) && f.loadReason(target, forcedLit, state)
             is CardinalityPropagator -> admitSource(f.literals) && f.loadReason(target, forcedLit, state)
+            is ObjectiveCutoffPropagator -> f.intVars.isEmpty() && f.loadArithmeticReason(target, budget)
             is ClausePropagator -> admitSource(f.literals) && target.loadClause(f.literals)
             else -> false
         }
@@ -227,7 +293,8 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     private fun bumpAll(a: PbAccumulator) {
         a.forEachVar { v ->
-            if (a.coefOf(v) != BIG_ZERO && bumped.add(v)) bumpBoolVars.add(v)
+            val c = a.coefOf(v)
+            if (c != BIG_ZERO && state.litFalse(Lit.make(v, c > BIG_ZERO)) && bumped.add(v)) bumpBoolVars.add(v)
         }
     }
 
