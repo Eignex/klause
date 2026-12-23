@@ -74,23 +74,13 @@ class LpSolveTest {
             val x = addRealVar(0.0, 10.0, cost = 1.0)
             addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.GE, 3.0)
         }.build(Sense.MINIMIZE)
-        val displaced = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): LpSolver {
-                val engine = ProductionLpEngineFactory.newGeneralSolver(
-                    model, cancellation, workLimit, pricing, feasibilityTolerance,
-                )
-                return object : LpSolver by engine {
-                    override fun solve(warm: Basis?): FloatLpResult? = engine.solve(warm)?.let { solved ->
-                        val primal = DoubleArray(solved.primal.size) { solved.primal[it] + 0.25 }
-                        FloatLpResult(solved.basis, solved.objective, solved.duals, primal,
-                            exactState = solved.exactState)
-                    }
+        val displaced = generalEngineFactory { _, production ->
+            val engine = production()
+            object : LpSolver by engine {
+                override fun solve(warm: Basis?): FloatLpResult? = engine.solve(warm)?.let { solved ->
+                    val primal = DoubleArray(solved.primal.size) { solved.primal[it] + 0.25 }
+                    FloatLpResult(solved.basis, solved.objective, solved.duals, primal,
+                        exactState = solved.exactState)
                 }
             }
         }

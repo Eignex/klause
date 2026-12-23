@@ -12,12 +12,9 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -211,28 +208,10 @@ class LpBoundingContinuousTest {
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.25),
             )
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newTableauSolver(
-                    model: LpModel,
-                    cancellation: ExecutionControl,
-                    iterationLimit: Int,
-                    workLimit: Long,
-                    trackDegeneracy: Boolean,
-                    pricing: LpPricingOptions,
-                    feasibilityTolerance: Double,
-                ): TableauCutSolver {
-                    val delegate = ProductionLpEngineFactory.newTableauSolver(
-                        model,
-                        cancellation,
-                        iterationLimit,
-                        workLimit,
-                        trackDegeneracy,
-                        pricing,
-                    )
-                    return object : TableauCutSolver by delegate {
-                        override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.also {
-                            it.duals.fill(dual)
-                        }
+            val factory = tableauEngineFactory { delegate ->
+                object : TableauCutSolver by delegate {
+                    override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.also {
+                        it.duals.fill(dual)
                     }
                 }
             }
@@ -291,30 +270,12 @@ class LpBoundingContinuousTest {
         val problem = realProblem(realLower = doubleArrayOf(0.25), realUpper = doubleArrayOf(1.25))
         val failure = IllegalStateException("root solve")
         var closes = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newTableauSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): TableauCutSolver {
-                val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model,
-                    cancellation,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
-                return object : TableauCutSolver by delegate {
-                    override fun solve(warm: Basis?): FloatLpResult? = throw failure
-                    override fun close() {
-                        closes++
-                        delegate.close()
-                    }
+        val factory = tableauEngineFactory { delegate ->
+            object : TableauCutSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult? = throw failure
+                override fun close() {
+                    closes++
+                    delegate.close()
                 }
             }
         }

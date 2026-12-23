@@ -18,14 +18,8 @@ class LpReplayTest {
     @Test
     fun `replay should fund admission and charge repeated continuation events once`() {
         val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): LpSolver = object : LpSolver {
+        val factory = generalEngineFactory { _, _ ->
+            object : LpSolver {
                 override val infeasibleRay: DoubleArray? = null
                 override fun solve(warm: Basis?): FloatLpResult? = null
                 override fun solvePrimal(warm: Basis?): FloatLpResult? = null
