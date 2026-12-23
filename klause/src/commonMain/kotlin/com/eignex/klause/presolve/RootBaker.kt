@@ -192,8 +192,7 @@ object RootBaker {
         cancellation: ExecutionControl,
     ): PropagationResult {
         var acc: PropagationResult.Implied = base
-        val perVarCalls = IntArray(problem.numIntVars)
-        var totalCalls = 0
+        val prober = SacProber(problem, config, factorWeights, cancellation)
         var changed = true
         while (changed) {
             if (cancellation()) return acc
@@ -201,14 +200,8 @@ object RootBaker {
             for (v in sacProbeOrder(problem, acc, factorWeights, rng)) {
                 if (cancellation()) return acc
                 if (acc.intValueOrNull(v) != null) continue
-                if (perVarCalls[v] >= config.probeBudgetPerVar) {
-                    cancellation.interruptPresolveInvocation()
-                    continue
-                }
-                if (totalCalls >= config.probeTotalBudget) {
-                    cancellation.interruptPresolveInvocation()
-                    return acc
-                }
+                if (prober.spentOn(v)) continue
+                if (prober.spent()) return acc
                 val orig = problem.rootIntDomain(v)
                 val setIdx = acc.intSetKeys.binarySearchInt(v)
                 val setStart = if (setIdx >= 0) acc.intSetOffsets[setIdx] else 0
@@ -224,34 +217,17 @@ object RootBaker {
                 var candidate = orig.higher(curMin)
                 while (candidate < curMax) {
                     if (cancellation()) return acc
-                    if (perVarCalls[v] >= config.probeBudgetPerVar) {
-                        cancellation.interruptPresolveInvocation()
-                        break
-                    }
-                    if (totalCalls >= config.probeTotalBudget) {
-                        cancellation.interruptPresolveInvocation()
-                        return acc
-                    }
+                    if (prober.spentOn(v)) break
+                    if (prober.spent()) return acc
                     val k = candidate
                     candidate = orig.higher(k)
                     if (k in existingHoles) continue
                     if (setIdx >= 0 && acc.intSetValues.binarySearchLong(k, setStart, setEnd) < 0) continue
-                    perVarCalls[v]++
-                    totalCalls++
-                    cancellation.recordPresolveProbe()
-                    val pin = problem.propagate(accAsAssumptions.withInt(v, k), cancellation)
+                    val pin = prober.probe(v, accAsAssumptions.withInt(v, k))
                     if (pin is PropagationResult.Unsat) {
-                        bumpFactorWeights(pin, factorWeights)
-                        acc = acc.withHole(v, k)
-                        if (cancellation()) return acc
-                        perVarCalls[v]++
-                        totalCalls++
-                        cancellation.recordPresolveProbe()
-                        val r = problem.propagate(accAsAssumptions.withIntHole(v, k), cancellation)
-                        if (r is PropagationResult.Unsat) return r
-                        val merged = acc.withHole(v, k).merge(r as PropagationResult.Implied)
-                        if (merged is PropagationResult.Unsat) return merged
-                        acc = merged as PropagationResult.Implied
+                        val next = prober.commit(v, pin, acc.withHole(v, k), accAsAssumptions.withIntHole(v, k))
+                        if (next !is PropagationResult.Implied) return next
+                        acc = next
                         changed = true
                     }
                 }
@@ -301,12 +277,6 @@ object RootBaker {
         return order
     }
 
-    private fun bumpFactorWeights(unsat: PropagationResult.Unsat, factorWeights: DoubleArray) {
-        for (f in unsat.conflictFactors) {
-            if (f in factorWeights.indices) factorWeights[f] += 1.0
-        }
-    }
-
     private fun probeBoundSac(
         problem: BakedProblem,
         base: PropagationResult.Implied,
@@ -316,8 +286,7 @@ object RootBaker {
         cancellation: ExecutionControl,
     ): PropagationResult {
         var acc: PropagationResult.Implied = base
-        val perVarCalls = IntArray(problem.numIntVars)
-        var totalCalls = 0
+        val prober = SacProber(problem, config, factorWeights, cancellation)
         var changed = true
         while (changed) {
             if (cancellation()) return acc
@@ -325,67 +294,31 @@ object RootBaker {
             for (v in sacProbeOrder(problem, acc, factorWeights, rng)) {
                 if (cancellation()) return acc
                 if (acc.intValueOrNull(v) != null) continue
-                if (perVarCalls[v] >= config.probeBudgetPerVar) {
-                    cancellation.interruptPresolveInvocation()
-                    continue
-                }
-                if (totalCalls >= config.probeTotalBudget) {
-                    cancellation.interruptPresolveInvocation()
-                    return acc
-                }
+                if (prober.spentOn(v)) continue
+                if (prober.spent()) return acc
                 val orig = problem.rootIntDomain(v)
                 val curMin = effectiveMin(acc, v, orig.min)
                 val curMax = effectiveMax(acc, v, orig.max)
                 if (curMin >= curMax) continue
                 val accAsAssumptions = acc.toAssumptions()
-                perVarCalls[v]++
-                totalCalls++
-                cancellation.recordPresolveProbe()
-                val pinMin = problem.propagate(accAsAssumptions.withInt(v, curMin), cancellation)
+                val pinMin = prober.probe(v, accAsAssumptions.withInt(v, curMin))
                 if (pinMin is PropagationResult.Unsat) {
-                    bumpFactorWeights(pinMin, factorWeights)
-                    acc = acc.withMin(v, curMin + 1)
-                    if (cancellation()) return acc
-                    perVarCalls[v]++
-                    totalCalls++
                     val tightened = accAsAssumptions.withTightenedMin(v, curMin + 1)
-                    cancellation.recordPresolveProbe()
-                    val r = problem.propagate(tightened, cancellation)
-                    if (r is PropagationResult.Unsat) return r
-                    when (val merged = acc.withMin(v, curMin + 1).merge(r as PropagationResult.Implied)) {
-                        is PropagationResult.Unsat -> return merged
-                        is PropagationResult.Implied -> acc = merged
-                    }
+                    val next = prober.commit(v, pinMin, acc.withMin(v, curMin + 1), tightened)
+                    if (next !is PropagationResult.Implied) return next
+                    acc = next
                     changed = true
                     continue
                 }
                 if (cancellation()) return acc
-                if (perVarCalls[v] >= config.probeBudgetPerVar) {
-                    cancellation.interruptPresolveInvocation()
-                    continue
-                }
-                if (totalCalls >= config.probeTotalBudget) {
-                    cancellation.interruptPresolveInvocation()
-                    return acc
-                }
-                perVarCalls[v]++
-                totalCalls++
-                cancellation.recordPresolveProbe()
-                val pinMax = problem.propagate(accAsAssumptions.withInt(v, curMax), cancellation)
+                if (prober.spentOn(v)) continue
+                if (prober.spent()) return acc
+                val pinMax = prober.probe(v, accAsAssumptions.withInt(v, curMax))
                 if (pinMax is PropagationResult.Unsat) {
-                    bumpFactorWeights(pinMax, factorWeights)
-                    acc = acc.withMax(v, curMax - 1)
-                    if (cancellation()) return acc
-                    perVarCalls[v]++
-                    totalCalls++
                     val tightened = accAsAssumptions.withTightenedMax(v, curMax - 1)
-                    cancellation.recordPresolveProbe()
-                    val r = problem.propagate(tightened, cancellation)
-                    if (r is PropagationResult.Unsat) return r
-                    when (val merged = acc.withMax(v, curMax - 1).merge(r as PropagationResult.Implied)) {
-                        is PropagationResult.Unsat -> return merged
-                        is PropagationResult.Implied -> acc = merged
-                    }
+                    val next = prober.commit(v, pinMax, acc.withMax(v, curMax - 1), tightened)
+                    if (next !is PropagationResult.Implied) return next
+                    acc = next
                     changed = true
                 }
             }
@@ -529,5 +462,47 @@ object RootBaker {
             ),
             config,
         )
+    }
+}
+
+// Propagates singleton probes of integer variables within the configured per-variable and total call budgets.
+private class SacProber(
+    private val problem: BakedProblem,
+    private val config: BakeConfig,
+    private val factorWeights: DoubleArray,
+    private val cancellation: ExecutionControl,
+) {
+    private val perVarCalls = IntArray(problem.numIntVars)
+    private var totalCalls = 0
+
+    fun spentOn(v: Int): Boolean = interruptWhen(perVarCalls[v] >= config.probeBudgetPerVar)
+
+    fun spent(): Boolean = interruptWhen(totalCalls >= config.probeTotalBudget)
+
+    private fun interruptWhen(exhausted: Boolean): Boolean {
+        if (exhausted) cancellation.interruptPresolveInvocation()
+        return exhausted
+    }
+
+    fun probe(v: Int, assumptions: Assumptions): PropagationResult {
+        perVarCalls[v]++
+        totalCalls++
+        cancellation.recordPresolveProbe()
+        return problem.propagate(assumptions, cancellation)
+    }
+
+    // Extends [restricted], which excludes the value [refuted] ruled out, with what [assumptions] then imply.
+    fun commit(
+        v: Int,
+        refuted: PropagationResult.Unsat,
+        restricted: PropagationResult.Implied,
+        assumptions: Assumptions,
+    ): PropagationResult {
+        for (f in refuted.conflictFactors) {
+            if (f in factorWeights.indices) factorWeights[f] += 1.0
+        }
+        if (cancellation()) return restricted
+        val implied = probe(v, assumptions)
+        return if (implied is PropagationResult.Implied) restricted.merge(implied) else implied
     }
 }
