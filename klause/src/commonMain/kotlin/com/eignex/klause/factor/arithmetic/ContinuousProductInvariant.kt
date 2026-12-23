@@ -1,19 +1,20 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import kotlin.math.sqrt
 
 internal class ContinuousProductInvariant(
     private val factor: Product,
-) : Invariant {
+) : RealScoreInvariant() {
     private val a = factor.a
     private val b = factor.b
     private val result = factor.result
 
-    private fun score(state: LocalSearchState, changed: Int = -1, value: Double = 0.0, flipped: Int = -1): Int {
+    override fun score(state: LocalSearchState, changed: Int, value: Double): Int = score(state, changed, value, -1)
+
+    private fun score(state: LocalSearchState, changed: Int, value: Double, flipped: Int): Int {
         fun read(id: Int): Double = if (id == changed) value else state.assignment.realValue(id)
         val product = numericalEqualityDegree(read(a) * read(b), read(result), state.violationSoftCap)
         val choices = factor.finiteChoices ?: return product
@@ -31,33 +32,18 @@ internal class ContinuousProductInvariant(
         return degree.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = score(state) != 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int = score(state)
-
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-        score(state, flipped = boolVar) - score(state)
+        score(state, -1, 0.0, flipped = boolVar) - score(state)
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-        score(state) - score(state, flipped = boolVar)
-
-    override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int =
-        score(state, realVar, newValue) - score(state)
-
-    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int =
-        score(state) - score(state, realVar, oldValue)
+        score(state) - score(state, -1, 0.0, flipped = boolVar)
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val left = state.assignment.realValue(a)
         val right = state.assignment.realValue(b)
         val output = state.assignment.realValue(result)
         val before = score(state)
-        fun propose(variable: Int, value: Double) {
-            if (value.isFinite() && value != state.assignment.realValue(variable) &&
-                value >= state.problem.realLower[variable] && value <= state.problem.realUpper[variable] &&
-                score(state, variable, value) < before
-            ) sink.addRealSet(variable, value)
-        }
+        fun propose(variable: Int, value: Double) = sink.propose(state, variable, value, maximumScore = before - 1)
         factor.finiteChoices?.let { choices ->
             propose(choices.operand, choices.nearest(state.assignment.realValue(choices.operand)))
         }
