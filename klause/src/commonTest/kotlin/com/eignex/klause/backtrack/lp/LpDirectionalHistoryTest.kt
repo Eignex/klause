@@ -82,14 +82,13 @@ class LpDirectionalHistoryTest {
         val history = LpDirectionalHistory({})
         val variables = (0 until 20).map { VarRef.Bool(it) }
         for (variable in variables) {
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(variable, 0.5)
+            history.branchAt(0, 10.0, variable, 0.5)
             repeat(if (variable.varId == 19) 1 else 3) {
                 for (up in listOf(false, true)) {
-                    history.commit(SearchDecision.Bool(variable.varId * 2 + if (up) 0 else 1), 1)
-                    history.beginNode(1)
-                    history.record(if (variable.varId == 18) 10.0 else 12.0)
+                    history.observeChild(
+                        SearchDecision.Bool(variable.varId * 2 + if (up) 0 else 1),
+                        if (variable.varId == 18) 10.0 else 12.0,
+                    )
                 }
             }
         }
@@ -114,14 +113,10 @@ class LpDirectionalHistoryTest {
                 }
             })
             for (variable in listOf(VarRef.Bool(0), VarRef.Bool(1))) {
-                history.beginNode(0)
-                history.record(10.0)
-                history.branch(variable, 0.5)
+                history.branchAt(0, 10.0, variable, 0.5)
                 repeat(2) {
                     for (up in listOf(false, true)) {
-                        history.commit(SearchDecision.Bool(variable.varId * 2 + if (up) 0 else 1), 1)
-                        history.beginNode(1)
-                        history.record(12.0)
+                        history.observeChild(SearchDecision.Bool(variable.varId * 2 + if (up) 0 else 1), 12.0)
                     }
                 }
             }
@@ -138,14 +133,10 @@ class LpDirectionalHistoryTest {
     fun `geometric scores survive an underflowed child product`() {
         val history = LpDirectionalHistory({})
         val variable = VarRef.Bool(0)
-        history.beginNode(0)
-        history.record(0.0)
-        history.branch(variable, 0.75)
+        history.branchAt(0, 0.0, variable, 0.75)
         repeat(2) {
             for ((literal, gain) in listOf(1 to Double.MIN_VALUE, 0 to 1.0e300)) {
-                history.commit(SearchDecision.Bool(literal), 1)
-                history.beginNode(1)
-                history.record(gain)
+                history.observeChild(SearchDecision.Bool(literal), gain)
             }
         }
 
@@ -160,12 +151,8 @@ class LpDirectionalHistoryTest {
         val variable = VarRef.Bool(0)
         repeat(2) {
             for (up in listOf(false, true)) {
-                history.beginNode(0)
-                history.record(0.0)
-                history.branch(variable, if (up) 0.25 else 0.75)
-                history.commit(SearchDecision.Bool(if (up) 0 else 1), 1)
-                history.beginNode(1)
-                history.record(Double.MIN_VALUE)
+                history.branchAt(0, 0.0, variable, if (up) 0.25 else 0.75)
+                history.observeChild(SearchDecision.Bool(if (up) 0 else 1), Double.MIN_VALUE)
             }
         }
 
@@ -185,16 +172,10 @@ class LpDirectionalHistoryTest {
         )) {
             val history = LpDirectionalHistory({})
             val variable = VarRef.Bool(0)
-            history.beginNode(0)
-            history.record(0.0)
-            history.branch(variable, 0.25)
+            history.branchAt(0, 0.0, variable, 0.25)
             for (gain in listOf(observations.first, observations.second)) {
-                history.commit(SearchDecision.Bool(1), 1)
-                history.beginNode(1)
-                history.record(1.0)
-                history.commit(SearchDecision.Bool(0), 1)
-                history.beginNode(1)
-                history.record(gain)
+                history.observeChild(SearchDecision.Bool(1), 1.0)
+                history.observeChild(SearchDecision.Bool(0), gain)
             }
             history.beginNode(0)
             history.record(0.0)
@@ -207,15 +188,11 @@ class LpDirectionalHistoryTest {
     fun `parent bookkeeping pays allocation without repeatedly charging unused capacity`() {
         var work = 0L
         val history = LpDirectionalHistory({}, charge = { work += it })
-        history.beginNode(0)
-        history.record(10.0)
-        history.branch(VarRef.Bool(0), 0.5)
+        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
         assertTrue(work >= 128L)
         val before = work
 
-        history.commit(SearchDecision.Bool(0), 1)
-        history.beginNode(1)
-        history.record(12.0)
+        history.observeChild(SearchDecision.Bool(0), 12.0)
         history.branch(VarRef.Bool(1), 0.5)
 
         assertTrue(work - before in 1L until 128L)
@@ -226,9 +203,7 @@ class LpDirectionalHistoryTest {
         var work = 0L
         val history = LpDirectionalHistory({}, charge = { work += it })
         for (level in listOf(0, 100)) {
-            history.beginNode(level)
-            history.record(10.0)
-            history.branch(VarRef.Bool(level), 0.5)
+            history.branchAt(level, 10.0, VarRef.Bool(level), 0.5)
         }
         val before = work
 
@@ -242,14 +217,10 @@ class LpDirectionalHistoryTest {
     fun `reliable child preference seeks lower gains unless a child can reach the cutoff`() {
         for (cheaperUp in listOf(false, true)) {
             val history = LpDirectionalHistory({})
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(VarRef.Bool(0), 0.75)
+            history.branchAt(0, 10.0, VarRef.Bool(0), 0.75)
             repeat(2) {
                 for (up in listOf(false, true)) {
-                    history.commit(SearchDecision.Bool(if (up) 0 else 1), 1)
-                    history.beginNode(1)
-                    history.record(if (up == cheaperUp) 10.0 else 13.0)
+                    history.observeChild(SearchDecision.Bool(if (up) 0 else 1), if (up == cheaperUp) 10.0 else 13.0)
                 }
             }
 
@@ -268,21 +239,18 @@ class LpDirectionalHistoryTest {
         for (firstUp in listOf(false, true)) {
             val history = LpDirectionalHistory({}, maxAge = 4L)
             val variable = VarRef.IntVar(0)
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(variable, 2.25)
+            history.branchAt(0, 10.0, variable, 2.25)
             assertNull(history.preferUnderObservedDirection(variable, 2.25))
             repeat(2) {
-                history.commit(if (firstUp) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2), 1)
-                history.beginNode(1)
-                history.record(11.0)
+                history.observeChild(
+                    if (firstUp) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2),
+                    11.0,
+                )
             }
 
             assertFalse(history.hasCollectionHistory)
             assertNull(history.preferUnderObservedDirection(variable, 2.25))
-            history.commit(if (firstUp) SearchDecision.IntAtMost(0, 2) else SearchDecision.IntAtLeast(0, 3), 1)
-            history.beginNode(1)
-            history.record(11.0)
+            history.observeChild(if (firstUp) SearchDecision.IntAtMost(0, 2) else SearchDecision.IntAtLeast(0, 3), 11.0)
 
             assertTrue(history.hasCollectionHistory)
             assertEquals(!firstUp, history.preferUnderObservedDirection(variable, 2.25))
@@ -297,17 +265,11 @@ class LpDirectionalHistoryTest {
     fun `aging the opposite direction refreshes collection availability`() {
         val history = LpDirectionalHistory({}, maxAge = 4L)
         val variable = VarRef.Bool(0)
-        history.beginNode(0)
-        history.record(10.0)
-        history.branch(variable, 0.5)
-        history.commit(SearchDecision.Bool(1), 1)
-        history.beginNode(1)
-        history.record(11.0)
+        history.branchAt(0, 10.0, variable, 0.5)
+        history.observeChild(SearchDecision.Bool(1), 11.0)
         repeat(2) { history.beginNode(1) }
         for (decision in listOf(SearchDecision.Bool(1), SearchDecision.Bool(0), SearchDecision.Bool(0))) {
-            history.commit(decision, 1)
-            history.beginNode(1)
-            history.record(11.0)
+            history.observeChild(decision, 11.0)
         }
 
         assertTrue(history.hasCollectionHistory)
@@ -320,17 +282,11 @@ class LpDirectionalHistoryTest {
         for (up in listOf(false, true)) {
             val history = LpDirectionalHistory({})
             val variable = VarRef.Bool(0)
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(variable, 0.5)
+            history.branchAt(0, 10.0, variable, 0.5)
             repeat(2) {
-                history.commit(SearchDecision.Bool(if (up) 0 else 1), 1)
-                history.beginNode(1)
-                history.record(10.0)
+                history.observeChild(SearchDecision.Bool(if (up) 0 else 1), 10.0)
             }
-            history.commit(SearchDecision.Bool(if (up) 1 else 0), 1)
-            history.beginNode(1)
-            history.record(13.0)
+            history.observeChild(SearchDecision.Bool(if (up) 1 else 0), 13.0)
 
             assertNull(history.preferUnderObservedDirection(variable, 0.5))
         }
@@ -340,23 +296,15 @@ class LpDirectionalHistoryTest {
     fun `sparse ancestor records retain exact counts across depth trimming`() {
         for (operation in listOf("branch", "commit", "clear")) {
             val history = LpDirectionalHistory({})
-            history.beginNode(0)
-            history.record(1.0)
-            history.branch(VarRef.Bool(4), 0.5)
-            history.commit(SearchDecision.Bool(8), 1)
-            history.beginNode(1)
-            history.record(2.0)
+            history.branchAt(0, 1.0, VarRef.Bool(4), 0.5)
+            history.observeChild(SearchDecision.Bool(8), 2.0)
             for ((level, variable) in listOf(0 to 0, 3 to 1, 5 to 2)) {
-                history.beginNode(level)
-                history.record(10.0 + level)
-                history.branch(VarRef.Bool(variable), 0.5)
+                history.branchAt(level, 10.0 + level, VarRef.Bool(variable), 0.5)
             }
 
             when (operation) {
                 "branch" -> {
-                    history.beginNode(2)
-                    history.record(12.0)
-                    history.branch(VarRef.Bool(3), 0.5)
+                    history.branchAt(2, 12.0, VarRef.Bool(3), 0.5)
                 }
                 "commit" -> history.commit(SearchDecision.Bool(2), 4)
                 else -> history.clear()
@@ -372,16 +320,13 @@ class LpDirectionalHistoryTest {
         for (value in listOf(9.0, Double.NaN, Double.POSITIVE_INFINITY)) {
             val history = LpDirectionalHistory({})
             for (up in listOf(false, false, true)) {
-                history.beginNode(0)
-                history.record(10.0)
-                history.branch(VarRef.IntVar(0), 2.25)
-                history.commit(if (up) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2), 1)
-                history.beginNode(1)
-                history.record(if (up) 13.0 else 11.0)
+                history.branchAt(0, 10.0, VarRef.IntVar(0), 2.25)
+                history.observeChild(
+                    if (up) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2),
+                    if (up) 13.0 else 11.0,
+                )
             }
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(VarRef.IntVar(0), 2.25)
+            history.branchAt(0, 10.0, VarRef.IntVar(0), 2.25)
             history.commit(SearchDecision.IntAtLeast(0, 3), 1)
             history.beginNode(1)
 
@@ -397,13 +342,11 @@ class LpDirectionalHistoryTest {
         for (up in listOf(false, true)) {
             repeat(2) {
                 val variable = if (up) 1 else 0
-                history.beginNode(0)
-                history.record(10.0)
-                history.branch(VarRef.IntVar(variable), 2.25)
-                history.commit(if (up) SearchDecision.IntAtLeast(variable, 3)
-                else SearchDecision.IntAtMost(variable, 2), 1)
-                history.beginNode(1)
-                history.record(if (up) 13.0 else 11.0)
+                history.branchAt(0, 10.0, VarRef.IntVar(variable), 2.25)
+                history.observeChild(
+                    if (up) SearchDecision.IntAtLeast(variable, 3) else SearchDecision.IntAtMost(variable, 2),
+                    if (up) 13.0 else 11.0,
+                )
             }
         }
 
@@ -416,13 +359,12 @@ class LpDirectionalHistoryTest {
     fun `clearing history removes two sided availability`() {
         val history = LpDirectionalHistory({})
         repeat(2) {
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(VarRef.IntVar(0), 2.25)
+            history.branchAt(0, 10.0, VarRef.IntVar(0), 2.25)
             for (up in listOf(false, true)) {
-                history.commit(if (up) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2), 1)
-                history.beginNode(1)
-                history.record(if (up) 13.0 else 11.0)
+                history.observeChild(
+                    if (up) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2),
+                    if (up) 13.0 else 11.0,
+                )
             }
         }
         assertTrue(history.hasReliableHistory)
@@ -437,16 +379,10 @@ class LpDirectionalHistoryTest {
         val history = LpDirectionalHistory({})
         val variable = VarRef.IntVar(0)
         repeat(2) {
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(variable, 2.25)
-            history.commit(SearchDecision.IntAtMost(0, 2), 1)
-            history.beginNode(1)
-            history.record(11.0)
+            history.branchAt(0, 10.0, variable, 2.25)
+            history.observeChild(SearchDecision.IntAtMost(0, 2), 11.0)
             assertTrue(history.score(variable, 2.25).isNaN())
-            history.commit(SearchDecision.IntAtLeast(0, 3), 1)
-            history.beginNode(1)
-            history.record(13.0)
+            history.observeChild(SearchDecision.IntAtLeast(0, 3), 13.0)
         }
 
         assertEquals(sqrt(3.0), history.score(variable, 2.25), 1e-9)
@@ -456,9 +392,7 @@ class LpDirectionalHistoryTest {
     fun `missing children cannot borrow a later descendant objective`() {
         val observations = ArrayList<String>()
         val history = LpDirectionalHistory(observations::add)
-        history.beginNode(0)
-        history.record(10.0)
-        history.branch(VarRef.IntVar(0), 2.25)
+        history.branchAt(0, 10.0, VarRef.IntVar(0), 2.25)
         history.commit(SearchDecision.IntAtMost(0, 2), 1)
         history.beginNode(1)
         history.finishNode()
@@ -474,9 +408,7 @@ class LpDirectionalHistoryTest {
         for (value in listOf(9.0, Double.NaN, Double.POSITIVE_INFINITY)) {
             val observations = ArrayList<String>()
             val history = LpDirectionalHistory(observations::add)
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(VarRef.IntVar(0), 2.25)
+            history.branchAt(0, 10.0, VarRef.IntVar(0), 2.25)
             history.commit(SearchDecision.IntAtMost(0, 2), 1)
             history.beginNode(1)
 
@@ -485,12 +417,8 @@ class LpDirectionalHistoryTest {
             assertEquals(listOf("UNUSABLE"), observations)
         }
         val history = LpDirectionalHistory({})
-        history.beginNode(0)
-        history.record(10.0)
-        history.branch(VarRef.IntVar(0), 2.0)
-        history.commit(SearchDecision.IntAtMost(0, 2), 1)
-        history.beginNode(1)
-        history.record(13.0)
+        history.branchAt(0, 10.0, VarRef.IntVar(0), 2.0)
+        history.observeChild(SearchDecision.IntAtMost(0, 2), 13.0)
         assertTrue(history.score(VarRef.IntVar(0), 2.0).isNaN())
     }
 
@@ -498,16 +426,10 @@ class LpDirectionalHistoryTest {
     fun `aged directional observations lose reliability`() {
         val observations = ArrayList<String>()
         val history = LpDirectionalHistory(observations::add, maxAge = 4L)
-        history.beginNode(0)
-        history.record(10.0)
-        history.branch(VarRef.Bool(0), 0.5)
+        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
         repeat(2) {
-            history.commit(SearchDecision.Bool(1), 1)
-            history.beginNode(1)
-            history.record(11.0)
-            history.commit(SearchDecision.Bool(0), 1)
-            history.beginNode(1)
-            history.record(12.0)
+            history.observeChild(SearchDecision.Bool(1), 11.0)
+            history.observeChild(SearchDecision.Bool(0), 12.0)
         }
         assertTrue(history.score(VarRef.Bool(0), 0.5).isFinite())
         assertTrue(history.hasReliableHistory)
@@ -522,9 +444,7 @@ class LpDirectionalHistoryTest {
     fun `reset discards a pending child observation`() {
         val observations = ArrayList<String>()
         val history = LpDirectionalHistory(observations::add)
-        history.beginNode(0)
-        history.record(10.0)
-        history.branch(VarRef.Bool(0), 0.5)
+        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
         history.commit(SearchDecision.Bool(1), 1)
 
         history.clear()
@@ -538,9 +458,7 @@ class LpDirectionalHistoryTest {
     fun `checked infeasibility stays separate from missing numeric observations`() {
         val observations = ArrayList<String>()
         val history = LpDirectionalHistory(observations::add)
-        history.beginNode(0)
-        history.record(10.0)
-        history.branch(VarRef.Bool(0), 0.5)
+        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
         history.commit(SearchDecision.Bool(1), 1)
         history.beginNode(1)
 
@@ -553,14 +471,10 @@ class LpDirectionalHistoryTest {
     @Test
     fun `all zero gains keep the fallback even with reliable history`() {
         val history = LpDirectionalHistory({})
-        history.beginNode(0)
-        history.record(10.0)
-        history.branch(VarRef.Bool(0), 0.5)
+        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
         repeat(2) {
             for (literal in listOf(0, 1)) {
-                history.commit(SearchDecision.Bool(literal), 1)
-                history.beginNode(1)
-                history.record(10.0)
+                history.observeChild(SearchDecision.Bool(literal), 10.0)
             }
         }
 
@@ -571,14 +485,10 @@ class LpDirectionalHistoryTest {
     fun `a gain in only one child keeps ordinary scoring`() {
         for (improvingUp in listOf(false, true)) {
             val history = LpDirectionalHistory({})
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(VarRef.Bool(0), 0.5)
+            history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
             repeat(2) {
                 for (up in listOf(false, true)) {
-                    history.commit(SearchDecision.Bool(if (up) 0 else 1), 1)
-                    history.beginNode(1)
-                    history.record(if (up == improvingUp) 110.0 else 10.0)
+                    history.observeChild(SearchDecision.Bool(if (up) 0 else 1), if (up == improvingUp) 110.0 else 10.0)
                 }
             }
 
@@ -589,22 +499,16 @@ class LpDirectionalHistoryTest {
     @Test
     fun `refreshing one direction cannot renew the scope scoring gate`() {
         val history = LpDirectionalHistory({}, maxAge = 4L)
-        history.beginNode(0)
-        history.record(10.0)
-        history.branch(VarRef.Bool(0), 0.5)
+        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
         repeat(2) {
             for (literal in listOf(0, 1)) {
-                history.commit(SearchDecision.Bool(literal), 1)
-                history.beginNode(1)
-                history.record(12.0)
+                history.observeChild(SearchDecision.Bool(literal), 12.0)
             }
         }
         assertTrue(history.hasReliableHistory)
 
         repeat(5) {
-            history.commit(SearchDecision.Bool(0), 1)
-            history.beginNode(1)
-            history.record(12.0)
+            history.observeChild(SearchDecision.Bool(0), 12.0)
         }
 
         assertFalse(history.hasReliableHistory)
@@ -614,14 +518,10 @@ class LpDirectionalHistoryTest {
     fun `aging an older observation removes two sample reliability`() {
         for (firstUp in listOf(false, true)) {
             val history = LpDirectionalHistory({}, maxAge = 4L)
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(VarRef.Bool(0), 0.5)
+            history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
             repeat(2) {
                 for (up in listOf(firstUp, !firstUp)) {
-                    history.commit(SearchDecision.Bool(if (up) 0 else 1), 1)
-                    history.beginNode(1)
-                    history.record(12.0)
+                    history.observeChild(SearchDecision.Bool(if (up) 0 else 1), 12.0)
                 }
             }
             assertTrue(history.hasReliableHistory)
@@ -639,18 +539,27 @@ class LpDirectionalHistoryTest {
         for ((gain, expected) in listOf(
             4.0 to Double.NaN, 8.0 to 4.0, 100.0 to Double.NaN, 6.0 to Double.NaN, 6.0 to 6.0,
         )) {
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(VarRef.Bool(0), 0.5)
+            history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
             for (literal in listOf(0, 1)) {
-                history.commit(SearchDecision.Bool(literal), 1)
-                history.beginNode(1)
-                history.record(10.0 + gain)
+                history.observeChild(SearchDecision.Bool(literal), 10.0 + gain)
             }
 
             val score = history.score(VarRef.Bool(0), 0.5)
 
             if (expected.isNaN()) assertTrue(score.isNaN()) else assertEquals(expected, score, 1e-9)
         }
+    }
+
+    // Opens the node at `level` with a relaxation objective and branches it on `variable` at an LP value.
+    private fun LpDirectionalHistory.branchAt(level: Int, objective: Double, variable: VarRef, value: Double) {
+        beginNode(level)
+        record(objective)
+        branch(variable, value)
+    }
+
+    private fun LpDirectionalHistory.observeChild(decision: SearchDecision, objective: Double) {
+        commit(decision, 1)
+        beginNode(1)
+        record(objective)
     }
 }
