@@ -393,8 +393,16 @@ class AmplNlTest {
     fun `a numerical root row should decline a radicand whose sign is lost to cancellation`() {
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
         for (subtrahend in listOf("1.4456468917292499e-16", "1.4456468917292502e-16")) {
-            val radicand = "o1\no1\no44\nv0\nn2.718281828459045\nn$subtrahend"
-            val source = prepareExpression("o39\n$radicand", "4 0", "4 1")
+            val root = """
+                o39
+                o1
+                o1
+                o44
+                v0
+                n2.718281828459045
+                n$subtrahend
+            """.trimIndent()
+            val source = prepareExpression(root, "4 0", "4 1")
 
             assertEquals(LinearSourceCheck.Declined, source.check(point, ExecutionControl.Never), subtrahend)
         }
