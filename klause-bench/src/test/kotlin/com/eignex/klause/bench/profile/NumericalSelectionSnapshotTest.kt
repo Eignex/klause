@@ -12,6 +12,7 @@ import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.lp.optimization.LinearPinnedObjective
 import com.eignex.klause.lp.optimization.LinearPinnedRefutation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -109,5 +110,36 @@ class NumericalSelectionSnapshotTest {
         assertEquals("Unavailable", captured.getValue("kind").jsonPrimitive.content)
         assertFalse("claim" in captured)
         assertFalse("scope" in captured)
+    }
+
+    @Test
+    fun `selection inspection should check sibling evidence in its original scope`() {
+        val half = BigFraction.ofLong(2).reciprocal()
+        val scope = SourceScope(SourceRevision("frontier", "exact"),
+            objective = SourceObjective("x", ObjectiveSense.MINIMIZE))
+        val lower = SourcePremise(SourceInequality(mapOf(x to BigFraction.ofLong(-2)), BigFraction.MINUS_ONE))
+        val current = SourceProofContext(
+            scope.copy(condition = SourceCondition(lower = mapOf(x to BigFraction.ONE))),
+            setOf(x), mapOf("half" to lower), mapOf(x to BigFraction.ONE))
+        val sibling = SourceEvidence(
+            scope.copy(condition = SourceCondition(lower = mapOf(x to BigFraction.ZERO))),
+            SourceClaim.Bound(half),
+            LinearPinnedObjective(SourceDerivation.Combination(listOf(
+                SourceDerivation.Combination.Term(half, SourceDerivation.Premise("half"))))))
+
+        val inspected = NumericalSelectionSnapshot(ExecutionControl.Never).evidence(current, sibling)
+
+        assertEquals("Checked", inspected.getValue("freshNativeCheck").jsonPrimitive.content)
+        assertEquals("1/2", inspected.getValue("value").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `selection inspection should distinguish its stop from journal retention limits`() {
+        val snapshot = NumericalSelectionSnapshot(ExecutionControl { true })
+
+        val capture = snapshot.capture(snapshot.journal())
+
+        assertEquals("true", capture.getValue("inspectionStopped").jsonPrimitive.content)
+        assertEquals("false", capture.getValue("limited").jsonPrimitive.content)
     }
 }
