@@ -67,6 +67,24 @@ internal class PolynomialFormulaReduction private constructor(
             var inconsistent = false
             var signsChecked = false
             var booleansReduced = false
+
+            // A representation decline before the assignments leaves the last completed stage in place.
+            fun commit(rewritten: List<PolynomialAtom>, sections: List<Pair<Int, Polynomial>>) {
+                val rewrittenFormula = current.withAtoms(rewritten, arithmetic)
+                var rewrittenFibres = fibres
+                for ((variable, replacement) in sections) {
+                    arithmetic.step()
+                    rewrittenFibres = FormulaFibre(variable, replacement, rewrittenFibres)
+                }
+                arithmetic.step()
+                current = rewrittenFormula
+                fibres = rewrittenFibres
+                repeat(sections.size) {
+                    arithmetic.step()
+                    onGraph?.invoke()
+                }
+            }
+
             yield(PolynomialFormulaReduction(current, fibres, false, booleansReduced, false))
             try {
                 while (true) {
@@ -130,19 +148,7 @@ internal class PolynomialFormulaReduction private constructor(
                             rewritten.add(PolynomialAtom(polynomial, atom.relation))
                             yield(null)
                         }
-                        val rewrittenFormula = current.withAtoms(rewritten, arithmetic)
-                        var rewrittenFibres = fibres
-                        for ((variable, replacement) in replacements) {
-                            arithmetic.step()
-                            rewrittenFibres = FormulaFibre(variable, replacement, rewrittenFibres)
-                        }
-                        arithmetic.step()
-                        current = rewrittenFormula
-                        fibres = rewrittenFibres
-                        repeat(replacements.size) {
-                            arithmetic.step()
-                            onGraph?.invoke()
-                        }
+                        commit(rewritten, replacements.toList())
                         yield(PolynomialFormulaReduction(current, fibres, false, booleansReduced, false))
                         continue
                     }
@@ -180,20 +186,7 @@ internal class PolynomialFormulaReduction private constructor(
                         }
                         break
                     }
-                    val rewritten = indexed.buildAtoms(current.atoms)
-                    val rewrittenFormula = current.withAtoms(rewritten, arithmetic)
-                    var rewrittenFibres = fibres
-                    for ((variable, replacement) in batch) {
-                        arithmetic.step()
-                        rewrittenFibres = FormulaFibre(variable, replacement, rewrittenFibres)
-                    }
-                    arithmetic.step()
-                    current = rewrittenFormula
-                    fibres = rewrittenFibres
-                    repeat(batch.size) {
-                        arithmetic.step()
-                        onGraph?.invoke()
-                    }
+                    commit(indexed.buildAtoms(current.atoms), batch)
                     yield(PolynomialFormulaReduction(current, fibres, false, booleansReduced, false))
                     if (limitHit) break
                 }
@@ -255,7 +248,9 @@ private class IndexedFormulaElimination(
 
     fun affectedEquations(variable: Int): IntArrayList = eqByVar[variable]
 
-    fun stageAtom(
+    // The polynomial of an atom or equation after substituting `variable`, or null when the slot needs no change.
+    fun stage(
+        equation: Boolean,
         slot: Int,
         variable: Int,
         replacement: Polynomial,
@@ -263,26 +258,10 @@ private class IndexedFormulaElimination(
         cache: HashMap<Polynomial, Polynomial>,
     ): Polynomial? {
         arithmetic.step()
-        if (seenAtom[slot] == currentStamp) return null
-        seenAtom[slot] = currentStamp
-        val oldPoly = atomPolys[slot]
-        if (variable !in oldPoly.variables) return null
-        return cache[oldPoly] ?: arithmetic.substitute(oldPoly, variable, replacement).also {
-            cache[oldPoly] = it
-        }
-    }
-
-    fun stageEquation(
-        slot: Int,
-        variable: Int,
-        replacement: Polynomial,
-        currentStamp: Int,
-        cache: HashMap<Polynomial, Polynomial>,
-    ): Polynomial? {
-        arithmetic.step()
-        if (seenEq[slot] == currentStamp) return null
-        seenEq[slot] = currentStamp
-        val oldPoly = eqPolys[slot] ?: return null
+        val seen = if (equation) seenEq else seenAtom
+        if (seen[slot] == currentStamp) return null
+        seen[slot] = currentStamp
+        val oldPoly = (if (equation) eqPolys[slot] else atomPolys[slot]) ?: return null
         if (variable !in oldPoly.variables) return null
         return cache[oldPoly] ?: arithmetic.substitute(oldPoly, variable, replacement).also {
             cache[oldPoly] = it
@@ -350,7 +329,7 @@ private suspend fun SequenceScope<PolynomialFormulaReduction?>.applyIndexedSecti
     val atomNext = ArrayList<Polynomial>(affectedAtoms.size)
     for (i in 0 until affectedAtoms.size) {
         val slot = affectedAtoms[i]
-        val newPoly = indexed.stageAtom(slot, variable, replacement, currentStamp, cache) ?: continue
+        val newPoly = indexed.stage(equation = false, slot, variable, replacement, currentStamp, cache) ?: continue
         atomSlots.add(slot)
         atomNext.add(newPoly)
         yield(null)
@@ -360,7 +339,7 @@ private suspend fun SequenceScope<PolynomialFormulaReduction?>.applyIndexedSecti
     val eqNext = ArrayList<Polynomial>(affectedEqs.size)
     for (i in 0 until affectedEqs.size) {
         val slot = affectedEqs[i]
-        val newPoly = indexed.stageEquation(slot, variable, replacement, currentStamp, cache) ?: continue
+        val newPoly = indexed.stage(equation = true, slot, variable, replacement, currentStamp, cache) ?: continue
         if (!newPoly.isZero && newPoly.variables.isEmpty()) return SectionOutcome.INCONSISTENT
         eqSlots.add(slot)
         eqNext.add(newPoly)
