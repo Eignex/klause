@@ -57,6 +57,7 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.TimeMark
@@ -245,7 +246,7 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
             try {
                 executor.openResumableBlockSearch(request.cancellation)
             } catch (failure: Throwable) {
-                runCatching { executor.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                failure.suppressing { executor.close() }
                 throw failure
             }
         }
@@ -283,7 +284,7 @@ internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest):
                     closeOwner = executor::close,
                 )
             } catch (failure: Throwable) {
-                runCatching { executor.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                failure.suppressing { executor.close() }
                 throw failure
             }
         }

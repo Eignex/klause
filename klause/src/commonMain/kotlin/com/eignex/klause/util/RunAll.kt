@@ -14,13 +14,26 @@ internal inline fun <T> Iterable<T>.runAll(action: (T) -> Unit) {
     failure?.let { throw it }
 }
 
-// Runs `cleanup` while this failure is on its way out. The failure stays primary; a throwable cannot suppress itself.
+// Runs `cleanup` while this failure, if any, is on its way out. The failure stays primary; a throwable cannot suppress
+// itself.
 @Suppress("TooGenericExceptionCaught")
-internal inline fun Throwable.suppressing(cleanup: () -> Unit) {
+internal inline fun Throwable?.suppressing(cleanup: () -> Unit) {
     try {
         cleanup()
     } catch (caught: Throwable) {
+        if (this == null) throw caught
         if (caught !== this) addSuppressed(caught)
+    }
+}
+
+// Suppresses `secondary` where recording it may itself fail under heap exhaustion; this failure stays intact.
+@Suppress("TooGenericExceptionCaught")
+internal fun Throwable.suppressSafely(secondary: Throwable) {
+    if (secondary === this) return
+    try {
+        addSuppressed(secondary)
+    } catch (_: Throwable) {
+        return
     }
 }
 

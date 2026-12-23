@@ -38,6 +38,7 @@ import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressSafely
 import com.eignex.klause.util.withStopFlag
 import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
@@ -424,12 +425,12 @@ class Portfolio(
                 try {
                     run.close(failure)
                 } catch (caught: Throwable) {
-                    if (failure == null) failure = caught else failure.suppressPortfolioFailure(caught)
+                    if (failure == null) failure = caught else failure.suppressSafely(caught)
                 }
                 try {
                     proofTasks?.close()
                 } catch (caught: Throwable) {
-                    if (failure == null) failure = caught else failure.suppressPortfolioFailure(caught)
+                    if (failure == null) failure = caught else failure.suppressSafely(caught)
                 }
                 lastBooleanProofTasks = proofTasks?.size ?: 0
                 lastBooleanProofCompleted = proofTasks?.completed ?: 0
@@ -1266,7 +1267,7 @@ class Portfolio(
             }
             val firstLaneFailure = laneFailure.load()
             if (firstLaneFailure != null) {
-                if (failure != null) firstLaneFailure.suppressPortfolioFailure(failure)
+                if (failure != null) firstLaneFailure.suppressSafely(failure)
                 failure = firstLaneFailure
             }
             if (failure != null) {
@@ -1288,7 +1289,7 @@ class Portfolio(
                 closeAll(failure)
             } catch (caught: Throwable) {
                 val primary = failure
-                if (primary == null) failure = caught else primary.suppressPortfolioFailure(caught)
+                if (primary == null) failure = caught else primary.suppressSafely(caught)
             }
             for (i in workers.indices) {
                 val worker = workers[i]
@@ -1308,7 +1309,7 @@ class Portfolio(
                     onProgress?.invoke(finished)
                 } catch (reporting: Throwable) {
                     val primary = failure
-                    if (primary == null) failure = reporting else primary.suppressPortfolioFailure(reporting)
+                    if (primary == null) failure = reporting else primary.suppressSafely(reporting)
                 }
             }
             if (primaryFailure == null && failure != null) throw failure
@@ -1343,7 +1344,7 @@ class Portfolio(
                         }
                     } catch (failure: Throwable) {
                         val primary = segmentFailure ?: throw failure
-                        primary.suppressPortfolioFailure(failure)
+                        primary.suppressSafely(failure)
                     }
                 }
             } catch (failure: Throwable) {
@@ -1488,7 +1489,7 @@ class Portfolio(
             val failure = closed.exceptionOrNull()
             if (failure != null) {
                 val statsFailure = final.exceptionOrNull()
-                if (statsFailure != null) failure.suppressPortfolioFailure(statsFailure)
+                if (statsFailure != null) failure.suppressSafely(statsFailure)
                 throw failure
             }
             final.getOrThrow()
@@ -1508,13 +1509,13 @@ class Portfolio(
                     }
                 } catch (failure: Throwable) {
                     val primary = closeFailure
-                    if (primary == null) closeFailure = failure else primary.suppressPortfolioFailure(failure)
+                    if (primary == null) closeFailure = failure else primary.suppressSafely(failure)
                 }
                 handles[i] = null
             }
             if (closeFailure != null) {
                 if (primaryFailure == null) throw closeFailure
-                primaryFailure.suppressPortfolioFailure(closeFailure)
+                primaryFailure.suppressSafely(closeFailure)
             }
         }
     }
@@ -1642,16 +1643,6 @@ class Portfolio(
             diagnostics = diagnostics,
             onProgress = onProgress,
         )
-    }
-}
-
-@Suppress("TooGenericExceptionCaught")
-internal fun Throwable.suppressPortfolioFailure(secondary: Throwable) {
-    if (this === secondary) return
-    try {
-        addSuppressed(secondary)
-    } catch (_: Throwable) {
-        // Suppression may also allocate under heap pressure.
     }
 }
 

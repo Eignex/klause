@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
+import com.eignex.klause.lp.engine.withLpPreparationReport
+
 internal class CutSourceWork(val structural: Long, val exact: Long)
 
 internal class CutSourceWorkMeter {
@@ -24,27 +26,11 @@ internal class CutSourceWorkMeter {
     }
 }
 
-@Suppress("TooGenericExceptionCaught") // Reporting cannot replace a source-binding failure.
+// Reporting cannot replace a source-binding failure.
 internal inline fun <T> measureCutSourceWork(
     noinline onWork: ((CutSourceWork) -> Unit)?,
     action: (CutSourceWorkMeter) -> T,
 ): T {
     val work = CutSourceWorkMeter()
-    var failure: Throwable? = null
-    return try {
-        action(work)
-    } catch (primary: Throwable) {
-        failure = primary
-        throw primary
-    } finally {
-        if (failure == null) {
-            work.report(onWork)
-        } else {
-            try {
-                work.report(onWork)
-            } catch (reporting: Throwable) {
-                if (reporting !== failure) failure.addSuppressed(reporting)
-            }
-        }
-    }
+    return withLpPreparationReport({ work.report(onWork) }) { action(work) }
 }

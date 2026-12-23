@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressSafely
 
 @Suppress("TooGenericExceptionCaught") // Retire every owner while preserving primary and cleanup failures.
 internal class LpSolveSession(
@@ -52,7 +53,7 @@ internal class LpSolveSession(
             try {
                 releaseSolvers()
             } catch (cleanup: Throwable) {
-                addSuppressedSafe(primary, cleanup)
+                primary.suppressSafely(cleanup)
             }
             throw primary
         }
@@ -100,7 +101,7 @@ internal class LpSolveSession(
                 try {
                     releaseSolvers()
                 } catch (cleanup: Throwable) {
-                    addSuppressedSafe(primary, cleanup)
+                    primary.suppressSafely(cleanup)
                 }
                 throw primary
             }
@@ -135,7 +136,7 @@ internal class LpSolveSession(
                 try {
                     releaseSolvers()
                 } catch (cleanup: Throwable) {
-                    addSuppressedSafe(primary, cleanup)
+                    primary.suppressSafely(cleanup)
                 }
                 throw primary
             }
@@ -180,7 +181,7 @@ internal class LpSolveSession(
             try {
                 report(true)
             } catch (cleanup: Throwable) {
-                addSuppressedSafe(primary, cleanup)
+                primary.suppressSafely(cleanup)
             }
             throw primary
         }
@@ -255,7 +256,7 @@ internal class LpSolveSession(
             try {
                 owner.close()
             } catch (cleanup: Throwable) {
-                if (failure == null) failure = cleanup else addSuppressedSafe(failure, cleanup)
+                if (failure == null) failure = cleanup else failure.suppressSafely(cleanup)
             }
         }
         failure?.let { throw it }
@@ -265,15 +266,5 @@ internal class LpSolveSession(
         if (closed) return
         closed = true
         releaseSolvers()
-    }
-}
-
-@Suppress("TooGenericExceptionCaught")
-private fun addSuppressedSafe(primary: Throwable, secondary: Throwable) {
-    if (secondary === primary) return
-    try {
-        primary.addSuppressed(secondary)
-    } catch (_: Throwable) {
-        // Keep the primary failure intact under heap exhaustion.
     }
 }

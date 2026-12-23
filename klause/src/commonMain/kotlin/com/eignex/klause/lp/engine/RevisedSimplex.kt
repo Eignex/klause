@@ -16,6 +16,7 @@ import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.saturatedAdd
@@ -1612,11 +1613,7 @@ internal class RevisedSimplex(
             result
         } catch (primary: Throwable) {
             observations.termination = null
-            try {
-                close()
-            } catch (cleanup: Throwable) {
-                primary.addSuppressed(cleanup)
-            }
+            primary.suppressing { close() }
             throw primary
         }
     }
@@ -1681,21 +1678,13 @@ internal class RevisedSimplex(
             retireAfterArithmeticFailure(primary)
         }
     } catch (primary: Throwable) {
-        try {
-            close()
-        } catch (cleanup: Throwable) {
-            primary.addSuppressed(cleanup)
-        }
+        primary.suppressing { close() }
         throw primary
     }
 
     @Suppress("TooGenericExceptionCaught")
     private fun rethrowRepairCallback(primary: Throwable): Nothing {
-        try {
-            close()
-        } catch (cleanup: Throwable) {
-            primary.addSuppressed(cleanup)
-        }
+        primary.suppressing { close() }
         throw primary
     }
 

@@ -37,6 +37,7 @@ import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 
 // Only a primal candidate: exhausting the probe proves no verdict, bound or unbounded direction.
@@ -276,15 +277,12 @@ internal fun LpEngine.solveRootNode(
                 failure = primary
                 throw primary
             } finally {
-                try {
+                failure.suppressing {
                     sourceMetrics = if (dive.nodeUsesTrail) {
                         dive.propagator.lastMetrics.takeUnless { it === previousMetrics } ?: LpSolveMetrics()
                     } else {
                         dive.nodeSimplex?.lastMetrics ?: LpSolveMetrics()
                     }
-                } catch (measurement: Throwable) {
-                    if (failure == null) throw measurement
-                    failure.addSuppressed(measurement)
                 }
             }
         },

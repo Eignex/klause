@@ -16,6 +16,7 @@ import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 
 internal data class QfNraParams(
@@ -656,7 +657,7 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
             failure = caught
             throw caught
         } finally {
-            preservingFailure(failure) {
+            failure.suppressing {
                 try {
                     execution?.flush()
                 } finally {
@@ -693,7 +694,7 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
             failure = caught
             throw caught
         } finally {
-            preservingFailure(failure) {
+            failure.suppressing {
                 try {
                     execution?.flush()
                 } finally {
@@ -727,7 +728,7 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
             failure = caught
             throw caught
         } finally {
-            preservingFailure(failure) {
+            failure.suppressing {
                 try {
                     execution?.flush()
                 } finally {
@@ -743,14 +744,4 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
         booleanTheoryRegions, booleanTheoryAtoms, booleanTheoryConstantRefutations,
         booleanTheoryResourceRefusals, lastBooleanTheoryResource, equationalSections, equationalRootLevels,
         envelopeQueries, envelopeRefutations, envelopeRefinements)
-}
-
-@Suppress("TooGenericExceptionCaught") // settlement retains the primary observer or arithmetic failure
-private inline fun preservingFailure(primary: Throwable?, cleanup: () -> Unit) {
-    try {
-        cleanup()
-    } catch (failure: Throwable) {
-        if (primary == null) throw failure
-        if (failure !== primary) primary.addSuppressed(failure)
-    }
 }

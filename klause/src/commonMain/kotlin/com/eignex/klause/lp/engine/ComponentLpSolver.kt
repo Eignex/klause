@@ -274,7 +274,7 @@ internal class ComponentLpSolver(
                 throw primary
             } finally {
                 activeChild = null
-                reportLpPreparation(preparationFailure) {
+                preparationFailure.suppressing {
                     val reported = persistent.lastMetrics
                     metrics += reported
                     if (reported.preparationOps > 0L) constructionReports++
@@ -417,7 +417,7 @@ internal class ComponentLpSolver(
                         throw primary
                     } finally {
                         activeChild = null
-                        reportLpPreparation(preparationFailure) {
+                        preparationFailure.suppressing {
                             val reported = child?.lastMetrics?.let {
                                 if (copied != null) it.copy(preparationOps = 0L) else it
                             }

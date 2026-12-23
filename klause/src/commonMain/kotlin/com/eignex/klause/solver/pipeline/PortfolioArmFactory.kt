@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.util.suppressing
 
 internal class PortfolioArmFactory(
     private val preparedPlan: PreparedSourcePlan,
@@ -31,7 +32,7 @@ internal class PortfolioArmFactory(
             }
             return worker
         } catch (failure: Throwable) {
-            runCatching { worker.close() }.exceptionOrNull()?.takeUnless { it === failure }?.let(failure::addSuppressed)
+            failure.suppressing { worker.close() }
             throw failure
         }
     }

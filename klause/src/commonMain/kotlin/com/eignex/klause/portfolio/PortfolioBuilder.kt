@@ -33,6 +33,7 @@ import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.concurrent.Mutex
 
 /**
@@ -362,10 +363,7 @@ object PortfolioBuilder {
             }
             return workers
         } catch (failure: Throwable) {
-            for (worker in workers.asReversed()) {
-                runCatching { worker.close() }.exceptionOrNull()
-                    ?.takeUnless { it === failure }?.let(failure::addSuppressed)
-            }
+            for (worker in workers.asReversed()) failure.suppressing { worker.close() }
             throw failure
         }
     }

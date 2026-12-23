@@ -36,6 +36,7 @@ import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.withLifetime
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
@@ -225,11 +226,7 @@ class BacktrackSolver internal constructor(
                     return true
                 } catch (failure: Throwable) {
                     closed = true
-                    try {
-                        handle.close()
-                    } catch (closeFailure: Throwable) {
-                        failure.addSuppressed(closeFailure)
-                    }
+                    failure.suppressing { handle.close() }
                     throw failure
                 }
             }
@@ -548,11 +545,7 @@ class BacktrackSolver internal constructor(
                     }
                 }
             } catch (failure: Throwable) {
-                try {
-                    search.close()
-                } catch (closeFailure: Throwable) {
-                    failure.addSuppressed(closeFailure)
-                }
+                failure.suppressing { search.close() }
                 throw failure
             }
         }

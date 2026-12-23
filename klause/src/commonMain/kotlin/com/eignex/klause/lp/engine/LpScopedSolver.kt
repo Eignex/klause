@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
@@ -220,11 +221,7 @@ internal class LpScopedSolver(
         try {
             if (!adoptNumerical(next.state, token)) return LpBoundBatchResult.Declined(result.count)
         } catch (primary: Throwable) {
-            try {
-                close()
-            } catch (cleanup: Throwable) {
-                primary.addSuppressed(cleanup)
-            }
+            primary.suppressing { close() }
             throw primary
         }
         publish(next)
@@ -924,11 +921,7 @@ internal class LpScopedSolver(
             }
             return current to (step as LpSolveStep.Completed<FloatLpResult?>).value
         } catch (primary: Throwable) {
-            try {
-                discardFloatProgress()
-            } catch (cleanup: Throwable) {
-                if (cleanup !== primary) primary.addSuppressed(cleanup)
-            }
+            primary.suppressing { discardFloatProgress() }
             throw primary
         }
     }
@@ -1354,14 +1347,8 @@ internal class LpScopedSolver(
         pendingAppendSolveWorkComplete = false
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun completeSolveCompletion(current: RetainedLpSolver, primary: Throwable?, solveStarted: Boolean) {
-        try {
-            recordSolveCompletion(current, primary, solveStarted)
-        } catch (telemetry: Throwable) {
-            if (primary == null) throw telemetry
-            if (telemetry !== primary) primary.addSuppressed(telemetry)
-        }
+        primary.suppressing { recordSolveCompletion(current, primary, solveStarted) }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -1567,10 +1554,7 @@ internal class LpScopedSolver(
 
     private fun closeOwner(owner: RetainedLpSolver, primary: Throwable? = null) {
         try {
-            owner.close()
-        } catch (failure: Throwable) {
-            if (primary == null) throw failure
-            primary.addSuppressed(failure)
+            primary.suppressing { owner.close() }
         } finally {
             closedOwners++
         }

@@ -21,6 +21,7 @@ import com.eignex.klause.solver.search.BooleanTaskLease
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 
 internal data class BooleanProofStep(
     val task: Int?,
@@ -264,10 +265,7 @@ internal class BooleanProofScheduler(
         slot.search = null
         started[worker] = null
         try {
-            search.close()
-        } catch (failure: Throwable) {
-            if (primary == null) throw failure
-            primary.addSuppressed(failure)
+            primary.suppressing { search.close() }
         } finally {
             slot.retiredWork += search.work
             slot.retiredStats = slot.retiredStats.mergedWith(search.stats)

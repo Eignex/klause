@@ -167,13 +167,10 @@ internal class ArithmeticExecution(
 
     fun finishHandoff(failure: Throwable?) {
         if (unchecked) return
-        try {
+        failure.suppressing {
             settle()
             bind()
             poll()
-        } catch (cleanup: Throwable) {
-            if (failure == null) throw cleanup
-            if (cleanup !== failure) failure.addSuppressed(cleanup)
         }
     }
 
@@ -199,10 +196,7 @@ internal class ArithmeticExecution(
     fun end(failure: Throwable?) {
         check(depth == 1)
         try {
-            checkpoint()
-        } catch (cleanup: Throwable) {
-            if (failure == null) throw cleanup
-            if (cleanup !== failure) failure.addSuppressed(cleanup)
+            failure.suppressing { checkpoint() }
         } finally {
             depth = 0
         }

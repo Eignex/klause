@@ -18,6 +18,7 @@ import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.followStopControl
 import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 
 // Minimization of a caller-scored objective: a satisfaction traversal that decides every column, scores each model it
@@ -212,10 +213,6 @@ internal class ResumableScoredMinimize(
     }
 
     private fun closeAfter(failure: Throwable) {
-        try {
-            close()
-        } catch (closeFailure: Throwable) {
-            if (closeFailure !== failure) failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { close() }
     }
 }
