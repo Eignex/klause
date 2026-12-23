@@ -1,5 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.util.numbers.BigFraction
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+
 // Every tuning constant of the solve pipeline that is not a float margin, in one place so that each can be read
 // against the others. The float margins are in `PipelineMargins.kt`.
 
@@ -11,6 +15,9 @@ internal const val OPEN_DESCENT_SHARE: Double = 0.5
 
 // The theory's least share of a satisfaction run, the rest to local search: only the theory can refute.
 internal const val OPEN_THEORY_SHARE: Double = 0.75
+
+// Wall-clock ceiling on the seed LP, a small slice beside any portfolio budget.
+internal val OPEN_SEED_BUDGET: Duration = 500.milliseconds
 
 internal const val REAL_LINEAR_RESTART_DECISIONS: Long = 768L
 
@@ -63,6 +70,10 @@ internal const val REPAIR_OBSERVATION_MAX_RECORDS: Int = 64
 internal const val REPAIR_OBSERVATION_MAX_ENTRIES: Int = 16_384
 internal const val REPAIR_OBSERVATION_MAX_BYTES: Long = 1_048_576L
 internal const val REPAIR_OBSERVATION_MAX_SCALAR_BITS: Int = 4096
+
+// A guard within the integrality tolerance of its value relaxes its row by the coefficient times that tolerance, so a
+// wider row takes a slack instead.
+internal val MAX_GUARD_COEFFICIENT: BigFraction = BigFraction.ofLong(10_000L)
 
 // Exact linear search: the refutations of its compact frontier and the work spent on them, and the memory of the bound
 // coverage it retains.

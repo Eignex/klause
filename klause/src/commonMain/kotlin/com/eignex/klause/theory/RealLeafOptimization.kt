@@ -27,7 +27,6 @@ import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactOptimization
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpRefinementRequest
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -40,7 +39,6 @@ import com.eignex.klause.lp.engine.optimizeFeasibleExactLp
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationStop
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.Sample
@@ -594,25 +592,3 @@ private fun ContinuationDecline.realStop(): RealOptimizationStop? = when (this) 
     ContinuationDecline.CANCELLED -> RealOptimizationStop.CANCELLED
     else -> null
 }
-
-private val CELL_REFINEMENT = LpRefinementLimits(
-    maxRounds = 64,
-    maxCoordinates = Int.MAX_VALUE,
-    maxEntries = Int.MAX_VALUE,
-    maxBits = Int.MAX_VALUE,
-    maxWork = Long.MAX_VALUE,
-    maxAllocation = CELL_EXACT_ALLOCATION,
-    maxPivots = Int.MAX_VALUE,
-    maxBasisDimension = Int.MAX_VALUE,
-    maxBasisFill = Int.MAX_VALUE,
-)
-
-private val CELL_CONTINUATION = ExactContinuationLimits(
-    maxColumns = Int.MAX_VALUE,
-    maxCells = Int.MAX_VALUE,
-    maxBits = Int.MAX_VALUE,
-    maxWork = Long.MAX_VALUE,
-    maxAllocation = CELL_EXACT_ALLOCATION,
-    maxImportPivots = Int.MAX_VALUE,
-    maxPivots = Int.MAX_VALUE,
-)
