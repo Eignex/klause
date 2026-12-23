@@ -49,22 +49,8 @@ internal fun Table.emitLpRelaxation(builder: RelaxationBuilder) {
     if (k == 0) return
     builder.row(selCols.toIntArray(), LongArray(k) { 1L }, LinearOp.EQ, 1L, Contribution.HULL)
     for (col in 0 until arity) {
-        val cols = IntArray(k + 1)
-        val vals = LongArray(k + 1)
-        for (s in 0 until k) {
-            cols[s] = selCols[s]
-            vals[s] = -tuples[rows[s] * arity + col]
-        }
-        cols[k] = builder.intColumn(xs[col])
-        vals[k] = 1L
-        builder.row(cols, vals, LinearOp.EQ, 0L, Contribution.HULL)
+        builder.hullSumRow(k, xs[col], 1L, LinearOp.EQ, { selCols[it] }, { -tuples[rows[it] * arity + col] })
     }
-}
-
-internal fun Table.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? {
-    var result: LpSizeEstimate? = null
-    sequence<Unit> { result = prepareLpHull(this@estimateLpHull, boxes) }.forEach { }
-    return result
 }
 
 internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Table, boxes: RootBoxes): LpSizeEstimate? {

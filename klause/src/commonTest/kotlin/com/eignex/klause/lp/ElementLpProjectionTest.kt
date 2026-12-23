@@ -42,7 +42,7 @@ class ElementLpProjectionTest {
             val factor = Element(0, 1, LongArray(4096) { it.toLong() }, false, offset)
             val problem = Problem(0, 2, arrayOf(domain, IntDomain(0, 4095)), arrayOf(factor))
 
-            val estimate = assertNotNull(factor.estimateLpHull(RootBoxes(problem)))
+            val estimate = assertNotNull(hullEstimate(factor, problem))
             val relaxation = CpToLpRelaxation(problem, null, elementHull = true).build(RootDomains(problem))
 
             assertEquals(2L, estimate.cols)
@@ -55,7 +55,7 @@ class ElementLpProjectionTest {
         val factor = Element(0, 1, LongArray(1025), false, 0)
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 1024), IntDomain(0, 1)), arrayOf(factor))
 
-        val estimate = factor.estimateLpHull(RootBoxes(problem))
+        val estimate = hullEstimate(factor, problem)
         val relaxation = CpToLpRelaxation(problem, null, elementHull = true).build(RootDomains(problem))
 
         assertNull(estimate)
@@ -68,7 +68,7 @@ class ElementLpProjectionTest {
         val domain = IntDomain(0, 100).excludeValues(LongArray(99) { it + 1L })!!
         val problem = Problem(0, 2, arrayOf(domain, IntDomain(0, 3)), arrayOf(factor))
 
-        val estimate = factor.estimateLpHull(RootBoxes(problem))
+        val estimate = hullEstimate(factor, problem)
         val relaxation = CpToLpRelaxation(problem, null, elementHull = true).build(RootDomains(problem))
 
         assertNull(estimate)
@@ -92,5 +92,11 @@ class ElementLpProjectionTest {
 
         assertEquals(FloatLpStatus.OPTIMAL, solution.status)
         assertEquals(0.0, solution.objectiveValue, 1e-7)
+    }
+
+    private fun hullEstimate(factor: Element, problem: Problem): LpSizeEstimate? {
+        var estimate: LpSizeEstimate? = null
+        sequence<Unit> { estimate = prepareLpHull(factor, RootBoxes(problem)) }.forEach { }
+        return estimate
     }
 }

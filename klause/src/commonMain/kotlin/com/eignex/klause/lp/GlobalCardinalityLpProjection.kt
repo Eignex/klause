@@ -32,22 +32,8 @@ internal fun GlobalCardinality.emitLpRelaxation(builder: RelaxationBuilder) {
     // A cover value in no domain forces its count to 0.
     for (k in cover.indices) {
         val sel = selByCover[coverGroups.groupOf(k)]
-        val cols = IntArray(sel.size + 1)
-        val vals = LongArray(sel.size + 1)
-        for (i in 0 until sel.size) {
-            cols[i] = sel[i]
-            vals[i] = 1L
-        }
-        cols[sel.size] = builder.intColumn(counts[k])
-        vals[sel.size] = -1L
-        builder.row(cols, vals, LinearOp.EQ, 0L, Contribution.HULL)
+        builder.hullSumRow(sel.size, counts[k], -1L, LinearOp.EQ, column = { sel[it] }, weight = { 1L })
     }
-}
-
-internal fun GlobalCardinality.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? {
-    var result: LpSizeEstimate? = null
-    sequence<Unit> { result = prepareLpHull(this@estimateLpHull, boxes) }.forEach { }
-    return result
 }
 
 internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: GlobalCardinality, boxes: RootBoxes): LpSizeEstimate? {

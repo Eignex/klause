@@ -52,22 +52,7 @@ internal fun NValue.emitLpRelaxation(builder: RelaxationBuilder) {
         NValue.Mode.AtMost -> LinearOp.LE
         NValue.Mode.AtLeast -> LinearOp.GE
     }
-    val m = yCols.size
-    val cols = IntArray(m + 1)
-    val vals = LongArray(m + 1)
-    for (idx in 0 until m) {
-        cols[idx] = yCols[idx]
-        vals[idx] = 1L
-    }
-    cols[m] = builder.intColumn(n)
-    vals[m] = -1L
-    builder.row(cols, vals, op, 0L, Contribution.HULL)
-}
-
-internal fun NValue.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? {
-    var result: LpSizeEstimate? = null
-    sequence<Unit> { result = prepareLpHull(this@estimateLpHull, boxes) }.forEach { }
-    return result
+    builder.hullSumRow(yCols.size, n, -1L, op, column = { yCols[it] }, weight = { 1L })
 }
 
 internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: NValue, boxes: RootBoxes): LpSizeEstimate? {

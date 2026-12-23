@@ -46,12 +46,6 @@ internal fun Regular.emitLpRelaxation(builder: RelaxationBuilder) {
     flow.emit(builder, seq, reach, q0)
 }
 
-internal fun Regular.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? {
-    var result: LpSizeEstimate? = null
-    sequence<Unit> { result = prepareLpHull(this@estimateLpHull, boxes) }.forEach { }
-    return result
-}
-
 internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Regular, boxes: RootBoxes): LpSizeEstimate? {
     val seq = factor.seq
 

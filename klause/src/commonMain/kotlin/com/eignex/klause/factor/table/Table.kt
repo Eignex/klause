@@ -16,7 +16,6 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.LongArrayList
 
 /**
@@ -54,40 +53,11 @@ class Table private constructor(
         require(hi == null || hi.size == tuples.size) { "table: hi bounds must align with tuples" }
     }
 
-    internal fun cellHi(row: Int, col: Int): Long = hi?.get(row * arity + col) ?: tuples[row * arity + col]
-
     // Invariant under a variable remap, so it is carried across remaps, keeping the row sort out of symmetry
     // refinement's per-round hot path.
     private var cachedTupleKey: LongArray? = cachedTupleKey
 
-    private fun tupleKey(): LongArray = cachedTupleKey ?: run {
-        // Rows are a set, so they are sorted. Short tables tie-break by upper bound and interleave it after each
-        // lower bound so an interval cell never collides with a point.
-        val order = argsortBy(numTuples) { r1, r2 ->
-            var c = 0
-            var d = 0
-            while (c < arity && d == 0) {
-                d = tuples[r1 * arity + c].compareTo(tuples[r2 * arity + c])
-                if (d == 0 && hi != null) d = cellHi(r1, c).compareTo(cellHi(r2, c))
-                c++
-            }
-            d
-        }
-        // A flat array write: keying a wide table dominates presolve on table-heavy models.
-        val perCell = if (hi == null) 1 else 2
-        val words = LongArray(2 + numTuples * arity * perCell)
-        words[0] = arity.toLong()
-        words[1] = numTuples.toLong()
-        var w = 2
-        for (r in order) {
-            val base = r * arity
-            for (c in 0 until arity) {
-                words[w++] = tuples[base + c]
-                if (hi != null) words[w++] = cellHi(r, c)
-            }
-        }
-        words
-    }.also { cachedTupleKey = it }
+    private fun tupleKey(): LongArray = cachedTupleKey ?: sortedTupleKey(arity, tuples, hi).also { cachedTupleKey = it }
 
     // Carries the tuple key forward only if already computed: forcing it would pay the O(tuples) row sort on
     // every remap, even when nothing reads the key.

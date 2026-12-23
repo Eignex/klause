@@ -53,6 +53,10 @@ internal sealed interface LinearStorage {
     val hasDistinctDivisors: Boolean get() = lowerDivisor != BIG_ONE || upperDivisor != BIG_ONE
     val primaryConstants: LinearConstants
 
+    // The constants of the two rows that state a range.
+    val rangeLowerConstants: LinearConstants
+    val rangeUpperConstants: LinearConstants get() = primaryConstants
+
     class Int64(
         val coefficients: LongConstList,
         override val accepted: LinearRowSet<Long>,
@@ -71,7 +75,8 @@ internal sealed interface LinearStorage {
             },
         )
 
-        fun constantsFor(bound: Long): IntegerConstants = IntegerConstants(coefficients, bound)
+        override val rangeLowerConstants: IntegerConstants
+            get() = IntegerConstants(coefficients, checkNotNull((accepted as LinearRowSet.Interval<Long>).lower))
 
         fun exactCoeff(k: Int): BigInt = bigIntOf(coefficients.at(k))
 
@@ -104,7 +109,8 @@ internal sealed interface LinearStorage {
             },
         )
 
-        fun constantsFor(bound: BigInt): WideConstants = WideConstants(coefficients, bound)
+        override val rangeLowerConstants: WideConstants
+            get() = WideConstants(coefficients, checkNotNull((accepted as LinearRowSet.Interval<BigInt>).lower))
 
         fun exactCoeff(k: Int): BigInt = coefficients.at(k)
 
@@ -131,8 +137,19 @@ internal sealed interface LinearStorage {
             if (isRange) false else accepted.singleStrict,
         )
 
-        fun constantsFor(bound: Double, strict: Boolean): RealConstants =
-            RealConstants(discreteCoefficients, realCoefficients, bound, strict)
+        override val rangeLowerConstants: RealConstants get() {
+            val range = accepted as LinearRowSet.Interval<Double>
+            return RealConstants(
+                discreteCoefficients, realCoefficients, checkNotNull(range.lower), range.lowerStrict,
+            )
+        }
+
+        override val rangeUpperConstants: RealConstants get() {
+            val range = accepted as LinearRowSet.Interval<Double>
+            return RealConstants(
+                discreteCoefficients, realCoefficients, checkNotNull(range.upper), range.upperStrict,
+            )
+        }
 
         val intervalOrNull: LinearRowSet.Interval<Double>?
             get() = accepted as? LinearRowSet.Interval<Double>
@@ -179,15 +196,18 @@ internal class LinearFactorRow(
     override val size: Int get() = boolLits.size + intVars.size + realVars.size
     override val isIntegerOnly: Boolean get() = boolLits.isEmpty() && realVars.isEmpty()
 
-    override fun ref(k: Int): Int {
-        val boolCount = boolLits.size
-        if (k < boolCount) return Term.ofLit(boolLits[k])
-        val intOffset = k - boolCount
-        return if (intOffset < intVars.size) {
-            Term.ofIntVar(intVars[intOffset])
-        } else {
-            Term.ofRealVar(realVars[intOffset - intVars.size])
-        }
+    override fun ref(k: Int): Int = columnRef(k, boolLits, intVars, realVars)
+}
+
+// The [Term] of column [k] in a row that lists its literals, then its integer columns, then its real ones.
+internal fun columnRef(k: Int, boolLits: IntArray, intVars: IntArray, realVars: IntArray): Int {
+    val boolCount = boolLits.size
+    if (k < boolCount) return Term.ofLit(boolLits[k])
+    val intOffset = k - boolCount
+    return if (intOffset < intVars.size) {
+        Term.ofIntVar(intVars[intOffset])
+    } else {
+        Term.ofRealVar(realVars[intOffset - intVars.size])
     }
 }
 
@@ -198,96 +218,21 @@ internal fun buildLinearForm(
     storage: LinearStorage,
     activator: Int,
 ): LinearForm.Conjunction {
-    val rows = when (storage) {
-        is LinearStorage.Int64 -> buildIntegralRows(boolLits, intVars, realVars, storage, activator)
-        is LinearStorage.Wide -> buildWideRows(boolLits, intVars, realVars, storage, activator)
-        is LinearStorage.Float64 -> buildFloatRows(boolLits, intVars, realVars, storage, activator)
+    fun row(constants: LinearConstants, relation: LinearOp, strict: Boolean) =
+        LinearFactorRow(boolLits, intVars, realVars, constants, relation, strict, activator)
+    val accepted = storage.accepted
+    val rows = if (!storage.isRange) {
+        listOf(row(storage.primaryConstants, accepted.singleRelation, accepted.singleStrict))
+    } else {
+        accepted as LinearRowSet.Interval<*>
+        listOf(
+            row(storage.rangeLowerConstants, LinearOp.GE, accepted.lowerStrict),
+            row(storage.rangeUpperConstants, LinearOp.LE, accepted.upperStrict),
+        )
     }
     if (!storage.hasDistinctDivisors) return LinearForm.Conjunction(rows)
     val authored = lazy { buildAuthoredToleranceRows(boolLits, intVars, realVars, storage, rows) }
     return LinearForm.Conjunction(rows) { authored.value }
-}
-
-private fun buildIntegralRows(
-    boolLits: IntArray,
-    intVars: IntArray,
-    realVars: IntArray,
-    storage: LinearStorage.Int64,
-    activator: Int,
-): List<LinearRow> {
-    if (!storage.isRange) {
-        return listOf(
-            LinearFactorRow(
-                boolLits, intVars, realVars, storage.primaryConstants,
-                storage.accepted.singleRelation, storage.accepted.singleStrict, activator,
-            ),
-        )
-    }
-    val iv = storage.accepted as LinearRowSet.Interval<Long>
-    val lower = checkNotNull(iv.lower)
-    val upper = checkNotNull(iv.upper)
-    return listOf(
-        LinearFactorRow(
-            boolLits, intVars, realVars, storage.constantsFor(lower), LinearOp.GE, iv.lowerStrict, activator,
-        ),
-        LinearFactorRow(boolLits, intVars, realVars, storage.primaryConstants, LinearOp.LE, iv.upperStrict, activator),
-    )
-}
-
-private fun buildWideRows(
-    boolLits: IntArray,
-    intVars: IntArray,
-    realVars: IntArray,
-    storage: LinearStorage.Wide,
-    activator: Int,
-): List<LinearRow> {
-    if (!storage.isRange) {
-        return listOf(
-            LinearFactorRow(
-                boolLits, intVars, realVars, storage.primaryConstants,
-                storage.accepted.singleRelation, storage.accepted.singleStrict, activator,
-            ),
-        )
-    }
-    val iv = storage.accepted as LinearRowSet.Interval<BigInt>
-    val lower = checkNotNull(iv.lower)
-    val upper = checkNotNull(iv.upper)
-    return listOf(
-        LinearFactorRow(
-            boolLits, intVars, realVars, storage.constantsFor(lower), LinearOp.GE, iv.lowerStrict, activator,
-        ),
-        LinearFactorRow(boolLits, intVars, realVars, storage.primaryConstants, LinearOp.LE, iv.upperStrict, activator),
-    )
-}
-
-private fun buildFloatRows(
-    boolLits: IntArray,
-    intVars: IntArray,
-    realVars: IntArray,
-    storage: LinearStorage.Float64,
-    activator: Int,
-): List<LinearRow> {
-    if (!storage.isRange) {
-        return listOf(
-            LinearFactorRow(
-                boolLits, intVars, realVars, storage.primaryConstants,
-                storage.accepted.singleRelation, storage.accepted.singleStrict, activator,
-            ),
-        )
-    }
-    val iv = storage.accepted as LinearRowSet.Interval<Double>
-    val lower = checkNotNull(iv.lower)
-    val upper = checkNotNull(iv.upper)
-    return listOf(
-        LinearFactorRow(
-            boolLits, intVars, realVars, storage.constantsFor(lower, iv.lowerStrict),
-            LinearOp.GE, iv.lowerStrict, activator,
-        ),
-        LinearFactorRow(
-            boolLits, intVars, realVars, storage.constantsFor(upper, iv.upperStrict),
-            LinearOp.LE, iv.upperStrict, activator,
-        ),
-    )
 }
 
 private fun buildAuthoredToleranceRows(
