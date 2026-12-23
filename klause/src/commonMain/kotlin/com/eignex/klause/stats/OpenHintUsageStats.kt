@@ -2,37 +2,6 @@ package com.eignex.klause.stats
 
 import com.eignex.util.numbers.saturatedAdd
 
-/**
- * What the unverified Boolean hints of one open-model solve produced, cost, and steered.
- *
- * A hint only reorders branches, so none of this bears on the verdict. Propagation may fix every hinted
- * column before a split reaches it, so [produced] and [steeredSplits] can differ.
- */
-data class OpenHintStats(
-    /** Hint draws attempted, at most one per request. */
-    val draws: Long = 0,
-    /** Draws that reached a proposal. */
-    val produced: Long = 0,
-    /** Source Boolean columns the proposals cover. */
-    val hintedVars: Long = 0,
-    /** Splits whose first branch a hint selected, including ones matching the default order. */
-    val steeredSplits: Long = 0,
-    /** Local-search moves the draws spent. */
-    val moves: Long = 0,
-    /** Bounded source-index and branch-consultation observations, independent of hint draws. */
-    val usage: OpenHintUsageStats = OpenHintUsageStats(),
-) {
-    /** Combine counters from independent solve slices. */
-    fun mergedWith(other: OpenHintStats): OpenHintStats = OpenHintStats(
-        draws = draws + other.draws,
-        produced = produced + other.produced,
-        hintedVars = hintedVars + other.hintedVars,
-        steeredSplits = steeredSplits + other.steeredSplits,
-        moves = moves + other.moves,
-        usage = usage.mergedWith(other.usage),
-    )
-}
-
 /** Invocation-owned source hint usage; no observation supplies a fact, witness or verdict. */
 data class OpenHintUsageStats(
     /** Openings with no component hint provider. */

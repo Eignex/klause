@@ -30,7 +30,7 @@ import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.stats.LpRoute
-import com.eignex.klause.stats.OpenHintStats
+import com.eignex.klause.stats.OpenHintUsageStats
 import com.eignex.klause.stats.OpenTheoryClauseStats
 import com.eignex.klause.stats.OpenTheoryWorkSink
 import com.eignex.klause.stats.PresolveStats
@@ -622,7 +622,7 @@ internal class OpenTheorySolveState(private val params: TheoryParams) {
     private var capturedGlue = 0L
     private var capturedRootFixed = 0
 
-    val hints: OpenHintStats get() = OpenHintStats(usage = smt.hintUsage.snapshot())
+    val hints: OpenHintUsageStats get() = smt.hintUsage.snapshot()
 
     fun remainingDecisions(): Long {
         val workStats = work.snapshot()

@@ -235,7 +235,7 @@ class OpenTheoryMinimizeTest {
         for (variable in listOf("x", "y", "z")) {
             assertEquals("0", result.assignment.intValue(parsed.intVarNames.getValue(variable)))
         }
-        assertTrue(result.stats.openHints.usage.componentSelections > 0L)
+        assertTrue(result.stats.openHints.componentSelections > 0L)
     }
 
     @Test

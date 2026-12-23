@@ -325,7 +325,6 @@ internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { 
             "openRestarts", "openReductions", "openDropped", "openRetained", "openPeakRetained",
             "openLearnedWatchVisits",
             "openAssertingConflicts", "openNonAssertingConflicts", "openReductionNs",
-            "openHintDraws", "openHintProduced", "openHintVars", "openHintSteered", "openHintMoves",
             "openHintNoProvider",
             "openHintIndexAdmitted",
             "openHintIndexSourceLimit",

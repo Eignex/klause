@@ -17887,35 +17887,6 @@ final class com.eignex.klause.stats/LpStats { // com.eignex.klause.stats/LpStats
     final fun toString(): kotlin/String // com.eignex.klause.stats/LpStats.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.stats/OpenHintStats { // com.eignex.klause.stats/OpenHintStats|null[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.stats/OpenHintUsageStats = ...) // com.eignex.klause.stats/OpenHintStats.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.stats.OpenHintUsageStats){}[0]
-
-    final val draws // com.eignex.klause.stats/OpenHintStats.draws|{}draws[0]
-        final fun <get-draws>(): kotlin/Long // com.eignex.klause.stats/OpenHintStats.draws.<get-draws>|<get-draws>(){}[0]
-    final val hintedVars // com.eignex.klause.stats/OpenHintStats.hintedVars|{}hintedVars[0]
-        final fun <get-hintedVars>(): kotlin/Long // com.eignex.klause.stats/OpenHintStats.hintedVars.<get-hintedVars>|<get-hintedVars>(){}[0]
-    final val moves // com.eignex.klause.stats/OpenHintStats.moves|{}moves[0]
-        final fun <get-moves>(): kotlin/Long // com.eignex.klause.stats/OpenHintStats.moves.<get-moves>|<get-moves>(){}[0]
-    final val produced // com.eignex.klause.stats/OpenHintStats.produced|{}produced[0]
-        final fun <get-produced>(): kotlin/Long // com.eignex.klause.stats/OpenHintStats.produced.<get-produced>|<get-produced>(){}[0]
-    final val steeredSplits // com.eignex.klause.stats/OpenHintStats.steeredSplits|{}steeredSplits[0]
-        final fun <get-steeredSplits>(): kotlin/Long // com.eignex.klause.stats/OpenHintStats.steeredSplits.<get-steeredSplits>|<get-steeredSplits>(){}[0]
-    final val usage // com.eignex.klause.stats/OpenHintStats.usage|{}usage[0]
-        final fun <get-usage>(): com.eignex.klause.stats/OpenHintUsageStats // com.eignex.klause.stats/OpenHintStats.usage.<get-usage>|<get-usage>(){}[0]
-
-    final fun component1(): kotlin/Long // com.eignex.klause.stats/OpenHintStats.component1|component1(){}[0]
-    final fun component2(): kotlin/Long // com.eignex.klause.stats/OpenHintStats.component2|component2(){}[0]
-    final fun component3(): kotlin/Long // com.eignex.klause.stats/OpenHintStats.component3|component3(){}[0]
-    final fun component4(): kotlin/Long // com.eignex.klause.stats/OpenHintStats.component4|component4(){}[0]
-    final fun component5(): kotlin/Long // com.eignex.klause.stats/OpenHintStats.component5|component5(){}[0]
-    final fun component6(): com.eignex.klause.stats/OpenHintUsageStats // com.eignex.klause.stats/OpenHintStats.component6|component6(){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.stats/OpenHintUsageStats = ...): com.eignex.klause.stats/OpenHintStats // com.eignex.klause.stats/OpenHintStats.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.stats.OpenHintUsageStats){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.stats/OpenHintStats.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.stats/OpenHintStats.hashCode|hashCode(){}[0]
-    final fun mergedWith(com.eignex.klause.stats/OpenHintStats): com.eignex.klause.stats/OpenHintStats // com.eignex.klause.stats/OpenHintStats.mergedWith|mergedWith(com.eignex.klause.stats.OpenHintStats){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.stats/OpenHintStats.toString|toString(){}[0]
-}
-
 final class com.eignex.klause.stats/OpenHintUsageStats { // com.eignex.klause.stats/OpenHintUsageStats|null[0]
     constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ...) // com.eignex.klause.stats/OpenHintUsageStats.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long){}[0]
 
@@ -18641,7 +18612,7 @@ final class com.eignex.klause.stats/SmtStats { // com.eignex.klause.stats/SmtSta
 }
 
 final class com.eignex.klause.stats/SolveStats { // com.eignex.klause.stats/SolveStats|null[0]
-    constructor <init>(com.eignex.klause.stats/RunStats = ..., com.eignex.klause.stats/SearchStats = ..., com.eignex.klause.stats/ConflictAnalysisStats = ..., com.eignex.klause.stats/LpStats = ..., com.eignex.klause.stats/SchedulingStats = ..., com.eignex.klause.stats/LocalSearchStats = ..., com.eignex.klause.stats/OpenTheoryWorkStats = ..., com.eignex.klause.stats/SmtStats = ..., com.eignex.klause.stats/OpenTheoryClauseStats = ..., com.eignex.klause.stats/OpenHintStats = ..., com.eignex.klause.stats/PresolveStats? = ..., com.eignex.klause.stats/PortfolioStats = ..., com.eignex.klause.stats/AlnsStats = ..., com.eignex.klause.stats/CoreGuidedStats = ...) // com.eignex.klause.stats/SolveStats.<init>|<init>(com.eignex.klause.stats.RunStats;com.eignex.klause.stats.SearchStats;com.eignex.klause.stats.ConflictAnalysisStats;com.eignex.klause.stats.LpStats;com.eignex.klause.stats.SchedulingStats;com.eignex.klause.stats.LocalSearchStats;com.eignex.klause.stats.OpenTheoryWorkStats;com.eignex.klause.stats.SmtStats;com.eignex.klause.stats.OpenTheoryClauseStats;com.eignex.klause.stats.OpenHintStats;com.eignex.klause.stats.PresolveStats?;com.eignex.klause.stats.PortfolioStats;com.eignex.klause.stats.AlnsStats;com.eignex.klause.stats.CoreGuidedStats){}[0]
+    constructor <init>(com.eignex.klause.stats/RunStats = ..., com.eignex.klause.stats/SearchStats = ..., com.eignex.klause.stats/ConflictAnalysisStats = ..., com.eignex.klause.stats/LpStats = ..., com.eignex.klause.stats/SchedulingStats = ..., com.eignex.klause.stats/LocalSearchStats = ..., com.eignex.klause.stats/OpenTheoryWorkStats = ..., com.eignex.klause.stats/SmtStats = ..., com.eignex.klause.stats/OpenTheoryClauseStats = ..., com.eignex.klause.stats/OpenHintUsageStats = ..., com.eignex.klause.stats/PresolveStats? = ..., com.eignex.klause.stats/PortfolioStats = ..., com.eignex.klause.stats/AlnsStats = ..., com.eignex.klause.stats/CoreGuidedStats = ...) // com.eignex.klause.stats/SolveStats.<init>|<init>(com.eignex.klause.stats.RunStats;com.eignex.klause.stats.SearchStats;com.eignex.klause.stats.ConflictAnalysisStats;com.eignex.klause.stats.LpStats;com.eignex.klause.stats.SchedulingStats;com.eignex.klause.stats.LocalSearchStats;com.eignex.klause.stats.OpenTheoryWorkStats;com.eignex.klause.stats.SmtStats;com.eignex.klause.stats.OpenTheoryClauseStats;com.eignex.klause.stats.OpenHintUsageStats;com.eignex.klause.stats.PresolveStats?;com.eignex.klause.stats.PortfolioStats;com.eignex.klause.stats.AlnsStats;com.eignex.klause.stats.CoreGuidedStats){}[0]
 
     final val alns // com.eignex.klause.stats/SolveStats.alns|{}alns[0]
         final fun <get-alns>(): com.eignex.klause.stats/AlnsStats // com.eignex.klause.stats/SolveStats.alns.<get-alns>|<get-alns>(){}[0]
@@ -18654,7 +18625,7 @@ final class com.eignex.klause.stats/SolveStats { // com.eignex.klause.stats/Solv
     final val ls // com.eignex.klause.stats/SolveStats.ls|{}ls[0]
         final fun <get-ls>(): com.eignex.klause.stats/LocalSearchStats // com.eignex.klause.stats/SolveStats.ls.<get-ls>|<get-ls>(){}[0]
     final val openHints // com.eignex.klause.stats/SolveStats.openHints|{}openHints[0]
-        final fun <get-openHints>(): com.eignex.klause.stats/OpenHintStats // com.eignex.klause.stats/SolveStats.openHints.<get-openHints>|<get-openHints>(){}[0]
+        final fun <get-openHints>(): com.eignex.klause.stats/OpenHintUsageStats // com.eignex.klause.stats/SolveStats.openHints.<get-openHints>|<get-openHints>(){}[0]
     final val openTheory // com.eignex.klause.stats/SolveStats.openTheory|{}openTheory[0]
         final fun <get-openTheory>(): com.eignex.klause.stats/OpenTheoryWorkStats // com.eignex.klause.stats/SolveStats.openTheory.<get-openTheory>|<get-openTheory>(){}[0]
     final val openTheoryClauses // com.eignex.klause.stats/SolveStats.openTheoryClauses|{}openTheoryClauses[0]
@@ -18673,7 +18644,7 @@ final class com.eignex.klause.stats/SolveStats { // com.eignex.klause.stats/Solv
         final fun <get-smt>(): com.eignex.klause.stats/SmtStats // com.eignex.klause.stats/SolveStats.smt.<get-smt>|<get-smt>(){}[0]
 
     final fun component1(): com.eignex.klause.stats/RunStats // com.eignex.klause.stats/SolveStats.component1|component1(){}[0]
-    final fun component10(): com.eignex.klause.stats/OpenHintStats // com.eignex.klause.stats/SolveStats.component10|component10(){}[0]
+    final fun component10(): com.eignex.klause.stats/OpenHintUsageStats // com.eignex.klause.stats/SolveStats.component10|component10(){}[0]
     final fun component11(): com.eignex.klause.stats/PresolveStats? // com.eignex.klause.stats/SolveStats.component11|component11(){}[0]
     final fun component12(): com.eignex.klause.stats/PortfolioStats // com.eignex.klause.stats/SolveStats.component12|component12(){}[0]
     final fun component13(): com.eignex.klause.stats/AlnsStats // com.eignex.klause.stats/SolveStats.component13|component13(){}[0]
@@ -18686,7 +18657,7 @@ final class com.eignex.klause.stats/SolveStats { // com.eignex.klause.stats/Solv
     final fun component7(): com.eignex.klause.stats/OpenTheoryWorkStats // com.eignex.klause.stats/SolveStats.component7|component7(){}[0]
     final fun component8(): com.eignex.klause.stats/SmtStats // com.eignex.klause.stats/SolveStats.component8|component8(){}[0]
     final fun component9(): com.eignex.klause.stats/OpenTheoryClauseStats // com.eignex.klause.stats/SolveStats.component9|component9(){}[0]
-    final fun copy(com.eignex.klause.stats/RunStats = ..., com.eignex.klause.stats/SearchStats = ..., com.eignex.klause.stats/ConflictAnalysisStats = ..., com.eignex.klause.stats/LpStats = ..., com.eignex.klause.stats/SchedulingStats = ..., com.eignex.klause.stats/LocalSearchStats = ..., com.eignex.klause.stats/OpenTheoryWorkStats = ..., com.eignex.klause.stats/SmtStats = ..., com.eignex.klause.stats/OpenTheoryClauseStats = ..., com.eignex.klause.stats/OpenHintStats = ..., com.eignex.klause.stats/PresolveStats? = ..., com.eignex.klause.stats/PortfolioStats = ..., com.eignex.klause.stats/AlnsStats = ..., com.eignex.klause.stats/CoreGuidedStats = ...): com.eignex.klause.stats/SolveStats // com.eignex.klause.stats/SolveStats.copy|copy(com.eignex.klause.stats.RunStats;com.eignex.klause.stats.SearchStats;com.eignex.klause.stats.ConflictAnalysisStats;com.eignex.klause.stats.LpStats;com.eignex.klause.stats.SchedulingStats;com.eignex.klause.stats.LocalSearchStats;com.eignex.klause.stats.OpenTheoryWorkStats;com.eignex.klause.stats.SmtStats;com.eignex.klause.stats.OpenTheoryClauseStats;com.eignex.klause.stats.OpenHintStats;com.eignex.klause.stats.PresolveStats?;com.eignex.klause.stats.PortfolioStats;com.eignex.klause.stats.AlnsStats;com.eignex.klause.stats.CoreGuidedStats){}[0]
+    final fun copy(com.eignex.klause.stats/RunStats = ..., com.eignex.klause.stats/SearchStats = ..., com.eignex.klause.stats/ConflictAnalysisStats = ..., com.eignex.klause.stats/LpStats = ..., com.eignex.klause.stats/SchedulingStats = ..., com.eignex.klause.stats/LocalSearchStats = ..., com.eignex.klause.stats/OpenTheoryWorkStats = ..., com.eignex.klause.stats/SmtStats = ..., com.eignex.klause.stats/OpenTheoryClauseStats = ..., com.eignex.klause.stats/OpenHintUsageStats = ..., com.eignex.klause.stats/PresolveStats? = ..., com.eignex.klause.stats/PortfolioStats = ..., com.eignex.klause.stats/AlnsStats = ..., com.eignex.klause.stats/CoreGuidedStats = ...): com.eignex.klause.stats/SolveStats // com.eignex.klause.stats/SolveStats.copy|copy(com.eignex.klause.stats.RunStats;com.eignex.klause.stats.SearchStats;com.eignex.klause.stats.ConflictAnalysisStats;com.eignex.klause.stats.LpStats;com.eignex.klause.stats.SchedulingStats;com.eignex.klause.stats.LocalSearchStats;com.eignex.klause.stats.OpenTheoryWorkStats;com.eignex.klause.stats.SmtStats;com.eignex.klause.stats.OpenTheoryClauseStats;com.eignex.klause.stats.OpenHintUsageStats;com.eignex.klause.stats.PresolveStats?;com.eignex.klause.stats.PortfolioStats;com.eignex.klause.stats.AlnsStats;com.eignex.klause.stats.CoreGuidedStats){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.stats/SolveStats.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.stats/SolveStats.hashCode|hashCode(){}[0]
     final fun mergedWith(com.eignex.klause.stats/SolveStats): com.eignex.klause.stats/SolveStats // com.eignex.klause.stats/SolveStats.mergedWith|mergedWith(com.eignex.klause.stats.SolveStats){}[0]

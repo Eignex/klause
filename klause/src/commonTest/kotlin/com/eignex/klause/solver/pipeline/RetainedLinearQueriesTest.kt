@@ -164,7 +164,7 @@ class RetainedLinearQueriesTest {
                 ExecutionControl.Never)
 
             assertEquals(true, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
-            assertEquals(1L, it.stats.openHints.usage.componentSelections)
+            assertEquals(1L, it.stats.openHints.componentSelections)
         }
     }
 
@@ -206,7 +206,7 @@ class RetainedLinearQueriesTest {
             val result = it.check(condition, ExecutionControl.Never)
 
             assertEquals(false, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
-            assertEquals(0L, it.stats.openHints.usage.componentConsultations)
+            assertEquals(0L, it.stats.openHints.componentConsultations)
         }
     }
 
@@ -241,7 +241,7 @@ class RetainedLinearQueriesTest {
         queries.close()
 
         assertNull(search.candidateHints.preferredBool(0))
-        assertEquals(2L, queries.stats.openHints.usage.componentSelections)
+        assertEquals(2L, queries.stats.openHints.componentSelections)
     }
 
     @Test
