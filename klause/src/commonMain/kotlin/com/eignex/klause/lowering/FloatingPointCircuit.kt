@@ -629,28 +629,22 @@ internal class FloatingPointCircuit<T>(
      * Immediate predecessor finite FP value strictly below finite [x] (assuming `x` is finite and not `-maxNormal`).
      * Treats `+0` and `-0` identically (predecessor of zero is `-minSubnormal`).
      */
-    fun predFinite(eb: Int, sb: Int, x: List<T>): List<T> {
-        val c = classify(eb, sb, x)
-        val mag = x.subList(0, eb + sb - 1)
-        val oneMag = intConst(1, eb + sb - 1)
-        val negMinSub = oneMag + listOf(one)
-        val decMag = bv.subtract(mag, oneMag) + listOf(zero)
-        val incMag = bv.add(mag, oneMag) + listOf(one)
-        return bv.ite(c.isZero, negMinSub, bv.ite(c.sign, incMag, decMag))
-    }
+    fun predFinite(eb: Int, sb: Int, x: List<T>): List<T> = adjacentFinite(eb, sb, x, below = true)
 
     /**
      * Immediate successor finite FP value strictly above finite [x] (assuming `x` is finite and not `+maxNormal`).
      * Treats `+0` and `-0` identically (successor of zero is `+minSubnormal`).
      */
-    fun succFinite(eb: Int, sb: Int, x: List<T>): List<T> {
+    fun succFinite(eb: Int, sb: Int, x: List<T>): List<T> = adjacentFinite(eb, sb, x, below = false)
+
+    private fun adjacentFinite(eb: Int, sb: Int, x: List<T>, below: Boolean): List<T> {
         val c = classify(eb, sb, x)
         val mag = x.subList(0, eb + sb - 1)
         val oneMag = intConst(1, eb + sb - 1)
-        val posMinSub = oneMag + listOf(zero)
-        val incMag = bv.add(mag, oneMag) + listOf(zero)
-        val decMag = bv.subtract(mag, oneMag) + listOf(one)
-        return bv.ite(c.isZero, posMinSub, bv.ite(c.sign, decMag, incMag))
+        val minSub = oneMag + listOf(if (below) one else zero)
+        val positive = (if (below) bv.subtract(mag, oneMag) else bv.add(mag, oneMag)) + listOf(zero)
+        val negative = (if (below) bv.add(mag, oneMag) else bv.subtract(mag, oneMag)) + listOf(one)
+        return bv.ite(c.isZero, minSub, bv.ite(c.sign, negative, positive))
     }
 
     // Selects the canonical NaN, then the infinity of `infSign`, over the `finite` result.
