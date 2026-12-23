@@ -1,5 +1,8 @@
 package com.eignex.klause.backtrack
 
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+
 // Every tuning constant of the backtracking search outside its params types, in one place so that each can be read
 // against the others.
 
@@ -45,3 +48,7 @@ internal const val PARITY_MAX_SCRATCH_BYTES: Long = 4L * 1024L * 1024L
 internal const val PARITY_MAX_ATTACH_BYTES: Long = 4L * 1024L * 1024L
 internal const val PARITY_INITIAL_TABLE_CAPACITY: Int = 256
 internal const val PARITY_MAX_LEARNED_BINARY_SCAN: Int = 256
+
+// Caps admitting a pooled or previous candidate (pin check and real completion), composed with the run's own
+// token: it bounds a run with budget to spare whose completion runs away.
+internal val LP_VERIFY_BUDGET: Duration = 100.milliseconds
