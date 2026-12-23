@@ -74,7 +74,7 @@ internal fun withinNoScalingWindow(minimumMagnitude: Double, maximumMagnitude: D
 // `round(log2(magnitude))` with ties up, from the bits alone so every platform's math library agrees: the binary
 // exponent, plus one once the significand reaches `sqrt(2)`, where its own logarithm reaches one half. A zero
 // magnitude reads `NO_MAGNITUDE` and a non-finite one `NON_FINITE`.
-private fun roundedBinaryLog(magnitude: Double): Int {
+internal fun roundedBinaryLog(magnitude: Double): Int {
     if (magnitude == 0.0) return NO_MAGNITUDE
     if (!magnitude.isFinite()) return NON_FINITE
     var bits = magnitude.toRawBits()

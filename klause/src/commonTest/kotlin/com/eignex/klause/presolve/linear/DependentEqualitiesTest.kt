@@ -1,6 +1,9 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
@@ -8,6 +11,7 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.SemanticRational
@@ -19,8 +23,11 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.lowering.lowerLinearSource
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolvePass
+import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -164,17 +171,198 @@ class DependentEqualitiesTest {
     }
 
     @Test
-    fun `real equalities that disagree only through decimal rounding should not be refuted under a tolerance`() {
+    fun `real equalities that disagree only through decimal rounding should be dropped under a tolerance`() {
         fun binary64(value: Double) = checkNotNull(BigFraction.ofDouble(value))
         val refs = IntArray(2, Term::ofRealVar)
-        val factors = listOf(
+        val exactFactors = listOf(
             exact(intArrayOf(refs[0]), listOf(BigFraction.ONE), binary64(0.1)),
             exact(intArrayOf(refs[1]), listOf(BigFraction.ONE), binary64(0.2)),
             exact(refs, listOf(BigFraction.ONE, BigFraction.ONE), binary64(0.3)),
         )
+        val doubleFactors = listOf(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.1),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 0.2),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.3),
+        )
 
-        assertTrue(dropped(realProblem(factors)).infeasible)
-        assertTrue(dropped(tolerated(factors)).isEmpty)
+        assertTrue(dropped(realProblem(exactFactors)).infeasible)
+        for (factors in listOf(exactFactors, doubleFactors)) {
+            val outcome = dropped(tolerated(factors))
+            assertFalse(outcome.infeasible)
+            assertEquals(listOf(2), outcome.droppedIndices)
+        }
+    }
+
+    @Test
+    fun `dependent real equalities should be dropped under a positive tolerance`() {
+        val balanceRows = listOf(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 1.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 2.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 2), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 3.0),
+        )
+        val nonDyadicRows = listOf(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(3.0, 1.0, 1.0), LinearOp.EQ, 5.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), LinearOp.EQ, 4.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(4.0, 3.0, 2.0), LinearOp.EQ, 9.0),
+        )
+
+        for (rows in listOf(balanceRows, nonDyadicRows)) {
+            val outcome = dropped(tolerated(rows))
+            assertFalse(outcome.infeasible)
+            assertEquals(1, outcome.droppedIndices.size)
+        }
+    }
+
+    @Test
+    fun `contradictory real equalities exceeding the combined slack should refute under a tolerance`() {
+        val decimalContradiction = listOf(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.1),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 0.2),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.4),
+        )
+        val balanceContradiction = listOf(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 1.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 2.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 2), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 4.0),
+        )
+
+        for (rows in listOf(decimalContradiction, balanceContradiction)) {
+            assertTrue(dropped(tolerated(rows)).infeasible)
+        }
+    }
+
+    @Test
+    fun `real equalities disagreeing inside the combined slack band should stay untouched`() {
+        val factors = listOf(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 2.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 3.0 + 2e-7),
+        )
+
+        val outcome = dropped(tolerated(factors))
+
+        assertTrue(outcome.isEmpty)
+        assertFalse(outcome.infeasible)
+    }
+
+    @Test
+    fun `mixed equalities should use pure integer premises without dropping them under a tolerance`() {
+        val factors = listOf(
+            eq(intArrayOf(1, 1), intArrayOf(0, 1), 3),
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 5.0),
+            Linear(intArrayOf(1), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, -2.0),
+        )
+
+        val outcome = dropped(tolerated(factors))
+
+        assertFalse(outcome.infeasible)
+        assertEquals(listOf(2), outcome.droppedIndices)
+    }
+
+    @Test
+    fun `implied real equalities should supply premises without dropping their factor under a tolerance`() {
+        val first = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 3.0)
+        val second = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 4.0)
+        val sum = Linear(
+            intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), LinearOp.EQ, 7.0,
+        )
+        val premises = first.linearRows + second.linearRows
+        val factor = object : Factor by sum {
+            override val linearForm: LinearForm = LinearForm.Relaxation(premises)
+        }
+
+        val outcome = dropped(tolerated(listOf(factor, sum)))
+
+        assertFalse(outcome.infeasible)
+        assertEquals(listOf(1), outcome.droppedIndices)
+    }
+
+    @Test
+    fun `near singular real equalities should neither drop nor falsely refute under a tolerance`() {
+        val factors = listOf(
+            Linear(
+                intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0 + 1e-12), LinearOp.EQ, 0.0,
+            ),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 1.0),
+        )
+
+        val outcome = dropped(tolerated(factors))
+
+        assertTrue(outcome.isEmpty)
+        assertFalse(outcome.infeasible)
+    }
+
+    @Test
+    fun `unbounded real equalities under a relative tolerance should not be falsely refuted`() {
+        val factors = listOf(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 1.0),
+        )
+        val relativeOnly = realProblem(factors).withSourceSemantics(
+            SourceSemantics(
+                SourceFormat.IR,
+                feasibilityTolerance = SourceTolerance(
+                    absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)),
+                    relative = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
+                ),
+            ).resolve(),
+        )
+
+        val outcome = dropped(relativeOnly)
+
+        assertFalse(outcome.infeasible)
+        assertTrue(outcome.isEmpty)
+    }
+
+    @Test
+    fun `numerical MPS models with redundant real equalities should lose them in presolve`() {
+        val mpsText = """
+            NAME          FLOW
+            ROWS
+             N  OBJ
+             E  N1
+             E  N2
+             E  N3
+            COLUMNS
+             X1  OBJ  1.0
+             X1  N1   1.0
+             X1  N3   1.0
+             X2  N1  -1.0
+             X2  N2   1.0
+             X3  N2  -1.0
+             X3  N3  -1.0
+            RHS
+             B   N1   0.1
+             B   N2   0.2
+             B   N3   0.3
+            ENDATA
+        """.trimIndent()
+        val source = assertNotNull(Mps.parse(mpsText).toLinearSourceProblem())
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), numerical = true, ExecutionControl.Never))
+
+        val reduced = Presolver.runSource(view.model, PresolveConfig.parse("off,+dependent-rows"))
+
+        assertFalse(reduced.infeasible)
+        assertEquals(view.model.factors.size - 1, reduced.problem.factors.size)
+    }
+
+    @Test
+    fun `numerical FlatZinc models with redundant real equalities should lose them in presolve`() {
+        val fzn = """
+            var 0.0..10.0: x;
+            var 0.0..10.0: y;
+            var 0.0..10.0: z;
+            constraint float_lin_eq([1.0, -1.0], [x, y], 0.1);
+            constraint float_lin_eq([1.0, -1.0], [y, z], 0.2);
+            constraint float_lin_eq([1.0, -1.0], [x, z], 0.3);
+            solve satisfy;
+        """.trimIndent()
+        val problem = parseFlatZinc(fzn).sourceProgram.problem
+
+        val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+dependent-rows"))
+
+        assertFalse(reduced.infeasible)
+        assertEquals(problem.factors.size - 1, reduced.problem.factors.size)
     }
 
     @Test
