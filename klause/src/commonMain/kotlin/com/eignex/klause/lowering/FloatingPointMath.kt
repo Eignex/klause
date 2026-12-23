@@ -135,6 +135,8 @@ internal data class FloatingPointBits(
         } else {
             (expBits - format.bias) - bigIntOf(format.sb - 1)
         }
+        val maxShift = bigIntOf(Int.MAX_VALUE)
+        if (scaleExp > maxShift || scaleExp < -maxShift) return null
         val signedSig = if (sign) -fullSig else fullSig
         val shift = scaleExp.toLongExact().toInt()
         return if (shift >= 0) {
@@ -250,9 +252,11 @@ internal object FloatingPointMath {
             val sign = if (a.sign == b.sign) a.sign else rm == RoundingModeValue.RTN
             return zero(fmt, sign)
         }
-        val exact = a.toExactRational()!! + b.toExactRational()!!
-        val zeroSign = rm == RoundingModeValue.RTN
-        return roundRational(fmt, rm, exact, zeroSign)
+        if (a.isZero) return b
+        if (b.isZero) return a
+        val ua = unpackFiniteNonZero(a)
+        val ub = unpackFiniteNonZero(b)
+        return addUnpacked(fmt, rm, ua, ub)
     }
 
     fun fpSub(rm: RoundingModeValue, a: FloatingPointBits, b: FloatingPointBits): FloatingPointBits =
@@ -265,8 +269,13 @@ internal object FloatingPointMath {
         if ((a.isInfinite && b.isZero) || (a.isZero && b.isInfinite)) return nan(fmt)
         if (a.isInfinite || b.isInfinite) return inf(fmt, sign)
         if (a.isZero || b.isZero) return zero(fmt, sign)
-        val exact = a.toExactRational()!! * b.toExactRational()!!
-        return roundRational(fmt, rm, exact, sign)
+        val ua = unpackFiniteNonZero(a)
+        val ub = unpackFiniteNonZero(b)
+        val prod = ua.sig * ub.sig
+        val bitLen = prod.magnitudeBitLength()
+        val prodExp = ua.exp + ub.exp + bigIntOf(bitLen - (2 * fmt.sb - 1))
+        val sigGRS = compressToGRS(prod, fmt.sb)
+        return roundNormalizedGRS(fmt, rm, sign, prodExp, sigGRS)
     }
 
     fun fpDiv(rm: RoundingModeValue, a: FloatingPointBits, b: FloatingPointBits): FloatingPointBits {
@@ -276,8 +285,16 @@ internal object FloatingPointMath {
         if ((a.isInfinite && b.isInfinite) || (a.isZero && b.isZero)) return nan(fmt)
         if (a.isInfinite || b.isZero) return inf(fmt, sign)
         if (a.isZero || b.isInfinite) return zero(fmt, sign)
-        val exact = divFrac(a.toExactRational()!!, b.toExactRational()!!)
-        return roundRational(fmt, rm, exact, sign)
+        val ua = unpackFiniteNonZero(a)
+        val ub = unpackFiniteNonZero(b)
+        val aLtB = ua.sig < ub.sig
+        val shift = if (aLtB) fmt.sb + 2 else fmt.sb + 1
+        val divExp = ua.exp - ub.exp - if (aLtB) BIG_ONE else BIG_ZERO
+        val shifted = ua.sig shl shift
+        val q = shifted / ub.sig
+        val r = shifted % ub.sig
+        val sigGRS = (q shl 1) + if (r != BIG_ZERO) BIG_ONE else BIG_ZERO
+        return roundNormalizedGRS(fmt, rm, sign, divExp, sigGRS)
     }
 
     fun fpFma(
@@ -294,13 +311,23 @@ internal object FloatingPointMath {
             return if (c.isInfinite && c.sign != prodSign) nan(fmt) else inf(fmt, prodSign)
         }
         if (c.isInfinite) return c
-        if ((a.isZero || b.isZero) && c.isZero) {
+        val prodZero = a.isZero || b.isZero
+        if (prodZero && c.isZero) {
             val sign = if (prodSign == c.sign) prodSign else rm == RoundingModeValue.RTN
             return zero(fmt, sign)
         }
-        val exact = (a.toExactRational()!! * b.toExactRational()!!) + c.toExactRational()!!
-        val zeroSign = rm == RoundingModeValue.RTN
-        return roundRational(fmt, rm, exact, zeroSign)
+        if (prodZero) return c
+        val ua = unpackFiniteNonZero(a)
+        val ub = unpackFiniteNonZero(b)
+        val prodSig = ua.sig * ub.sig
+        val prodBits = prodSig.magnitudeBitLength()
+        val prodExp = ua.exp + ub.exp + bigIntOf(prodBits - (2 * fmt.sb - 1))
+        if (c.isZero) {
+            return roundNormalizedGRS(fmt, rm, prodSign, prodExp, compressToGRS(prodSig, fmt.sb))
+        }
+        val uc = unpackFiniteNonZero(c)
+        val alignedProd = UnpackedFp(prodSign, prodExp, prodSig, prodBits)
+        return addUnpacked(fmt, rm, alignedProd, uc)
     }
 
     fun fpSqrt(rm: RoundingModeValue, x: FloatingPointBits): FloatingPointBits {
@@ -309,22 +336,15 @@ internal object FloatingPointMath {
         if (x.isZero) return x
         if (x.sign) return nan(fmt)
         if (x.isInfinite) return x
-        // Unpack x = m * 2^e with m in [2^(sb-1), 2^sb - 1]
-        var sig = if (x.isSubnormal) x.sigBits else (BIG_ONE shl (fmt.sb - 1)) + x.sigBits
-        var exp = if (x.isSubnormal) fmt.minNormalUnbiasedExp else x.expBits - fmt.bias
-        val shiftToNorm = fmt.sb - sig.magnitudeBitLength()
-        if (shiftToNorm > 0) {
-            sig = sig shl shiftToNorm
-            exp -= bigIntOf(shiftToNorm)
-        }
-        // Make exp even by shifting sig left by 1 if exp is odd.
+        val u = unpackFiniteNonZero(x)
+        var sig = u.sig
+        var exp = u.exp
         val expOdd = (exp % BIG_TWO) != BIG_ZERO
         if (expOdd) {
             sig = sig shl 1
             exp -= BIG_ONE
         }
         val targetExp = exp / BIG_TWO
-        // Compute isqrt(sig * 2^(sb + 3)) -> q has width sb + 2 with MSB=1, plus sticky = (rem != 0).
         val radicand = sig shl (fmt.sb + 3)
         val q = exactIntegerSqrt(radicand)
         val sticky = (q * q) != radicand
@@ -336,29 +356,63 @@ internal object FloatingPointMath {
         val fmt = a.format
         if (a.isNaN || b.isNaN || a.isInfinite || b.isZero) return nan(fmt)
         if (b.isInfinite || a.isZero) return a
-        val qa = a.toExactRational()!!
-        val qb = b.toExactRational()!!
-        val quotient = divFrac(qa, qb)
-        val nearest = roundRationalToNearestEvenInt(quotient)
-        val rem = qa - (BigFraction.of(nearest, BIG_ONE) * qb)
-        return roundRational(fmt, RoundingModeValue.RNE, rem, zeroSign = a.sign)
+        val ua = unpackFiniteNonZero(a)
+        val ub = unpackFiniteNonZero(b)
+        val eDiff = ua.exp - ub.exp
+        if (eDiff < bigIntOf(-2)) return a
+        if (eDiff < BIG_ZERO) {
+            val shift = (-eDiff).toLongExact().toInt()
+            val scaledB = ub.sig shl shift
+            val cmpHalf = (ua.sig shl 1).compareTo(scaledB)
+            // Quotient floor is 0 (even), so tie rounds to 0 -> remainder stays a.
+            if (cmpHalf <= 0) return a
+            val remMag = scaledB - ua.sig
+            val remBits = remMag.magnitudeBitLength()
+            val remExp = ub.exp + bigIntOf(remBits - fmt.sb)
+            return roundNormalizedGRS(fmt, RoundingModeValue.RNE, !a.sign, remExp, compressToGRS(remMag, fmt.sb))
+        }
+        val twoMb = ub.sig shl 1
+        val pow2 = pow2Mod(eDiff, twoMb)
+        val r = (ua.sig * pow2) % twoMb
+        if (r == BIG_ZERO) return zero(fmt, a.sign)
+        val qOdd = r >= ub.sig
+        val rMod = if (qOdd) r - ub.sig else r
+        val cmpHalf = (rMod shl 1).compareTo(ub.sig)
+        val roundUp = cmpHalf > 0 || (cmpHalf == 0 && qOdd)
+        val remMag = if (roundUp) ub.sig - rMod else rMod
+        val remSign = if (roundUp) !a.sign else a.sign
+        if (remMag == BIG_ZERO) return zero(fmt, a.sign)
+        val remBits = remMag.magnitudeBitLength()
+        val remExp = ub.exp + bigIntOf(remBits - fmt.sb)
+        return roundNormalizedGRS(fmt, RoundingModeValue.RNE, remSign, remExp, compressToGRS(remMag, fmt.sb))
     }
 
     fun fpRoundToIntegral(rm: RoundingModeValue, x: FloatingPointBits): FloatingPointBits {
         val fmt = x.format
         if (x.isNaN) return nan(fmt)
         if (x.isInfinite || x.isZero) return x
-        val exact = x.toExactRational()!!
-        val roundedInt = roundRationalToInt(rm, exact)
+        val scaleExp = finiteScaleExp(x)
+        if (scaleExp >= BIG_ZERO) return x
+        val fullSig = finiteFullSig(x)
+        val roundedInt = roundScaledToInt(rm, x.sign, fullSig, scaleExp, fmt.sb)
         if (roundedInt == BIG_ZERO) return zero(fmt, x.sign)
-        return roundRational(fmt, rm, BigFraction.of(roundedInt, BIG_ONE), zeroSign = x.sign)
+        val mag = absBigInt(roundedInt)
+        val magBits = mag.magnitudeBitLength()
+        return roundNormalizedGRS(
+            fmt,
+            rm,
+            negative = x.sign,
+            unbiasedExp = bigIntOf(magBits - 1),
+            sigGRS = compressToGRS(mag, fmt.sb),
+        )
     }
 
     fun fpToFp(target: FloatingPointFormat, rm: RoundingModeValue, x: FloatingPointBits): FloatingPointBits {
         if (x.isNaN) return nan(target)
         if (x.isInfinite) return inf(target, x.sign)
         if (x.isZero) return zero(target, x.sign)
-        return roundRational(target, rm, x.toExactRational()!!, zeroSign = x.sign)
+        val u = unpackFiniteNonZero(x)
+        return roundNormalizedGRS(target, rm, u.sign, u.exp, compressToGRS(u.sig, target.sb))
     }
 
     fun realToFp(target: FloatingPointFormat, rm: RoundingModeValue, exact: BigFraction): FloatingPointBits =
@@ -369,14 +423,32 @@ internal object FloatingPointMath {
 
     fun fpToUbv(rm: RoundingModeValue, x: FloatingPointBits, width: Int): BigInt? {
         if (!x.isFinite) return null
-        val n = roundRationalToInt(rm, x.toExactRational()!!)
+        if (x.isZero) return BIG_ZERO
+        val scaleExp = finiteScaleExp(x)
+        val fullSig = finiteFullSig(x)
+        if (scaleExp >= bigIntOf(width)) return null
+        val n = if (scaleExp >= BIG_ZERO) {
+            val mag = fullSig shl scaleExp.toLongExact().toInt()
+            if (x.sign) -mag else mag
+        } else {
+            roundScaledToInt(rm, x.sign, fullSig, scaleExp, x.format.sb)
+        }
         if (n < BIG_ZERO || n >= (BIG_ONE shl width)) return null
         return n
     }
 
     fun fpToSbv(rm: RoundingModeValue, x: FloatingPointBits, width: Int): BigInt? {
         if (!x.isFinite) return null
-        val n = roundRationalToInt(rm, x.toExactRational()!!)
+        if (x.isZero) return BIG_ZERO
+        val scaleExp = finiteScaleExp(x)
+        val fullSig = finiteFullSig(x)
+        if (scaleExp >= bigIntOf(width)) return null
+        val n = if (scaleExp >= BIG_ZERO) {
+            val mag = fullSig shl scaleExp.toLongExact().toInt()
+            if (x.sign) -mag else mag
+        } else {
+            roundScaledToInt(rm, x.sign, fullSig, scaleExp, x.format.sb)
+        }
         val minVal = -(BIG_ONE shl (width - 1))
         val maxVal = (BIG_ONE shl (width - 1)) - BIG_ONE
         if (n < minVal || n > maxVal) return null
@@ -514,8 +586,123 @@ internal object FloatingPointMath {
         }
     }
 
-    private fun divFrac(a: BigFraction, b: BigFraction): BigFraction =
-        BigFraction.of(a.num * b.den, a.den * b.num)
+    private data class UnpackedFp(
+        val sign: Boolean,
+        val exp: BigInt,
+        val sig: BigInt,
+        val width: Int,
+    )
+
+    private fun finiteFullSig(x: FloatingPointBits): BigInt =
+        if (x.isSubnormal) x.sigBits else (BIG_ONE shl (x.format.sb - 1)) + x.sigBits
+
+    private fun finiteScaleExp(x: FloatingPointBits): BigInt = if (x.isSubnormal) {
+        x.format.minSubnormalScaleExp
+    } else {
+        (x.expBits - x.format.bias) - bigIntOf(x.format.sb - 1)
+    }
+
+    private fun unpackFiniteNonZero(x: FloatingPointBits): UnpackedFp {
+        val fmt = x.format
+        var sig = finiteFullSig(x)
+        var exp = if (x.isSubnormal) fmt.minNormalUnbiasedExp else x.expBits - fmt.bias
+        val shiftToNorm = fmt.sb - sig.magnitudeBitLength()
+        if (shiftToNorm > 0) {
+            sig = sig shl shiftToNorm
+            exp -= bigIntOf(shiftToNorm)
+        }
+        return UnpackedFp(x.sign, exp, sig, fmt.sb)
+    }
+
+    private fun compressToGRS(value: BigInt, targetSb: Int): BigInt {
+        val targetW = targetSb + 3
+        val bitLen = value.magnitudeBitLength()
+        return when {
+            bitLen <= targetW -> value shl (targetW - bitLen)
+            else -> {
+                val drop = bitLen - targetW
+                val top = value shr drop
+                val dropped = (value - (top shl drop)) != BIG_ZERO
+                if (dropped && (top % BIG_TWO) == BIG_ZERO) top + BIG_ONE else top
+            }
+        }
+    }
+
+    private fun addUnpacked(
+        fmt: FloatingPointFormat,
+        rm: RoundingModeValue,
+        a: UnpackedFp,
+        b: UnpackedFp,
+    ): FloatingPointBits {
+        val w = maxOf(a.width, b.width)
+        val aFirst = a.exp >= b.exp
+        val hi = if (aFirst) a else b
+        val lo = if (aFirst) b else a
+        val hSign = hi.sign
+        val hExp = hi.exp
+        val hSig = hi.sig shl (w - hi.width)
+        val lSign = lo.sign
+        val lExp = lo.exp
+        val lSig = lo.sig shl (w - lo.width)
+        val diffBig = hExp - lExp
+        // Retain 4 guard bits below w so exact half-ULP ties survive single-bit cancellation across powers of 2.
+        val guard = 4
+        val hiScaled = hSig shl guard
+        val maxShift = w + guard
+        val loScaled = if (diffBig >= bigIntOf(maxShift)) {
+            BIG_ONE
+        } else {
+            val diff = diffBig.toLongExact().toInt()
+            val loExt = lSig shl guard
+            val q = loExt shr diff
+            val dropped = (loExt - (q shl diff)) != BIG_ZERO
+            if (dropped && (q % BIG_TWO) == BIG_ZERO) q + BIG_ONE else q
+        }
+        val (resSign, resMag) = if (hSign == lSign) {
+            hSign to (hiScaled + loScaled)
+        } else if (hiScaled >= loScaled) {
+            hSign to (hiScaled - loScaled)
+        } else {
+            lSign to (loScaled - hiScaled)
+        }
+        if (resMag == BIG_ZERO) return zero(fmt, rm == RoundingModeValue.RTN)
+        val resBits = resMag.magnitudeBitLength()
+        val resExp = hExp + bigIntOf(resBits - (w + guard))
+        return roundNormalizedGRS(fmt, rm, resSign, resExp, compressToGRS(resMag, fmt.sb))
+    }
+
+    private fun pow2Mod(exponent: BigInt, modulus: BigInt): BigInt {
+        var result = BIG_ONE % modulus
+        var base = BIG_TWO % modulus
+        var e = exponent
+        while (e > BIG_ZERO) {
+            if ((e % BIG_TWO) != BIG_ZERO) result = (result * base) % modulus
+            base = (base * base) % modulus
+            e = e shr 1
+        }
+        return result
+    }
+
+    private fun roundScaledToInt(
+        rm: RoundingModeValue,
+        negative: Boolean,
+        fullSig: BigInt,
+        scaleExp: BigInt,
+        sb: Int,
+    ): BigInt {
+        val negShift = -scaleExp
+        if (negShift > bigIntOf(sb + 1)) {
+            return when (rm) {
+                RoundingModeValue.RTZ, RoundingModeValue.RNE, RoundingModeValue.RNA -> BIG_ZERO
+                RoundingModeValue.RTP -> if (negative) BIG_ZERO else BIG_ONE
+                RoundingModeValue.RTN -> if (negative) -BIG_ONE else BIG_ZERO
+            }
+        }
+        val shift = negShift.toLongExact().toInt()
+        val den = BIG_ONE shl shift
+        val signedNum = if (negative) -fullSig else fullSig
+        return roundRationalToInt(rm, BigFraction.of(signedNum, den))
+    }
 
     private fun absBigInt(n: BigInt): BigInt = if (n < BIG_ZERO) -n else n
 

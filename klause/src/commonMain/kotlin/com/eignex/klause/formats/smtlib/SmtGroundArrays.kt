@@ -952,11 +952,11 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         val sort = smtBitVectorLiteralSort(text)
             ?: smtFloatingPointLiteralSort(polynomialSymbol(text))
             ?: when {
-            text in setOf("true", "false") -> SmtSort.Bool
-            text == "pi" || '.' in text -> SmtSort.Real
-            text.all { it in '0'..'9' } -> SmtSort.Int
-            else -> smtUnsupported("unbound array-lowering symbol '$text'")
-        }
+                text in setOf("true", "false") -> SmtSort.Bool
+                text == "pi" || '.' in text -> SmtSort.Real
+                text.all { it in '0'..'9' } -> SmtSort.Int
+                else -> smtUnsupported("unbound array-lowering symbol '$text'")
+            }
         val term = atom(text, sort)
         if (term.id !in offsets) {
             literalOffset(text, sort)?.let { offsets[term.id] = it }

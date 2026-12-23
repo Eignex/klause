@@ -5,6 +5,7 @@ import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
@@ -258,5 +259,21 @@ class FloatingPointCircuitTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `wide exponent format avoids 32-bit shift truncation`() {
+        val wide = FloatingPointFormat(33, 2)
+        val tinySub = FloatingPointBits(wide, false, BIG_ZERO, BIG_ONE)
+        assertEquals(BIG_ZERO, FloatingPointMath.fpToUbv(RoundingModeValue.RTZ, tinySub, 4))
+        assertEquals(BIG_ONE, FloatingPointMath.fpToUbv(RoundingModeValue.RTP, tinySub, 4))
+        assertEquals(
+            FloatingPointMath.zero(wide, false),
+            FloatingPointMath.fpRoundToIntegral(RoundingModeValue.RTZ, tinySub),
+        )
+        assertEquals(
+            FloatingPointBits(wide, false, wide.bias, BIG_ZERO),
+            FloatingPointMath.fpDiv(RoundingModeValue.RNE, tinySub, tinySub),
+        )
     }
 }

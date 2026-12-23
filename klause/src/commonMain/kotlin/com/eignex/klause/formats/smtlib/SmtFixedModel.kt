@@ -745,8 +745,9 @@ internal class SmtFixedModel(
             }
             "fp.to_real" -> {
                 val x = fp(args[0])
-                val frac = x.toExactRational()
-                if (frac != null) {
+                if (x.isFinite) {
+                    val frac = x.toExactRational()
+                        ?: unavailable("fp.to_real value exceeds representable rational size")
                     real(arithmetic.rational(frac))
                 } else {
                     val kind = if (x.isNaN) "nan" else if (x.sign) "neginf" else "posinf"

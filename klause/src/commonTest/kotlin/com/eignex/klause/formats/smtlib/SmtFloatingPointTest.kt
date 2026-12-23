@@ -247,4 +247,33 @@ class SmtFloatingPointTest {
         assertEquals("sat", replies[0])
         assertEquals("((rm RTP))", replies[1])
     }
+
+    @Test
+    fun `wide exponent constant fp to_real and fp to_ubv solve without fixed width cutoff`() {
+        val replies = solveSession(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_FPLRA)
+            (declare-const r Real)
+            (assert (= r (fp.to_real (_ +zero 21 2))))
+            (check-sat)
+            (get-value (r))
+            """.trimIndent(),
+        )
+        assertEquals("sat", replies[0])
+        assertEquals("((r 0.0))", replies[1])
+
+        val wideBvReplies = solveSession(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_BVFP)
+            (declare-const u (_ BitVec 4))
+            (assert (= u ((_ fp.to_ubv 4) RTZ (fp #b0 #b${"0".repeat(33)} #b1))))
+            (check-sat)
+            (get-value (u))
+            """.trimIndent(),
+        )
+        assertEquals("sat", wideBvReplies[0])
+        assertEquals("((u #b0000))", wideBvReplies[1])
+    }
 }

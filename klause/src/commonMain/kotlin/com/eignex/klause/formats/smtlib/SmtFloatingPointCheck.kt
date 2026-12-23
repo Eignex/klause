@@ -9,12 +9,15 @@ import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.unaryMinus
 
 internal fun smtFpMinZeroKey(eb: Int, sb: Int, posNeg: Boolean): String =
     "@fp.min.${if (posNeg) "pn" else "np"}:$eb:$sb"
@@ -245,7 +248,8 @@ internal class SmtFloatingPointCheck(
             }
             "fp.to_real" -> {
                 val x = fpVal(arguments[0] as SmtFpCoordinate.Fp)
-                val expectedFrac = x.toExactRational() ?: return true
+                if (!x.isFinite) return true
+                val expectedFrac = x.toExactRational() ?: return false
                 val realName = (result as SmtFpCoordinate.Real).name
                 val actual = if (isUnsignedNumericAtom(realName)) {
                     smtRationalValue(realName, values.cancellation)
@@ -273,8 +277,11 @@ internal class SmtFloatingPointCheck(
         val zeroCmp = arithmetic.compare(exact, arithmetic.rational(BigFraction.ZERO)) ?: return false
         if (zeroCmp == 0) return actual == FloatingPointMath.zero(format, false)
         // For irrational exact reals, rounding cannot hit a dyadic midpoint; check exact neighboring dyadic interval.
-        val maxNormal = FloatingPointMath.maxNormal(format, false).toExactRational()!!
-        val halfUlpMax = dyadicPower(format.maxNormalUnbiasedExp.toLongExact().toInt() - format.sb)
+        val maxNormal = FloatingPointMath.maxNormal(format, false).toExactRational() ?: return false
+        val halfUlpMaxShift = format.maxNormalUnbiasedExp - bigIntOf(format.sb)
+        val maxShift = bigIntOf(Int.MAX_VALUE)
+        if (halfUlpMaxShift > maxShift || halfUlpMaxShift < -maxShift) return false
+        val halfUlpMax = dyadicPower(halfUlpMaxShift.toLongExact().toInt())
         val ovfThresh = maxNormal + halfUlpMax
         if (actual.isInfinite) {
             return if (!actual.sign) {

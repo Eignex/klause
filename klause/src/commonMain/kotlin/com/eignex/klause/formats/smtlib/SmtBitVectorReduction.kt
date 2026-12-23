@@ -1140,6 +1140,37 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             "fp.to_real" -> {
                 arity(arguments, 1)
                 val x = fpValue(arguments[0])
+                val constFp = constantFloatingPoint(x)
+                if (constFp != null) {
+                    val realExpr = when {
+                        constFp.isZero -> atom("0.0")
+                        constFp.isNaN -> fpToRealSpecialAtom(x.eb, x.sb, "nan")
+                        constFp.isInfinite -> fpToRealSpecialAtom(x.eb, x.sb, if (constFp.sign) "neginf" else "posinf")
+                        else -> {
+                            val scaleExp = if (constFp.isSubnormal) {
+                                constFp.format.minSubnormalScaleExp
+                            } else {
+                                (constFp.expBits - constFp.format.bias) - bigIntOf(constFp.format.sb - 1)
+                            }
+                            val maxShift = bigIntOf(Int.MAX_VALUE)
+                            if (scaleExp > maxShift || scaleExp < -maxShift) {
+                                throw PolynomialSourceRepresentationDeclined(
+                                    "fp.to_real constant exponent exceeds representable rational shift",
+                                )
+                            }
+                            val shift = scaleExp.toLongExact().toInt()
+                            chargeEncodingWork(if (shift < 0) -shift.toLong() else shift.toLong())
+                            rationalExpr(
+                                constFp.toExactRational() ?: throw PolynomialSourceRepresentationDeclined(
+                                    "fp.to_real constant exceeds representable rational size",
+                                ),
+                            )
+                        }
+                    }
+                    val observed = observeScalar(Value.Scalar(realExpr, realType), activation = null)
+                    recordFp("fp.to_real", emptyList(), arguments, observed)
+                    return observed
+                }
                 val c = fpCircuit.classify(x.eb, x.sb, x.bits)
                 val finiteVal = encodeFiniteFpToReal(x.eb, x.sb, x.bits)
                 val unspecNaN = fpToRealSpecialAtom(x.eb, x.sb, "nan")
@@ -1234,12 +1265,21 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         else -> smtUnsupported("unknown indexed floating-point operator '$operator'")
     }
 
-    private fun encodeFiniteFpToReal(eb: Int, sb: Int, bits: List<SExpr>): SExpr {
-        if (eb > 20) {
-            throw PolynomialSourceRepresentationDeclined(
-                "fp.to_real exponent width exceeds representable rational size",
-            )
+    private fun requireRepresentableFpRealShift(eb: Int, sb: Int, context: String): Pair<Int, Int> {
+        // BigInt.shl takes a 32-bit Int shift; bias = 2^(eb - 1) - 1 and denomShift = bias + sb - 1.
+        if (eb >= 31) {
+            throw PolynomialSourceRepresentationDeclined("$context exponent shift exceeds 32-bit BigInt shift")
         }
+        val bias = (1L shl (eb - 1)) - 1L
+        val denomShift = bias + sb.toLong() - 1L
+        if (denomShift > Int.MAX_VALUE.toLong()) {
+            throw PolynomialSourceRepresentationDeclined("$context exponent shift exceeds 32-bit BigInt shift")
+        }
+        return bias.toInt() to denomShift.toInt()
+    }
+
+    private fun encodeFiniteFpToReal(eb: Int, sb: Int, bits: List<SExpr>): SExpr {
+        val (_, denomShift) = requireRepresentableFpRealShift(eb, sb, "fp.to_real")
         val c = fpCircuit.classify(eb, sb, bits)
         val fullSig = c.sig + listOf(gates.not(c.isSubnormal))
         val sigReal = realUnsignedValue(fullSig)
@@ -1247,16 +1287,15 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         var current = fresh("Real")
         output.add(form("assert", form("=", current, sigReal)))
         for (i in 0 until eb) {
-            chargeEncodingWork(1L shl i)
-            val factor = atom("${BIG_ONE shl (1 shl i)}.0")
+            val stepShift = 1 shl i
+            chargeEncodingWork(stepShift.toLong())
+            val factor = atom("${BIG_ONE shl stepShift}.0")
             val next = fresh("Real")
             output.add(
                 form("assert", form("=", next, form("ite", eEff[i], form("*", factor, current), current))),
             )
             current = next
         }
-        val bias = (1 shl (eb - 1)) - 1
-        val denomShift = bias + sb - 1
         chargeEncodingWork(denomShift.toLong())
         val denom = atom("${BIG_ONE shl denomShift}.0")
         val mag = form("/", current, denom)
@@ -1305,11 +1344,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             recordFp("to_fp_real", listOf(eb, sb), listOf(rmVal, observedReal), res)
             return res
         }
-        if (eb > 20) {
-            throw PolynomialSourceRepresentationDeclined(
-                "to_fp Real exponent width exceeds representable rational size",
-            )
-        }
+        val (biasInt, denomShift) = requireRepresentableFpRealShift(eb, sb, "to_fp Real")
         val width = eb + sb
         val resBits = ArrayList<SExpr>(width)
         repeat(width) { resBits.add(fresh("Bool")) }
@@ -1330,12 +1365,17 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         assertGuarded(form("=>", form("<", r, atom("0.0")), c.sign), activation)
 
         val fmt = FloatingPointFormat(eb, sb)
-        val maxNormalFrac = FloatingPointMath.maxNormal(fmt, negative = false).toExactRational()!!
-        val halfUlpMaxShift = fmt.maxNormalUnbiasedExp.toLongExact().toInt() - sb
+        chargeEncodingWork(denomShift.toLong())
+        val maxNormalFrac = FloatingPointMath.maxNormal(fmt, negative = false).toExactRational()
+            ?: throw PolynomialSourceRepresentationDeclined("to_fp Real maxNormal exceeds representable rational size")
+        val halfUlpMaxShift = biasInt - sb
+        chargeEncodingWork(if (halfUlpMaxShift < 0) -halfUlpMaxShift.toLong() else halfUlpMaxShift.toLong())
         val halfUlpMax = if (halfUlpMaxShift >= 0) BigFraction.of(BIG_ONE shl halfUlpMaxShift, BIG_ONE)
         else BigFraction.of(BIG_ONE, BIG_ONE shl (-halfUlpMaxShift))
         val ovfThreshFrac = maxNormalFrac + halfUlpMax
-        val minSubFrac = BigFraction.of(BIG_ONE, BIG_ONE shl ((1 shl (eb - 1)) - 1 + sb - 2))
+        val minSubShift = denomShift - 1
+        chargeEncodingWork(minSubShift.toLong())
+        val minSubFrac = BigFraction.of(BIG_ONE, BIG_ONE shl minSubShift)
         val halfMinSubFrac = minSubFrac * BigFraction.of(BIG_ONE, BIG_TWO)
 
         val maxNormalExpr = rationalExpr(maxNormalFrac)
@@ -1517,6 +1557,14 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         }
         calls.add(FpToBvCall(rmBits, fpBits, unspec))
         return unspec
+    }
+
+    private fun constantFloatingPoint(fp: Value.FloatingPoint): FloatingPointBits? {
+        if (fp.bits.any { it != zero && it != one }) return null
+        return FloatingPointBits.fromLsbBooleanList(
+            FloatingPointFormat(fp.eb, fp.sb),
+            fp.bits.map { it == one },
+        )
     }
 
     private fun constantRoundingMode(bits: List<SExpr>): RoundingModeValue? {
