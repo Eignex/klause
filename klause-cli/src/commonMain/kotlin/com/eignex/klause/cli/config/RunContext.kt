@@ -35,10 +35,10 @@ internal class RoutingPreparationScope(containing: ExecutionControl, private var
 internal fun routingSlice(budget: PresolveBudget, solveStop: ExecutionControl): ExecutionControl =
     budget.slice((budget.remaining() / 2).coerceAtLeast(1L)) or solveStop
 
-internal fun presolveWorkFor(budgetMs: Long): Long = if (budgetMs > Long.MAX_VALUE / CliKnobs.PRESOLVE_WORK_PER_MS) {
+internal fun presolveWorkFor(budgetMs: Long): Long = if (budgetMs > Long.MAX_VALUE / PRESOLVE_WORK_PER_MS) {
     Long.MAX_VALUE
 } else {
-    budgetMs * CliKnobs.PRESOLVE_WORK_PER_MS
+    budgetMs * PRESOLVE_WORK_PER_MS
 }
 
 // Per-run live execution state derived from immutable `CliOptions`.
@@ -97,9 +97,9 @@ internal class RunContext(
     private val presolveAllowanceLazy = lazy {
         val explicit = processProperty(CliKnobs.presolveBudgetMs)?.toLongOrNull()
         val fraction = processProperty(CliKnobs.presolveBudgetFraction)?.toDoubleOrNull()
-            ?: CliKnobs.DEFAULT_PRESOLVE_BUDGET_FRACTION
+            ?: DEFAULT_PRESOLVE_BUDGET_FRACTION
         val budgetMs = explicit ?: if (params.reproducible) {
-            CliKnobs.DEFAULT_PRESOLVE_BUDGET_MS
+            DEFAULT_PRESOLVE_BUDGET_MS
         } else {
             derivedPresolveBudgetMs(options.timeLimitMs, fraction)
         }

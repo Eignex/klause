@@ -194,9 +194,4 @@ internal class SharingMemoryObservation(
     }
 
     private class Stopped : RuntimeException()
-
-    companion object {
-        const val DEFAULT_WORK = 32_768L
-        const val DEFAULT_SCRATCH_ENTRIES = 4_096
-    }
 }

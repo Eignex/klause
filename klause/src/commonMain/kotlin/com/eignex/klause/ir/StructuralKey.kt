@@ -111,7 +111,7 @@ internal enum class FactorKind {
 // primitive `long` buffer to avoid per-word boxing in symmetry refinement's inner loop.
 internal class StructuralKeyBuilder(expectedWords: Int = 0) {
     // Caller estimates avoid growth and a final copy peaking at roughly three times a large payload.
-    private var buf = LongArray(expectedWords.coerceAtLeast(INITIAL_CAPACITY))
+    private var buf = LongArray(expectedWords.coerceAtLeast(STRUCTURAL_KEY_INITIAL_CAPACITY))
     private var size = 0
 
     private fun reserve(extra: Int) {
@@ -191,16 +191,7 @@ internal class StructuralKeyBuilder(expectedWords: Int = 0) {
     fun buildWords(): LongArray = exactWords()
 
     private fun exactWords(): LongArray = if (size == buf.size) buf else buf.copyOf(size)
-
-    private companion object {
-        const val INITIAL_CAPACITY = 16
-    }
 }
-
-// Above this arity the index sort switches from allocation-free insertion sort to the packed sort: a
-// high-arity factor's key is rebuilt for every incident variable each refinement round, where a quadratic
-// sort would dominate presolve.
-private const val INDEX_SORT_INSERTION_MAX = 32
 
 private fun sortIndicesByKey(order: IntArray, keys: IntArray) {
     for (i in 1 until order.size) {

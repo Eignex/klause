@@ -22,23 +22,6 @@ internal object CliKnobs {
 
     // Overridden by an explicit presolveBudgetMs.
     val presolveBudgetFraction by propertyKnob()
-
-    // A flat allowance is most of a short budget and a rounding error on a long one, so the phase scales
-    // with the run it precedes.
-    const val DEFAULT_PRESOLVE_BUDGET_FRACTION = 0.1
-
-    // Backstop for a run without `-t`, which has no total to take a share of.
-    const val DEFAULT_PRESOLVE_BUDGET_MS = 5000L
-
-    // A fractional slice of a short budget cannot finish a single pass on a large model.
-    const val MIN_PRESOLVE_BUDGET_MS = DEFAULT_PRESOLVE_BUDGET_MS
-
-    // Applied after the floor, so on a short `-t` the floor never takes the whole time limit from search.
-    const val MAX_PRESOLVE_BUDGET_SHARE = 0.25
-
-    // Calibrated as the median weighted work per millisecond of uncapped presolves lasting at least a second;
-    // shorter runs are dominated by warm-up no unit can charge.
-    const val PRESOLVE_WORK_PER_MS = 275_000L
 }
 
 // `KLAUSE_ENGINE` lets a packaged image ship a different default; `-e` and `-f` override it.
@@ -63,8 +46,8 @@ internal fun defaultLp(): String? = processProperty(CliKnobs.lp)
 // The floor lets a short run still buy a pass worth entering; the ceiling keeps that floor from taking
 // the whole run.
 internal fun derivedPresolveBudgetMs(timeLimitMs: Long?, fraction: Double): Long {
-    if (timeLimitMs == null) return CliKnobs.DEFAULT_PRESOLVE_BUDGET_MS
+    if (timeLimitMs == null) return DEFAULT_PRESOLVE_BUDGET_MS
     val share = (timeLimitMs * fraction).toLong()
-    val ceiling = (timeLimitMs * CliKnobs.MAX_PRESOLVE_BUDGET_SHARE).toLong()
-    return minOf(share.coerceAtLeast(CliKnobs.MIN_PRESOLVE_BUDGET_MS), ceiling)
+    val ceiling = (timeLimitMs * MAX_PRESOLVE_BUDGET_SHARE).toLong()
+    return minOf(share.coerceAtLeast(MIN_PRESOLVE_BUDGET_MS), ceiling)
 }

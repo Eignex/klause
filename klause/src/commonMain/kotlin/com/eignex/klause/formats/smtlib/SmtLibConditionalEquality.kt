@@ -115,7 +115,7 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = 65_536) {
                 if (coverage == null) values += image
                 else image.filterTo(values) { coverage.allowsDefault(it) }
             }
-            return values.size <= IMAGE_LIMIT
+            return values.size <= CONDITIONAL_IMAGE_LIMIT
         }
         for (index in arms.indices) {
             val guard = guardTests[index]
@@ -411,10 +411,6 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = 65_536) {
             definition.guards.map { Lit.negate(it) },
         ).also { definition.noArm = it }
         return builder.foldConditionalAnd(listOf(noArm, literal))
-    }
-
-    private companion object {
-        const val IMAGE_LIMIT = 1_024
     }
 }
 

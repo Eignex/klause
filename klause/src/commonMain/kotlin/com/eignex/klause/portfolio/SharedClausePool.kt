@@ -5,7 +5,8 @@ import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.solver.result.SharingChannel
-import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES
+import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_WORK
 import com.eignex.klause.util.SharingMemorySnapshot
 import com.eignex.klause.util.SharingMemoryStatus
 import com.eignex.util.arrays.emptyIntArray
@@ -33,8 +34,8 @@ internal class SharedClausePool(
     private val lock: Mutex = Mutex(concurrent = false),
     private val cap: Int = SHARED_CLAUSE_POOL_CAP,
     internal val measureMemory: Boolean = false,
-    internal val memorySampleWork: Long = SharingMemoryObservation.DEFAULT_WORK,
-    internal val memorySampleScratchEntries: Int = SharingMemoryObservation.DEFAULT_SCRATCH_ENTRIES,
+    internal val memorySampleWork: Long = SHARING_MEMORY_DEFAULT_WORK,
+    internal val memorySampleScratchEntries: Int = SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES,
     // The pool carries the glue export filter so every arm of one portfolio shares it.
     val shareMaxLbd: Int = CLAUSE_SHARE_MAX_LBD,
     val shareMaxLen: Int = CLAUSE_SHARE_MAX_LEN,

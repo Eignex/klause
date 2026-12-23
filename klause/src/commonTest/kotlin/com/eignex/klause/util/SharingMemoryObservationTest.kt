@@ -87,8 +87,8 @@ class SharingMemoryObservationTest {
     @Test
     fun `many distinct owners and protection upgrades should fit the default observation grant`() {
         val owners = Array(384) { Any() }
-        val sample = SharingMemoryObservation(SharingMemoryObservation.DEFAULT_WORK,
-            SharingMemoryObservation.DEFAULT_SCRATCH_ENTRIES, { false }, {})
+        val sample = SharingMemoryObservation(SHARING_MEMORY_DEFAULT_WORK,
+            SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES, { false }, {})
 
         val memory = sample.snapshot {
             for (owner in owners) sample.owned(owner, 8L)
@@ -98,7 +98,7 @@ class SharingMemoryObservationTest {
         val values = assertNotNull(memory.completeValues)
         assertEquals(384L * 8L, values["ownedPrimitiveBytes"])
         assertEquals(384L * 8L, values["protectedPrimitiveBytes"])
-        assertTrue(memory.work <= SharingMemoryObservation.DEFAULT_WORK)
+        assertTrue(memory.work <= SHARING_MEMORY_DEFAULT_WORK)
         assertEquals(384, memory.scratchEntries)
     }
 
@@ -160,8 +160,8 @@ class SharingMemoryObservationTest {
 
     @Test
     fun `protected ids with long shared hash prefixes should fit the default grant`() {
-        val sample = SharingMemoryObservation(SharingMemoryObservation.DEFAULT_WORK,
-            SharingMemoryObservation.DEFAULT_SCRATCH_ENTRIES, { false }, {})
+        val sample = SharingMemoryObservation(SHARING_MEMORY_DEFAULT_WORK,
+            SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES, { false }, {})
         val ids = sample.seenIds()
 
         val memory = sample.snapshot {

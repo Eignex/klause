@@ -31,8 +31,6 @@ internal fun AlgebraicArithmetic.exactInteger(value: AlgebraicReal): BigInt? {
     return if (compare(value, rational(BigFraction.of(ceiling, BIG_ONE))) == 0) ceiling else null
 }
 
-private const val MAX_RATIONAL_CANDIDATE_BITS = 2048L
-
 // Null when the root is irrational, or when evaluating a candidate would exceed the size allowance.
 internal fun AlgebraicArithmetic.exactRational(value: AlgebraicReal): BigFraction? = arithmetic.execution.operation {
     arithmetic.step()
