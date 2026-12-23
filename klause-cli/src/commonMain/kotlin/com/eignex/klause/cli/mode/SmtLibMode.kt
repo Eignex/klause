@@ -348,14 +348,6 @@ internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { 
             "openHintEarlyPointUnavailable",
             "openHintForwardUncovered",
             "openHintPrimitiveProviderNone",
-            "openHintSourceBooleansMax",
-            "openHintSourceClausesMax",
-            "openHintSourcePrimitiveEntriesMax",
-            "openHintRawClausesMax",
-            "openHintRawLiteralsMax",
-            "openHintRawIncidencesMax",
-            "openHintRawVariablesMax",
-            "openHintRawLedgerDebits",
             "nraDyadicAttempts", "nraDyadicBases", "nraCoupledWorkDeclines", "nraDyadicPreExtractionDeclines",
         )
     }
