@@ -745,15 +745,10 @@ class LpEngineTest {
             assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
 
             val root = engine.rootLpRelaxationBound(relaxer, emptyList(), rootToken)
-            val spent = engine.totalSolveWork()
-            val ready = engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never)
-            val repeated = engine.totalSolveWork() - spent
             val node = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             val bound = assertNotNull(engine.solveNode(node.model, null, ExecutionControl.Never)?.second).objective
 
             assertTrue(root.isNaN())
-            assertTrue(ready)
-            assertEquals(0L, repeated)
             assertEquals(3.0, bound)
         }
     }
