@@ -60,6 +60,23 @@ class PolynomialTheoryRequestTest {
     }
 
     @Test
+    fun `adaptive satisfaction should end at its first witness without an iteration cap`() {
+        val input = SmtLibPolynomial.parse(
+            "(declare-const b Bool) (declare-const x Real) (assert b) (assert (= (* x x) 2))",
+        ).realSource()
+        var polls = 0
+        val params = PolynomialTheoryParams(
+            cancellation = ExecutionControl { ++polls > 100_000 },
+            strategy = PolynomialStrategyParams(localSearch = LocalSearchParams(randomSeed = 17)),
+        )
+
+        val execution = OpenTheoryPipeline.execute(input.pipelineRequest(), params, FiniteEngine.ALNS)
+
+        assertIs<OpenTheoryResult.Sat>(execution.result)
+        assertTrue(polls <= 100_000)
+    }
+
+    @Test
     fun `mixed polynomial portfolio should find a witness after complete search is capped`() {
         val input = SmtLibPolynomial.parse(
             "(declare-const b Bool) (declare-const x Real) (assert b) (assert (= (* x x) 2))",

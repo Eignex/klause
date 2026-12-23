@@ -305,7 +305,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.INT,
             CAT_LOCAL_SEARCH,
             "Maximum ALNS destroy-and-repair iterations.",
-            "50",
+            "unlimited",
         )
 
         /** Shared open traversal restart cadence. */

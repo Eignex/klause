@@ -25,8 +25,8 @@ data class PolynomialStrategyParams(
     val localSearch: LocalSearchParams = LocalSearchParams(),
     /** Common finite pins captured for this invocation. */
     val assumptions: Assumptions = Assumptions.None,
-    /** ALNS destroy/repair iteration cap. */
-    val alnsIterations: Int = 50,
+    /** ALNS destroy/repair iteration cap; the maximum leaves it unlimited. */
+    val alnsIterations: Int = Int.MAX_VALUE,
 ) {
     init {
         require(alnsIterations >= 0)

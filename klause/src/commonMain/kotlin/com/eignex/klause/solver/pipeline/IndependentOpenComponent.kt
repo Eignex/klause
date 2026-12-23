@@ -116,7 +116,7 @@ internal fun TheoryParams.independentShare(parts: Int): TheoryParams {
         openWorkLimit = openWorkLimit.share(),
         maxDecisions = maxDecisions.share(),
         maxFlips = maxFlips.share(),
-        alnsIterations = alnsIterations / parts,
+        alnsIterations = if (alnsIterations == Int.MAX_VALUE) Int.MAX_VALUE else alnsIterations / parts,
         maxInstructions = maxInstructions?.share(),
         sourceLpWorkLimit = sourceLpWorkLimit.share(),
         sourceLpAllocationLimit = sourceLpAllocationLimit.share(),

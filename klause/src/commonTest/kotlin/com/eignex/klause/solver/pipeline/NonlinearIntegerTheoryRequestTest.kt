@@ -168,6 +168,23 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     @Test
+    fun `adaptive neighborhoods should spend the whole move allowance without an iteration cap`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (= (* n n) 2))",
+            allowIntegers = true,
+        ).integerSource()
+
+        val execution = OpenTheoryPipeline.execute(
+            source.pipelineRequest(),
+            NonlinearIntegerTheoryParams(maximumCandidates = 2, maximumMoves = 80),
+            FiniteEngine.ALNS,
+        )
+
+        assertIs<OpenTheoryResult.Unknown>(execution.result)
+        assertEquals(80.0, execution.result.stats.ls.moves.sum)
+    }
+
+    @Test
     fun `Boolean invocation assumptions should stay local to the source call`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const n Int) (declare-const p Bool) (assert (= (* n n) 4)) (assert p)",
