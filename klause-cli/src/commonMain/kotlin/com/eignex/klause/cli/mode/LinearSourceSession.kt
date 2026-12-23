@@ -292,28 +292,15 @@ internal class LinearSourceOutput(
 
     override fun formatArithmeticObjective(objective: SourceValue): String = decimalObjectiveText(objective, numerical)
 
-    override fun statusLine(verdict: Verdict): String = if (linearSource != null) {
-        when (verdict) {
+    override fun statusLine(verdict: Verdict): String {
+        val provesUnbounded = linearSource != null || analytic || quadratic is QuadraticOptimizationResult.Unbounded
+        return when (verdict) {
             Verdict.OPTIMAL -> if (best == null) "s UNKNOWN" else "s OPTIMUM FOUND"
             Verdict.SATISFIABLE, Verdict.BEST_FOUND -> if (best == null) "s UNKNOWN" else "s SATISFIABLE"
-            Verdict.UNBOUNDED -> if (best == null) "s UNKNOWN" else "s UNBOUNDED"
+            Verdict.UNBOUNDED -> if (best == null || !provesUnbounded) "s UNKNOWN" else "s UNBOUNDED"
             Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
             Verdict.UNKNOWN -> "s UNKNOWN"
         }
-    } else when (verdict) {
-        Verdict.SATISFIABLE, Verdict.BEST_FOUND, Verdict.OPTIMAL ->
-            when {
-                best == null -> "s UNKNOWN"
-                verdict == Verdict.OPTIMAL -> "s OPTIMUM FOUND"
-                else -> "s SATISFIABLE"
-            }
-
-        Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
-
-        Verdict.UNBOUNDED -> if ((analytic || quadratic is QuadraticOptimizationResult.Unbounded) && best != null) {
-            "s UNBOUNDED"
-        } else "s UNKNOWN"
-        Verdict.UNKNOWN -> "s UNKNOWN"
     }
 
     override fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> {
