@@ -229,7 +229,7 @@ class ExecutionOptionsTest {
         )
         for (pairs in controls) {
             val legacy = assertFailsWith<PipelineConfigException> {
-                buildPortfolioScenario(EngineParams(pairs), null, 1, Kind.CSP, EngineMix.BACKTRACK, 6)
+                buildPortfolioScenario(EngineParams(pairs).reader(), null, 1, Kind.CSP, EngineMix.BACKTRACK, 6)
             }
             val typed = assertFailsWith<PipelineConfigException> {
                 buildPortfolioScenario(
@@ -249,7 +249,7 @@ class ExecutionOptionsTest {
     fun `fixed annotated search should reject selector overrides without decoding them`() {
         for (pairs in listOf(listOf("var-selector=invalid"), listOf("var-selector=vsids"))) {
             val legacy = assertFailsWith<PipelineConfigException> {
-                applyBacktrackParams(BacktrackParams(randomSeed = 0L), EngineParams(pairs))
+                applyFixedBacktrackParams(BacktrackParams(randomSeed = 0L), EngineParams(pairs).reader(), false)
             }
             val typed = assertFailsWith<PipelineConfigException> {
                 applyFixedBacktrackParams(
