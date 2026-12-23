@@ -131,36 +131,31 @@ internal object KlauseLabSuite : BenchSuite {
             val trees = LabInputs.treeHashes(inputs, compilerTrees)
             val collection = collectionOf(ref)
             val features = declaredFeatures(ref, collection, inputs)
-            settings.engines.flatMap { engine ->
-                val variant = if (settings.engines.size > 1) "$engine/" else ""
-                settings.seeds.flatMap { seed ->
-                    (0 until settings.repeats).map { repeat ->
-                        BenchCase(
-                            "${selected.suite}/${ref.name}/$engine/$seed/$repeat",
-                            settings.caseParameters(engine, seed),
-                            settings.resources(compilerStaged = inputs.any { it.role == "compiler" }),
-                            inputs = inputs,
-                            attributes = trees + features + mapOf(
-                                "suite" to selected.suite,
-                                "comparisonKey" to "${selected.suite}/${ref.name}/$variant$seed/$repeat",
-                                "pairKey" to "${selected.suite}/${ref.name}/$variant$seed/$repeat",
-                                "seed" to seed.toString(),
-                                "budgetMs" to settings.timeout.toString(),
-                                "problem" to ref.name,
-                                "collection" to collection,
-                                "family" to (ref.family ?: ref.name.substringBefore('/')),
-                                "format" to ref.format.name,
-                                "category" to ref.category.name,
-                                "license" to ref.license,
-                                "expected" to ref.expected.toString(),
-                                "tags" to ref.tags.sorted().joinToString(","),
-                                "recordSchema" to "solver-v1",
-                                "repeat" to repeat.toString(),
-                                "validationPolicy" to "reported-result-v1",
-                            ),
-                        )
-                    }
-                }
+            settings.expand { engine, variant, seed, repeat ->
+                BenchCase(
+                    "${selected.suite}/${ref.name}/$engine/$seed/$repeat",
+                    settings.caseParameters(engine, seed),
+                    settings.resources(compilerStaged = inputs.any { it.role == "compiler" }),
+                    inputs = inputs,
+                    attributes = trees + features + mapOf(
+                        "suite" to selected.suite,
+                        "comparisonKey" to "${selected.suite}/${ref.name}/$variant$seed/$repeat",
+                        "pairKey" to "${selected.suite}/${ref.name}/$variant$seed/$repeat",
+                        "seed" to seed.toString(),
+                        "budgetMs" to settings.timeout.toString(),
+                        "problem" to ref.name,
+                        "collection" to collection,
+                        "family" to (ref.family ?: ref.name.substringBefore('/')),
+                        "format" to ref.format.name,
+                        "category" to ref.category.name,
+                        "license" to ref.license,
+                        "expected" to ref.expected.toString(),
+                        "tags" to ref.tags.sorted().joinToString(","),
+                        "recordSchema" to "solver-v1",
+                        "repeat" to repeat.toString(),
+                        "validationPolicy" to "reported-result-v1",
+                    ),
+                )
             }
         }.also { require(it.isNotEmpty()) { "Selection matched no problems" } }
     }
