@@ -33,7 +33,7 @@ class FinitePortfolioExecutorTest {
             val scenario = PortfolioScenario(cores = 1, arms = 6, kind = Kind.COP, engine = EngineMix.MIXED,
                 seed = 17, sliceWork = 1, maxSliceWork = 4, diagnosticWorkLimit = 256)
             val trace = mutableListOf<PortfolioEvent>()
-            val executor = FinitePipeline.portfolioExecutor(source.bake(), scenario, objective, null, null,
+            val executor = FinitePipeline.portfolioExecutor(source.bake(), scenario, objective,
                 { _, event -> if (event is SearchEvent.PortfolioDiagnostic) trace += event.event },
                 null, prepared, ExecutionControl.Never)
 
@@ -104,7 +104,7 @@ class FinitePortfolioExecutorTest {
             btEdit = { it.copy(assumptions = Assumptions.None.withInt(0, 1L)) },
         )
         val invocation = FinitePipeline.portfolioExecutor(
-            source.bake(), scenario, objective, null, null, null,
+            source.bake(), scenario, objective, null,
             null, prepared, ExecutionControl.Never,
         )
 
@@ -121,7 +121,7 @@ class FinitePortfolioExecutorTest {
         val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = EngineMix.BACKTRACK, seed = 17)
         val invocation = assertIs<PortfolioInvocation>(
             FinitePipeline.portfolioExecutor(
-                problem, scenario, null, null, null, null, null, prepared, ExecutionControl.Never,
+                problem, scenario, null, null, null, prepared, ExecutionControl.Never,
             ),
         )
 

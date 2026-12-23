@@ -186,7 +186,7 @@ class FiniteNumericalCompanionsTest {
             val plan = model.prepareExecutionPlan(objective, preferFinite = true)
             val scenario = PortfolioScenario.sequential(Kind.COP)
 
-            val result = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
+            val result = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
                 plan, ExecutionControl.Never, numericalCompletion = true,
                 numericalCompanions = FiniteNumericalOptions()).use {
                 it.minimize(ExecutionControl { true }, null)
@@ -281,7 +281,7 @@ class FiniteNumericalCompanionsTest {
         val plan = model.prepareExecutionPlan(objective, preferFinite = true)
         val events = mutableListOf<SearchEvent.WorkerAdmission>()
         val scenario = PortfolioScenario.sequential(Kind.COP)
-        val executor = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
+        val executor = FinitePipeline.portfolioExecutor(model, scenario, objective,
             { _, event -> if (event is SearchEvent.WorkerAdmission) events += event },
             null, plan, ExecutionControl.Never, numericalCompletion = true,
             numericalCompanions = FiniteNumericalOptions())
@@ -322,9 +322,9 @@ class FiniteNumericalCompanionsTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val plan = model.prepareExecutionPlan(objective, preferFinite = true)
         val scenario = PortfolioScenario.sequential(Kind.COP)
-        val baseline = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
+        val baseline = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
             plan, ExecutionControl.Never, numericalCompletion = true)
-        val candidate = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
+        val candidate = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
             plan, ExecutionControl.Never, numericalCompletion = true, numericalCompanions = FiniteNumericalOptions())
 
         baseline.use { before ->
