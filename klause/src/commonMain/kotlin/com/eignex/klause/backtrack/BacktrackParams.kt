@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMiddle
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.IndomainRandom
-import com.eignex.klause.backtrack.selector.IndomainSet
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.backtrack.selector.SmallestDomain
@@ -45,7 +44,7 @@ import com.eignex.klause.util.withLifetime
  *  - [variableSelector] — picks the next variable to branch on. Defaults to [Vsids]; alternatives include
  *    [SmallestDomain] (first-fail), [InputOrder], and [RandomVariable].
  *  - [valueSelector] — orders the values of the chosen variable. Defaults to [IndomainRandom]; alternatives
- *    include [IndomainMin] / [IndomainMax] / [IndomainMiddle] / [IndomainSet] for hole domains.
+ *    include [IndomainMin] / [IndomainMax] / [IndomainMiddle].
  *  - [minHammingDistance] / [recentWindow] — opt-in diversity filter for [BacktrackSolver.enumerate] that skips
  *    models within `minHammingDistance` of a recently yielded model. Ignored by `solve` / `samples`.
  */
