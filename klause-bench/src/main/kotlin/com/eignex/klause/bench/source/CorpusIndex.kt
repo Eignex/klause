@@ -201,24 +201,8 @@ internal object CommittedCorpusIndexes {
     // Writes the committed index of every complete collection tree in the cache, or of the named ids alone.
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size >= 2) { "usage: CommittedCorpusIndexes CORPUS_CACHE WORKSPACE [COLLECTION...]" }
-        val cache = File(args[0])
-        val workspace = File(args[1])
-        if (args.getOrNull(2) == "--selection") {
-            require(args.size == 4) { "--selection requires a selection JSONL file" }
-            capture(cache, workspace, File(args[3]))
-            return
-        }
-        val ids = args.drop(2).ifEmpty {
-            cache.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty().map { it.name }.sorted()
-        }
-        for (id in ids) {
-            val tree = File(cache, id)
-            require(tree.isDirectory) { "corpus collection '$id' is not materialized" }
-            if (File(tree, CorpusStore.SELECTIVE).exists()) {
-                System.err.println("skip $id: partial tree")
-                continue
-            }
+        val usage = "usage: CommittedCorpusIndexes CORPUS_CACHE WORKSPACE [COLLECTION...]"
+        refreshCommitted(args, usage, acceptsNamedPartial = false, ::capture) { id, tree, workspace ->
             refresh(fromSources(id, tree), workspace)
             System.err.println("indexed $id")
         }
