@@ -218,10 +218,7 @@ class DualSimplexPhaseTest {
             addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
         }.build(Sense.MINIMIZE)
         val baseExact = assertNotNull(baseModel.authoritativeModel())
-        val baseResult = RevisedSimplex(
-            baseModel,
-            scalingOptions = LpScalingOptions(enabled = false),
-        ).use { assertNotNull(it.solve()) }
+        val baseResult = solveUnscaled(baseModel)
         val baseWeights = assertNotNull(baseResult.basis.dualWeights)
 
         val extendedModel = LpBuilder().apply {
@@ -263,10 +260,7 @@ class DualSimplexPhaseTest {
             addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
             addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
         }.build(Sense.MINIMIZE)
-        val dualResult = RevisedSimplex(
-            initialModel,
-            scalingOptions = LpScalingOptions(enabled = false),
-        ).use { assertNotNull(it.solve()) }
+        val dualResult = solveUnscaled(initialModel)
         assertNotNull(dualResult.basis.dualWeights)
 
         val retargetedModel = LpBuilder().apply {
@@ -301,9 +295,7 @@ class DualSimplexPhaseTest {
         )
         val model = builder.build(Sense.MINIMIZE)
 
-        val result = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use {
-            assertNotNull(it.solve())
-        }
+        val result = solveUnscaled(model)
 
         assertTrue(result.optimal)
         assertEquals(firstMinimum, result.basis.basicVars.single())
@@ -324,9 +316,7 @@ class DualSimplexPhaseTest {
         )
         val model = builder.build(Sense.MINIMIZE)
 
-        val result = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use {
-            assertNotNull(it.solve())
-        }
+        val result = solveUnscaled(model)
 
         assertTrue(result.optimal)
         assertEquals(lead, result.basis.basicVars.single())
@@ -342,9 +332,7 @@ class DualSimplexPhaseTest {
         builder.addRealRow(intArrayOf(stable, narrow), doubleArrayOf(1.0, 1e-6), Relation.GE, 1.0)
         val model = builder.build(Sense.MINIMIZE)
 
-        val result = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use {
-            assertNotNull(it.solve())
-        }
+        val result = solveUnscaled(model)
 
         assertTrue(result.optimal)
         assertEquals(stable, result.basis.basicVars.single())
@@ -377,9 +365,7 @@ class DualSimplexPhaseTest {
         builder.addRow(intArrayOf(finishing, flip), longArrayOf(1L, 1L), Relation.GE, 10L)
         val model = builder.build(Sense.MINIMIZE)
 
-        val result = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use {
-            assertNotNull(it.solve())
-        }
+        val result = solveUnscaled(model)
 
         assertTrue(result.optimal)
         assertEquals(finishing, result.basis.basicVars.single())
@@ -474,4 +460,7 @@ class DualSimplexPhaseTest {
             }
             repeat(paddingRows) { addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 10L + it) }
         }.build(Sense.MINIMIZE)
+
+    private fun solveUnscaled(model: LpModel): FloatLpResult =
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { assertNotNull(it.solve()) }
 }
