@@ -19,13 +19,7 @@ internal class MixedEchelonHermite(
     // recombines these.
     val equalityRhs: Array<BigInt> = emptyArray(),
     val inconsistent: Boolean = false,
-) {
-    fun recover(y: Array<BigInt>): Array<BigInt> {
-        val x = Array(transform.size) { BIG_ZERO }
-        transform.forEachEntry { row, col, value -> x[row] += value * y[col] }
-        return x
-    }
-}
+)
 
 // The equalities choose the basis: in column Hermite form they are lower triangular, so `triangularBounds` bounds
 // their pivot variables by the model's own structure rather than an invented search box. Dependent equalities

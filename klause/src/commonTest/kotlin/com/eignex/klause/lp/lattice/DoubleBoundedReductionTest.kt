@@ -23,7 +23,7 @@ class DoubleBoundedReductionTest {
         )
         val reduced = assertNotNull(doubleBoundedReduction(original, 2))
         val y = arrayOf(bigIntOf(-3), bigIntOf(4))
-        val x = reduced.recover(y)
+        val x = reduced.transform.recover(y)
 
         for (index in original.indices) {
             val sourceActivity = activity(original[index], x)

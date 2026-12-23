@@ -5,6 +5,26 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 
+// The states reachable in each layer, and the number of arcs leaving them.
+internal class LayeredReach(val states: Array<IntHashSet>, val arcCount: Long)
+
+internal fun runLayeredReach(prepare: suspend SequenceScope<Unit>.() -> LayeredReach?): LayeredReach? {
+    var result: LayeredReach? = null
+    sequence<Unit> { result = prepare() }.forEach { }
+    return result
+}
+
+internal suspend fun SequenceScope<Unit>.emptyLayers(count: Int): Array<IntHashSet> {
+    val pending = arrayOfNulls<IntHashSet>(count)
+    yield(Unit)
+    for (i in pending.indices) {
+        pending[i] = IntHashSet()
+        if ((i + 1) % 256 == 0) yield(Unit)
+    }
+    @Suppress("UNCHECKED_CAST")
+    return pending as Array<IntHashSet>
+}
+
 internal class LayeredFlowRows(length: Int, stateCount: (Int) -> Int) {
     private val outgoing = Array(length) { arrayOfNulls<IntArrayList>(stateCount(it)) }
     private val incoming = Array(length + 1) { arrayOfNulls<IntArrayList>(stateCount(it)) }
