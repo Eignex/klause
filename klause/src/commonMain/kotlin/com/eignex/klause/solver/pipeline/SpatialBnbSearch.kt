@@ -4,7 +4,9 @@ import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.bnb.BnbColumnKind
@@ -1106,12 +1108,19 @@ private class NumericalIntegerGoal(
         val minimized = if (maximize) original.negated() else original
         val upper = minimized.toOutwardUpperDouble()
         val standing = exactValue
-        if (!upper.isFinite() || (standing != null && minimized >= standing)) return SpatialWitnessOutcome.Rejected
+        if (!upper.isFinite()) return SpatialWitnessOutcome.Rejected
+        if (standing != null && minimized >= standing) return SpatialWitnessOutcome.Refuted
         exactValue = minimized
         value = upper
         publication.accepted(sample, SourceValue.Rational(original))
         return SpatialWitnessOutcome.Accepted(upper, minimized, sample)
     }
+}
+
+private fun Verification<*, *>.failure(): SpatialWitnessOutcome? = when (this) {
+    is Verification.Accepted -> null
+    is Verification.Rejected -> SpatialWitnessOutcome.Refuted
+    is Verification.Indeterminate -> SpatialWitnessOutcome.Rejected
 }
 
 private class NumericalIntegerSearch(
@@ -1180,8 +1189,7 @@ private fun searchNumericalNonlinearInteger(
             val bakedFinite = if (identityCp) cp.problem.bake(stop) else null
             val discreteFormula = (projection.discreteWitnessFormula ?: projection.formula.formula)
                 .takeUnless { it is PolynomialRealFormula.Constant && it.value }
-            val checker = SpatialWitnessChecker { point, _, checkStop ->
-                val sample = build.toSample(point) ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+            fun checkSource(sample: Sample, checkStop: ExecutionControl): SpatialWitnessOutcome {
                 if (cpCheck != null) {
                     val cpInts = LongArray(cp.problem.numIntVars) { sample.intValue(cp.sourceId(it)) }
                     val cpSample = Sample(
@@ -1189,9 +1197,7 @@ private fun searchNumericalNonlinearInteger(
                         cpInts,
                         DoubleArray(0),
                     )
-                    if (cpCheck.check(Candidate(cpSample, Unit), checkStop, cpAssumptions) !is Verification.Accepted) {
-                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
-                    }
+                    cpCheck.check(Candidate(cpSample, Unit), checkStop, cpAssumptions).failure()?.let { return it }
                 }
                 if (discreteFormula != null) {
                     val arith = PolynomialArithmetic(
@@ -1204,20 +1210,29 @@ private fun searchNumericalNonlinearInteger(
                         if (col < intCount) alg.rational(BigFraction.ofLong(sample.intValue(col)))
                         else alg.rational(
                             BigFraction.ofDouble(sample.approximateRealValue(col - intCount))
-                                ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected,
+                                ?: return SpatialWitnessOutcome.Rejected,
                         )
                     }
                     val bools = BooleanArray(source.numBoolVars) { sample.boolValue(it) }
-                    if (!checkNonlinearSource(discreteFormula, QfNraAssignment(bools, vals), arith) || checkStop()) {
-                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
-                    }
+                    val holds = checkNonlinearSource(discreteFormula, QfNraAssignment(bools, vals), arith)
+                    if (checkStop()) return SpatialWitnessOutcome.Rejected
+                    if (!holds) return SpatialWitnessOutcome.Refuted
                 }
-                if (realScope.verify(source, sample, tol, checkStop, integerRows = true) !is Verification.Accepted) {
-                    return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
-                }
+                realScope.verify(source, sample, tol, checkStop, integerRows = true).failure()?.let { return it }
                 val outcome = goal?.accept(sample) ?: SpatialWitnessOutcome.Accepted(0.0, null, sample)
                 if (outcome is SpatialWitnessOutcome.Accepted) incumbent = sample
-                outcome
+                return outcome
+            }
+            val checker = SpatialWitnessChecker { point, _, checkStop ->
+                val sample = build.toSample(point)
+                try {
+                    if (sample == null) SpatialWitnessOutcome.Rejected else checkSource(sample, checkStop)
+                } catch (_: PolynomialInterrupted) {
+                    SpatialWitnessOutcome.Rejected
+                } catch (failure: PolynomialResourceLimit) {
+                    scope.decline(failure.resource)
+                    SpatialWitnessOutcome.Rejected
+                }
             }
             runNumericalSpatialBnb(
                 build = build,
@@ -1232,6 +1247,7 @@ private fun searchNumericalNonlinearInteger(
                     absoluteGap = goal?.absoluteGap ?: 0.0,
                     relativeGap = goal?.relativeGap ?: 0.0,
                     satisfactionOnly = goal == null,
+                    discreteSource = source.numRealVars == 0,
                 ),
                 witnessChecker = checker,
                 checkUnboundedRay = null,

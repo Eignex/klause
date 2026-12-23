@@ -254,6 +254,54 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         assertEquals(z, x * y)
     }
 
+    @Test
+    fun `numerical FlatZinc should prove optima that relaxation rounding or a domain hole obscures`() {
+        val rounded = """
+            var int: x;
+            var int: y;
+            var int: o;
+            constraint int_times(x, y, 6);
+            constraint int_lin_eq([1000000000001, 1000000000000, -1], [x, y, o], 0);
+            constraint int_lin_le([-1], [x], -1);
+            solve satisfy;
+        """.trimIndent()
+        val hole = """
+            var int: x;
+            var int: y;
+            var {1, 2, 5, 9}: a;
+            constraint int_times(x, y, 12);
+            constraint int_lin_eq([1, -1], [x, a], 0);
+            solve satisfy;
+        """.trimIndent()
+        for ((text, objective, expected) in listOf(Triple(rounded, 2, 5000000000002L), Triple(hole, 1, 6L))) {
+            val request = openIntegerProductRequest(
+                null, text, objective = LinearObjective(intCoefficients = LongArray(3) {
+                    if (it ==
+                        objective) 1 else 0
+                }),
+            )
+
+            val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+            val optimum = assertIs<OpenTheoryOptimum.Optimal>(
+                assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
+
+            assertEquals(expected.toString(), optimum.assignment.intValue(objective))
+        }
+    }
+
+    @Test
+    fun `numerical FlatZinc should answer when stopped at any point of an open product search`() {
+        for (polls in 1..400 step 13) {
+            var left = polls
+            val request = openIntegerProductRequest(
+                null, SUMMED_FACTORS, objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L)),
+                cancellation = ExecutionControl { left-- <= 0 },
+            )
+
+            assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+        }
+    }
+
     private fun openIntegerProductRequest(
         tolerance: SourceTolerance?,
         text: String = """
@@ -271,6 +319,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         nodeBudget: NodeBudget? = null,
         objective: LinearObjective? = null,
         maximize: Boolean = false,
+        cancellation: ExecutionControl = ExecutionControl.Never,
     ): SourceExecutionRequest {
         val source = parseFlatZinc(
             text,
@@ -295,7 +344,8 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         return SourceExecutionRequest(
             invocation,
             NonlinearIntegerTheoryParams(
-                polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = backtrack)),
+                polynomial = PolynomialTheoryParams(cancellation = cancellation,
+                    strategy = PolynomialStrategyParams(backtrack = backtrack)),
                 nodeBudget = nodeBudget,
             ),
         )

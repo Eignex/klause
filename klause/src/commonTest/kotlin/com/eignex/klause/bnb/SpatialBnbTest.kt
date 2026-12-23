@@ -30,6 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SpatialBnbTest {
@@ -627,5 +628,12 @@ class SpatialBnbTest {
             assertFalse(it.closesGap(inc.toDouble(), inc, bnd.toDouble(), bnd))
             assertTrue(it.closesGap(bnd.toDouble(), bnd, bnd.toDouble(), bnd))
         }
+    }
+
+    @Test
+    fun `an integer box should split only where both children are smaller`() {
+        assertEquals(3L, integerSplit(RealBox(1.0, 6.0), 3.5))
+        assertNull(integerSplit(RealBox(9.3e18, Double.POSITIVE_INFINITY), 1.8e19))
+        assertNull(integerSplit(RealBox(1.0, 6.0), 6.0))
     }
 }

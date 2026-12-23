@@ -602,9 +602,13 @@ internal class BnbEngine(
             } else if (sliceStop() && !stop()) {
                 tree.push(node)
                 NodeOutcome.PauseSlice
-            } else {
+            } else if (stop()) {
                 stats.unresolvedLeaves++
                 NodeOutcome.Done(finishStopped(TerminationReason.RepresentationDeclined))
+            } else {
+                recordUnresolvedLeaf(nodeBound, nodeExactBound, TerminationReason.RepresentationDeclined)
+                adapter.onNodeClosed(node, prunedByBound = false, exactEvidence = null)
+                NodeOutcome.Continue
             }
         }
 
