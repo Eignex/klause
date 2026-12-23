@@ -5625,32 +5625,6 @@ public final class com/eignex/klause/localsearch/CostShaping$Linear : com/eignex
 	public fun toString ()Ljava/lang/String;
 }
 
-public abstract interface class com/eignex/klause/localsearch/CrossoverBias {
-	public abstract fun probParentA (DD)D
-}
-
-public final class com/eignex/klause/localsearch/CrossoverBias$BetterBiased : com/eignex/klause/localsearch/CrossoverBias {
-	public fun <init> ()V
-	public fun <init> (D)V
-	public synthetic fun <init> (DILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()D
-	public final fun copy (D)Lcom/eignex/klause/localsearch/CrossoverBias$BetterBiased;
-	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/CrossoverBias$BetterBiased;DILjava/lang/Object;)Lcom/eignex/klause/localsearch/CrossoverBias$BetterBiased;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getRate ()D
-	public fun hashCode ()I
-	public fun probParentA (DD)D
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/localsearch/CrossoverBias$Uniform : com/eignex/klause/localsearch/CrossoverBias {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/CrossoverBias$Uniform;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun probParentA (DD)D
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/eignex/klause/localsearch/DefinitionalSweep {
 	public static final field Companion Lcom/eignex/klause/localsearch/DefinitionalSweep$Companion;
 	public final fun functionalObjective (Lcom/eignex/klause/solver/objective/LinearObjective;)Lcom/eignex/klause/solver/objective/IncrementalObjective;
@@ -5798,18 +5772,15 @@ public final class com/eignex/klause/localsearch/InvariantNetwork {
 }
 
 public final class com/eignex/klause/localsearch/IteratedLocalSearchRestart : com/eignex/klause/localsearch/RestartPolicy {
-	public static final field Companion Lcom/eignex/klause/localsearch/IteratedLocalSearchRestart$Companion;
 	public fun <init> ()V
-	public fun <init> (IILcom/eignex/klause/localsearch/AcceptanceCriterion;ZIIIDLcom/eignex/klause/localsearch/CrossoverBias;Lcom/eignex/klause/localsearch/PerturbationKind;ZLcom/eignex/kumulant/bandit/ContextualBandit;)V
-	public synthetic fun <init> (IILcom/eignex/klause/localsearch/AcceptanceCriterion;ZIIIDLcom/eignex/klause/localsearch/CrossoverBias;Lcom/eignex/klause/localsearch/PerturbationKind;ZLcom/eignex/kumulant/bandit/ContextualBandit;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (IILcom/eignex/klause/localsearch/AcceptanceCriterion;ZIIIDLcom/eignex/klause/localsearch/PerturbationKind;)V
+	public synthetic fun <init> (IILcom/eignex/klause/localsearch/AcceptanceCriterion;ZIIIDLcom/eignex/klause/localsearch/PerturbationKind;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAcceptance ()Lcom/eignex/klause/localsearch/AcceptanceCriterion;
 	public final fun getAdaptivePerturbation ()Z
 	public final fun getAdaptiveStallThreshold ()I
-	public final fun getCrossoverBias ()Lcom/eignex/klause/localsearch/CrossoverBias;
 	public final fun getCrossoverRate ()D
 	public final fun getIncumbents ()Ljava/util/List;
 	public final fun getInitialPerturbationStrength ()I
-	public final fun getLinkageAware ()Z
 	public final fun getMaxFlipsBeforeRestart ()I
 	public final fun getMaxPerturbationStrength ()I
 	public final fun getPerturbationKind ()Lcom/eignex/klause/localsearch/PerturbationKind;
@@ -5820,11 +5791,6 @@ public final class com/eignex/klause/localsearch/IteratedLocalSearchRestart : co
 	public fun reset ()V
 	public fun restart (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Sample;)V
 	public fun shouldRestart (I)Z
-}
-
-public final class com/eignex/klause/localsearch/IteratedLocalSearchRestart$Companion {
-	public final fun acceptanceBandit (JDD)Lcom/eignex/kumulant/bandit/contextual/RegressionContextualBandit;
-	public static synthetic fun acceptanceBandit$default (Lcom/eignex/klause/localsearch/IteratedLocalSearchRestart$Companion;JDDILjava/lang/Object;)Lcom/eignex/kumulant/bandit/contextual/RegressionContextualBandit;
 }
 
 public final class com/eignex/klause/localsearch/IteratedLocalSearchRestart$Incumbent {
