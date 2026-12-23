@@ -20,6 +20,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
@@ -45,6 +46,7 @@ import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SpatialCarriedCasesTest {
@@ -110,6 +112,22 @@ class SpatialCarriedCasesTest {
         )
     }
 
+    private fun SourceExecutionResult.optimization(): OpenTheoryExecution.Optimize =
+        assertIs<OpenTheoryExecution.Optimize>(assertIs<SourceExecutionResult.Linear>(this).result)
+
+    private fun SourceExecutionResult.optimal(): OpenTheoryOptimum.Optimal =
+        assertIs<OpenTheoryOptimum.Optimal>(optimization().result)
+
+    // The assignment, null when a bounded result holds none, and the objective of a solve that closed its gap.
+    private fun OpenTheoryExecution.Optimize.closedGap(): Pair<OpenTheoryAssignment?, Double> = when (val r = result) {
+        is OpenTheoryOptimum.Optimal -> r.assignment to r.value.toDouble()
+        is OpenTheoryOptimum.Bounded -> {
+            assertEquals(com.eignex.klause.solver.result.TerminationReason.SearchExhausted, r.reason)
+            r.incumbent to assertNotNull(numericalNonrationalGapBound).toDouble()
+        }
+        else -> error("unexpected optimum result: $r")
+    }
+
     private fun parseRealDouble(text: String): Double {
         val slash = text.indexOf('/')
         if (slash < 0) return text.toDouble()
@@ -131,8 +149,7 @@ class SpatialCarriedCasesTest {
             constraint float_lin_eq([1.0, 0.1, -1.0], [c, e, obj], 0.0);
             solve minimize obj;
         """.trimIndent()
-        val resSearch = assertIs<SourceExecutionResult.Linear>(executeFzn(fznSearch, ExecutionOperation.OPTIMIZE))
-        val searchOpt = assertIs<OpenTheoryExecution.Optimize>(resSearch.result).result
+        val searchOpt = executeFzn(fznSearch, ExecutionOperation.OPTIMIZE).optimization().result
         val (xVal, objVal) = when (searchOpt) {
             is OpenTheoryOptimum.Optimal -> parseRealDouble(searchOpt.assignment.realValue(0)) to
                 searchOpt.value.toDouble()
@@ -159,8 +176,7 @@ class SpatialCarriedCasesTest {
             constraint float_lin_eq([1.0, -1.0, -1.0], [e, c, obj], 0.0);
             solve minimize obj;
         """.trimIndent()
-        val resExactMin = assertIs<SourceExecutionResult.Linear>(executeFzn(fznExactMin, ExecutionOperation.OPTIMIZE))
-        val exactMinResult = assertIs<OpenTheoryExecution.Optimize>(resExactMin.result).result
+        val exactMinResult = executeFzn(fznExactMin, ExecutionOperation.OPTIMIZE).optimization().result
         val exactMinVal = when (exactMinResult) {
             is OpenTheoryOptimum.Optimal -> exactMinResult.value.toDouble()
             is OpenTheoryOptimum.Bounded -> requireNotNull(exactMinResult.value).toDouble()
@@ -223,17 +239,7 @@ class SpatialCarriedCasesTest {
                 z = NL : ( POW , -1 , -1 ) ( VARIABLE , x , 0 ) ( VARIABLE , y , 0 )
             End
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Linear>(executeLp(lp, ExecutionOperation.OPTIMIZE))
-        val exec = assertIs<OpenTheoryExecution.Optimize>(res.result)
-        val objVal = when (val r = exec.result) {
-            is OpenTheoryOptimum.Optimal -> r.value.toDouble()
-            is OpenTheoryOptimum.Bounded -> {
-                assertEquals(com.eignex.klause.solver.result.TerminationReason.SearchExhausted, r.reason)
-                assertTrue(exec.numericalNonrationalGapBound != null)
-                exec.numericalNonrationalGapBound!!.toDouble()
-            }
-            else -> error("unexpected optimum result: $r")
-        }
+        val (_, objVal) = executeLp(lp, ExecutionOperation.OPTIMIZE).optimization().closedGap()
         // On x + y = 5, x in [2, 3]: min of x^(5-x) is at x=2 -> 2^3 = 8 (vs x=3 -> 3^2 = 9).
         assertEquals(8.0, objVal, 2e-2)
     }
@@ -269,19 +275,9 @@ class SpatialCarriedCasesTest {
             0 1
             1 1
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Linear>(executeNl(nl, ExecutionOperation.OPTIMIZE))
-        val exec = assertIs<OpenTheoryExecution.Optimize>(res.result)
-        val (assignment, objVal) = when (val r = exec.result) {
-            is OpenTheoryOptimum.Optimal -> r.assignment to r.value.toDouble()
-            is OpenTheoryOptimum.Bounded -> {
-                assertEquals(com.eignex.klause.solver.result.TerminationReason.SearchExhausted, r.reason)
-                assertTrue(exec.numericalNonrationalGapBound != null)
-                requireNotNull(r.incumbent) to exec.numericalNonrationalGapBound!!.toDouble()
-            }
-            else -> error("unexpected optimum result: $r")
-        }
+        val (assignment, objVal) = executeNl(nl, ExecutionOperation.OPTIMIZE).optimization().closedGap()
         assertEquals(8.0, objVal, 2e-2)
-        val x0 = parseRealDouble(assignment.realValue(0))
+        val x0 = parseRealDouble(requireNotNull(assignment).realValue(0))
         val x1 = parseRealDouble(assignment.realValue(1))
         val checked = AmplNl.checkWitness(nl, doubleArrayOf(x0, x1), absoluteTolerance = 1e-4)
         val accepted = assertIs<AmplNlWitnessCheck.Accepted>(checked)
@@ -313,10 +309,7 @@ class SpatialCarriedCasesTest {
                 X Y
             ENDATA
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Linear>(
-            executeMps(mps, ExecutionOperation.OPTIMIZE, nodeLimit = 5_000L),
-        )
-        val opt = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(res.result).result)
+        val opt = executeMps(mps, ExecutionOperation.OPTIMIZE, nodeLimit = 5_000L).optimal()
         // B=0 -> x >= -1, min(logistic(x) - 0.1*x) over [-1, 4] is at x = -1: ~0.3689.
         // B=1 -> x >= 1, min(0.2 + logistic(x) - 0.1*x) over [1, 4] is at x = 4: ~0.7820.
         val expected = 1.0 / (1.0 + exp(1.0)) + 0.1
@@ -345,19 +338,10 @@ class SpatialCarriedCasesTest {
             G0 1
             0 0.5
         """.trimIndent()
-        val resAsinh = assertIs<SourceExecutionResult.Linear>(executeNl(nlAsinh, ExecutionOperation.OPTIMIZE))
-        val execAsinh = assertIs<OpenTheoryExecution.Optimize>(resAsinh.result)
-        val (asinhAssign, asinhVal) = when (val r = execAsinh.result) {
-            is OpenTheoryOptimum.Optimal -> r.assignment to r.value.toDouble()
-            is OpenTheoryOptimum.Bounded -> {
-                assertEquals(com.eignex.klause.solver.result.TerminationReason.SearchExhausted, r.reason)
-                assertTrue(execAsinh.numericalNonrationalGapBound != null)
-                requireNotNull(r.incumbent) to execAsinh.numericalNonrationalGapBound!!.toDouble()
-            }
-            else -> error("unexpected asinh result: $r")
-        }
+        val (asinhAssign, asinhVal) = executeNl(nlAsinh, ExecutionOperation.OPTIMIZE).optimization().closedGap()
         assertEquals(asinh(-2.0) - 1.0, asinhVal, 2e-2)
-        val chkAsinh = AmplNl.checkWitness(nlAsinh, doubleArrayOf(parseRealDouble(asinhAssign.realValue(0))), 1e-4)
+        val asinhPoint = doubleArrayOf(parseRealDouble(requireNotNull(asinhAssign).realValue(0)))
+        val chkAsinh = AmplNl.checkWitness(nlAsinh, asinhPoint, 1e-4)
         assertIs<AmplNlWitnessCheck.Accepted>(chkAsinh)
 
         // Minimize acosh(x) - 0.5 * x on x in [1, 4]: derivative 1/sqrt(x^2-1) - 0.5 = 0 -> x = sqrt(5).
@@ -380,19 +364,10 @@ class SpatialCarriedCasesTest {
             G0 1
             0 -0.5
         """.trimIndent()
-        val resAcosh = assertIs<SourceExecutionResult.Linear>(executeNl(nlAcosh, ExecutionOperation.OPTIMIZE))
-        val execAcosh = assertIs<OpenTheoryExecution.Optimize>(resAcosh.result)
-        val (acoshAssign, acoshVal) = when (val r = execAcosh.result) {
-            is OpenTheoryOptimum.Optimal -> r.assignment to r.value.toDouble()
-            is OpenTheoryOptimum.Bounded -> {
-                assertEquals(com.eignex.klause.solver.result.TerminationReason.SearchExhausted, r.reason)
-                assertTrue(execAcosh.numericalNonrationalGapBound != null)
-                requireNotNull(r.incumbent) to execAcosh.numericalNonrationalGapBound!!.toDouble()
-            }
-            else -> error("unexpected acosh result: $r")
-        }
+        val (acoshAssign, acoshVal) = executeNl(nlAcosh, ExecutionOperation.OPTIMIZE).optimization().closedGap()
         assertEquals(-0.5, acoshVal, 2e-2)
-        val chkAcosh = AmplNl.checkWitness(nlAcosh, doubleArrayOf(parseRealDouble(acoshAssign.realValue(0))), 1e-4)
+        val acoshPoint = doubleArrayOf(parseRealDouble(requireNotNull(acoshAssign).realValue(0)))
+        val chkAcosh = AmplNl.checkWitness(nlAcosh, acoshPoint, 1e-4)
         assertIs<AmplNlWitnessCheck.Accepted>(chkAcosh)
     }
 
@@ -418,8 +393,7 @@ class SpatialCarriedCasesTest {
             G0 1
             0 1
         """.trimIndent()
-        val resCos = assertIs<SourceExecutionResult.Linear>(executeNl(nlCosHuge, ExecutionOperation.OPTIMIZE))
-        val execCos = assertIs<OpenTheoryExecution.Optimize>(resCos.result)
+        val execCos = executeNl(nlCosHuge, ExecutionOperation.OPTIMIZE).optimization()
         val cosVal = when (val r = execCos.result) {
             is OpenTheoryOptimum.Optimal -> r.value.toDouble()
             is OpenTheoryOptimum.Bounded -> {
@@ -453,17 +427,7 @@ class SpatialCarriedCasesTest {
             b
             0 1.56 1.57
         """.trimIndent()
-        val resTan = assertIs<SourceExecutionResult.Linear>(executeNl(nlTanPole, ExecutionOperation.OPTIMIZE))
-        val execTan = assertIs<OpenTheoryExecution.Optimize>(resTan.result)
-        val tanVal = when (val r = execTan.result) {
-            is OpenTheoryOptimum.Optimal -> r.value.toDouble()
-            is OpenTheoryOptimum.Bounded -> {
-                assertEquals(com.eignex.klause.solver.result.TerminationReason.SearchExhausted, r.reason)
-                assertTrue(execTan.numericalNonrationalGapBound != null)
-                execTan.numericalNonrationalGapBound!!.toDouble()
-            }
-            else -> error("unexpected tan near pole result: $r")
-        }
+        val (_, tanVal) = executeNl(nlTanPole, ExecutionOperation.OPTIMIZE).optimization().closedGap()
         assertEquals(kotlin.math.tan(1.56), tanVal, 0.05)
 
         // Tightly scaled reciprocal: minimize 1 / x on [1e-4, 2e-4].
@@ -485,10 +449,7 @@ class SpatialCarriedCasesTest {
             b
             0 0.0001 0.0002
         """.trimIndent()
-        val resRecip = assertIs<SourceExecutionResult.Linear>(executeNl(nlRecip, ExecutionOperation.OPTIMIZE))
-        val optRecip = assertIs<OpenTheoryOptimum.Optimal>(
-            assertIs<OpenTheoryExecution.Optimize>(resRecip.result).result,
-        )
+        val optRecip = executeNl(nlRecip, ExecutionOperation.OPTIMIZE).optimal()
         // Under default absolute tolerance 1e-7, x up to 2e-4 + 1e-7 = 2.001e-4 is feasible -> 1/x >= 4997.5.
         assertTrue(optRecip.value.toDouble() in 4997.0..5001.0, "got ${optRecip.value.toDouble()}")
         val recipChk = AmplNl.checkWitness(
@@ -564,8 +525,7 @@ class SpatialCarriedCasesTest {
                 c1: y = LOGISTIC ( x )
             End
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Linear>(executeLp(lp, ExecutionOperation.OPTIMIZE))
-        val opt = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(res.result).result)
+        val opt = executeLp(lp, ExecutionOperation.OPTIMIZE).optimal()
         assertEquals(2.0, opt.value.toDouble(), 1e-3)
     }
 
@@ -598,10 +558,7 @@ class SpatialCarriedCasesTest {
             b
             0 0 2
         """.trimIndent()
-        val resGuarded = assertIs<SourceExecutionResult.Linear>(executeNl(nlGuarded, ExecutionOperation.OPTIMIZE))
-        val optGuarded = assertIs<OpenTheoryOptimum.Optimal>(
-            assertIs<OpenTheoryExecution.Optimize>(resGuarded.result).result,
-        )
+        val optGuarded = executeNl(nlGuarded, ExecutionOperation.OPTIMIZE).optimal()
         assertEquals(0.5, optGuarded.value.toDouble(), 1e-2)
         val xGuarded = parseRealDouble(optGuarded.assignment.realValue(0))
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlGuarded, doubleArrayOf(xGuarded), 1e-3))
@@ -631,10 +588,7 @@ class SpatialCarriedCasesTest {
             b
             0 0 2
         """.trimIndent()
-        val resCond = assertIs<SourceExecutionResult.Linear>(executeNl(nlCond, ExecutionOperation.OPTIMIZE))
-        val optCond = assertIs<OpenTheoryOptimum.Optimal>(
-            assertIs<OpenTheoryExecution.Optimize>(resCond.result).result,
-        )
+        val optCond = executeNl(nlCond, ExecutionOperation.OPTIMIZE).optimal()
         assertEquals(0.0, optCond.value.toDouble(), 1e-3)
         val xCond = parseRealDouble(optCond.assignment.realValue(0))
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlCond, doubleArrayOf(xCond), 1e-3))
@@ -674,8 +628,7 @@ class SpatialCarriedCasesTest {
             0 1
             1 1
         """.trimIndent()
-        val resRatPow = assertIs<SourceExecutionResult.Linear>(executeNl(nlRatPow, ExecutionOperation.OPTIMIZE))
-        val execRatPow = assertIs<OpenTheoryExecution.Optimize>(resRatPow.result)
+        val execRatPow = executeNl(nlRatPow, ExecutionOperation.OPTIMIZE).optimization()
         val (rpAssign, rpObj) = when (val r = execRatPow.result) {
             is OpenTheoryOptimum.Optimal -> r.assignment to r.value.toDouble()
             is OpenTheoryOptimum.Bounded -> {
@@ -717,10 +670,7 @@ class SpatialCarriedCasesTest {
             b
             0 1 3
         """.trimIndent()
-        val resQuot = assertIs<SourceExecutionResult.Linear>(executeNl(nlQuot, ExecutionOperation.OPTIMIZE))
-        val optQuot = assertIs<OpenTheoryOptimum.Optimal>(
-            assertIs<OpenTheoryExecution.Optimize>(resQuot.result).result,
-        )
+        val optQuot = executeNl(nlQuot, ExecutionOperation.OPTIMIZE).optimal()
         assertEquals(0.5, optQuot.value.toDouble(), 1e-3)
         val qChk = AmplNl.checkWitness(nlQuot, doubleArrayOf(parseRealDouble(optQuot.assignment.realValue(0))), 1e-3)
         assertIs<AmplNlWitnessCheck.Accepted>(qChk)
@@ -778,12 +728,7 @@ class SpatialCarriedCasesTest {
                 X Y -1
             ENDATA
         """.trimIndent()
-        val resQuad = assertIs<SourceExecutionResult.Linear>(
-            executeMps(mpsQuad, ExecutionOperation.OPTIMIZE, nodeLimit = 10_000L),
-        )
-        val optQuad = assertIs<OpenTheoryOptimum.Optimal>(
-            assertIs<OpenTheoryExecution.Optimize>(resQuad.result).result,
-        )
+        val optQuad = executeMps(mpsQuad, ExecutionOperation.OPTIMIZE, nodeLimit = 10_000L).optimal()
         assertEquals(-2.25, optQuad.value.toDouble(), 1e-2)
 
         // Combined nonconvex QCP (quadratic objective + nonconvex quadratic constraint x*y >= 1, x^2 + y^2 <= 5):
@@ -815,12 +760,7 @@ class SpatialCarriedCasesTest {
                 Y Y 1
             ENDATA
         """.trimIndent()
-        val resComb = assertIs<SourceExecutionResult.Linear>(
-            executeMps(mpsCombined, ExecutionOperation.OPTIMIZE, nodeLimit = 10_000L),
-        )
-        val optComb = assertIs<OpenTheoryOptimum.Optimal>(
-            assertIs<OpenTheoryExecution.Optimize>(resComb.result).result,
-        )
+        val optComb = executeMps(mpsCombined, ExecutionOperation.OPTIMIZE, nodeLimit = 10_000L).optimal()
         // At y = 2.18, x = 1/y ~ 0.4587, x^2 + y^2 = 4.96 <= 5 -> obj = 0.4587 - 4.36 + 0.105 ~ -3.796;
         // Exact min on x*y = 1, x^2 + y^2 = 5 -> (x, y) = ((sqrt(7)-sqrt(3))/2, (sqrt(7)+sqrt(3))/2):
         // obj = 0.45685 - 2*2.18890 + 0.5*0.45685^2 ~ -3.8166.
@@ -1088,8 +1028,7 @@ class SpatialCarriedCasesTest {
                 z = NL : ( POW , -1 , -1 ) ( VARIABLE , x , 0 ) ( VARIABLE , y , 0 )
             End
         """.trimIndent()
-        val numRes = assertIs<SourceExecutionResult.Linear>(executeLp(lp, ExecutionOperation.OPTIMIZE))
-        val numExec = assertIs<OpenTheoryExecution.Optimize>(numRes.result)
+        val numExec = executeLp(lp, ExecutionOperation.OPTIMIZE).optimization()
         val numVal = when (val r = numExec.result) {
             is OpenTheoryOptimum.Optimal -> r.value.toDouble()
             is OpenTheoryOptimum.Bounded -> requireNotNull(r.value).toDouble()
