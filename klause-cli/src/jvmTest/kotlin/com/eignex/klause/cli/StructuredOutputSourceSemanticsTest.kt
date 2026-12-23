@@ -26,11 +26,7 @@ class StructuredOutputSourceSemanticsTest(
     }
 
     private val fzn = File.createTempFile("source-semantics", ".fzn").apply {
-        writeText(
-            "var int: x :: output_var;\n" +
-                "constraint int_eq(x, 5);\n" +
-                "solve satisfy;\n",
-        )
+        writeText("var int: x :: output_var; constraint int_eq(x, 5); solve satisfy;")
         deleteOnExit()
     }
 
