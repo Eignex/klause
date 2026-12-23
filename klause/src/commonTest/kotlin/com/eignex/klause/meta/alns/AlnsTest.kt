@@ -94,7 +94,7 @@ class AlnsTest {
         var followingCenter: Long? = null
         val alns = Alns(inner = NoFeasibleLs(problem),
             destroyOperators = listOf(
-                DestroyOperator { _, _, _, _, _, _, _ -> FreedVars(intArrayOf(0), intArrayOf(1)) },
+                DestroyOperator { FreedVars(intArrayOf(0), intArrayOf(1)) },
             ),
             repairOperators = listOf(RepairOperator { context ->
                 when (++repairs) {
@@ -132,7 +132,7 @@ class AlnsTest {
         val budget = NodeBudget(2_000L)
         val alns = Alns(inner = NoFeasibleLs(problem),
             destroyOperators = listOf(
-                DestroyOperator { _, _, _, _, _, _, _ -> FreedVars(intArrayOf(0), intArrayOf(1)) },
+                DestroyOperator { FreedVars(intArrayOf(0), intArrayOf(1)) },
             ),
             repairOperators = listOf(RepairOperator { null }), backtrack = BacktrackSolver(problem),
             backtrackParams = BacktrackParams(randomSeed = 7L, nodeBudget = budget),
@@ -694,7 +694,7 @@ class AlnsTest {
         val alns = Alns(
             inner = bootstrapAt(problem, initial),
             destroyOperators = listOf(
-                DestroyOperator { _, _, _, _, _, _, _ ->
+                DestroyOperator {
                     destroys++
                     expanding = true
                     FreedVars(intArrayOf(0), intArrayOf())
@@ -731,7 +731,7 @@ class AlnsTest {
             val alns = Alns(
                 inner = bootstrapAt(problem, initial),
                 destroyOperators = listOf(
-                    DestroyOperator { _, _, _, _, _, _, _ ->
+                    DestroyOperator {
                         FreedVars(intArrayOf(destroyed), intArrayOf())
                     },
                 ),
@@ -766,7 +766,7 @@ class AlnsTest {
             val alns = Alns(
                 inner = bootstrapAt(problem, initial),
                 destroyOperators = listOf(
-                    DestroyOperator { _, _, _, _, _, _, _ ->
+                    DestroyOperator {
                         FreedVars(intArrayOf((pinned + 1) % 3), intArrayOf())
                     },
                 ),

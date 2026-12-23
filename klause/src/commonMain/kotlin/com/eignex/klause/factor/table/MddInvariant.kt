@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.table.internals.positionsByVariable
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
@@ -9,7 +10,6 @@ import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.SteppedIntInvariant
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 
 @Suppress("LongParameterList")
@@ -31,13 +31,7 @@ internal class MddInvariant(
         symbol in transitions[p + 1]..recordHi(p)
 
     // A variable repeated across positions falls back to a full DP recompute.
-    private val positionsByVar: MutableIntObjectMap<IntArray> = run {
-        val tmp = MutableIntObjectMap<IntArrayList>()
-        for (i in seq.indices) tmp.getOrPut(seq[i]) { IntArrayList() }.add(i)
-        val out = MutableIntObjectMap<IntArray>()
-        tmp.forEach { v, cols -> out.put(v, cols.toIntArray()) }
-        out
-    }
+    private val positionsByVar: MutableIntObjectMap<IntArray> = positionsByVariable(seq)
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val st = buildState(state)

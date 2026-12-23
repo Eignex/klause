@@ -30,7 +30,7 @@ class DestroyOperatorTest {
         val cancellation = ExecutionControl(Cancellation { visits >= allowance }, WorkMeter { visits += it })
 
         val freed = DestroyOperator.Random.destroy(
-            Random(17), problem, incumbent, LinearObjective(), 0.5, Assumptions.None, cancellation,
+            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 0.5, Assumptions.None, cancellation),
         )
 
         assertTrue(freed.isEmpty)
@@ -48,7 +48,7 @@ class DestroyOperatorTest {
         val rng = Random(17)
 
         val freed = DestroyOperator.AdjacencyRelated.destroy(
-            rng, problem, incumbent, LinearObjective(), 1.0, Assumptions.None, cancellation,
+            DestroyRequest(rng, problem, incumbent, LinearObjective(), 1.0, Assumptions.None, cancellation),
         )
 
         assertTrue(freed.isEmpty)
@@ -67,7 +67,9 @@ class DestroyOperatorTest {
             override fun nextInt(until: Int): Int = draws.nextInt()
         }
 
-        val freed = DestroyOperator.AdjacencyRelated.destroy(rng, problem, incumbent, LinearObjective(), 0.75)
+        val freed = DestroyOperator.AdjacencyRelated.destroy(
+            DestroyRequest(rng, problem, incumbent, LinearObjective(), 0.75),
+        )
 
         assertContentEquals(intArrayOf(0, 1, 2), freed.bools)
     }
@@ -82,7 +84,7 @@ class DestroyOperatorTest {
         val cancellation = ExecutionControl(Cancellation { visits >= allowance }, WorkMeter { visits += it })
 
         val freed = DestroyOperator.AdjacencyRelated.destroy(
-            Random(17), problem, incumbent, LinearObjective(), 1.0, Assumptions.None, cancellation,
+            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 1.0, Assumptions.None, cancellation),
         )
 
         assertTrue(freed.isEmpty)
@@ -103,11 +105,7 @@ class DestroyOperatorTest {
 
         for (fraction in listOf(0.25, 0.5, 1.0)) {
             val freed = DestroyOperator.AdjacencyRelated.destroy(
-                Random(17),
-                problem,
-                incumbent,
-                LinearObjective(),
-                fraction,
+                DestroyRequest(Random(17), problem, incumbent, LinearObjective(), fraction),
             )
 
             val expected = (listOf(seed) + (0 until count).filter { it != seed })
@@ -123,11 +121,7 @@ class DestroyOperatorTest {
         val incumbent = Sample(BooleanArray(3), LongArray(2))
 
         val freed = DestroyOperator.AdjacencyRelated.destroy(
-            Random(17),
-            problem,
-            incumbent,
-            LinearObjective(),
-            1.0,
+            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 1.0),
         )
 
         assertContentEquals(intArrayOf(0, 1, 2), freed.bools)
@@ -145,7 +139,7 @@ class DestroyOperatorTest {
             override fun nextBits(bitCount: Int): Int = 0
             override fun nextDouble(): Double = 0.0
         }
-        val freed = DestroyOperator.WorstObjective.destroy(rng, problem, incumbent, objective, 0.5)
+        val freed = DestroyOperator.WorstObjective.destroy(DestroyRequest(rng, problem, incumbent, objective, 0.5))
 
         assertContentEquals(intArrayOf(1), freed.ints)
     }
@@ -167,7 +161,9 @@ class DestroyOperatorTest {
             )
         }
 
-        val freed = DestroyOperator.rins(shared).destroy(Random(7), problem, incumbent, LinearObjective(), 0.5)
+        val freed = DestroyOperator.rins(shared).destroy(
+            DestroyRequest(Random(7), problem, incumbent, LinearObjective(), 0.5),
+        )
 
         assertContentEquals(intArrayOf(1), freed.bools)
         assertContentEquals(intArrayOf(1), freed.ints)
@@ -179,7 +175,9 @@ class DestroyOperatorTest {
         val incumbent = Sample(BooleanArray(3), LongArray(0))
         val shared = SharedRootLpPoint()
 
-        val freed = DestroyOperator.rins(shared).destroy(Random(7), problem, incumbent, LinearObjective(), 1.0)
+        val freed = DestroyOperator.rins(shared).destroy(
+            DestroyRequest(Random(7), problem, incumbent, LinearObjective(), 1.0),
+        )
 
         assertContentEquals(intArrayOf(0, 1, 2), freed.bools)
     }

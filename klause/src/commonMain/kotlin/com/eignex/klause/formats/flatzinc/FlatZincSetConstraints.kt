@@ -306,19 +306,10 @@ internal fun FlatZincCompiler.emitSetNe(c: FznConstraint, reified: Boolean) {
     expectArity(c, if (reified) 3 else 2)
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
-    val eqLit = if (reified) {
-        val r = resolveBoolLit(c.args[2])
-        val eqAux = newBool()
-        val eqLit = Lit.make(eqAux, true)
-        factors.add(Clause(intArrayOf(r, eqLit)))
-        factors.add(Clause(intArrayOf(Lit.negate(r), Lit.negate(eqLit))))
-        eqLit
-    } else {
-        val eqAux = newBool()
-        val eqLit = Lit.make(eqAux, true)
-        factors.add(Clause(intArrayOf(Lit.negate(eqLit))))
-        eqLit
-    }
+    val r = if (reified) resolveBoolLit(c.args[2]) else null
+    val eqLit = Lit.make(newBool(), true)
+    if (r != null) factors.add(Clause(intArrayOf(r, eqLit)))
+    factors.add(Clause(listOfNotNull(r, eqLit).map { Lit.negate(it) }.toIntArray()))
     emitSetEqChannel(s, t, eqLit)
 }
 

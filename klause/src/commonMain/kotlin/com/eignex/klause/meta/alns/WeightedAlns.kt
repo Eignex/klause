@@ -8,11 +8,9 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.RepairSearchStep
 import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
@@ -22,7 +20,6 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import kotlin.random.Random
 
 internal class WeightedAlns(
     val objective: WeightedClauseObjective,
@@ -70,7 +67,7 @@ internal class WeightedAlns(
     }
 
     val destroyOperators: List<DestroyOperator> =
-        listOf(DestroyOperator.Random, ObjectiveDestroy(), DestroyOperator.AdjacencyRelated)
+        listOf(DestroyOperator.Random, DestroyOperator { it.freeViolatedWeight() }, DestroyOperator.AdjacencyRelated)
 
     private fun RepairSearchStep.project(cancellation: ExecutionControl): RepairSearchStep {
         val point = sample ?: return this
@@ -79,43 +76,33 @@ internal class WeightedAlns(
         else copy(sample = projected)
     }
 
-    private inner class ObjectiveDestroy : DestroyOperator {
-        override fun destroy(
-            rng: Random,
-            problem: BakedProblem,
-            incumbent: Sample,
-            objective: Objective,
-            fraction: Double,
-            assumptions: Assumptions,
-            cancellation: ExecutionControl,
-        ): FreedVars {
-            val source = this@WeightedAlns.objective.source
-            val values = DoubleArray(problem.numBoolVars)
-            val candidates = IntArrayList(occurrences.variables.size)
-            for (variable in occurrences.variables) {
-                if (cancellation()) return FreedVars.NONE
-                cancellation.charge(1)
-                if (!assumptions.isFrozenBool(variable)) candidates.add(variable)
-            }
-            for (i in source.softWeights.indices) {
-                val violated = this@WeightedAlns.objective.violated(i, cancellation, incumbent::boolValue)
-                    ?: return FreedVars.NONE
-                if (!violated) continue
-                val weight = source.softWeights[i].toDouble()
-                for (literal in source.softLiterals[i]) {
-                    if (cancellation()) return FreedVars.NONE
-                    cancellation.charge(1)
-                    values[Lit.variable(literal)] += weight
-                }
-            }
-            candidates.sortByIntKey(descending = true) {
-                cancellation.charge(1)
-                if (cancellation()) return FreedVars.NONE
-                values[it].toFloat().toBits()
-            }
+    private fun DestroyRequest.freeViolatedWeight(): FreedVars {
+        val source = this@WeightedAlns.objective.source
+        val values = DoubleArray(problem.numBoolVars)
+        val candidates = IntArrayList(occurrences.variables.size)
+        for (variable in occurrences.variables) {
             if (cancellation()) return FreedVars.NONE
-            val width = (fraction * problem.numBoolVars).toInt().coerceAtLeast(1)
-            return FreedVars(IntArray(minOf(width, candidates.size)) { candidates[it] }, emptyIntArray())
+            cancellation.charge(1)
+            if (!assumptions.isFrozenBool(variable)) candidates.add(variable)
         }
+        for (i in source.softWeights.indices) {
+            val violated = this@WeightedAlns.objective.violated(i, cancellation, incumbent::boolValue)
+                ?: return FreedVars.NONE
+            if (!violated) continue
+            val weight = source.softWeights[i].toDouble()
+            for (literal in source.softLiterals[i]) {
+                if (cancellation()) return FreedVars.NONE
+                cancellation.charge(1)
+                values[Lit.variable(literal)] += weight
+            }
+        }
+        candidates.sortByIntKey(descending = true) {
+            cancellation.charge(1)
+            if (cancellation()) return FreedVars.NONE
+            values[it].toFloat().toBits()
+        }
+        if (cancellation()) return FreedVars.NONE
+        val width = (fraction * problem.numBoolVars).toInt().coerceAtLeast(1)
+        return FreedVars(IntArray(minOf(width, candidates.size)) { candidates[it] }, emptyIntArray())
     }
 }

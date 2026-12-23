@@ -401,9 +401,10 @@ internal class Alns(
                 } else {
                     minDestroyFraction
                 }
-                val destroyed = destroyOperators[destroyIdx]
-                    .destroy(rng, inner.problem, bestSample, objective, destroyFraction,
-                        params.assumptions, params.cancellation)
+                val destroyed = destroyOperators[destroyIdx].destroy(
+                    DestroyRequest(rng, inner.problem, bestSample, objective, destroyFraction, params.assumptions,
+                        params.cancellation),
+                )
                 val freed = if (params.cancellation()) null else {
                     RepairScope.effective(destroyed, params.assumptions, literalSweep, params.cancellation)
                 }
