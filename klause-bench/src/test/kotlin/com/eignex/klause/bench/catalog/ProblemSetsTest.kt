@@ -33,6 +33,7 @@ class ProblemSetsTest {
             }
 
             val sets = workspace.resolve("klause-bench/sets")
+            assertTrue(expected.getValue("sweep-v5").isNotEmpty())
             assertTrue(expected.getValue("sweep-v4").isNotEmpty())
             assertTrue(expected.getValue("sweep-v3").isNotEmpty())
             assertTrue(expected.getValue("sweep-v2").isNotEmpty())
@@ -121,6 +122,26 @@ class ProblemSetsTest {
             setOf(
                 "mittelmann-lp", "mittelmann-network-lp", "mittelmann-milp-path",
                 "maros-meszaros", "qplib", "minlplib",
+            ),
+            added.map { it.suite }.toSet(),
+        )
+    }
+
+    @Test
+    fun `sweep v5 retains sweep v4 and adds algebraic datatype cases`() {
+        val root = File("sets")
+        val v4 = ProblemSets.load(listOf("sweep-v4"), root).toSet()
+        val v5 = ProblemSets.load(listOf("sweep-v5"), root).toSet()
+        val dt = ProblemSets.load(listOf("smt-datatypes-v1"), root).toSet()
+        val added = v5 - v4
+
+        assertTrue(v5.containsAll(v4))
+        assertEquals(dt, added)
+        assertEquals(12, added.size)
+        assertEquals(
+            setOf(
+                "smtlib-qfdt", "smtlib-qfufdt", "smtlib-qfufbvdt",
+                "smtlib-qfufdtlia", "smtlib-qfufdtlira", "smtlib-qfufdtnia",
             ),
             added.map { it.suite }.toSet(),
         )

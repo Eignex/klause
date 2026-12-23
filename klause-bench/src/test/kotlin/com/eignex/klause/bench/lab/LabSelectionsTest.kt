@@ -45,13 +45,10 @@ class LabSelectionsTest {
         val selections = BenchProtocol.json.parseToJsonElement(parameters.getValue("selections").jsonPrimitive.content)
             .jsonArray.map { it.jsonObject.getValue("suite").jsonPrimitive.content }.toSet()
         val filters = recipe.getValue("referenceFilters").jsonObject
-        val suites = ProblemSets.load(listOf("smt-ground-v2")).map { it.suite }.toSet()
+        val suites = ProblemSets.load(listOf("smt-ground-v1")).map { it.suite }.toSet()
 
         assertTrue(selections.containsAll(suites))
         assertTrue(filters.keys.containsAll(suites))
-        val datatypeSuites = ProblemSets.load(listOf("smt-ground-v1")).map { it.suite }.toSet() - suites
-        assertTrue(datatypeSuites.intersect(selections).isEmpty())
-        assertTrue(datatypeSuites.intersect(filters.keys).isEmpty())
     }
 
     @Test
@@ -96,8 +93,8 @@ class LabSelectionsTest {
                 if (sweep) {
                     assertEquals("1", recipe.getValue("parallel").jsonPrimitive.content)
                     assertEquals(null, recipe["tags"], "the sweep runs wherever the lab places it")
-                    assertEquals("sdk-v4", parameters["comparison-series"])
-                    assertEquals(listOf(mapOf("set" to "sweep-v4")), LabSettings(parameters).selections)
+                    assertEquals("sdk-v5", parameters["comparison-series"])
+                    assertEquals(listOf(mapOf("set" to "sweep-v5")), LabSettings(parameters).selections)
                     assertEquals("1", parameters["compiler-seed"])
                     assertEquals("1", parameters["cpus"])
                 } else if (name.startsWith("klause-reference")) {

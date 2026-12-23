@@ -1,0 +1,14 @@
+# Compact algebraic datatype SMT cases from SMT-LIB release 2025, record 15493090.
+# Two per datatype logic, spread across families where available; identities are in corpus-index.
+smtlib-qfdt/20172804-Barrett/barrett-jsat/tests/v1/v1l30029.cvc
+smtlib-qfdt/20230720-blocksworld/blocksworld_from_0_1_3_to_1_1_2_negated_goal_bmc_0
+smtlib-qfufdt/20170428-Barrett/cdt-cade2015/data/distro/stream_processor/x2015_09_10_16_45_54_875_1000989.smt_in
+smtlib-qfufdt/20170428-Barrett/cdt-cade2015/data/afp/coinductive_list/x2015_09_10_17_01_00_473_1716450.smt_in
+smtlib-qfufbvdt/20230314-Jaroslav-Bendik-Certora/65782_cd31513fdcd15701933b_6_QF_UFDTBV
+smtlib-qfufbvdt/20230314-Jaroslav-Bendik-Certora/72658_63104dadde9c6026353f_70_QF_UFDTBV
+smtlib-qfufdtlia/20230314-Jaroslav-Bendik-Certora/65782_cd31513fdcd15701933b_6_QF_UFDTLIA
+smtlib-qfufdtlia/20230314-Jaroslav-Bendik-Certora/3106_1c933134166dbad31f79_40_QF_UFDTLIA
+smtlib-qfufdtlira/20200306-Kanig/spark2014bench/KC20-032__succ_pred__p.adb_41_38_overflow_check___00
+smtlib-qfufdtlira/20200306-Kanig/spark2014bench/N609-025__private_type_discr__record_discr.adb_24_28_discriminant_check___00
+smtlib-qfufdtnia/20230314-Jaroslav-Bendik-Certora/65782_cd31513fdcd15701933b_6_QF_UFDTNIA
+smtlib-qfufdtnia/20230314-Jaroslav-Bendik-Certora/72658_63104dadde9c6026353f_70_QF_UFDTNIA
