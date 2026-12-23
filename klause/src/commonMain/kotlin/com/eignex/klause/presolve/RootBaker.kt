@@ -186,45 +186,35 @@ object RootBaker {
     ): PropagationResult {
         var acc: PropagationResult.Implied = base
         val prober = SacProber(problem, config, factorWeights, cancellation)
-        var changed = true
-        while (changed) {
-            if (cancellation()) return acc
-            changed = false
-            for (v in sacProbeOrder(problem, acc, factorWeights, rng)) {
+        prober.forEachOpenVariable(rng, { acc }) { v, curMin, curMax ->
+            val orig = problem.rootIntDomain(v)
+            val setIdx = acc.intSetKeys.binarySearchInt(v)
+            val setStart = if (setIdx >= 0) acc.intSetOffsets[setIdx] else 0
+            val setEnd = if (setIdx >= 0) acc.intSetOffsets[setIdx + 1] else 0
+            val accAsAssumptions = acc.toAssumptions()
+            val existingHoles = LongHashSet()
+            for (i in 0 until acc.intHoleVarIds.size) {
+                if (acc.intHoleVarIds[i] == v) existingHoles.add(acc.intHoleValues[i])
+            }
+            var changed = false
+            var candidate = orig.higher(curMin)
+            while (candidate < curMax) {
                 if (cancellation()) return acc
-                if (acc.intValueOrNull(v) != null) continue
-                if (prober.spentOn(v)) continue
+                if (prober.spentOn(v)) break
                 if (prober.spent()) return acc
-                val orig = problem.rootIntDomain(v)
-                val setIdx = acc.intSetKeys.binarySearchInt(v)
-                val setStart = if (setIdx >= 0) acc.intSetOffsets[setIdx] else 0
-                val setEnd = if (setIdx >= 0) acc.intSetOffsets[setIdx + 1] else 0
-                val curMin = effectiveMin(acc, v, orig.min)
-                val curMax = effectiveMax(acc, v, orig.max)
-                if (curMin >= curMax) continue
-                val accAsAssumptions = acc.toAssumptions()
-                val existingHoles = LongHashSet()
-                for (i in 0 until acc.intHoleVarIds.size) {
-                    if (acc.intHoleVarIds[i] == v) existingHoles.add(acc.intHoleValues[i])
-                }
-                var candidate = orig.higher(curMin)
-                while (candidate < curMax) {
-                    if (cancellation()) return acc
-                    if (prober.spentOn(v)) break
-                    if (prober.spent()) return acc
-                    val k = candidate
-                    candidate = orig.higher(k)
-                    if (k in existingHoles) continue
-                    if (setIdx >= 0 && acc.intSetValues.binarySearchLong(k, setStart, setEnd) < 0) continue
-                    val pin = prober.probe(v, accAsAssumptions.withInt(v, k))
-                    if (pin is PropagationResult.Unsat) {
-                        val next = prober.commit(v, pin, acc.withHole(v, k), accAsAssumptions.withIntHole(v, k))
-                        if (next !is PropagationResult.Implied) return next
-                        acc = next
-                        changed = true
-                    }
+                val k = candidate
+                candidate = orig.higher(k)
+                if (k in existingHoles) continue
+                if (setIdx >= 0 && acc.intSetValues.binarySearchLong(k, setStart, setEnd) < 0) continue
+                val pin = prober.probe(v, accAsAssumptions.withInt(v, k))
+                if (pin is PropagationResult.Unsat) {
+                    val next = prober.commit(v, pin, acc.withHole(v, k), accAsAssumptions.withIntHole(v, k))
+                    if (next !is PropagationResult.Implied) return next
+                    acc = next
+                    changed = true
                 }
             }
+            changed
         }
         return acc
     }
@@ -280,41 +270,26 @@ object RootBaker {
     ): PropagationResult {
         var acc: PropagationResult.Implied = base
         val prober = SacProber(problem, config, factorWeights, cancellation)
-        var changed = true
-        while (changed) {
-            if (cancellation()) return acc
-            changed = false
-            for (v in sacProbeOrder(problem, acc, factorWeights, rng)) {
-                if (cancellation()) return acc
-                if (acc.intValueOrNull(v) != null) continue
-                if (prober.spentOn(v)) continue
-                if (prober.spent()) return acc
-                val orig = problem.rootIntDomain(v)
-                val curMin = effectiveMin(acc, v, orig.min)
-                val curMax = effectiveMax(acc, v, orig.max)
-                if (curMin >= curMax) continue
-                val accAsAssumptions = acc.toAssumptions()
-                val pinMin = prober.probe(v, accAsAssumptions.withInt(v, curMin))
-                if (pinMin is PropagationResult.Unsat) {
-                    val tightened = accAsAssumptions.withTightenedMin(v, curMin + 1)
-                    val next = prober.commit(v, pinMin, acc.withMin(v, curMin + 1), tightened)
-                    if (next !is PropagationResult.Implied) return next
-                    acc = next
-                    changed = true
-                    continue
-                }
-                if (cancellation()) return acc
-                if (prober.spentOn(v)) continue
-                if (prober.spent()) return acc
-                val pinMax = prober.probe(v, accAsAssumptions.withInt(v, curMax))
-                if (pinMax is PropagationResult.Unsat) {
-                    val tightened = accAsAssumptions.withTightenedMax(v, curMax - 1)
-                    val next = prober.commit(v, pinMax, acc.withMax(v, curMax - 1), tightened)
-                    if (next !is PropagationResult.Implied) return next
-                    acc = next
-                    changed = true
-                }
+        prober.forEachOpenVariable(rng, { acc }) { v, curMin, curMax ->
+            val accAsAssumptions = acc.toAssumptions()
+            val pinMin = prober.probe(v, accAsAssumptions.withInt(v, curMin))
+            if (pinMin is PropagationResult.Unsat) {
+                val tightened = accAsAssumptions.withTightenedMin(v, curMin + 1)
+                val next = prober.commit(v, pinMin, acc.withMin(v, curMin + 1), tightened)
+                if (next !is PropagationResult.Implied) return next
+                acc = next
+                return@forEachOpenVariable true
             }
+            if (cancellation()) return acc
+            if (prober.spentOn(v)) return@forEachOpenVariable false
+            if (prober.spent()) return acc
+            val pinMax = prober.probe(v, accAsAssumptions.withInt(v, curMax))
+            if (pinMax !is PropagationResult.Unsat) return@forEachOpenVariable false
+            val tightened = accAsAssumptions.withTightenedMax(v, curMax - 1)
+            val next = prober.commit(v, pinMax, acc.withMax(v, curMax - 1), tightened)
+            if (next !is PropagationResult.Implied) return next
+            acc = next
+            true
         }
         return acc
     }
@@ -381,26 +356,6 @@ object RootBaker {
         return acc
     }
 
-    private fun effectiveMin(acc: PropagationResult.Implied, v: Int, origMin: Long): Long {
-        val setIdx = acc.intSetKeys.binarySearchInt(v)
-        val setMin = if (setIdx >= 0 && acc.intSetOffsets[setIdx] < acc.intSetOffsets[setIdx + 1]) {
-            acc.intSetValues[acc.intSetOffsets[setIdx]]
-        } else {
-            Long.MIN_VALUE
-        }
-        return maxOf(acc.intMinOrNullCompat(v) ?: origMin, setMin)
-    }
-
-    private fun effectiveMax(acc: PropagationResult.Implied, v: Int, origMax: Long): Long {
-        val setIdx = acc.intSetKeys.binarySearchInt(v)
-        val setMax = if (setIdx >= 0 && acc.intSetOffsets[setIdx] < acc.intSetOffsets[setIdx + 1]) {
-            acc.intSetValues[acc.intSetOffsets[setIdx + 1] - 1]
-        } else {
-            Long.MAX_VALUE
-        }
-        return minOf(acc.intMaxOrNullCompat(v) ?: origMax, setMax)
-    }
-
     /**
      * [problem] with an explicit contradiction appended, for a caller whose oracle certified infeasibility
      * but needs a concrete infeasible model. Two equalities pinning one variable to consecutive values, a
@@ -462,6 +417,31 @@ private class SacProber(
         return exhausted
     }
 
+    // Passes over the unfixed variables of [current] until a pass deduces nothing or the budget is spent.
+    // [probeVariable] receives a variable with its current bounds and returns whether it deduced something.
+    inline fun forEachOpenVariable(
+        rng: Random,
+        current: () -> PropagationResult.Implied,
+        probeVariable: (v: Int, curMin: Long, curMax: Long) -> Boolean,
+    ) {
+        var changed = true
+        while (changed) {
+            if (cancellation()) return
+            changed = false
+            for (v in RootBaker.sacProbeOrder(problem, current(), factorWeights, rng)) {
+                if (cancellation()) return
+                val acc = current()
+                if (acc.intValueOrNull(v) != null) continue
+                if (spentOn(v)) continue
+                if (spent()) return
+                val orig = problem.rootIntDomain(v)
+                val curMin = effectiveMin(acc, v, orig.min)
+                val curMax = effectiveMax(acc, v, orig.max)
+                if (curMin < curMax && probeVariable(v, curMin, curMax)) changed = true
+            }
+        }
+    }
+
     fun probe(v: Int, assumptions: Assumptions): PropagationResult {
         perVarCalls[v]++
         totalCalls++
@@ -483,4 +463,18 @@ private class SacProber(
         val implied = probe(v, assumptions)
         return if (implied is PropagationResult.Implied) restricted.merge(implied) else implied
     }
+}
+
+private fun effectiveMin(acc: PropagationResult.Implied, v: Int, origMin: Long): Long =
+    maxOf(acc.intMinOrNullCompat(v) ?: origMin, listedBoundOrNull(acc, v, last = false) ?: Long.MIN_VALUE)
+
+private fun effectiveMax(acc: PropagationResult.Implied, v: Int, origMax: Long): Long =
+    minOf(acc.intMaxOrNullCompat(v) ?: origMax, listedBoundOrNull(acc, v, last = true) ?: Long.MAX_VALUE)
+
+private fun listedBoundOrNull(acc: PropagationResult.Implied, v: Int, last: Boolean): Long? {
+    val setIdx = acc.intSetKeys.binarySearchInt(v)
+    if (setIdx < 0) return null
+    val start = acc.intSetOffsets[setIdx]
+    val end = acc.intSetOffsets[setIdx + 1]
+    return if (start < end) acc.intSetValues[if (last) end - 1 else start] else null
 }
