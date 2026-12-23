@@ -53,15 +53,8 @@ internal class MpsSourceNumbers(
     ): MpsSourceNumbers {
         val before = snapshot
         if (before != null && before.matches(objective, variables, constraints)) return this
-        val nextObjective = objective.coeffs.indices.map { entry ->
-            if (before != null && objective === before.objective && entry < objectiveCoefficients.size &&
-                objective.coeffs[entry].toRawBits() == before.objectiveCoefficientBits[entry]
-            ) {
-                objectiveCoefficients[entry]
-            } else {
-                MpsSourceNumber.ieee(objective.coeffs[entry])
-            }
-        }
+        val objectiveBits = before?.takeIf { objective === it.objective }?.objectiveCoefficientBits
+        val nextObjective = retained(objective.coeffs, objectiveCoefficients, objectiveBits)
         val nextConstant = if (before != null && objective === before.objective) {
             objectiveConstant
         } else {
@@ -70,40 +63,30 @@ internal class MpsSourceNumbers(
         val variableSourceIndices = variables.sourceIndicesIn(before?.variables)
         val rowSourceIndices = constraints.sourceIndicesIn(before?.constraints)
         val nextVariables = variables.mapIndexed { index, variable ->
-            val sourceIndex = variableSourceIndices[index]
-            if (sourceIndex >= 0) {
-                variableBounds[sourceIndex]
-            } else {
+            variableBounds.getOrElse(variableSourceIndices[index]) {
                 variable.lower.toVariableLowerSource() to variable.upper.toVariableUpperSource()
             }
         }
         val nextCoefficients = constraints.mapIndexed { index, row ->
             val sourceIndex = rowSourceIndices[index]
-            row.coeffs.indices.map { entry ->
-                if (before != null && sourceIndex >= 0 && entry < constraintCoefficients[sourceIndex].size &&
-                    row.coeffs[entry].toRawBits() == before.constraintCoefficientBits[sourceIndex][entry]
-                ) {
-                    constraintCoefficients[sourceIndex][entry]
-                } else {
-                    MpsSourceNumber.ieee(row.coeffs[entry])
-                }
-            }
+            val source = constraintCoefficients.getOrElse(sourceIndex) { emptyList() }
+            retained(row.coeffs, source, before?.constraintCoefficientBits?.getOrNull(sourceIndex))
         }
         val nextBounds = constraints.mapIndexed { index, row ->
-            val sourceIndex = rowSourceIndices[index]
-            if (sourceIndex >= 0) {
-                constraintBounds[sourceIndex]
-            } else {
+            constraintBounds.getOrElse(rowSourceIndices[index]) {
                 row.lower.toRowBoundSource() to row.upper.toRowBoundSource()
             }
         }
-        val nextRanges = variables.indices.map { index ->
-            val sourceIndex = variableSourceIndices[index]
-            if (sourceIndex >= 0) explicitVariableRanges[sourceIndex] else true
-        }
+        val nextRanges = variableSourceIndices.map { explicitVariableRanges.getOrElse(it) { true } }
         return MpsSourceNumbers(nextVariables, nextCoefficients, nextBounds, nextObjective, nextConstant, nextRanges)
             .attachedTo(objective, variables, constraints)
     }
+
+    private fun retained(coefficients: DoubleArray, source: List<MpsSourceNumber>, sourceBits: LongArray?) =
+        coefficients.mapIndexed { entry, coefficient ->
+            if (sourceBits != null && entry < source.size && coefficient.toRawBits() == sourceBits[entry]) source[entry]
+            else MpsSourceNumber.ieee(coefficient)
+        }
 }
 
 internal enum class MpsRangeOrigin { IMPLICIT, PARSED, LITERAL }
