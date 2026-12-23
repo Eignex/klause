@@ -15,6 +15,7 @@ import com.eignex.klause.solver.pipeline.SmtTermSession
 import com.eignex.klause.solver.pipeline.SmtTermSort
 import com.eignex.klause.solver.pipeline.SmtTermValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -51,7 +52,10 @@ internal class SmtLibIncrementalBackend(
 
     private class Bailout : RuntimeException()
 
-    private class PendingDatatypeApp(val constructor: String, val arity: Int)
+    private sealed interface ConvertWork {
+        class Visit(val value: SmtTermValue, val sort: SmtSort) : ConvertWork
+        class Build(val constructor: String, val arity: Int) : ConvertWork
+    }
 
     private data class SortAlias(val params: List<String>, val body: SExpr)
 
@@ -1054,21 +1058,21 @@ internal class SmtLibIncrementalBackend(
         }
 
         convertTermValue = { rootValue: SmtTermValue, rootSort: SmtSort ->
-            val work = ArrayDeque<Any>()
+            val work = ArrayDeque<ConvertWork>()
             val results = ArrayDeque<SmtValue>()
-            work.addLast(rootValue to rootSort)
+            work.addLast(ConvertWork.Visit(rootValue, rootSort))
             while (work.isNotEmpty()) {
                 when (val item = work.removeLast()) {
-                    is PendingDatatypeApp -> {
+                    is ConvertWork.Build -> {
                         val args = ArrayList<SmtValue>(item.arity)
                         repeat(item.arity) { args.add(results.removeLast()) }
                         args.reverse()
                         results.addLast(SmtValue.Application(item.constructor, args))
                     }
 
-                    else -> {
-                        @Suppress("UNCHECKED_CAST")
-                        val (tv, smtSort) = item as Pair<SmtTermValue, SmtSort>
+                    is ConvertWork.Visit -> {
+                        val tv = item.value
+                        val smtSort = item.sort
                         when (tv) {
                             is SmtTermValue.Bool -> results.addLast(SmtValue.Boolean(tv.value))
                             is SmtTermValue.Int -> results.addLast(SmtValue.Integer(tv.value.toString()))
@@ -1083,9 +1087,9 @@ internal class SmtLibIncrementalBackend(
                                 if (ctorIndex < 0) bail()
                                 val ctor = instance.constructors[ctorIndex]
                                 val renderedCtor = datatypes.constructorName(instance, ctorIndex)
-                                work.addLast(PendingDatatypeApp(renderedCtor, ctor.fields.size))
+                                work.addLast(ConvertWork.Build(renderedCtor, ctor.fields.size))
                                 for (f in ctor.fields.lastIndex downTo 0) {
-                                    work.addLast(tv.arguments[f] to ctor.fields[f].sort)
+                                    work.addLast(ConvertWork.Visit(tv.arguments[f], ctor.fields[f].sort))
                                 }
                             }
                         }
@@ -1120,13 +1124,21 @@ internal class SmtLibIncrementalBackend(
             declarations.add(c.declaration to value)
             captured[smtSessionSymbol(c.declaration.name)] = value
         }
+        fun termModelKey(term: SmtTerm): Any = when (term.sort) {
+            SmtTermSort.Bool -> termModel.boolValue(term)
+            SmtTermSort.Int -> termModel.intValue(term)
+            SmtTermSort.Real -> termModel.realValue(term)
+            else -> termModel.representative(term)
+        }
+
         for (f in declaredFunctions) {
             val apps = termModel.functionApplications(f.symbol)
             val entries = ArrayList<Pair<List<SmtValue>, SmtValue>>(apps.size)
-            val seenTuples = HashSet<List<SmtValue>>()
+            val seenTuples = HashSet<List<Any>>()
             for ((argTerms, resTerm) in apps) {
-                val argVals = argTerms.indices.map { i -> valueOfTerm(argTerms[i], f.declaration.parameters[i]) }
-                if (seenTuples.add(argVals)) {
+                val argKey = argTerms.map(::termModelKey)
+                if (seenTuples.add(argKey)) {
+                    val argVals = argTerms.indices.map { i -> valueOfTerm(argTerms[i], f.declaration.parameters[i]) }
                     entries.add(argVals to valueOfTerm(resTerm, f.declaration.result))
                 }
             }
@@ -1137,18 +1149,18 @@ internal class SmtLibIncrementalBackend(
         }
         // Populate observed wrong-constructor selector tables so SmtFixedModel evaluates them consistently.
         val selectorGroups = LinkedHashMap<String, Pair<SmtSort, ArrayList<Pair<List<SmtValue>, SmtValue>>>>()
-        val selectorSeen = HashMap<String, HashSet<List<SmtValue>>>()
+        val selectorSeen = HashMap<String, IntHashSet>()
         for (sel in termModel.datatypeSelectors) {
             if (!isActiveDatatypeSort(sel.datatypeSort) || !isActiveDatatypeSort(sel.result.sort)) continue
             val argSmtSort = termSortToSmtSort[sel.datatypeSort] ?: continue
             val resSmtSort = toSmtSort(sel.result.sort)
             val key = smtSelectorInterpretationKey(sel.selectorName, argSmtSort, resSmtSort)
-            val argVal = valueOfTerm(sel.argument, argSmtSort)
-            val resVal = valueOfTerm(sel.result, resSmtSort)
-            val tuple = listOf(argVal)
-            val seen = selectorSeen.getOrPut(key) { HashSet() }
-            if (seen.add(tuple)) {
-                selectorGroups.getOrPut(key) { argSmtSort to ArrayList() }.second.add(tuple to resVal)
+            val argRep = termModel.representative(sel.argument)
+            val seen = selectorSeen.getOrPut(key) { IntHashSet() }
+            if (seen.add(argRep)) {
+                val argVal = valueOfTerm(sel.argument, argSmtSort)
+                val resVal = valueOfTerm(sel.result, resSmtSort)
+                selectorGroups.getOrPut(key) { argSmtSort to ArrayList() }.second.add(listOf(argVal) to resVal)
             }
         }
         for ((key, pair) in selectorGroups) {
