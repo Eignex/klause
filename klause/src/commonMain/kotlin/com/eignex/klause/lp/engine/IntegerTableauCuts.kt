@@ -17,8 +17,6 @@ import kotlin.math.round
 import kotlin.math.sqrt
 import kotlin.time.TimeSource
 
-private const val MAX_DIVISORS = 32
-
 // Per-family caps for one extraction; a zero cap leaves that family out.
 internal class TableauCutRequest(
     val gomoryCuts: Int,
@@ -360,7 +358,7 @@ private fun bestRoundedCut(
     val divisors = divisorSet.toLongArray()
     divisors.sort()
     // Highest magnitudes first (likely the basic column), capped.
-    val divisorCount = minOf(divisors.size, MAX_DIVISORS)
+    val divisorCount = minOf(divisors.size, MAX_TABLEAU_CUT_DIVISORS)
     val fw = LongArray(m)
     val cutCols = IntArrayList()
     val cutVals = LongArrayList()

@@ -14,7 +14,6 @@ internal data class LpScalingOptions(
     }
 }
 
-private const val MAX_EQUILIBRATION_PASSES = 8
 internal const val NO_OBJECTIVE_COST = -1
 private const val MULTIPLE_OBJECTIVE_COSTS = -2
 

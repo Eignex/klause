@@ -915,7 +915,7 @@ private fun certifyLpIntegerBoundWithin(
         admitIntegerBoundInput(model, duals, meter)
         meter.phase = ReconstructionPhase.DUAL
         meter.dualChecks++
-        val certificate = integerCertifyUnchecked(model, duals, DEFAULT_SCALE_BITS, scan = { meter.step(4L) })
+        val certificate = integerCertifyUnchecked(model, duals, DEFAULT_DUAL_SCALE_BITS, scan = { meter.step(4L) })
         if (certificate == null) {
             decline = ReconstructionDecline.CANDIDATE
         } else {

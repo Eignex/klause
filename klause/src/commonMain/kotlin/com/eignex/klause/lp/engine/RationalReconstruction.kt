@@ -29,7 +29,7 @@ import kotlin.math.floor
 @Suppress("ReturnCount")
 internal fun reconstructRational(
     value: Double,
-    maxDenominator: Long = DEFAULT_MAX_DENOMINATOR,
+    maxDenominator: Long = RECONSTRUCTION_MAX_DENOMINATOR,
     tolerance: Double = RECONSTRUCTION_TOLERANCE,
     onStep: (() -> Unit)? = null,
 ): Rational? {
@@ -47,7 +47,7 @@ internal fun reconstructRational(
     var den = 1L
     var rest = magnitude - floor(magnitude)
 
-    repeat(MAX_TERMS) {
+    repeat(RECONSTRUCTION_MAX_TERMS) {
         onStep?.invoke()
         if (abs(num.toDouble() / den.toDouble() - magnitude) <= tolerance) {
             return Rational(if (negative) -num else num, den)
@@ -84,7 +84,7 @@ private fun mulAdd(a: Long, b: Long, c: Long): Long? {
 @Suppress("ReturnCount")
 internal fun reconstructIntegerVector(
     values: DoubleArray,
-    maxDenominator: Long = DEFAULT_MAX_DENOMINATOR,
+    maxDenominator: Long = RECONSTRUCTION_MAX_DENOMINATOR,
     tolerance: Double = RECONSTRUCTION_TOLERANCE,
 ): LongArray? {
     val parts = arrayOfNulls<Rational>(values.size)
@@ -113,13 +113,6 @@ private fun lcm(a: Long, b: Long): Long? {
     acc.addProduct(a / g, b)
     return if (acc.fitsLong()) acc.toLong() else null
 }
-
-// Denominators above this are not plausibly what a float was rounded from: well above the small determinants of a
-// sparse simplex basis, far below where the common denominator would overflow.
-private const val DEFAULT_MAX_DENOMINATOR = 1L shl 40
-
-// Convergent denominators grow at least as fast as the Fibonacci numbers, which pass 2⁴⁰ by the sixtieth.
-private const val MAX_TERMS = 64
 
 // Denominator bound for rational reconstruction of a refined iterate, following Gleixner, Steffy and Wolter,
 // "Iterative Refinement for Linear Programming", INFORMS J. Comput. 28(3), 2016,

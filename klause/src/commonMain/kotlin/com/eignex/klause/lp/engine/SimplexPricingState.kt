@@ -42,7 +42,7 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
     }
 
     fun setPendingWeight(row: Int, trueWeight: Double) {
-        gamma[row] = if (trueWeight.isFinite() && trueWeight > MIN_WEIGHT) trueWeight else MIN_WEIGHT
+        gamma[row] = if (trueWeight.isFinite() && trueWeight > DSE_MIN_WEIGHT) trueWeight else DSE_MIN_WEIGHT
     }
 
     fun finishSteepestEdge() {
@@ -82,7 +82,7 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
         trueWeight: Double,
         pivotRowNorm: Double,
     ): Boolean {
-        if (tau != null && tau.size >= MIN_ADAPTIVE_ROWS) {
+        if (tau != null && tau.size >= DSE_MIN_ADAPTIVE_ROWS) {
             if (tau.density > DSE_MAX_DENSITY) {
                 if (++denseWeightSolves >= DSE_DENSE_SWITCH_COUNT) {
                     initDevex()
@@ -100,11 +100,11 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
                 if (i != r) {
                     val ratio = v / pivot
                     val updated = gamma[i] + ratio * (ratio * trueWeight - 2.0 * tau[i])
-                    gamma[i] = if (updated.isFinite() && updated > MIN_WEIGHT) updated else MIN_WEIGHT
+                    gamma[i] = if (updated.isFinite() && updated > DSE_MIN_WEIGHT) updated else DSE_MIN_WEIGHT
                 }
             }
         }
-        gamma[r] = if (pivotWeight.isFinite() && pivotWeight > MIN_WEIGHT) pivotWeight else MIN_WEIGHT
+        gamma[r] = if (pivotWeight.isFinite() && pivotWeight > DSE_MIN_WEIGHT) pivotWeight else DSE_MIN_WEIGHT
         return false
     }
 
@@ -123,14 +123,7 @@ internal class SimplexPricingState(m: Int, numVars: Int) {
     }
 
     fun correctWeight(row: Int, trueWeight: Double) {
-        val floor = if (steepestEdge) MIN_WEIGHT else 1.0
+        val floor = if (steepestEdge) DSE_MIN_WEIGHT else 1.0
         gamma[row] = if (trueWeight.isFinite() && trueWeight > floor) trueWeight else floor
-    }
-
-    private companion object {
-        const val MIN_WEIGHT: Double = 1e-4
-        const val MIN_ADAPTIVE_ROWS: Int = 32
-        const val DSE_MAX_DENSITY: Double = 0.08
-        const val DSE_DENSE_SWITCH_COUNT: Int = 6
     }
 }

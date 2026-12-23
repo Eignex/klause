@@ -1,0 +1,91 @@
+package com.eignex.klause.lp.engine
+
+// Every tuning constant of the LP engine that is not a float margin, in one place so that each can be read
+// against the others. The float margins are in `FloatLpMargins.kt`.
+
+// Simplex control: the loop steps between two cancellation polls, and the restarts one solve may take.
+internal const val SIMPLEX_CANCEL_POLL: Int = 32
+internal const val MAX_SIMPLEX_RESTARTS: Int = 4
+
+// Updates folded into the basis before it is rebuilt; bounds fill and rounding drift.
+internal const val DEFAULT_REFACTOR_UPDATE_LIMIT: Int = 64
+
+// Primal phases.
+internal const val BLAND_STALL_BASE: Int = 50
+internal const val PRIMAL_VALUE_REFRESH_INTERVAL: Int = 8
+internal const val PRIMAL_DUAL_REFRESH_INTERVAL: Int = 8
+
+// Dual phase.
+internal const val DUAL_STALL_THRESHOLD: Int = 48
+internal const val DUAL_STALL_RELIEF: Int = 4
+internal const val THEORY_SAMPLE_LIMIT: Int = 8
+
+// Dual pricing. A Devex weight below the first fraction of the computed pivotal-row norm is corrected. The
+// steepest-edge constants decide when dense weight solves switch the pricing to Devex.
+internal const val DEVEX_WEIGHT_THRESHOLD: Double = 0.25
+internal const val DSE_MIN_ADAPTIVE_ROWS: Int = 32
+internal const val DSE_MAX_DENSITY: Double = 0.08
+internal const val DSE_DENSE_SWITCH_COUNT: Int = 6
+internal const val MIN_INDEXED_LEAVING_ROWS: Int = 64
+
+// Artificial bounds of the dual phase.
+internal const val ARTIFICIAL_BOUND_FACTOR: Double = 1e3
+internal const val ARTIFICIAL_BOUND_FLOOR: Double = 1e6
+internal const val ARTIFICIAL_BOUND_CEILING: Double = 1e9
+internal const val ARTIFICIAL_BOUND_WIDENING: Double = 1e3
+
+// Widening rounds before the basis goes to the primal: past 1e15 a seat swamps double precision.
+internal const val MAX_ARTIFICIAL_WIDENINGS: Int = 2
+
+internal const val PERTURBATION_MAX_ROUNDS: Int = 3
+
+internal const val MAX_EQUILIBRATION_PASSES: Int = 8
+
+// Certification of a float optimum: the share of the remaining budget the exact duals may take, and the pivots
+// of the cleanup solve that follows when they do not settle it.
+internal const val EXACT_DUAL_BUDGET_FRACTION: Double = 0.5
+internal const val CLEANUP_PIVOTS: Int = 100
+
+// Exact duals. Reconstruction first tries at this precision and then at each quarter more; the margin keeps the
+// precision estimate below the bits the residual actually vouches for.
+internal const val EXACT_DUAL_FIRST_ATTEMPT_BITS: Int = 128
+internal const val EXACT_DUAL_PRECISION_MARGIN: Int = 40
+
+// A refinement whose precision gains fewer bits than this over this many steps has met a basis too ill-conditioned
+// for its float factors.
+internal const val EXACT_DUAL_MIN_GAIN_BITS: Int = 4
+internal const val EXACT_DUAL_STALL_STEPS: Int = 3
+
+// Rational reconstruction. Denominators above the first are not plausibly what a float was rounded from: well above
+// the small determinants of a sparse simplex basis, far below where the common denominator would overflow.
+internal const val RECONSTRUCTION_MAX_DENOMINATOR: Long = 1L shl 40
+
+// Convergent denominators grow at least as fast as the Fibonacci numbers, which pass 2⁴⁰ by the sixtieth.
+internal const val RECONSTRUCTION_MAX_TERMS: Int = 64
+
+// Exact points reconstructed from a float primal, and their repair.
+internal const val MAX_POINT_DENOMINATOR: Long = 1L shl 40
+internal const val MAX_POINT_REPAIRS: Int = 4
+internal const val MAX_POINT_REPAIR_CANDIDATES: Int = 32
+
+// Integer dual bounds: the power of two that scales the multipliers. The default is fine enough to keep rounding
+// loss negligible; `chooseScale` caps it.
+internal const val DEFAULT_DUAL_SCALE_BITS: Int = 40
+
+// Must satisfy `Int128.ceilDivPow2`'s 0..62 and `1L shl k`.
+internal const val MAX_DUAL_SCALE_BITS: Int = 40
+
+// Exact folds one Farkas ray may take before its check; each scales the ray, so more rarely settle within a Long.
+internal const val MAX_EXACT_FARKAS_FOLDS: Int = 8
+
+internal const val MAX_INTEGRAL_OBJECTIVE_ROWS: Int = 8
+
+internal const val MAX_TABLEAU_CUT_DIVISORS: Int = 32
+
+internal const val EXACT_OPTIMIZATION_PIVOT_QUANTUM: Int = 20
+
+// Retained state and component decomposition.
+internal const val MAX_EXACT_STATE_KEY_VALUES: Long = 4096L
+internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
+internal const val MAX_COMPONENT_DEDUCTION_CACHE_BYTES: Long = 8L * 1024L * 1024L
+internal const val MAX_UNADMITTED_COMPONENT_OWNERS: Int = 128

@@ -178,7 +178,7 @@ internal object ExactFeasibilityCapture {
         val prefix = "com.eignex.klause.lp.engine."
         val settingsType = Class.forName(prefix + "LpReplaySettings")
         val kind = Class.forName(prefix + "LpReplaySolverKind").enumConstants.single { it.toString() == "PERSISTENT" }
-        val refactor = Class.forName(prefix + "RevisedSimplexKt").getDeclaredField("DEFAULT_REFACTOR_UPDATE_LIMIT")
+        val refactor = Class.forName(prefix + "LpEngineTuningKt").getDeclaredField("DEFAULT_REFACTOR_UPDATE_LIMIT")
             .getInt(null)
         val settings = settingsType.constructors.single { it.parameterCount == 9 }.newInstance(
             "complete-dimension-state", 3L, kind, false, 0, 0, 0L, refactor, false,

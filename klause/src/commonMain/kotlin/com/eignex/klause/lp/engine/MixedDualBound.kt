@@ -13,7 +13,7 @@ internal fun nodeDualCertificate(
     onAdditionalCertificate: ((LpDeductionCertificate) -> Unit)? = null,
     sharedMeter: MixedCertificateMeter? = null,
     preferredColumns: IntArray? = null,
-    scaleBits: Int = DEFAULT_SCALE_BITS,
+    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
     requireIntegerPrimary: Boolean = false,
 ): LpDeductionCertificate? {
     if (!model.hasContinuous) return integerCertify(model, duals, scaleBits, observer)
@@ -215,7 +215,7 @@ private fun objectiveBoxCertificate(model: LpModel, meter: MixedCertificateMeter
     val state = model.exactState ?: return null
     meter.reserve(model.numVars.toLong() * 16L + model.m * 24L + 512L)
     val zero = DoubleArray(model.m)
-    return integerCertifyUnchecked(model, zero, DEFAULT_SCALE_BITS, allowMixed = true, scan = meter::step)
+    return integerCertifyUnchecked(model, zero, DEFAULT_DUAL_SCALE_BITS, allowMixed = true, scan = meter::step)
         ?: mixedCertificate(model, state, List(model.m) { BigFraction.ZERO }, meter)
 }
 
@@ -280,8 +280,9 @@ private fun integralObjectiveExpressionCertificate(
     meter.reserve(model.numVars.toLong() * 16L + model.m * 24L + 512L)
     val duals = DoubleArray(model.m)
     duals[row] = proposed
-    val certificate = integerCertifyUnchecked(model, duals, DEFAULT_SCALE_BITS, allowMixed = true, scan = meter::step)
-        ?: return null
+    val certificate = integerCertifyUnchecked(
+        model, duals, DEFAULT_DUAL_SCALE_BITS, allowMixed = true, scan = meter::step,
+    ) ?: return null
     return certificate.takeIf { meter.read(it.exactMultiplier(row)) == multiplier }
 }
 

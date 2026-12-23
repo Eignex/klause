@@ -236,6 +236,3 @@ private fun provenFloatOptimum(
     timer.finish(exact.decline?.name ?: verdict.name, steps = exact.steps)
     return verdict
 }
-
-private const val EXACT_DUAL_BUDGET_FRACTION: Double = 0.5
-private const val CLEANUP_PIVOTS: Int = 100
