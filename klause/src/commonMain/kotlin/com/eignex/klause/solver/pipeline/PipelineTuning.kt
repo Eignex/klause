@@ -44,7 +44,6 @@ internal const val COMPANION_WORK_PER_MS: Long = 5L
 internal const val REPAIR_MAX_FREE_INTEGERS: Int = 32
 internal const val REPAIR_MAX_SELECTION_VISITS: Int = 8192
 internal const val REPAIR_MAX_INDEX_ENTRIES: Int = 1_048_576
-internal const val REPAIR_GUIDANCE_MAX_COLUMNS: Int = 4096
 
 // Exact joint repair: the slice of one query, and the refuted neighborhoods it remembers.
 internal const val REPAIR_QUERY_SLICE_MILLIS: Long = 10L

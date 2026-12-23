@@ -152,7 +152,6 @@ internal class FiniteNumericalCompanions private constructor(
     val incumbents = PortfolioIncumbents.exact(objective)
     var objectiveBound: SourceEvidence? = null
         private set
-    private val repairGuidance: LinearRepairGuidance? = null
 
     fun factories(plan: PreparedSourcePlan, firstArm: Int, sharePoints: Boolean = true,
         gap: OptimalityGap? = null,
@@ -176,7 +175,7 @@ internal class FiniteNumericalCompanions private constructor(
                 lateinit var worker: PortfolioWorker
                 worker = PortfolioWorker.ofMinimize(FiniteCompanionArms.NUMERICAL_TRAVERSAL, firstArm, resumable = {
                     val limits = local(slot)
-                    val search = numericalSearch(limits, worker, context, sharePoints, gap, repairGuidance)
+                    val search = numericalSearch(limits, worker, context, sharePoints, gap)
                     BoundedCompanionSearch(search, "finiteNumericalCompanion",
                         activeLimit = requireNotNull(cost.activeMillis).milliseconds,
                         sliceLimit = requireNotNull(cost.sliceMillis).milliseconds,
@@ -188,11 +187,10 @@ internal class FiniteNumericalCompanions private constructor(
                 worker
             },
             factory(firstArm + 1, ArmFamily.LocalSearch) { slot ->
-                repairGuidance?.let(slot::own)
                 lateinit var companion: PortfolioWorker
                 val limits = local(slot)
                 val worker = repairWorker(
-                    slot, firstArm + 1, limits, context, sharePoints, repairGuidance,
+                    slot, firstArm + 1, limits, context, sharePoints,
                 ) { companion }
                 companion = PortfolioWorker.ofMinimize(FiniteCompanionArms.JOINT_REPAIR, firstArm + 1,
                     countsInstructions = true,
@@ -212,8 +210,7 @@ internal class FiniteNumericalCompanions private constructor(
     }
 
     private fun repairWorker(slot: PortfolioWorkerSlot, arm: Int, limits: TheoryParams,
-        context: SourceProofContext, sharePoints: Boolean, guidance: LinearRepairGuidance?,
-        companion: () -> PortfolioWorker): PortfolioWorker {
+        context: SourceProofContext, sharePoints: Boolean, companion: () -> PortfolioWorker): PortfolioWorker {
         var readVersion = 0L
         var importedVersion = 0L
         val repair = slot.own(JointLinearRepair(model, context, objective, limits,
@@ -225,7 +222,6 @@ internal class FiniteNumericalCompanions private constructor(
             }, onIncumbentUse = {
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
-            repairGuidance = guidance,
             onObservation = onObservation?.let { report -> { observation -> report(slot.seed, observation) } },
             onComparison = onComparison?.let { report ->
                 { comparison ->
@@ -260,8 +256,7 @@ internal class FiniteNumericalCompanions private constructor(
     }
 
     private fun numericalSearch(limits: TheoryParams, worker: PortfolioWorker,
-        context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
-        guidance: LinearRepairGuidance?): ResumableSearch =
+        context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?): ResumableSearch =
         object : ResumableSearch {
             private var readVersion = 0L
             private var importedVersion = 0L
@@ -271,7 +266,7 @@ internal class FiniteNumericalCompanions private constructor(
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, importedVersion)
                 }, onIncumbentUse = {
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
-                }, observeExternalIncumbents = true, repairGuidance = guidance,
+                }, observeExternalIncumbents = true,
                 gap = gap, useSourceGap = false,
                 proofLearning = true)
             private var result: MinimizeResult? = null
