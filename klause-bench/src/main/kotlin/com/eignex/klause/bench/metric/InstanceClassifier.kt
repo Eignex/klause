@@ -15,7 +15,8 @@ internal data class InstanceFeatures(
     val numGlobal: Int,
     val numLinear: Int,
     val boolHeavy: Boolean,
-    // An SMT-LIB `(set-logic …)` or the MPS/LP integrality class (`MIP`/`LP`); blank when classified by structure.
+    // An SMT-LIB `(set-logic …)` or the math-programming class (`LP`/`MIP`/`QP`/`MIQP`/`NLP`/`MINLP`); blank when
+    // classified by structure.
     val logic: String = "",
     // Named problem sets are drawn per theme.
     val themes: Set<String> = emptySet(),
@@ -65,13 +66,16 @@ internal object InstanceClassifier {
         "flow", "cut",
     )
 
-    // open-int: integer variables without a finite domain. linear-real / nonlinear-real: real variables under linear /
-    // polynomial constraints. mip: MPS/LP/NL with integer columns. scheduling, routing, packing: a matching global;
-    // globals: any other global; finite-cp: finite-domain CP without globals. nonlinear-int, arrays, bitvectors,
-    // datatypes, free-functions: declared SMT theories.
+    // Numerical mathematical programming (MPS/LP/AMPL NL): lp, mip, qp, miqp, nlp, minlp.
+    // Finite and float CP (MiniZinc/XCSP3): scheduling, routing, packing, globals, finite-cp, float-cp.
+    // Exact Boolean/PB: sat, maxsat, pb.
+    // Exact arithmetic and SMT theories: open-int, linear-real, nonlinear-int, nonlinear-real, arrays, bitvectors,
+    // datatypes, floating-point, strings, free-functions, quantifiers.
     val THEMES = listOf(
-        "open-int", "linear-real", "nonlinear-real", "mip", "scheduling", "routing", "packing", "globals",
-        "finite-cp", "sat", "maxsat", "pb", "nonlinear-int", "arrays", "bitvectors", "datatypes", "free-functions",
+        "open-int", "linear-real", "nonlinear-real", "lp", "mip", "qp", "miqp", "nlp", "minlp",
+        "scheduling", "routing", "packing", "globals", "finite-cp", "float-cp", "sat", "maxsat", "pb",
+        "nonlinear-int", "arrays", "bitvectors", "datatypes", "floating-point", "strings", "free-functions",
+        "quantifiers",
     )
 
     // `globals` is for an instance with globals but none of these.
@@ -89,6 +93,11 @@ internal object InstanceClassifier {
 
     private val XCSP_BOOL_DOMAIN_REGEX = Regex("""\b0\.\.1\b""")
 
+    private val SMT_ARITHMETIC_SUFFIXES = listOf("LIRA", "NIRA", "LIA", "LRA", "NIA", "NRA", "IDL", "RDL", "EIA")
+    private val SMT_INT_SUFFIXES = setOf("LIA", "IDL", "LIRA", "NIA", "NIRA", "EIA")
+    private val SMT_LINEAR_REAL_SUFFIXES = setOf("LRA", "RDL", "LIRA")
+    private val SMT_NONLINEAR_INT_SUFFIXES = setOf("NIA", "NIRA", "EIA")
+    private val SMT_NONLINEAR_REAL_SUFFIXES = setOf("NRA", "NIRA")
     private val SMT_LOGIC_REGEX = Regex("""\(set-logic\s+([A-Za-z0-9_]+)\)""")
     private val SMT_ASSERT_REGEX = Regex("""\(assert\b""")
     private val SMT_REAL_SORT_REGEX = Regex("""\bReal\b""")
@@ -96,13 +105,17 @@ internal object InstanceClassifier {
     private val SMT_BV_REGEX = Regex("""\bBitVec\b""")
     private val SMT_ARRAY_REGEX = Regex("""\bArray\b""")
     private val SMT_DT_REGEX = Regex("""\(declare-datatypes?\b""")
+    private val SMT_FP_REGEX =
+        Regex("""\b(?:FloatingPoint|Float16|Float32|Float64|Float128)\b|\(\s*(?:fp\.|_\s+to_fp\b)""")
+    private val SMT_STRING_REGEX = Regex("""\b(?:String|RegLan)\b|\(\s*(?:str|re)\.""")
+    private val SMT_QUANTIFIER_REGEX = Regex("""\(\s*(?:forall|exists)\b""")
+    private val SMT_UF_DECL_REGEX = Regex("""\(\s*declare-fun\s+(?:\|[^|]*\||[^\s()]+)\s+\(\s*[^)\s]""")
     private val SMT_TRANSCENDENTAL_REGEX = Regex("""\(\s*(?:sin|cos|tan|asin|acos|atan|exp|log|sqrt|pow|\^)(?=\s|\()""")
     private val SMT_NONLINEAR_MUL_REGEX =
         Regex("""\(\s*\*\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))[^\s()]+\s+(?!-?\d+(?:\.\d+)?(?:\s|\)))""")
 
     private val MPS_INTEGER_BOUNDS = setOf("BV", "LI", "UI", "SI")
     private val MPS_QUADRATIC_SECTIONS = setOf("QUADOBJ", "QMATRIX", "QCMATRIX", "QSECTION")
-    private const val MAX_TRACKED_CONTINUOUS_COLUMNS = 250_000
     private val LP_INTEGER_HEADERS = setOf(
         "general", "generals", "gen", "integer", "integers", "binary", "binaries", "bin",
         "semi-continuous", "semicontinuous", "semis", "semi",
@@ -116,6 +129,7 @@ internal object InstanceClassifier {
         """\b(?:POW|EXP|EXPA|LOG|LOGA|LOG_\d+(?:\.\d+)?|SIN|COS|TAN|SQRT|POLY|LOGISTIC|NORM)\b|\^""",
         RegexOption.IGNORE_CASE,
     )
+    private val LP_NON_QUADRATIC_POWER_REGEX = Regex("""\^\s*(?!2(?:\.0+)?(?:\s|$|\]|\)))\S""")
     private val LP_QUADRATIC_TERM_REGEX = Regex("""\[|\^|\*""")
     private val WHITESPACE_REGEX = Regex("""\s+""")
 
@@ -179,7 +193,7 @@ internal object InstanceClassifier {
         when (format) {
             Format.MINIZINC -> {
                 if (MZN_OPEN_INT_REGEX.containsMatchIn(text)) add("open-int")
-                if (MZN_REAL_REGEX.containsMatchIn(text)) add("linear-real")
+                if (MZN_REAL_REGEX.containsMatchIn(text)) add("float-cp")
                 if (MZN_SCHEDULING_REGEX.containsMatchIn(text)) add("scheduling")
                 if (MZN_ROUTING_REGEX.containsMatchIn(text)) add("routing")
                 if (MZN_PACKING_REGEX.containsMatchIn(text)) add("packing")
@@ -213,18 +227,48 @@ internal object InstanceClassifier {
     fun smtThemes(logic: String): Set<String> = buildSet {
         if (logic.isEmpty() || logic == "ALL" || logic == "QF_ALL") return@buildSet
         val quantified = !logic.startsWith("QF_")
-        val theory = logic.removePrefix("QF_")
-        if (!theory.all { it in 'A'..'Z' }) return@buildSet
-        if (listOf("LIA", "IDL", "LIRA", "NIA", "NIRA", "EIA").any(theory::endsWith)) add("open-int")
-        if (listOf("LRA", "RDL", "LIRA").any(theory::endsWith)) add("linear-real")
-        if (listOf("NIA", "NIRA", "EIA").any(theory::endsWith)) add("nonlinear-int")
-        if (listOf("NRA", "NIRA").any(theory::endsWith)) add("nonlinear-real")
-        if (theory.startsWith("A")) add("arrays")
-        if ("BV" in theory) add("bitvectors")
-        if ("DT" in theory) add("datatypes")
-        if ("FP" in theory) add("floating-point")
-        if (theory == "S" || theory == "SLIA" || theory == "SNIA") add("strings")
-        if ("UF" in theory) add("free-functions")
+        var rest = logic.removePrefix("QF_")
+        if (rest.isEmpty() || !rest.all { it in 'A'..'Z' }) return@buildSet
+        val arith = SMT_ARITHMETIC_SUFFIXES.firstOrNull(rest::endsWith)
+        if (arith != null) rest = rest.removeSuffix(arith)
+        if (arith in SMT_INT_SUFFIXES) add("open-int")
+        if (arith in SMT_LINEAR_REAL_SUFFIXES) add("linear-real")
+        if (arith in SMT_NONLINEAR_INT_SUFFIXES) add("nonlinear-int")
+        if (arith in SMT_NONLINEAR_REAL_SUFFIXES) add("nonlinear-real")
+        var pos = 0
+        while (pos < rest.length) {
+            when {
+                pos == 0 && rest.startsWith("AX", pos) -> {
+                    add("arrays")
+                    pos += 2
+                }
+                pos == 0 && rest[pos] == 'A' -> {
+                    add("arrays")
+                    pos += 1
+                }
+                rest.startsWith("UF", pos) -> {
+                    add("free-functions")
+                    pos += 2
+                }
+                rest.startsWith("BV", pos) -> {
+                    add("bitvectors")
+                    pos += 2
+                }
+                rest.startsWith("FP", pos) -> {
+                    add("floating-point")
+                    pos += 2
+                }
+                rest.startsWith("DT", pos) -> {
+                    add("datatypes")
+                    pos += 2
+                }
+                rest[pos] == 'S' -> {
+                    add("strings")
+                    pos += 1
+                }
+                else -> return emptySet()
+            }
+        }
         if (quantified && isNotEmpty()) add("quantifiers")
     }
 
@@ -237,7 +281,7 @@ internal object InstanceClassifier {
             SMT_TRANSCENDENTAL_REGEX.containsMatchIn(code) || SMT_NONLINEAR_MUL_REGEX.containsMatchIn(code)
         if (hasInt) {
             add("open-int")
-            if (hasNonlinear && !hasReal) add("nonlinear-int")
+            if (hasNonlinear) add("nonlinear-int")
         }
         if (hasReal) {
             add(if (hasNonlinear) "nonlinear-real" else "linear-real")
@@ -245,6 +289,10 @@ internal object InstanceClassifier {
         if (SMT_ARRAY_REGEX.containsMatchIn(code)) add("arrays")
         if (SMT_BV_REGEX.containsMatchIn(code)) add("bitvectors")
         if (SMT_DT_REGEX.containsMatchIn(code)) add("datatypes")
+        if (SMT_FP_REGEX.containsMatchIn(code)) add("floating-point")
+        if (SMT_STRING_REGEX.containsMatchIn(code)) add("strings")
+        if (SMT_UF_DECL_REGEX.containsMatchIn(code)) add("free-functions")
+        if (SMT_QUANTIFIER_REGEX.containsMatchIn(code)) add("quantifiers")
         if (isEmpty()) add("sat")
     }
 
@@ -305,84 +353,20 @@ internal object InstanceClassifier {
         return out.toString()
     }
 
-    // Streams MPS line by line so multi-GB LP/MIPLIB instances stay bounded in memory and scan quickly.
-    internal fun mpsLines(
-        lines: Sequence<String>,
-        maxTrackedContinuousColumns: Int = MAX_TRACKED_CONTINUOUS_COLUMNS,
-    ): InstanceFeatures {
+    // Streams MPS line by line in constant memory so multi-GB LP/MIPLIB instances scan quickly.
+    internal fun mpsLines(lines: Sequence<String>): InstanceFeatures {
         var section = ""
-        var inInteger = false
         var hasInteger = false
         var hasQuadratic = false
-        var lastCol = ""
-        var lastIntBoundCol = ""
-        var overflowed = false
-        var outsideIntorgColumns = 0L
-        var integerBoundColumns = 0L
-        val continuousColumns = HashSet<String>()
         for (line in lines) {
             if (line.isEmpty() || line[0] == '*') continue
             if (!line[0].isWhitespace()) {
                 section = firstToken(line).uppercase()
-                inInteger = false
-                lastCol = ""
-                lastIntBoundCol = ""
                 continue
             }
             when (section) {
-                "COLUMNS" -> {
-                    val marker = mpsIntegerMarker(line)
-                    if (marker != null) {
-                        inInteger = marker
-                        if (marker) hasInteger = true
-                    } else if (!inInteger) {
-                        val col = firstToken(line)
-                        if (col.isNotEmpty() && !col.startsWith('$') && col != lastCol) {
-                            lastCol = col
-                            if (overflowed) {
-                                outsideIntorgColumns++
-                            } else if (continuousColumns.add(col) &&
-                                continuousColumns.size >= maxTrackedContinuousColumns
-                            ) {
-                                outsideIntorgColumns = continuousColumns.size.toLong()
-                                continuousColumns.clear()
-                                overflowed = true
-                            }
-                        }
-                    }
-                }
-
-                "BOUNDS" -> {
-                    val tokens = line.trim().split(WHITESPACE_REGEX).takeWhile { !it.startsWith('$') }
-                    val kind = tokens.firstOrNull()?.uppercase()
-                    if (kind in MPS_INTEGER_BOUNDS) {
-                        hasInteger = true
-                        val col = when {
-                            kind != "BV" -> tokens.getOrNull(tokens.size - 2)
-                            tokens.size == 2 -> tokens.last()
-                            tokens.size == 3 -> if (
-                                (!overflowed && tokens.last() in continuousColumns) ||
-                                (overflowed && tokens.last().toDoubleOrNull() == null)
-                            ) {
-                                tokens.last()
-                            } else {
-                                tokens[1]
-                            }
-                            else -> tokens.getOrNull(tokens.size - 2)
-                        }
-                        if (col != null) {
-                            if (overflowed) {
-                                if (col != lastIntBoundCol) {
-                                    lastIntBoundCol = col
-                                    integerBoundColumns++
-                                }
-                            } else {
-                                continuousColumns.remove(col)
-                            }
-                        }
-                    }
-                }
-
+                "COLUMNS" -> if (mpsIntegerMarker(line) == true) hasInteger = true
+                "BOUNDS" -> if (firstToken(line).uppercase() in MPS_INTEGER_BOUNDS) hasInteger = true
                 else -> if (section in MPS_QUADRATIC_SECTIONS &&
                     firstToken(line).let { it.isNotEmpty() && !it.startsWith('$') }
                 ) {
@@ -390,22 +374,30 @@ internal object InstanceClassifier {
                 }
             }
         }
-        val logic = if (hasInteger) "MIP" else "LP"
-        val structure = if (hasQuadratic) "nonlinear" else "arithmetic"
-        val hasContinuous = if (overflowed) {
-            outsideIntorgColumns > integerBoundColumns
-        } else {
-            continuousColumns.isNotEmpty()
+        return mathProgramFeatures("mps", hasInteger = hasInteger, hasQuadratic = hasQuadratic, hasNonlinear = false)
+    }
+
+    private fun mathProgramFeatures(
+        format: String,
+        hasInteger: Boolean,
+        hasQuadratic: Boolean,
+        hasNonlinear: Boolean,
+    ): InstanceFeatures {
+        val structure = if (hasNonlinear || hasQuadratic) "nonlinear" else "arithmetic"
+        val logic = when {
+            hasNonlinear -> if (hasInteger) "MINLP" else "NLP"
+            hasQuadratic -> if (hasInteger) "MIQP" else "QP"
+            else -> if (hasInteger) "MIP" else "LP"
         }
-        val themes = buildSet {
-            if (hasInteger) add("mip")
-            if (hasQuadratic) {
-                add("nonlinear-real")
-            } else if (hasContinuous || isEmpty()) {
-                add("linear-real")
-            }
-        }
-        return InstanceFeatures("mps", structure, 0, 0, boolHeavy = false, logic = logic, themes = themes)
+        return InstanceFeatures(
+            format = format,
+            structure = structure,
+            numGlobal = 0,
+            numLinear = 0,
+            boolHeavy = false,
+            logic = logic,
+            themes = setOf(logic.lowercase()),
+        )
     }
 
     private fun mpsIntegerMarker(line: String): Boolean? {
@@ -519,6 +511,7 @@ internal object InstanceClassifier {
     // Streams LP line by line so large quadratic QPLIB files stay flat in memory.
     private fun lpLines(lines: Sequence<String>): InstanceFeatures {
         var hasIntegerSection = false
+        var hasQuadratic = false
         var hasNonlinear = false
         var inGenCon = false
         var inExpression = false
@@ -561,23 +554,24 @@ internal object InstanceClassifier {
                 first in LP_EXPRESSION_SECTIONS -> {
                     inGenCon = false
                     inExpression = true
-                    if (LP_QUADRATIC_TERM_REGEX.containsMatchIn(line)) hasNonlinear = true
+                    if (LP_NON_QUADRATIC_POWER_REGEX.containsMatchIn(line)) hasNonlinear = true
+                    else if (LP_QUADRATIC_TERM_REGEX.containsMatchIn(line)) hasQuadratic = true
                 }
                 !isConstraintLine && first in LP_SECTION_BREAKERS -> {
                     inGenCon = false
                     inExpression = false
                 }
                 inGenCon && LP_NONLINEAR_OP_REGEX.containsMatchIn(line) -> hasNonlinear = true
-                inExpression && LP_QUADRATIC_TERM_REGEX.containsMatchIn(line) -> hasNonlinear = true
+                inExpression && LP_NON_QUADRATIC_POWER_REGEX.containsMatchIn(line) -> hasNonlinear = true
+                inExpression && LP_QUADRATIC_TERM_REGEX.containsMatchIn(line) -> hasQuadratic = true
             }
         }
-        val logic = if (hasIntegerSection) "MIP" else "LP"
-        val structure = if (hasNonlinear) "nonlinear" else "arithmetic"
-        val themes = buildSet {
-            if (logic == "MIP") add("mip")
-            if (structure == "nonlinear") add("nonlinear-real") else add("linear-real")
-        }
-        return InstanceFeatures("lp", structure, 0, 0, boolHeavy = false, logic = logic, themes = themes)
+        return mathProgramFeatures(
+            "lp",
+            hasInteger = hasIntegerSection,
+            hasQuadratic = hasQuadratic,
+            hasNonlinear = hasNonlinear,
+        )
     }
 
     // Reads only the 7-line ASCII header (present in both ASCII `g` and binary `b` `.nl` files).
@@ -587,13 +581,7 @@ internal object InstanceClassifier {
         val discreteCounts = header.getOrNull(6)?.split(WHITESPACE_REGEX)?.mapNotNull(String::toIntOrNull).orEmpty()
         val nonlinear = nlCounts.any { it > 0 }
         val integer = discreteCounts.any { it > 0 }
-        val logic = if (integer) "MIP" else "LP"
-        val structure = if (nonlinear) "nonlinear" else "arithmetic"
-        val themes = buildSet {
-            if (logic == "MIP") add("mip")
-            if (structure == "nonlinear") add("nonlinear-real") else add("linear-real")
-        }
-        return InstanceFeatures("ampl_nl", structure, 0, 0, boolHeavy = false, logic = logic, themes = themes)
+        return mathProgramFeatures("ampl_nl", hasInteger = integer, hasQuadratic = false, hasNonlinear = nonlinear)
     }
 
     private fun wordAlternation(words: List<String>): Regex =

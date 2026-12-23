@@ -49,7 +49,9 @@ internal object CorpusFeaturesSuite : BenchSuite {
             .filter { entry ->
                 val ext = entry.path.substringAfterLast('.', "")
                 val format = CommittedCorpusFeatures.formatForExtension(ext)
-                format != null && !(format == Format.SMTLIB && collection.startsWith("smtlib-qf_"))
+                val declaredSmt = format == Format.SMTLIB &&
+                    InstanceClassifier.classifyDeclared(Format.SMTLIB, collection) != null
+                format != null && !declaredSmt
             }
         require(modelEntries.isNotEmpty()) { "collection '$collection' has no source-dependent models" }
         val modelPaths = modelEntries.map { it.path }.toSet()
