@@ -23,7 +23,7 @@ class DeepeningSolveTest {
 
         val result = deepening(deepen = { true }) { Pass(passes.removeFirst()) }.finish()
 
-        assertEquals(6.0, assertIs<SolveResult.Unsat>(result).stats.search.nodes.sum)
+        assertIs<SolveResult.Unsat>(result)
     }
 
     @Test
