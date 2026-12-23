@@ -15,8 +15,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.localsearch.RepairEndpoint
-import com.eignex.klause.localsearch.RepairTrace
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.meta.alns.AlnsTestFixtures.NoFeasibleLs
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_DEAREST
@@ -176,21 +174,21 @@ class AlnsTest {
         val problem = selectProblem()
         val best = selectOptimum()
         val worse = Sample(BooleanArray(SELECT_WEIGHTS.size) { true }, LongArray(0))
-        val trace = RepairTrace("ALNS rejected repair")
+        val centers = mutableListOf<Pair<Sample, Double>>()
         val alns = Alns(inner = bootstrapAt(problem, best),
-            destroyOperators = listOf(DestroyOperator.Random), repairOperators = listOf(RepairOperator { worse }),
+            destroyOperators = listOf(DestroyOperator.Random),
+            repairOperators = listOf(
+                RepairOperator {
+                    centers.add(it.incumbent to it.bestObjective)
+                    worse
+                },
+            ),
             minDestroyFraction = 1.0, maxDestroyFraction = 1.0,
             maxIterations = 2, flipsPerIteration = 1)
-        alns.repairTrace = trace
 
         alns.minimize(selectObjective, LocalSearchParams(initialAssignment = best, randomSeed = 7))
 
-        val attempt = trace.attempts.last()
-        assertEquals(best, attempt.center)
-        assertEquals(best, attempt.bestSample)
-        assertEquals(selectObjective.evaluate(best), attempt.bestObjectiveCutoff)
-        assertEquals(selectObjective.evaluateExact(best), attempt.exactBestObjective)
-        assertTrue(attempt.scopeComplete)
+        assertEquals(List(2) { best to selectObjective.evaluate(best) }, centers)
     }
 
     @Test
@@ -224,8 +222,6 @@ class AlnsTest {
                     randomSeed = 0L,
                     initialAssignment = seed.takeUnless { shared }, maxInstructions = 8,
                 )
-                val trace = RepairTrace("ALNS repair return; no descent classification")
-                alns.repairTrace = trace
 
                 val result = if (retained) {
                     alns.resumable(selectObjective, params).use {
@@ -240,11 +236,6 @@ class AlnsTest {
                 assertEquals(0L, result.stats.alns.bootstrapCpNodes)
                 assertEquals(0L, result.stats.alns.bootstrapLsMoves)
                 assertEquals(8L, result.stats.alns.outerAllowance)
-                val attempt = trace.attempts.single()
-                assertEquals(seed, attempt.center)
-                assertEquals(RepairEndpoint.Repaired, attempt.endpoint)
-                assertEquals(improved, attempt.frames.last().sample)
-                assertTrue(attempt.effectiveBools.contentEquals(attempt.requestedBools))
             }
         }
     }

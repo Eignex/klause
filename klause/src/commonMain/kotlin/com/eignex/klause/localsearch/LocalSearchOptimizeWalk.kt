@@ -45,7 +45,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val completer: CandidateCompletion? = holding ?: completion
     // An infeasible start was never graded, so nothing is lost by moving its coordinates.
     val startCompleter = holding?.let { CandidateCompletion(it::nearest) } ?: completion
-    traceStart(state, params.initialAssignment, params.randomSeed, "initial-descent")
     val progress = LocalSearchProgress(state, params, warm, sink, checkpoint)
     // An objective whose sum can pass the 64-bit range is scored from snapshots, which sum it exactly; the live
     // assignment's Long evaluation would wrap.
@@ -337,7 +336,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                         continue
                     }
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
-                    traceEnd(RepairEndpoint.FeasibleStall, state)
                     val anchor = restartAnchor()
                     restartAndRepair(
                         state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
@@ -392,7 +390,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     feasibleMisses = 0
                     completionMisses = 0
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
-                    traceEnd(RepairEndpoint.PolicyLocalOptimum, state)
                     val anchor = restartAnchor()
                     restartAndRepair(
                         state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
@@ -446,7 +443,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         totalFlips++
     }
     reportProgress()
-    traceEnd(RepairEndpoint.Censored, state)
     val reason = if (cancelled) TerminationReason.Cancelled else TerminationReason.BudgetExhausted
     sink.stop()
     sink.timedOut = reason == TerminationReason.BudgetExhausted
