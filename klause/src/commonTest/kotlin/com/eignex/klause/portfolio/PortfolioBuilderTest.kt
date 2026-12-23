@@ -24,6 +24,7 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
@@ -50,6 +51,10 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PortfolioBuilderTest {
+    private fun numericalFactory(problem: BakedProblem, scenario: PortfolioScenario): FinitePortfolioFactory =
+        PortfolioBuilder.factories(problem, scenario, null, null, null, null, problemProfileOf(problem, false),
+            numericalCompletion = true).single()
+
     @Test
     fun `an injected recipe with a core worker name should accept a real objective`() {
         val scenario = PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 1)
@@ -58,10 +63,8 @@ class PortfolioBuilderTest {
         val workers = PortfolioBuilder.build(continuous, scenario,
             objective = LinearObjective(realCoefficients = doubleArrayOf(1.0)))
 
-        try {
+        workers.useAll {
             assertFalse(workers.single().auxiliaryProof)
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -107,12 +110,10 @@ class PortfolioBuilderTest {
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK, sharingMemoryBytes = 0L)
         val workers = PortfolioBuilder.build(problem, scenario)
 
-        try {
+        workers.useAll {
             workers.forEach { it.solve(ExecutionControl.Never) }
             val samples = workers.map { requireNotNull(it.sharingMeter).snapshot().clauses }
             assertTrue(samples.any { (it["seenDeclined"] ?: 0L) > 0L })
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -124,7 +125,7 @@ class PortfolioBuilderTest {
         val baseline = PortfolioBuilder.build(problem, scenario, objective)
         val early = PortfolioBuilder.build(problem, scenario.copy(earlyCoreAdmission = true), objective)
 
-        try {
+        (baseline + early).useAll {
             assertEquals(baseline.map { it.label }, early.map { it.label })
             assertEquals(baseline.filter { it.label != "bt/core-guided" }.map { it.improvementOnly },
                 early.filter { it.label != "bt/core-guided" }.map { it.improvementOnly })
@@ -136,9 +137,6 @@ class PortfolioBuilderTest {
             assertTrue(ordinary.retainInitialProofCoverage && candidate.retainInitialProofCoverage)
             assertFalse(ordinary.earlyCoreTrial)
             assertTrue(candidate.earlyCoreTrial)
-        } finally {
-            baseline.forEach { it.close() }
-            early.forEach { it.close() }
         }
     }
 
@@ -149,13 +147,11 @@ class PortfolioBuilderTest {
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(earlyCoreAdmission = true)
         val workers = PortfolioBuilder.build(problem, scenario, objective)
 
-        try {
+        workers.useAll {
             val core = workers.single { it.label == "bt/core-guided" }
             requireNotNull(core.newResumableSearch({ Double.POSITIVE_INFINITY }, ExecutionControl.Never)).use {
                 assertEquals(2_000L, it.stats.coreGuided.activeMillisLimit)
             }
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -236,7 +232,7 @@ class PortfolioBuilderTest {
 
             val workers = PortfolioBuilder.build(problem, scenario, objective)
 
-            try {
+            workers.useAll {
                 val generic = workers.single { it.label == "bt/annotation" }
                 assertFalse(generic.improvementOnly)
                 assertEquals(ArmFamily.Backtrack, generic.family)
@@ -244,8 +240,6 @@ class PortfolioBuilderTest {
                 assertTrue(generic.controlsObjectiveCutoff)
                 assertNotNull(generic.sourceBinding)
                 assertSame(workers.first().sharingInvocation, generic.sharingInvocation)
-            } finally {
-                workers.forEach { it.close() }
             }
         }
     }
@@ -263,16 +257,7 @@ class PortfolioBuilderTest {
         ).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
             val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = engine)
-            val factory = PortfolioBuilder.factories(
-                problem,
-                scenario,
-                null,
-                null,
-                null,
-                null,
-                problemProfileOf(problem, false),
-                numericalCompletion = true,
-            ).single()
+            val factory = numericalFactory(problem, scenario)
             val worker = factory.materialize(0, 3L, null)
 
             worker.use {
@@ -305,16 +290,7 @@ class PortfolioBuilderTest {
                 reportLsPhaseTimes = true,
                 toleranceCheck = { it.reals.size == 1 && it.reals[0] in 0.0..1.0 },
             )
-            val factory = PortfolioBuilder.factories(
-                problem,
-                scenario,
-                null,
-                null,
-                null,
-                null,
-                problemProfileOf(problem, false),
-                numericalCompletion = true,
-            ).single()
+            val factory = numericalFactory(problem, scenario)
             val worker = factory.materialize(0, 3L, NodeBudget(10_000))
 
             worker.use {
@@ -349,16 +325,7 @@ class PortfolioBuilderTest {
                 true
             },
         )
-        val factory = PortfolioBuilder.factories(
-            problem,
-            scenario,
-            null,
-            null,
-            null,
-            null,
-            problemProfileOf(problem, false),
-            numericalCompletion = true,
-        ).single()
+        val factory = numericalFactory(problem, scenario)
         val worker = factory.materialize(0, 3L, NodeBudget(0))
 
         worker.use {
@@ -375,12 +342,10 @@ class PortfolioBuilderTest {
         val objective = LinearObjective(longArrayOf(1, 2))
         val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
 
-        try {
+        workers.useAll {
             assertTrue(workers.single { it.label == "bt/core-guided" }.improvementOnly)
             assertTrue(workers.any { it.family == ArmFamily.Backtrack && !it.improvementOnly })
             assertTrue(workers.any { it.family == ArmFamily.LocalSearch && !it.improvementOnly })
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -397,10 +362,8 @@ class PortfolioBuilderTest {
         )
         val workers = PortfolioBuilder.build(problem, scenario, objective)
 
-        try {
+        workers.useAll {
             assertFalse(workers.single().improvementOnly)
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -459,10 +422,8 @@ class PortfolioBuilderTest {
 
             val workers = PortfolioBuilder.build(problem, scenario)
 
-            try {
+            workers.useAll {
                 for (worker in workers) assertEquals(cores > 1, Signal.ClauseUses in worker.signals)
-            } finally {
-                workers.forEach { it.close() }
             }
         }
     }
@@ -474,14 +435,12 @@ class PortfolioBuilderTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
         val workers = PortfolioBuilder.build(problem, scenario)
 
-        try {
+        workers.useAll {
             assertEquals(
                 listOf("ls/cbls-smooth/ils-basin", "ls/probsat-bandit/fixed", "ls/fjump/fixed"),
                 workers.filter { it.improvementOnly && it.family == ArmFamily.LocalSearch }.map { it.label },
             )
             assertTrue(workers.filter { !it.improvementOnly }.any { it.label == "bt/satOptimized" })
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -507,15 +466,13 @@ class PortfolioBuilderTest {
             objective = LinearObjective(realCoefficients = doubleArrayOf(1.0)),
         )
 
-        try {
+        workers.useAll {
             assertEquals(
                 listOf("bt/satOptimized", "bt/lp-default", "bt/conflictDriven"),
                 workers.filter { it.label.startsWith("bt/") }.map { it.label },
             )
             assertEquals(2, workers.count { it.family == ArmFamily.LocalSearch })
             assertFalse(workers.single { it.label == "bt/lp-default" }.improvementOnly)
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -527,14 +484,12 @@ class PortfolioBuilderTest {
             val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = ceiling)
             val workers = PortfolioBuilder.build(continuous, scenario)
 
-            try {
+            workers.useAll {
                 assertEquals(
                     listOf("bt/satOptimized", "bt/conflictDriven"),
                     workers.filter { it.label.startsWith("bt/") }.map { it.label },
                 )
                 assertEquals(3, workers.count { it.family == ArmFamily.LocalSearch })
-            } finally {
-                workers.forEach { it.close() }
             }
         }
     }

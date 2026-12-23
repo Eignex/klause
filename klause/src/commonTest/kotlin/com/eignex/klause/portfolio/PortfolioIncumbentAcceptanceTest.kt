@@ -43,6 +43,29 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
 class PortfolioIncumbentAcceptanceTest {
+    private fun exactIncumbents(values: List<BigFraction>) = PortfolioIncumbents(
+        valueOf = { candidate -> values[candidate.sample.ints.single().toInt()] },
+        improves = { candidate, standing -> candidate < standing },
+        approximateValue = { it.toDouble() },
+        gain = { standing, candidate -> (standing - candidate).toDouble() },
+    )
+
+    // Publishes the index of each value in turn, then reports its search exhausted.
+    private fun exactWorker(values: List<BigFraction>) = PortfolioWorker.ofMinimize("exact", 0) { _, _, _, _ ->
+        sequence {
+            for (i in values.indices) {
+                yield(
+                    MinimizeResult.BestFound(
+                        Sample(BooleanArray(0), longArrayOf(i.toLong())),
+                        values[i].toDouble(),
+                        TerminationReason.BudgetExhausted,
+                    ),
+                )
+            }
+            yield(MinimizeResult.Unknown(TerminationReason.SearchExhausted))
+        }
+    }
+
     @Test
     fun `exact improvements should install when their floating projections tie`() {
         val bases = listOf(
@@ -54,26 +77,8 @@ class PortfolioIncumbentAcceptanceTest {
             val best = BigFraction.of(parseBigInt(numerator), parseBigInt(denominator))
             val step = BigFraction.of(BIG_ONE, parseBigInt(denominator))
             val values = listOf(best + step, best, best + step)
-            val incumbents = PortfolioIncumbents(
-                valueOf = { candidate -> values[candidate.sample.ints.single().toInt()] },
-                improves = { candidate, standing -> candidate < standing },
-                approximateValue = { it.toDouble() },
-                gain = { standing, candidate -> (standing - candidate).toDouble() },
-            )
-            val worker = PortfolioWorker.ofMinimize("exact", 0) { _, _, _, _ ->
-                sequence {
-                    for (i in values.indices) {
-                        yield(
-                            MinimizeResult.BestFound(
-                                Sample(BooleanArray(0), longArrayOf(i.toLong())),
-                                values[i].toDouble(),
-                                TerminationReason.BudgetExhausted,
-                            ),
-                        )
-                    }
-                    yield(MinimizeResult.Unknown(TerminationReason.SearchExhausted))
-                }
-            }
+            val incumbents = exactIncumbents(values)
+            val worker = exactWorker(values)
             val reported = ArrayList<Long>()
 
             val result = Portfolio.thompson(listOf(worker)).use { portfolio ->
@@ -134,26 +139,8 @@ class PortfolioIncumbentAcceptanceTest {
         val first = BigFraction.of(parseBigInt("9007199254740993"), BIG_ONE)
         val second = BigFraction.of(parseBigInt("9007199254740992"), BIG_ONE)
         val values = listOf(first, second, first)
-        val incumbents = PortfolioIncumbents(
-            valueOf = { candidate -> values[candidate.sample.ints.single().toInt()] },
-            improves = { candidate, standing -> candidate < standing },
-            approximateValue = { it.toDouble() },
-            gain = { standing, candidate -> (standing - candidate).toDouble() },
-        )
-        val worker = PortfolioWorker.ofMinimize("exact", 0) { _, _, _, _ ->
-            sequence {
-                for (i in values.indices) {
-                    yield(
-                        MinimizeResult.BestFound(
-                            Sample(BooleanArray(0), longArrayOf(i.toLong())),
-                            values[i].toDouble(),
-                            TerminationReason.BudgetExhausted,
-                        ),
-                    )
-                }
-                yield(MinimizeResult.Unknown(TerminationReason.SearchExhausted))
-            }
-        }
+        val incumbents = exactIncumbents(values)
+        val worker = exactWorker(values)
         val accepted = mutableListOf<AcceptedPortfolioIncumbent<BigFraction>>()
 
         Portfolio.thompson(listOf(worker)).use { portfolio ->
@@ -196,16 +183,7 @@ class PortfolioIncumbentAcceptanceTest {
     fun `real unresolved arms should terminate without claiming complete coverage`() {
         for (withIncumbent in listOf(false, true)) {
             val fixtures = List(2) { UnresolvedRealLeafFixture(withIncumbent) }
-            val workers = fixtures.mapIndexed { index, fixture ->
-                PortfolioWorker.of(
-                    "real#$index",
-                    index,
-                    fixture.solver.session(),
-                    fixture.params,
-                    objective = fixture.objective,
-                    withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },
-                )
-            }
+            val workers = fixtures.mapIndexed { index, fixture -> fixture.worker("real#$index", index) }
             var polls = 0
             Portfolio.thompson(workers).use { portfolio ->
                 val offered = ArrayList<Double>()
@@ -229,16 +207,7 @@ class PortfolioIncumbentAcceptanceTest {
     fun `an exact real arm should prove the optimum after an unresolved arm retires`() {
         val fixtures = List(2) { UnresolvedRealLeafFixture(false) }
         fixtures.last().acceptProof = { _, _ -> true }
-        val workers = fixtures.mapIndexed { index, fixture ->
-            PortfolioWorker.of(
-                "real#$index",
-                index,
-                fixture.solver.session(),
-                fixture.params,
-                objective = fixture.objective,
-                withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },
-            )
-        }
+        val workers = fixtures.mapIndexed { index, fixture -> fixture.worker("real#$index", index) }
         Portfolio.thompson(workers).use { portfolio ->
             val result = assertIs<MinimizeResult.Optimal>(portfolio.minimize())
             assertEquals(0.5, result.sample.reals.single())
@@ -250,15 +219,7 @@ class PortfolioIncumbentAcceptanceTest {
     fun `a verified nonoptimal real point should reach the sequential incumbent`() {
         val fixture = UnresolvedRealLeafFixture(false)
         fixture.acceptProof = { _, certifier -> certifier == LpCertifier.EXACT_POINT }
-        val worker = PortfolioWorker.of(
-            "point",
-            0,
-            fixture.solver.session(),
-            fixture.params,
-            objective = fixture.objective,
-            withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },
-        )
-        Portfolio.thompson(listOf(worker)).use { portfolio ->
+        Portfolio.thompson(listOf(fixture.worker("point", 0))).use { portfolio ->
             var offers = 0
             val result = assertIs<MinimizeResult.BestFound>(portfolio.minimize { offers++ })
             assertEquals(0.5, result.sample.reals.single())

@@ -236,17 +236,8 @@ class PortfolioWorkAccountingTest {
             var slices = 0
             val offers = ArrayList<Long>()
             val source = ScriptedSearch({ it == 0 }) { slices++ }
-            val handle = object : ResumableSearch by source {
+            val handle = object : ObservedSearch(source, onOffer = { _, sliceNodes -> offers += sliceNodes }) {
                 override val work: Long get() = slices * 5_000L / divisor
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    offers += sliceNodes
-                    return source.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                }
             }
             val workers = listOf(
                 trackingWorker("restarting", 0, handle).also { it.restartingSearch = true },

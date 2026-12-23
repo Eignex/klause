@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
@@ -13,6 +14,7 @@ import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.cut.CutSharing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.evidence.SourceCondition
@@ -39,6 +41,26 @@ class BooleanProofPortfolioTest {
     private val problem = Problem(6, 0, emptyArray(), Array(16) { mask ->
         Clause(IntArray(4) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
     }).bake()
+    private val ordered = BacktrackParams(
+        randomSeed = 0L,
+        variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
+    )
+
+    private fun orderedRecipe() = BacktrackWorkerConfig.ofParams("fixed", ordered)
+
+    private fun firstFail() = BacktrackCatalog.byLabel("first-fail")
+
+    private fun buildWorkers(source: BakedProblem = problem, recipe: () -> BacktrackRecipe): List<PortfolioWorker> =
+        PortfolioBuilder.build(source, PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK, btPool = listOf(recipe)))
+
+    private fun boundWorkers(invocation: EngineInvocation, recipe: () -> BacktrackRecipe): List<PortfolioWorker> {
+        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK, btPool = listOf(recipe))
+        val factories = PortfolioBuilder.factories(problem, scenario, null, null, null, null,
+            problemProfileOf(problem, false))
+        return List(2) { slot ->
+            factories[slot % factories.size].materialize(slot, 1L, null).bindSource(SourceWorkerBinding(invocation))
+        }
+    }
 
     @Test
     fun `metadata only preparation should preserve deterministic native clause queries`() {
@@ -55,30 +77,19 @@ class BooleanProofPortfolioTest {
     fun `a separate baked generation should decline despite identical clause objects`() {
         val foreign = Problem(problem.numBoolVars, 0, emptyArray(), problem.factors).bake()
         val invocation = EngineInvocation(foreign.prepareExecutionPlan(), ModelIdentity.of(problem))
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackCatalog.byLabel("first-fail") })
-        val factories = PortfolioBuilder.factories(problem, scenario, null, null, null, null,
-            problemProfileOf(problem, false))
-        val workers = List(2) { slot ->
-            factories[slot % factories.size].materialize(slot, 1L, null)
-                .bindSource(SourceWorkerBinding(invocation))
-        }
-        try {
+        val workers = boundWorkers(invocation) { firstFail() }
+        workers.useAll {
             var decline: String? = null
             assertNull(BooleanProofPortfolio.forWorkers(workers, probeFirst = true) { decline = it })
 
             assertEquals("source-plan-or-objective-ineligible", decline)
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
     @Test
     fun `native first fail workers should preserve full source task coverage`() {
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackCatalog.byLabel("first-fail") })
-        val workers = PortfolioBuilder.build(problem, scenario)
-        try {
+        val workers = buildWorkers { firstFail() }
+        workers.useAll {
             var identities = 0
             val admitted = BooleanProofPortfolio.forWorkers(workers, probeFirst = true, nativeOnly = true,
                 newIdentity = { "task-authority-${++identities}" })
@@ -97,33 +108,21 @@ class BooleanProofPortfolioTest {
                 assertEquals(first.work + second.work, tasks.work)
                 assertEquals(1, identities)
             }
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
     @Test
     fun `automatic task admission should decline nonnative ordered workers`() {
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
-        )
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
-        val workers = PortfolioBuilder.build(problem, scenario)
-        try {
+        val workers = buildWorkers { orderedRecipe() }
+        workers.useAll {
             assertNull(BooleanProofPortfolio.forWorkers(workers, probeFirst = true, nativeOnly = true))
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
     @Test
     fun `cancelled task admission should leave original worker sessions available`() {
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackCatalog.byLabel("first-fail") })
-        val workers = PortfolioBuilder.build(problem, scenario)
-        try {
+        val workers = buildWorkers { firstFail() }
+        workers.useAll {
             var decline: String? = null
             val tasks = BooleanProofPortfolio.forWorkers(workers, probeFirst = true, nativeOnly = true,
                 cancellation = ExecutionControl { true },
@@ -134,8 +133,6 @@ class BooleanProofPortfolioTest {
             assertNull(tasks)
             assertEquals("source-admission-cancelled", decline)
             assertNotNull(workers[0].newResumableSolve()).close()
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -143,17 +140,10 @@ class BooleanProofPortfolioTest {
     fun `a completed source probe should preserve caller pins without allocating task authority`() {
         val pins = Assumptions(bools = mapOf(0 to true))
         val params = BacktrackCatalog.byLabel("first-fail").build(0L, null).copy(assumptions = pins)
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackWorkerConfig.ofParams("pinned", params) })
         val invocation = EngineInvocation(problem.prepareExecutionPlan(), ModelIdentity.of(problem),
             sourceAssumptions = pins)
-        val factories = PortfolioBuilder.factories(problem, scenario, null, null, null, null,
-            problemProfileOf(problem, false))
-        val workers = List(2) { slot ->
-            factories[slot % factories.size].materialize(slot, 1L, null)
-                .bindSource(SourceWorkerBinding(invocation))
-        }
-        try {
+        val workers = boundWorkers(invocation) { BacktrackWorkerConfig.ofParams("pinned", params) }
+        workers.useAll {
             val admitted = BooleanProofPortfolio.forWorkers(workers, probeFirst = true,
                 newIdentity = { error("completed source probe requested task authority") })
             assertNotNull(admitted).use { tasks ->
@@ -164,8 +154,6 @@ class BooleanProofPortfolioTest {
                 assertEquals(pins.bools, assertNotNull(result.assumptionCore).bools)
                 assertEquals(0, tasks.size)
             }
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -183,17 +171,13 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a worker awaiting incumbent should decline Boolean proof tasks`() {
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackCatalog.byLabel("first-fail") })
-        val workers = PortfolioBuilder.build(problem, scenario)
+        val workers = buildWorkers { firstFail() }
         workers[0].startAfterIncumbent = true
-        try {
+        workers.useAll {
             var decline: String? = null
             assertNull(BooleanProofPortfolio.forWorkers(workers, probeFirst = true) { decline = it })
 
             assertEquals("workers-not-two-canonical-complete", decline)
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -202,13 +186,9 @@ class BooleanProofPortfolioTest {
         val firstFail = BacktrackCatalog.byLabel("first-fail").build(0L, null)
         for (params in listOf(firstFail.copy(nativeSat = false), firstFail.copy(lubyRestartBase = 128L),
             firstFail.copy(phaseSaving = true))) {
-            val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-                btPool = listOf { BacktrackWorkerConfig.ofParams("changed", params) })
-            val workers = PortfolioBuilder.build(problem, scenario)
-            try {
+            val workers = buildWorkers { BacktrackWorkerConfig.ofParams("changed", params) }
+            workers.useAll {
                 assertNull(BooleanProofPortfolio.forWorkers(workers, probeFirst = true))
-            } finally {
-                workers.forEach { it.close() }
             }
         }
     }
@@ -313,14 +293,8 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a source probe should retain its original session owner through adoption`() {
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
-        )
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
-        val workers = PortfolioBuilder.build(problem, scenario)
-        try {
+        val workers = buildWorkers { orderedRecipe() }
+        workers.useAll {
             assertNotNull(BooleanProofPortfolio.forWorkers(workers, probeFirst = true)).use { tasks ->
                 val first = tasks.open(0, ExecutionControl.Never)
                 assertNull(first.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
@@ -330,8 +304,6 @@ class BooleanProofPortfolioTest {
                 first.close()
                 assertNotNull(workers[0].newResumableSolve()).close()
             }
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -397,13 +369,7 @@ class BooleanProofPortfolioTest {
             Clause(intArrayOf(Lit.make(0, true)) +
                 IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
         }).bake()
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
-        )
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
-        val workers = PortfolioBuilder.build(guarded, scenario)
+        val workers = buildWorkers(guarded) { orderedRecipe() }
         Portfolio.thompson(workers, diagnostics = PortfolioDiagnostics(100000L, 1L)).use { portfolio ->
             portfolio.disjointBooleanProof = true
             repeat(2) {
@@ -418,13 +384,7 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `bound deterministic workers should preserve ordinary portfolio proof admission`() {
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
-        )
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
-        val workers = PortfolioBuilder.build(problem, scenario)
+        val workers = buildWorkers { orderedRecipe() }
         Portfolio.thompson(workers, diagnostics = PortfolioDiagnostics(100000L, 1L)).use { portfolio ->
             portfolio.disjointBooleanProof = true
             val result = portfolio.solve(ExecutionControl.Never)
@@ -437,14 +397,8 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a task lane should retain the source session exclusive owner until retirement`() {
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
-        )
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
-        val workers = PortfolioBuilder.build(problem, scenario)
-        try {
+        val workers = buildWorkers { orderedRecipe() }
+        workers.useAll {
             val admitted = BooleanProofPortfolio.forWorkers(workers) { error("unexpected decline: " + it) }
             assertNotNull(admitted).use { tasks ->
                 val first = tasks.open(0, ExecutionControl.Never)
@@ -454,8 +408,6 @@ class BooleanProofPortfolioTest {
                 first.close()
                 assertNotNull(workers[0].newResumableSolve()).close()
             }
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -469,27 +421,17 @@ class BooleanProofPortfolioTest {
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK, shareCuts = false,
             btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
         val workers = PortfolioBuilder.build(problem, scenario)
-        try {
+        workers.useAll {
             assertNull(BooleanProofPortfolio.forWorkers(workers))
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
     @Test
     fun `separately bound invocations should decline a shared task board`() {
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            variableSelector = InputOrder, valueSelector = IndomainMin, nativeSat = false,
-        )
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
-            btPool = listOf { BacktrackWorkerConfig.ofParams("fixed", params) })
-        val first = PortfolioBuilder.build(problem, scenario)
-        val second = PortfolioBuilder.build(problem, scenario)
-        try {
+        val first = buildWorkers { orderedRecipe() }
+        val second = buildWorkers { orderedRecipe() }
+        (first + second).useAll {
             assertNull(BooleanProofPortfolio.forWorkers(listOf(first[0], second[1])))
-        } finally {
-            (first + second).forEach { it.close() }
         }
     }
 
