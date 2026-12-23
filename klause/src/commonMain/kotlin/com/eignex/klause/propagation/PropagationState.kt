@@ -1222,7 +1222,8 @@ class PropagationState private constructor(
     }.iterator()
 
     internal val rootFixpointPending: Boolean
-        get() = factorQueue.pending || pendingFiniteMutation != null || mixedRootWakesPending
+        get() = factorQueue.pending || pendingFiniteMutation != null || mixedRootWakesPending ||
+            generalPbRows?.let { it.hasPending || it.bcpHead < boolPinOrder.size } == true
 
     private val mixedRootWakesPending: Boolean get() = nativeBaseClauses?.let {
         it.bcpHead < boolPinOrder.size || mixedBaseWakes != null || dirtyBools.isNotEmpty()
@@ -1240,6 +1241,13 @@ class PropagationState private constructor(
             if (native != null && mixedRootWakesPending) {
                 val conflict = advanceMixedRootWakes(native, cancellation)
                 if (conflict != null || mixedRootWakesPending) return conflict
+            }
+            val pbRows = generalPbRows
+            if (pbRows != null && (pbRows.hasPending || pbRows.bcpHead < boolPinOrder.size) && !runCancelled) {
+                val conflict = pbRows.propagate(cancellation, 0)
+                if (conflict != null) return conflict
+                if (runCancelled) return null
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
             }
             return fireQueue(
                 cancellation !== ExecutionControl.Never, 0, cancellation, false,

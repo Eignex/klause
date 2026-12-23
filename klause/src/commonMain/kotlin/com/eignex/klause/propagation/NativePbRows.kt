@@ -52,10 +52,14 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     private val boolTruth = checkNotNull(state.assignments.nativeTruth)
     private val reasons = state.booleanReasons
 
+    private var peerImports = 0
+    private var consumedPeerImports = 0
     private var bindingFloor = -1
     private var lastConflictExcess = 0L
 
     val count: Int get() = rows.size
+    val peerImportCount: Int get() = peerImports
+    val consumedPeerImportCount: Int get() = consumedPeerImports
 
     fun overCap(cap: Int): Boolean = activePostings > postingCap(cap) || activeCount > cap
 
@@ -156,6 +160,7 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     private fun registerRow(rowId: Int, row: Row, bcpHead: Int): Int {
         state.checkBindingCurrent()
         rows.add(row)
+        if (row.origin >= 0) peerImports++
         state.admittedPbRows++
         state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Admitted)
         state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Asserted)
@@ -341,7 +346,7 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     private fun pinFromRow(rowId: Int, termIdx: Int, lit: Int, excess: Long) {
         val level = state.levelToDecisionVar.size
         markUsed(rowId)
-        state.currentFactor = if (level == 0) -1 else NATIVE_PB_FACTOR_BASE - rowId
+        state.currentFactor = NATIVE_PB_FACTOR_BASE - rowId
         state.currentLevel = level
         val stores = reasons.storesAntecedents
         val reason = if (level == 0 || !stores) null else state.nativePbReason(rowId, termIdx, excess)
@@ -441,6 +446,10 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         if (!row.consumed) {
             row.consumed = true
             state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Consumed)
+            if (row.origin >= 0) consumedPeerImports++
+        }
+        if (!row.used) {
+            state.nativeEngine?.importUses?.note(row.origin)
         }
         row.used = true
     }
@@ -458,14 +467,53 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         enqueuePendingCheck(rowId, rows[rowId])
     }
 
-    fun onRetraction(newTrailSize: Int, newLevel: Int) {
-        if (pendingChecks.size > 0) {
-            for (i in 0 until pendingChecks.size) {
-                val id = pendingChecks[i]
-                if (id in 0 until rows.size) rows[id].inPendingCheck = false
+    fun exportGlue(
+        maxLbd: Int,
+        maxLen: Int,
+        skipPermanent: Boolean,
+        initialTokens: LongArray,
+        alreadyShared: ((Long) -> Boolean?)?,
+        cancelled: () -> Boolean,
+        out: MutableList<SharedClause>,
+    ): Boolean {
+        if (maxLen <= 0) return true
+        var tokens = initialTokens
+        for (i in rows.indices) {
+            if (cancelled()) return false
+            val row = rows[i]
+            if (row.retired || (skipPermanent && row.permanent) || row.origin != OWN_ORIGIN) continue
+            if (row.lbd > maxLbd || row.size == 0) continue
+            val need = minOf(row.size, maxLen)
+            if (tokens.size < need) tokens = LongArray(need)
+            val compact = row.compactWeights
+            val ok = if (compact != null) {
+                exportCompactPbRow(
+                    row.literals, compact, row.compactDegree, row.compactLimit,
+                    row.lbd, maxLen, tokens, alreadyShared, out,
+                )
+            } else {
+                exportExactPbRow(
+                    row.literals, checkNotNull(row.exactWeights), checkNotNull(row.exactDegree),
+                    checkNotNull(row.exactLimit), row.lbd, maxLen, tokens, alreadyShared, out,
+                )
             }
-            pendingChecks.clear()
+            if (!ok) return false
         }
+        return true
+    }
+
+    fun onRetraction(newTrailSize: Int, newLevel: Int) {
+        var keptPending = 0
+        for (i in 0 until pendingChecks.size) {
+            val id = pendingChecks[i]
+            val row = rows[id]
+            if (!row.retired) {
+                pendingChecks[keptPending++] = id
+            } else {
+                row.inPendingCheck = false
+            }
+        }
+        pendingChecks.truncateTo(keptPending)
         var kept = 0
         for (i in 0 until unsyncedBaseRows.size) {
             val rowId = unsyncedBaseRows[i]
@@ -570,16 +618,19 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     private fun retireRow(row: Row) {
         if (row.retired) return
         retirePostings(row, row.literals)
+        if (row.origin >= 0) {
+            peerImports--
+            if (row.consumed) consumedPeerImports--
+        }
         row.literals = emptyIntArray()
         row.compactWeights = null
         row.exactWeights = null
         state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Retired)
     }
 
-    // Compacts retired row slots at level 0 when no trail reason references any PB row.
+    // Compacts retired row slots at level 0 and remaps any root-level PB reason references.
     private fun compactAtRoot() {
-        if (state.levelToDecisionVar.size != 0 || bindingFloor >= 0) return
-        for (i in rows.indices) if (!rows[i].retired && rows[i].reasonRefCount > 0) return
+        if (state.levelToDecisionVar.size != 0 || bindingFloor >= 0 || state.nativeConflictPbRow >= 0) return
         val remap = IntArray(rows.size) { -1 }
         var survivors = 0
         for (i in rows.indices) {
@@ -587,6 +638,7 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
             if (!rows[i].retired) remap[i] = survivors++
         }
         if (survivors == rows.size) return
+        reasons.remapNativePbFactors(remap) { state.work++ }
         compactRows(remap, survivors)
     }
 

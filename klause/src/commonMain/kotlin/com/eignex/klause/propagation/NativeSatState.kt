@@ -580,8 +580,8 @@ internal class NativeSatState(
             "rootRetiredSourceCapacityBytes" to (retiredRootSources?.primitiveCapacityBytes ?: 0L),
             "pendingAttachments" to (rechecks.size - recheckHead).toLong(),
             "importUseCapacityBytes" to importUses.allocatedBytes,
-            "retainedPeerImports" to peerImports.toLong(),
-            "retainedConsumedPeerImports" to consumedPeerImports.toLong(),
+            "retainedPeerImports" to (peerImports + (pbRows?.peerImportCount ?: 0)).toLong(),
+            "retainedConsumedPeerImports" to (consumedPeerImports + (pbRows?.consumedPeerImportCount ?: 0)).toLong(),
             "retainedConsumed" to consumed.toLong(),
             "learnedPayloadCacheReferenceCapacity" to learnedPayloads.cacheReferenceCapacity,
         ))

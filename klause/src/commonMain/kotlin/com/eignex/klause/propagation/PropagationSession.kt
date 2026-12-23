@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
+import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -1424,6 +1425,9 @@ class PropagationSession private constructor(
     internal val activeLearnedClauseCount: Int
         get() = retainedState?.let { it.nativeEngine?.activeCount ?: it.learned.activeCount } ?: 0
 
+    internal val learnedNativePbRowCount: Int
+        get() = retainedState?.nativeEngine?.pbRows?.count ?: 0
+
     // The rows a cap counts: native counts every active clause, the general store only rows that may retire.
     internal val reducibleLearnedClauseCount: Int
         get() = retainedState?.let { state ->
@@ -1968,44 +1972,93 @@ class PropagationSession private constructor(
     ): List<SharedClause>? {
         val out = ArrayList<SharedClause>()
         if (withholdsExports) return out
+        val native = state.nativeEngine
         var tokens = LongArray(0)
         for (i in 0 until learnedClauseCount) {
             if (cancelled()) return null
             // Permanent clauses are search-conditioned assertions (the incumbent objective bound, blocking
             // nogoods), not globally valid resolvents; a caller learning under assumptions must skip them.
             if (skipPermanent && learnedClausePermanent(i)) continue
-            if (!isLearnedClause(i)) continue // pseudo-Boolean nogoods aren't clause-portable
             // Another arm's clause, or one inprocessing derived from it, is that arm's to publish.
             if (learnedClauseOrigin(i) != OWN_ORIGIN) continue
             val lbd = learnedClauseLbd(i)
             if (lbd > maxLbd) continue
-            if (learnedClauseLiteralCount(i) > maxLen) continue
-            val native = state.nativeEngine
-            val literals = if (native == null) learnedClauseAt(i).literals else null
-            val length = learnedClauseLiteralCount(i)
-            if (tokens.size < length) tokens = LongArray(length)
-            for (offset in 0 until length) {
-                val lit = native?.literalOf(i, offset) ?: checkNotNull(literals)[offset]
-                val variable = Lit.variable(lit)
-                tokens[offset] = if (variable < problem.numBoolVars) lit.toLong() else {
-                    val atom = variable - problem.numBoolVars
-                    SharedClause.atomToken(state.atoms.intVar[atom].toLong(), state.atoms.kind[atom].ordinal.toLong(),
-                        state.atoms.threshold[atom], if (Lit.isPositive(lit)) 0L else 1L)
+            if (native != null) {
+                if (native.retiredOf(i)) continue
+                val length = native.literalCountOf(i)
+                if (length > maxLen) continue
+                if (tokens.size < length) tokens = LongArray(length)
+                for (offset in 0 until length) tokens[offset] = native.literalOf(i, offset).toLong()
+                val key = SharedClause.contentKey(tokens, length)
+                if (alreadyShared != null) {
+                    when (alreadyShared(key)) {
+                        true -> continue
+                        null -> return null
+                        false -> Unit
+                    }
+                }
+                val exported = native.literalsOf(i)
+                out.add(if (exported.isNotEmpty()) {
+                    SharedClause(exported, emptyLongArray(), lbd, key)
+                } else asSharedClause(exported, lbd, key))
+            } else {
+                if (state.learned.retiredOf(i)) continue
+                when (val prop = state.learnedClauses[i]) {
+                    is ClausePropagator -> {
+                        val literals = prop.literals
+                        val length = literals.size
+                        if (length > maxLen) continue
+                        if (tokens.size < length) tokens = LongArray(length)
+                        for (offset in 0 until length) {
+                            val lit = literals[offset]
+                            val variable = Lit.variable(lit)
+                            tokens[offset] = if (variable < problem.numBoolVars) lit.toLong() else {
+                                val atom = variable - problem.numBoolVars
+                                SharedClause.atomToken(state.atoms.intVar[atom].toLong(),
+                                    state.atoms.kind[atom].ordinal.toLong(),
+                                    state.atoms.threshold[atom], if (Lit.isPositive(lit)) 0L else 1L)
+                            }
+                        }
+                        val key = SharedClause.contentKey(tokens, length)
+                        if (alreadyShared != null) {
+                            when (alreadyShared(key)) {
+                                true -> continue
+                                null -> return null
+                                false -> Unit
+                            }
+                        }
+                        out.add(asSharedClause(literals, lbd, key))
+                    }
+
+                    is WatchedPseudoBooleanPropagator -> {
+                        val need = minOf(prop.literals.size, maxLen.coerceAtLeast(0))
+                        if (tokens.size < need) tokens = LongArray(need)
+                        if (!exportCompactPbRow(
+                                prop.literals, prop.weights, prop.boundValue, prop.limit,
+                                lbd, maxLen, tokens, alreadyShared, out,
+                            )
+                        ) return null
+                    }
+
+                    is LearnedExactPbPropagator -> {
+                        val need = minOf(prop.literals.size, maxLen.coerceAtLeast(0))
+                        if (tokens.size < need) tokens = LongArray(need)
+                        if (!exportExactPbRow(
+                                prop.literals, prop.weights, prop.degree, prop.limit,
+                                lbd, maxLen, tokens, alreadyShared, out,
+                            )
+                        ) return null
+                    }
+
+                    else -> continue
                 }
             }
-            val key = SharedClause.contentKey(tokens, length)
-            if (alreadyShared != null) {
-                when (alreadyShared(key)) {
-                    true -> continue
-                    null -> return null
-                    false -> Unit
-                }
-            }
-            val exported = literals ?: checkNotNull(native).literalsOf(i)
-            out.add(if (native != null && exported.isNotEmpty()) {
-                SharedClause(exported, emptyLongArray(), lbd, key)
-            } else asSharedClause(exported, lbd, key))
         }
+        val nativePb = native?.pbRows
+        if (nativePb != null && !nativePb.exportGlue(
+                maxLbd, maxLen, skipPermanent, tokens, alreadyShared, cancelled, out,
+            )
+        ) return null
         if (cancelled()) return null
         state.exportedLearnedAdmissions = state.nextLearnedAdmissionKey
         return out
@@ -2046,6 +2099,30 @@ class PropagationSession private constructor(
      * each time the clause is used; see [drainImportUses].
      */
     fun importClause(shared: SharedClause, origin: Int = OWN_ORIGIN) {
+        tryImportClause(shared, origin)
+    }
+
+    internal fun tryImportClause(shared: SharedClause, origin: Int = OWN_ORIGIN): Boolean {
+        val pb = shared.pb
+        if (pb != null) {
+            state.work += shared.boolLits.size.toLong() * 2L
+            val compact = pb.compactWeights
+            state.finiteWork.cancellation = cancellation
+            val fid = try {
+                if (compact != null) {
+                    state.addLearnedPb(compact, shared.boolLits, pb.compactDegree, shared.lbd, permanent = false,
+                        origin = origin)
+                } else {
+                    state.addLearnedPb(checkNotNull(pb.exactWeights), shared.boolLits, checkNotNull(pb.exactDegree),
+                        shared.lbd, permanent = false, origin = origin)
+                }
+            } catch (_: FinitePropagationInterrupted) {
+                state.runCancelled = true
+                return false
+            }
+            if (state.nativeEngine == null) state.learned.pendingAttach.add(fid)
+            return true
+        }
         state.work += shared.boolLits.size.toLong() + shared.atomQuads.size
         val lits = if (shared.atomQuads.isEmpty()) shared.boolLits else {
             val translated = IntArray(shared.boolLits.size + shared.atomQuads.size / SharedClause.QUAD)
@@ -2069,6 +2146,7 @@ class PropagationSession private constructor(
         }
         val fid = state.addLearnedClause(Clause(lits), shared.lbd, permanent = false, origin = origin)
         if (state.nativeEngine == null) state.learned.pendingAttach.add(fid)
+        return true
     }
 
     /**

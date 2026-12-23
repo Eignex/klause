@@ -15,6 +15,7 @@ internal class LearnedExactPbPropagator(
     val weights: Array<BigInt>,
     val literals: IntArray,
     val degree: BigInt,
+    val limit: BigInt = weights.fold(BIG_ZERO) { acc, w -> acc + w } - degree,
 ) : LearnedPropagator {
     override val boolVars: IntArray = literals.litVars()
     override val intVars: IntArray = emptyIntArray()

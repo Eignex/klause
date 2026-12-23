@@ -170,9 +170,10 @@ on the objective cutoff step back chronologically without learning, so a short r
 cutoff propagation without explaining the cutoff row or filling the store with cutoff
 clauses.
 
-Of these learned facts, only clauses travel between workers. Pseudo-Boolean and integer
-rows stay in the session that derived them. [Chapter 13](13-portfolio.md) describes the
-exchange.
+Of these learned facts, clauses and short low-LBD pseudo-Boolean rows travel between
+workers; longer low-LBD pseudo-Boolean rows can also contribute a short implied clause
+from their heaviest terms. Integer rows stay in the session that derived them.
+[Chapter 13](13-portfolio.md) describes the exchange.
 
 ## Forgetting
 
