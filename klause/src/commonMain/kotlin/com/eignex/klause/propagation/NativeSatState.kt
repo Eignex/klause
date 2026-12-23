@@ -550,12 +550,7 @@ internal class NativeSatState(
         }
         for (column in columns) {
             sample.step()
-            metadataBytes += column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES
-            sample.owned(
-                column.borrowBackingArray(),
-                column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-                protectedRows,
-            )
+            metadataBytes += sample.ownedArray(column, protectedRows)
         }
         learnedPayloads.sharingMemory(sample, protectedRows, permanentCount == learnedCount) { index ->
             metadata[index, NativeLearnedMetadata.PERMANENT] == 1 || sample.contains(protected, index)
@@ -1039,12 +1034,7 @@ internal class NativeSatState(
         metadata.prepareRemap(budget)
         budget.atomic(1L)
         defaultCapIndex?.let { budget.atomic(it.resetWork + learnedCount.toLong() * 8L) }
-        for (column in listOf(learnedUnits, rechecks, capCandidates)) {
-            budget.atomic(
-                column.borrowBackingArray().size.toLong(),
-                column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            )
-        }
+        for (column in listOf(learnedUnits, rechecks, capCandidates)) budget.atomicCopy(column)
         watches.prepareReclamationStorage(budget)
     }
 

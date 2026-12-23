@@ -89,22 +89,12 @@ internal class WatchedClauseStore(
             if (protectedClause(index)) sample.retain(protectedIds, index)
         }
         val protected = protectedIds.size > 0
-        sample.owned(literalPool, literalPool.size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(clauseStarts, clauseStarts.size.toLong() * Int.SIZE_BYTES, protected)
-        used?.let {
-            sample.owned(it.borrowBackingArray(), it.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, protected)
-        }
-        lbds?.let {
-            sample.owned(it.borrowBackingArray(), it.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, protected)
-        }
-        attached?.let {
-            sample.owned(it.borrowBackingArray(), it.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, protected)
-        }
-        sample.owned(
-            unitClauses.borrowBackingArray(),
-            unitClauses.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            protected,
-        )
+        sample.ownedArray(literalPool, protected)
+        sample.ownedArray(clauseStarts, protected)
+        used?.let { sample.ownedArray(it, protected) }
+        lbds?.let { sample.ownedArray(it, protected) }
+        attached?.let { sample.ownedArray(it, protected) }
+        sample.ownedArray(unitClauses, protected)
         var protectedWatches = false
         forEachWatcherList { list ->
             sample.step()
@@ -125,9 +115,9 @@ internal class WatchedClauseStore(
             sample.ownedReferences(watchers.valueStorageIdentity, watchers.referenceCapacity.toLong(), protectedWatches)
         }
         if (deduplicate) {
-            sample.owned(signatureBuckets, signatureBuckets.size.toLong() * Int.SIZE_BYTES, protected)
-            sample.owned(signatureNext, signatureNext.size.toLong() * Int.SIZE_BYTES, protected)
-            sample.owned(signatureHashes, signatureHashes.size.toLong() * Int.SIZE_BYTES, protected)
+            sample.ownedArray(signatureBuckets, protected)
+            sample.ownedArray(signatureNext, protected)
+            sample.ownedArray(signatureHashes, protected)
         }
         return protected
     }

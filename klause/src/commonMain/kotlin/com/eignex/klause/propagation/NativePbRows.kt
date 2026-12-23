@@ -9,7 +9,6 @@ import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -595,16 +594,15 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         for (list in watches) {
             if (list == null) continue
             sample.step()
-            val arr = list.borrowBackingArray()
-            sample.owned(arr, arr.size.toLong() * Long.SIZE_BYTES, true)
+            sample.ownedArray(list, true)
         }
         for (row in rows) {
             sample.step()
             val protected = row.permanent || row.reasonRefCount > 0
             sample.owned(row, ROW_BYTES, protected)
             if (row.retired) continue
-            sample.owned(row.literals, row.literals.size.toLong() * Int.SIZE_BYTES, protected)
-            row.compactWeights?.let { sample.owned(it, it.size.toLong() * Long.SIZE_BYTES, protected) }
+            sample.ownedArray(row.literals, protected)
+            row.compactWeights?.let { sample.ownedArray(it, protected) }
             row.exactWeights?.let { ws ->
                 sample.ownedReferences(ws, ws.size.toLong(), protected)
                 for (w in ws) sample.owned(w, 32L + (w.magnitudeBitLength().toLong() + 7) / 8, protected)

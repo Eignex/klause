@@ -5,7 +5,6 @@ import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 
 internal abstract class PbSlackRow(var slack: Long, var prefix: Int, var baseTrailPos: Int) {
     var retired: Boolean = false
@@ -191,15 +190,9 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         sample.owned(watchHasRetired, watchHasRetired.size.toLong(), protected)
         var bytes = OBJECT_BYTES + watchHasRetired.size.toLong()
         for (column in listOf(unsyncedBaseRows, pendingChecks, undoRowId, undoFrameStart)) {
-            val values = column.borrowBackingArray()
-            val columnBytes = values.size.toLong() * Int.SIZE_BYTES
-            sample.owned(values, columnBytes, protected)
-            bytes += columnBytes
+            bytes += sample.ownedArray(column, protected)
         }
-        val oldValues = undoOldValue.borrowBackingArray()
-        val oldValueBytes = oldValues.size.toLong() * Long.SIZE_BYTES
-        sample.owned(oldValues, oldValueBytes, protected)
-        return bytes + oldValueBytes
+        return bytes + sample.ownedArray(undoOldValue, protected)
     }
 
     protected fun stopRequested(cancellation: ExecutionControl, count: Int, floor: Int): Boolean {

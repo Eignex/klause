@@ -67,7 +67,7 @@ internal class PagedPropagationInts(
     }
 
     fun observeContiguous(sample: SharingMemoryObservation) {
-        dense?.let { sample.owned(it, it.size.toLong() * Int.SIZE_BYTES, true) }
+        dense?.let { sample.ownedArray(it, true) }
     }
 
     fun forEachStoredPage(visit: () -> Unit, action: (Int, IntArray) -> Unit) {
@@ -97,22 +97,22 @@ internal class PagedPropagationInts(
     fun observePage(index: Int, sample: SharingMemoryObservation, protected: Boolean) {
         val array = dense
         if (array != null) {
-            sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
+            sample.ownedArray(array, true)
             return
         }
         val page = pages[index ushr PAGE_SHIFT] ?: return
-        sample.owned(page, page.size.toLong() * Int.SIZE_BYTES, protected)
+        sample.ownedArray(page, protected)
     }
 
     fun observeDirectory(sample: SharingMemoryObservation) {
-        sample.owned(live, live.size.toLong() * Int.SIZE_BYTES, true)
+        sample.ownedArray(live, true)
         sample.ownedReferences(pages, pages.size.toLong(), true)
     }
 
     fun sharingMemory(sample: SharingMemoryObservation) {
         observeDirectory(sample)
         forEachStoredPage(sample::step) { _, page ->
-            sample.owned(page, page.size.toLong() * Int.SIZE_BYTES, true)
+            sample.ownedArray(page, true)
         }
     }
 

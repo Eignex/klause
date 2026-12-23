@@ -1,5 +1,8 @@
 package com.eignex.klause.util
 
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.toLong
@@ -51,6 +54,17 @@ internal class SharingMemoryObservation(
 
     fun owned(identity: Any, bytes: Long, protected: Boolean = false, shared: Boolean = false) =
         own(identity, bytes, 0L, if (protected) bytes else 0L, shared)
+
+    // Each reports the array's payload and returns its bytes.
+    fun ownedArray(array: IntArray, protected: Boolean): Long =
+        (array.size.toLong() * Int.SIZE_BYTES).also { owned(array, it, protected) }
+
+    fun ownedArray(array: LongArray, protected: Boolean): Long =
+        (array.size.toLong() * Long.SIZE_BYTES).also { owned(array, it, protected) }
+
+    fun ownedArray(list: IntArrayList, protected: Boolean): Long = ownedArray(list.borrowBackingArray(), protected)
+
+    fun ownedArray(list: LongArrayList, protected: Boolean): Long = ownedArray(list.borrowBackingArray(), protected)
 
     fun ownedReferences(identity: Any, slots: Long, protected: Boolean = false) =
         own(identity, 0L, slots, if (protected) slots else 0L, false)
