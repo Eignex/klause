@@ -27,9 +27,9 @@ import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
+import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.arrays.emptyIntArray
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.round
@@ -106,13 +106,10 @@ internal class LocalSearchEngine(
         (completion as? FiniteFactorEnforcer)?.enforcingFiniteFactors(problem).orEmpty(),
     ).takeIf { it.required }
 
-    // Without a completion provider, discrete-only Float64 rows must be certified exactly before publication
-    // so floating-point cancellation or integer-to-double rounding cannot pass an invalid witness.
-    internal val discreteFloatFactorIds: IntArray = if (completion != null) {
-        emptyIntArray()
-    } else {
-        problem.discreteFloatFactorIds()
-    }
+    // Discrete-only Float64 rows must be certified before publication so floating-point cancellation or
+    // integer-to-double rounding cannot pass an invalid witness. A completion provider certifies them itself.
+    internal val discreteFloatRows: DiscreteFloatRows? =
+        if (completion != null) null else DiscreteFloatRows(problem).takeUnless { it.isEmpty }
 
     // Opt-in ratchet for violation-native arms: each feasible incumbent tightens this bound below it, so the
     // objective re-enters the violation set and the feasibility fight repairs it.

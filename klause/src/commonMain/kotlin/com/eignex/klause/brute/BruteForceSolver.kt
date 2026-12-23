@@ -1,10 +1,7 @@
 package com.eignex.klause.brute
 
 import com.eignex.klause.ir.values
-import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.checkDiscreteFloatFactors
-import com.eignex.klause.localsearch.discreteFloatFactorIds
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.Sample
@@ -17,11 +14,11 @@ import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kpermute.LongPermutation
 import com.eignex.kpermute.longPermutation
-import com.eignex.util.arrays.emptyIntArray
 import kotlin.random.Random
 
 /**
@@ -61,7 +58,7 @@ class BruteForceSolver(override val problem: BakedProblem) :
 
     private val chunks: List<Chunk> = buildChunks(problem)
     private val exactRows =
-        if (problem.semantics.relaxesFeasibility) emptyIntArray() else problem.discreteFloatFactorIds()
+        if (problem.semantics.relaxesFeasibility) null else DiscreteFloatRows(problem).takeUnless { it.isEmpty }
 
     override fun describe(params: BruteForceParams): String =
         """
@@ -205,11 +202,9 @@ class BruteForceSolver(override val problem: BakedProblem) :
     // sums binary64 rows in floating point, so exact semantics decide those over discrete variables exactly.
     private fun feasiblePoint(state: LocalSearchState, leaves: RealLeaves?): Sample? {
         state.recompute()
-        val candidate = if (leaves != null || exactRows.isNotEmpty()) state.completionCandidate() ?: return null
+        val candidate = if (leaves != null || exactRows != null) state.completionCandidate() ?: return null
         else state.assignment.snapshot().takeIf { state.cost == 0L } ?: return null
-        if (checkDiscreteFloatFactors(problem, exactRows, candidate, ExecutionControl.Never) !is Completion.Witness) {
-            return null
-        }
+        if (exactRows != null && exactRows.violatedBy(candidate, ExecutionControl.Never)?.isEmpty() != true) return null
         val point = if (leaves != null) leaves.complete(candidate) else candidate
         return point?.withSourceSemantics(problem.semantics)
     }

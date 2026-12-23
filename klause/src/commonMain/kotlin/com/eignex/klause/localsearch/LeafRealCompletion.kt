@@ -18,6 +18,7 @@ import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.selectedFactorProjections
+import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
@@ -65,6 +66,7 @@ internal class LeafRealCompletion(
     constructor(problem: Problem, objective: LinearObjective?) : this(problem, objective, null)
 
     private val encoding = LinearCompletionEncoding(encoders)
+    private val discreteRows = DiscreteFloatRows(problem)
     private val exactChoices = !context.numericalDeductions && !toleranceCheck.permitsToleranceOptimum()
     private val completesByChoice = problem.factors.any {
         (it is Abs && it.isReal) || (it is ArrayMinMax && it.isReal && it.leafEnforced)
@@ -88,6 +90,15 @@ internal class LeafRealCompletion(
 
     // The completion of candidate, and what it settles about every other completion of the same discrete point.
     fun completeLeaf(candidate: Sample, cancellation: ExecutionControl): CompletedLeaf {
+        // The LP states a strict row as its closure and the exact search encodes only relations over the reals.
+        val discrete = discreteRows.decide(candidate, cancellation)
+        if (discrete !is Completion.Witness) return CompletedLeaf(discrete)
+        val leaf = completeReals(candidate, cancellation)
+        return if (discrete.work == 0L) leaf
+        else CompletedLeaf(leaf.completion.after(discrete.work), leaf.attained, leaf.direction)
+    }
+
+    private fun completeReals(candidate: Sample, cancellation: ExecutionControl): CompletedLeaf {
         val realObjective = objective != null && objective.realCoefficientValues.any { it != 0.0 }
         if (realObjective) return optimizedCompletion(candidate, cancellation)
         val completion = absCompletion?.let { exactSearch(it, candidate, cancellation) }

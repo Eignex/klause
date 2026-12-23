@@ -24,6 +24,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -573,6 +576,44 @@ class BacktrackSolverTest {
     }
 
     @Test
+    fun `minimize should enforce a fractional row over integers`() {
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1L, -1L))
+        for (reification in Linear.Reification.entries) for (bounding in listOf(false, true)) {
+            val problem = pairWithinEight(reification)
+            val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = bounding))
+
+            val result = BacktrackSolver(problem.bake()).minimize(objective, params)
+
+            assertEquals(-2.0, assertIs<MinimizeResult.Optimal>(result, "$reification $bounding").objective)
+        }
+    }
+
+    @Test
+    fun `enumerate should list only points that satisfy a fractional row over integers`() {
+        val problem = pairWithinEight(Linear.Reification.NONE)
+
+        val points = BacktrackSolver(problem.bake())
+            .enumerate(BacktrackParams(randomSeed = 0L, minHammingDistance = 0))
+            .map { it.intValue(0) to it.intValue(1) }.toSet()
+
+        assertEquals(setOf(0L to 0L, 0L to 1L, 0L to 2L, 1L to 0L, 1L to 1L, 2L to 0L), points)
+    }
+
+    @Test
+    fun `a fractional row over integers should admit the slack of the feasibility tolerance`() {
+        val row = Linear(intArrayOf(0), doubleArrayOf(0.1), intArrayOf(), doubleArrayOf(), LinearOp.EQ, 0.3)
+        fun solve(semantics: SourceSemantics) = BacktrackSolver(
+            Problem(0, 1, arrayOf(IntDomain(0, 9)), arrayOf(row), semantics = semantics.resolve()).bake(),
+        ).solve(BacktrackParams(randomSeed = 0L))
+
+        val tolerant = solve(SourceSemantics(SourceFormat.IR, feasibilityTolerance = dyadicSlack))
+        val exact = solve(SourceSemantics(SourceFormat.IR))
+
+        assertEquals(3L, assertIs<SolveResult.Sat>(tolerant).assignment.intValue(0))
+        assertIs<SolveResult.Unsat>(exact)
+    }
+
+    @Test
     fun `minimize should decide columns only the objective reads`() {
         val problem = Problem(
             numBoolVars = 2,
@@ -607,6 +648,17 @@ class BacktrackSolverTest {
         assertEquals(true, sat.assignment.bools[2])
         assertEquals(3L, sat.assignment.ints[0])
     }
+}
+
+// `3x + 3y <= 8` in binary64 over `x` and `y` in `[0, 9]`, stated outright or by a true literal.
+private fun pairWithinEight(reification: Linear.Reification): Problem {
+    val always = Lit.make(0, true)
+    val row = Linear.real(
+        intArrayOf(0, 1), doubleArrayOf(3.0, 3.0), intArrayOf(), doubleArrayOf(), LinearOp.LE, 8.0,
+        reification = reification,
+        activatorLit = if (reification == Linear.Reification.NONE) Lit.NONE else always,
+    )
+    return Problem(1, 2, arrayOf(IntDomain(0, 9), IntDomain(0, 9)), arrayOf<Factor>(row, Clause(intArrayOf(always))))
 }
 
 private fun MinimizeResult.withoutStats(): MinimizeResult = when (this) {

@@ -98,7 +98,7 @@ internal class FinitePointCheck(private val problem: Problem, private val enforc
             if (point == null) pinPoint(session, sample, cancellation)?.let { return it }
             // A cut fixpoint leaves the state under-propagated, so a surviving point proves nothing.
             if (session.fixpointCancelled || cancellation()) return Verification.Indeterminate("propagation cancelled")
-            return when (session.checkSelectedProjection(checks = checks)) {
+            return when (session.checkSelectedProjection(checks, enforcingPeers)) {
                 ComponentCheck.Feasible -> Verification.Accepted(candidate)
                 is ComponentCheck.Infeasible -> Verification.Rejected("original source check refutes the assignment")
                 ComponentCheck.Indeterminate, ComponentCheck.Paused ->

@@ -191,6 +191,11 @@ solution is better and what is proved, while the rounded one still guides the se
 
 ## At a leaf
 
+Propagation works on whole numbers. A row over integers with fractional constants, such as
+`0.5 x > 0.5`, therefore waits for the leaf, where the finished assignment is put into it and
+a violation refutes the leaf like any other conflict. Exact mode evaluates the row exactly
+and numerical mode allows it the model's tolerance.
+
 When all Booleans and integers are decided, a model with real variables still needs values
 for them. This search does not branch on real numbers. The leaf fixes the discrete part
 and hands the remaining rows to a small LP. If the LP has a solution, the assignment is

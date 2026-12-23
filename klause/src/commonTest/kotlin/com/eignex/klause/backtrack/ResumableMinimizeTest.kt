@@ -722,6 +722,20 @@ class ResumableMinimizeTest {
         assertEquals(listOf(0.0), offers)
     }
 
+    @Test
+    fun `an initial candidate that violates a fractional row over integers should not be adopted`() {
+        val row = Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.75)
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(row)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
+
+        val result = ResumableMinimize(
+            BacktrackSolver(problem), objective, BacktrackParams(randomSeed = 0L), pausable = false,
+            initialCandidate = Sample(BooleanArray(0), longArrayOf(1L)),
+        ).use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
+    }
+
     // The cutoff row alone fixes no item here: only the knapsack row, which the relaxation reads, rules out
     // dropping item 0.
     @Test
