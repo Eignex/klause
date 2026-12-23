@@ -66,11 +66,10 @@ internal class LeafRealCompletion(
 
     private val encoding = LinearCompletionEncoding(encoders)
     private val exactChoices = !context.numericalDeductions && !toleranceCheck.permitsToleranceOptimum()
-    private val absCompletion = if (exactChoices && (
-            problem.factors.any { (it is Abs && it.isReal) || (it is ArrayMinMax && it.isReal && it.leafEnforced) } ||
-                (settlesChoices && problem.statesRealChoices())
-        )
-    ) AbsRealCompletion(problem, encoders) else null
+    private val completesByChoice = problem.factors.any {
+        (it is Abs && it.isReal) || (it is ArrayMinMax && it.isReal && it.leafEnforced)
+    } || (settlesChoices && problem.statesRealChoices())
+    private val absCompletion = if (exactChoices && completesByChoice) AbsRealCompletion(problem, encoders) else null
     private val realFactors = problem.factors.indices.filter { problem.factors[it].variables.reals.isNotEmpty() }
         .toIntArray()
 
