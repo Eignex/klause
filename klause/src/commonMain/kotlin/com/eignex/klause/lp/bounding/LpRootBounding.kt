@@ -35,6 +35,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.math.abs
@@ -285,11 +286,7 @@ private fun LpEngine.resumableStandaloneRootBound(
     val cursor = try {
         resumable.openSolve(LpFloatAllowance(totalAllowance, 0))
     } catch (failure: Throwable) {
-        try {
-            resumable.close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { resumable.close() }
         throw failure
     }
     val pending = PendingRootSolve(
@@ -300,11 +297,7 @@ private fun LpEngine.resumableStandaloneRootBound(
     } catch (failure: Throwable) {
         val delta = resumable.lastMetrics - pending.reported
         if (delta.workOps > 0L || delta.pivots > 0) observeRootWork(delta, finished = false)
-        try {
-            pending.close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { pending.close() }
         throw failure
     }
     val actual = resumable.lastMetrics
@@ -619,11 +612,7 @@ internal fun LpEngine.harvestRootCuts(
             if (primaryFailure == null) {
                 sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() }
             } else {
-                try {
-                    sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() }
-                } catch (closeFailure: Throwable) {
-                    primaryFailure.addSuppressed(closeFailure)
-                }
+                primaryFailure.suppressing { sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() } }
             }
         }
     } catch (_: CheckedLongOverflowException) {

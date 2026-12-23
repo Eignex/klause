@@ -50,6 +50,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -596,13 +597,8 @@ internal class LpPropagator(
             action(current)
         } catch (primary: Throwable) {
             val metrics = lastMetrics
-            try {
-                invalidate()
-            } catch (cleanup: Throwable) {
-                primary.addSuppressed(cleanup)
-            } finally {
-                lastMetrics = metrics
-            }
+            primary.suppressing { invalidate() }
+            lastMetrics = metrics
             throw primary
         }
     }

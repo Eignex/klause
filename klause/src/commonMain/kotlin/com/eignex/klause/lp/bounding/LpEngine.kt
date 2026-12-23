@@ -99,6 +99,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.linearRowActivity
+import com.eignex.klause.util.runAll
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -190,21 +191,7 @@ internal class PendingRootSolve(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught") // Cleanup must preserve primary cursor failure while closing the solver.
-    override fun close() {
-        var failure: Throwable? = null
-        try {
-            cursor.close()
-        } catch (primary: Throwable) {
-            failure = primary
-        }
-        try {
-            solver.close()
-        } catch (closeFailure: Throwable) {
-            if (failure != null) failure.addSuppressed(closeFailure) else failure = closeFailure
-        }
-        if (failure != null) throw failure
-    }
+    override fun close() = runAll(cursor::close, solver::close)
 }
 
 internal enum class LpRounding { NEAREST, UP, DOWN }
@@ -403,10 +390,8 @@ internal class LpEngine(
     }
 
     // Retain the model and discrete warm-start caches; only native factor-owning solvers are released.
-    @Suppress("TooGenericExceptionCaught") // cleanup must preserve arbitrary failures from owned solvers
     internal fun releasePersistentSolvers() {
         rootProgress = null
-        var failure: Throwable? = null
         val node = nodeSimplex
         nodeSimplex = null
         val gated = gatedFilter?.simplex
@@ -414,24 +399,11 @@ internal class LpEngine(
         gatedResolved = false
         val rootSolve = pendingRootSolve
         pendingRootSolve = null
-        for (solver in listOfNotNull(node, gated, rootSolve)) {
-            try {
-                solver.close()
-            } catch (closeFailure: Throwable) {
-                failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
-            }
-        }
-        try {
-            leafSolver?.releaseSolvers()
-        } catch (closeFailure: Throwable) {
-            failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
-        }
-        try {
-            propagator.releaseSolver()
-        } catch (closeFailure: Throwable) {
-            failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
-        }
-        failure?.let { throw it }
+        runAll(
+            { listOfNotNull(node, gated, rootSolve).runAll { it.close() } },
+            { leafSolver?.releaseSolvers() },
+            propagator::releaseSolver,
+        )
     }
 
     override fun close() {

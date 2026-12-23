@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.saturatedAdd
 
 internal class LpWorkingModel(val source: LpExactState, auxiliary: ExactLpModel) {
@@ -200,15 +201,9 @@ internal class LpWorkingScope internal constructor(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     internal fun close(primary: Throwable? = null) {
         if (closed) return
         closed = true
-        try {
-            owner.close()
-        } catch (cleanup: Throwable) {
-            if (primary == null) throw cleanup
-            primary.addSuppressed(cleanup)
-        }
+        if (primary == null) owner.close() else primary.suppressing { owner.close() }
     }
 }

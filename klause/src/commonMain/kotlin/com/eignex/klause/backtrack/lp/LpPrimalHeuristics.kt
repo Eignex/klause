@@ -38,6 +38,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.math.abs
@@ -870,11 +871,7 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         val cursor = try {
             resumable.openSolve(LpFloatAllowance(totalAllowance, 0))
         } catch (failure: Throwable) {
-            try {
-                resumable.close()
-            } catch (closeFailure: Throwable) {
-                failure.addSuppressed(closeFailure)
-            }
+            failure.suppressing { resumable.close() }
             throw failure
         }
         PendingRootSolve(
@@ -889,11 +886,7 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         val delta = solver.lastMetrics - pending.reported
         if (delta.workOps > 0L || delta.pivots > 0) observeRootWork(delta, finished = false)
         if (pendingRootSolve === pending) takePendingRootSolve()
-        try {
-            pending.close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { pending.close() }
         sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", outcome, started.elapsedNow().inWholeNanoseconds)
         throw failure
     }

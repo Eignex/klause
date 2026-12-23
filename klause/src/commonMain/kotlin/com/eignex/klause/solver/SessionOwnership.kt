@@ -3,6 +3,7 @@ package com.eignex.klause.solver
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 
 @Suppress("TooGenericExceptionCaught") // The search failure remains primary when releasing ownership also fails.
 private class HandleOwnership<T : Any>(private val source: AutoCloseable, private val release: () -> Unit) {
@@ -18,11 +19,7 @@ private class HandleOwnership<T : Any>(private val source: AutoCloseable, privat
                 close()
             }
         } catch (failure: Throwable) {
-            try {
-                close()
-            } catch (closeFailure: Throwable) {
-                if (failure !== closeFailure) failure.addSuppressed(closeFailure)
-            }
+            failure.suppressing { close() }
             throw failure
         }
     }

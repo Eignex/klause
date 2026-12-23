@@ -12,6 +12,7 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 
 @Suppress("TooGenericExceptionCaught") // preserve engine failures while releasing retained query state
 internal class BooleanSatisfactionRepair(
@@ -74,7 +75,7 @@ internal class BooleanSatisfactionRepair(
             this.assumptions = assumptions
             started = true
         } catch (failure: Throwable) {
-            closeAfter(failure)
+            failure.suppressing { close() }
             throw failure
         }
     }
@@ -89,7 +90,7 @@ internal class BooleanSatisfactionRepair(
                 null -> RepairSearchStep(null, null)
             }
         } catch (failure: Throwable) {
-            closeAfter(failure)
+            failure.suppressing { close() }
             throw failure
         }
     }
@@ -98,13 +99,5 @@ internal class BooleanSatisfactionRepair(
         if (closed) return
         closed = true
         handle.close()
-    }
-
-    private fun closeAfter(failure: Throwable) {
-        try {
-            close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
     }
 }

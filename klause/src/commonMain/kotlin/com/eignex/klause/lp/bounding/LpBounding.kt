@@ -57,6 +57,7 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
@@ -183,11 +184,7 @@ internal fun LpEngine.solveNode(
         displaced?.close()
     } catch (closeFailure: Throwable) {
         nodeSimplex = null
-        try {
-            fresh.close()
-        } catch (freshCloseFailure: Throwable) {
-            closeFailure.addSuppressed(freshCloseFailure)
-        }
+        closeFailure.suppressing { fresh.close() }
         throw closeFailure
     }
     nodeSimplex = fresh
@@ -195,11 +192,7 @@ internal fun LpEngine.solveNode(
         fresh to fresh.solve(warm)
     } catch (failure: Throwable) {
         nodeSimplex = null
-        try {
-            fresh.close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { fresh.close() }
         throw failure
     }
 }
