@@ -7,7 +7,6 @@ import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.presolve.linear.AffineRealTables
 import com.eignex.klause.presolve.linear.withAffineRealLinks
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -175,7 +174,10 @@ class SmtLibAffineRealTablesTest {
     @Test
     fun `scalar capture forwards overridden caller charges and respects containing cancellation`() {
         var charged = 0L
-        val stop = ExecutionControl(Cancellation { charged >= 64 }, WorkMeter { units -> charged += units })
+        val stop = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = charged >= 64
+            override val accounting = WorkMeter { units -> charged += units }
+        }
         val capture = AffineRealTables(stop)
         capture.declarations(listOf(0, 1))
 
