@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.holds
 import com.eignex.klause.solver.Sample
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.numbers.BIG_ONE
@@ -165,7 +166,7 @@ internal class SourceRebuilds(
                 continue
             }
             if (step is RebuildStep.ComparisonValue) {
-                bools[step.variable] = comparisonHolds(step.op, ints[step.intVar].compareTo(step.bound))
+                bools[step.variable] = step.op.holds(ints[step.intVar].compareTo(step.bound))
                 continue
             }
             if (step is RebuildStep.AffineValue) {
@@ -189,7 +190,7 @@ internal class SourceRebuilds(
                 continue
             }
             if (step is RebuildStep.ComparisonValue) {
-                bools[step.variable] = comparisonHolds(step.op, ints[step.intVar].compareTo(bigIntOf(step.bound)))
+                bools[step.variable] = step.op.holds(ints[step.intVar].compareTo(bigIntOf(step.bound)))
                 continue
             }
             if (step is RebuildStep.AffineValue) {
@@ -244,13 +245,6 @@ internal class SourceRebuilds(
         val result = numerator / divisor
         if (result * divisor != numerator) throw NonIntegralReconstruction()
         return result
-    }
-
-    private fun comparisonHolds(op: LinearOp, order: Int): Boolean = when (op) {
-        LinearOp.LE -> order <= 0
-        LinearOp.EQ -> order == 0
-        LinearOp.GE -> order >= 0
-        LinearOp.NE -> order != 0
     }
 
     fun rebuildInto(bools: BooleanArray) {

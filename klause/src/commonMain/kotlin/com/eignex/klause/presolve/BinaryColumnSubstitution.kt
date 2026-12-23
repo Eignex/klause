@@ -4,11 +4,11 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.bool.internals.linearHolds
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.holds
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -376,12 +376,12 @@ internal object BinaryColumnSubstitution {
         val guard = factor.activatorLit
         val negGuard = Lit.negate(guard)
         if (factor.vars.isEmpty()) {
-            val holds = linearHolds(0L, factor.op, c.bound)
+            val holds = factor.op.holds(0L, c.bound)
             return if (holds) emptyList() else listOf(Clause(intArrayOf(negGuard)))
         }
         if (factor.vars.size == 1) {
-            val holdsZero = linearHolds(0L, factor.op, c.bound)
-            val holdsOne = linearHolds(c.coeff(0), factor.op, c.bound)
+            val holdsZero = factor.op.holds(0L, c.bound)
+            val holdsOne = factor.op.holds(c.coeff(0), c.bound)
             if (holdsZero && holdsOne) return emptyList()
             if (!holdsZero && !holdsOne) return listOf(Clause(intArrayOf(negGuard)))
             val lit = valueLiterals[factor.vars[0]]
@@ -636,7 +636,7 @@ internal fun Factor.binaryChannelLiteral(): Int {
     val channel = (this as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: return Lit.NONE
     val row = channel.integerConstants ?: return Lit.NONE
     if (channel.vars.size != 1) return Lit.NONE
-    val atZero = linearHolds(0L, channel.op, row.bound)
-    val atOne = linearHolds(row.coeff(0), channel.op, row.bound)
+    val atZero = channel.op.holds(0L, row.bound)
+    val atOne = channel.op.holds(row.coeff(0), row.bound)
     return if (atZero == atOne) Lit.NONE else Lit.make(channel.activatorBoolVar, atOne)
 }

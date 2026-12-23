@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.WideLinComb
@@ -123,13 +124,7 @@ private fun Compiler.Builder.assertRealRelation(op: String, a: RealComb, b: Real
     }
     val d = a.plus(b.scaled(BigFraction.MINUS_ONE))
     if (d.isConstant) {
-        val sign = d.constant.signum()
-        val holds = when {
-            linOp == LinearOp.LE -> if (strict) sign < 0 else sign <= 0
-            linOp == LinearOp.GE -> if (strict) sign > 0 else sign >= 0
-            else -> sign == 0
-        }
-        if (!holds) forceTrue(Lit.negate(trueLit()))
+        if (!linOp.holds(d.constant.signum(), strict)) forceTrue(Lit.negate(trueLit()))
         return
     }
     factors.add(realRow(d, linOp, strict))
@@ -171,13 +166,7 @@ internal fun Compiler.Builder.reifyRealRel(op: String, a: RealComb, b: RealComb)
 
 private fun Compiler.Builder.reifyRealAtom(d: RealComb, linOp: LinearOp, strict: Boolean): Int {
     if (d.isConstant) {
-        val sign = d.constant.signum()
-        val holds = when {
-            linOp == LinearOp.LE -> if (strict) sign < 0 else sign <= 0
-            linOp == LinearOp.GE -> if (strict) sign > 0 else sign >= 0
-            else -> sign == 0
-        }
-        return if (holds) trueLit() else Lit.negate(trueLit())
+        return if (linOp.holds(d.constant.signum(), strict)) trueLit() else Lit.negate(trueLit())
     }
     return realPredicates.literal(d, linOp, strict) {
         val w = newBool()

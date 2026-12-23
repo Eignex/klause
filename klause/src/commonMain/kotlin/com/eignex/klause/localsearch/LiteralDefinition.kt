@@ -5,6 +5,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.util.ExecutionControl
@@ -35,12 +36,7 @@ internal sealed class UnaryPredicateDefinition(
     override val intInputs: IntArray = intArrayOf(input)
     override val boolInputs: IntArray get() = emptyIntArray()
 
-    fun holds(inputValue: Long): Boolean = when (op) {
-        LinearOp.EQ -> inputValue == value
-        LinearOp.NE -> inputValue != value
-        LinearOp.LE -> inputValue <= value
-        LinearOp.GE -> inputValue >= value
-    }
+    fun holds(inputValue: Long): Boolean = op.holds(inputValue, value)
 
     override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long =
         if (holds(assignment.intValue(input))) 1L else 0L

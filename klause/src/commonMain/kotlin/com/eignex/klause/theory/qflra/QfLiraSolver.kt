@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.holds
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactComparison
@@ -1218,12 +1219,7 @@ class ExactLiraSearchComponent internal constructor(
             if (!hintScalar(activity)) return null
         }
         if (!hintPreflight(activity, comparison.bound)) return null
-        return when (comparison.op) {
-            LinearOp.LE -> if (comparison.strict) activity < comparison.bound else activity <= comparison.bound
-            LinearOp.GE -> if (comparison.strict) activity > comparison.bound else activity >= comparison.bound
-            LinearOp.EQ -> activity == comparison.bound
-            LinearOp.NE -> activity != comparison.bound
-        }
+        return comparison.op.holds(activity.compareTo(comparison.bound), comparison.strict)
     }
 
     private fun hintScalar(value: BigFraction): Boolean {

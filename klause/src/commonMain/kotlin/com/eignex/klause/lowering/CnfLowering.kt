@@ -5,6 +5,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.holds
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
@@ -85,13 +86,7 @@ internal fun CnfLowering.reifyLinear(coeffs: LongArray, vars: IntArray, op: Line
 
 internal fun CnfLowering.reifyLinear(coeffs: Array<BigInt>, vars: IntArray, op: LinearOp, bound: BigInt): Int {
     if (vars.isEmpty()) {
-        val holds = when (op) {
-            LinearOp.LE -> BIG_ZERO <= bound
-            LinearOp.GE -> BIG_ZERO >= bound
-            LinearOp.EQ -> bound == BIG_ZERO
-            LinearOp.NE -> bound != BIG_ZERO
-        }
-        return if (holds) trueLit() else Lit.negate(trueLit())
+        return if (constRelationHolds(op, bound)) trueLit() else Lit.negate(trueLit())
     }
     val aux = newBool()
     val lit = Lit.make(aux, true)
@@ -135,16 +130,8 @@ internal fun channelBoolTo01(factors: MutableList<Factor>, auxBoolVar: Int, intV
     )
 }
 
-internal fun constRelationHolds(op: LinearOp, bound: Int): Boolean = when (op) {
-    LinearOp.LE -> 0 <= bound
-    LinearOp.GE -> 0 >= bound
-    LinearOp.EQ -> 0 == bound
-    LinearOp.NE -> 0 != bound
-}
+internal fun constRelationHolds(op: LinearOp, bound: Int): Boolean = op.holds(0L, bound.toLong())
 
-internal fun constRelationHolds(op: LinearOp, bound: Long): Boolean = when (op) {
-    LinearOp.LE -> 0L <= bound
-    LinearOp.GE -> 0L >= bound
-    LinearOp.EQ -> 0L == bound
-    LinearOp.NE -> 0L != bound
-}
+internal fun constRelationHolds(op: LinearOp, bound: Long): Boolean = op.holds(0L, bound)
+
+internal fun constRelationHolds(op: LinearOp, bound: BigInt): Boolean = op.holds(BIG_ZERO.compareTo(bound))

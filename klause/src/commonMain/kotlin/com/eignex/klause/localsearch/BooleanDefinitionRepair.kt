@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.holds
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.collections.IntArrayList
@@ -292,7 +293,7 @@ internal class BooleanDefinitionRepair(
         val coeffs = linear.coeffs
         if (vars.isEmpty()) return false
         val activity = computeActivity(vars, coeffs) { v -> currentInt(v, ctx) } ?: return false
-        if (holds(activity, effOp, effRhs)) return true
+        if (effOp.holds(activity, effRhs)) return true
         val start = if (vars.size > 1) branchChoice % vars.size else 0
         for (offset in vars.indices) {
             val k = (start + offset) % vars.size
@@ -362,7 +363,7 @@ internal class BooleanDefinitionRepair(
         val (effOp, effRhs) = normalizeOp(op, strict, desired, rhs) ?: return 0
         if (vars.isEmpty()) return 0
         val activity = computeActivity(vars, coeffs) { v -> state.assignment.intValue(v) } ?: return 0
-        if (holds(activity, effOp, effRhs)) return 0
+        if (effOp.holds(activity, effRhs)) return 0
         var added = 0
         val offset = if (vars.size > 1) state.rng.nextInt(vars.size) else 0
         for (i in vars.indices) {
@@ -538,13 +539,6 @@ internal class BooleanDefinitionRepair(
                 }
             }
         }
-    }
-
-    private fun holds(activity: Long, op: LinearOp, rhs: Long): Boolean = when (op) {
-        LinearOp.EQ -> activity == rhs
-        LinearOp.NE -> activity != rhs
-        LinearOp.LE -> activity <= rhs
-        LinearOp.GE -> activity >= rhs
     }
 
     private fun containsSorted(values: LongArray, target: Long): Boolean {

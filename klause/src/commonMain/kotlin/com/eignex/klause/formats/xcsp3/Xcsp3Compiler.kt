@@ -37,7 +37,6 @@ import com.eignex.klause.lowering.selectionBounds
 import com.eignex.klause.lowering.sumIntCombs
 import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.trueLit
-import com.eignex.klause.lowering.wideConstHolds
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -316,7 +315,7 @@ internal object Compiler {
                 is LinRelation.WideRel ->
                     if (rel.vars.isNotEmpty()) {
                         factors.add(Linear(rel.vars, rel.coeffs, r.op, rel.bound))
-                    } else if (!wideConstHolds(r.op, rel.bound)) {
+                    } else if (!constRelationHolds(r.op, rel.bound)) {
                         factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
                     }
             }

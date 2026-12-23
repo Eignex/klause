@@ -25,7 +25,6 @@ import com.eignex.klause.lowering.trueLit
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinIff
 import com.eignex.klause.lowering.tseitinOr
-import com.eignex.klause.lowering.wideConstHolds
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.fitsLong
@@ -87,7 +86,7 @@ internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = fa
             if (noVars) {
                 val holds = when (rel) {
                     is LinRelation.LongRel -> constRelationHolds(r.op, rel.bound)
-                    is LinRelation.WideRel -> wideConstHolds(r.op, rel.bound)
+                    is LinRelation.WideRel -> constRelationHolds(r.op, rel.bound)
                 }
                 val v = if (holds) 1L else 0L
                 newAuxVar(v, v)

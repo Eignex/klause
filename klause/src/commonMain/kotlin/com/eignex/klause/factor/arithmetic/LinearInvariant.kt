@@ -3,11 +3,11 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.factor.arithmetic.internals.LinearCoeffIndex
 import com.eignex.klause.factor.arithmetic.internals.initLinearSum
 import com.eignex.klause.factor.bool.internals.linearDegree
-import com.eignex.klause.factor.bool.internals.linearHolds
 import com.eignex.klause.factor.bool.internals.reifiedDegree
 import com.eignex.klause.factor.bool.internals.snapLinearTarget
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.DegreeUpdatingInvariant
 import com.eignex.klause.localsearch.LocalSearchState
@@ -47,7 +47,7 @@ internal class LinearInvariant(
         Linear.Reification.NONE -> linearDegree(sum, op, bound, softCap)
         Linear.Reification.IMPLIED -> if (!active) 0 else linearDegree(sum, op, bound, softCap)
         Linear.Reification.EQUIVALENT ->
-            reifiedDegree(active, linearHolds(sum, op, bound)) { linearDegree(sum, op, bound, softCap) }
+            reifiedDegree(active, op.holds(sum, bound)) { linearDegree(sum, op, bound, softCap) }
     }
 
     private fun updateSum(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Long {
@@ -60,7 +60,7 @@ internal class LinearInvariant(
     override fun initialize(state: LocalSearchState, factorId: Int) = initLinearSum(state, factorId, coeffs, vars)
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
-        val holds = linearHolds(state.longPayload[factorId], op, bound)
+        val holds = op.holds(state.longPayload[factorId], bound)
         return when (reification) {
             Linear.Reification.NONE -> !holds
             Linear.Reification.IMPLIED -> isActive(state) && !holds
@@ -113,7 +113,7 @@ internal class LinearInvariant(
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val sum = state.longPayload[factorId]
         val active = isActive(state)
-        val holds = linearHolds(sum, op, bound)
+        val holds = op.holds(sum, bound)
         when (reification) {
             Linear.Reification.NONE -> if (holds) return
             Linear.Reification.IMPLIED -> {
@@ -155,7 +155,7 @@ internal class LinearInvariant(
                     if (op == LinearOp.LE || op == LinearOp.GE) {
                         val rounded = snapLinearTarget(op, bound, c, sumWithout, wantHolds = true, domain = domain)
                         if (rounded != null && rounded != clamped && rounded != cur &&
-                            linearHolds(sumWithout + c * rounded, op, bound)
+                            op.holds(sumWithout + c * rounded, bound)
                         ) {
                             val targets = sideTargets ?: ArrayList<IntSet>().also { sideTargets = it }
                             targets.add(IntSet(v, rounded))
@@ -179,14 +179,14 @@ internal class LinearInvariant(
                 val targetSame = snapLinearTarget(op, bound, c, sumWithout, aux)
                 if (targetSame != null) {
                     val clamped = state.rootDomains[v].clamp(targetSame)
-                    if (clamped != cur && aux == linearHolds(sumWithout + c * clamped, op, bound)) {
+                    if (clamped != cur && aux == op.holds(sumWithout + c * clamped, bound)) {
                         sink.addChannelingIntSet(state, v, clamped)
                     }
                 }
                 val targetOpp = snapLinearTarget(op, bound, c, sumWithout, !aux)
                 if (targetOpp != null) {
                     val clamped = state.rootDomains[v].clamp(targetOpp)
-                    if (clamped != cur && !aux == linearHolds(sumWithout + c * clamped, op, bound)) {
+                    if (clamped != cur && !aux == op.holds(sumWithout + c * clamped, bound)) {
                         sink.addCompound(listOf(auxFlipMove, IntSet(v, clamped)))
                     }
                 }
@@ -204,7 +204,7 @@ internal class LinearInvariant(
                     val target = snapLinearTarget(op, bound, c, sumWithout, wantHolds) ?: continue
                     val rounded = snapLinearTarget(op, bound, c, sumWithout, wantHolds, domain) ?: continue
                     if (rounded == domain.clamp(target) || rounded == cur ||
-                        wantHolds != linearHolds(sumWithout + c * rounded, op, bound)
+                        wantHolds != op.holds(sumWithout + c * rounded, bound)
                     ) continue
                     if (wantHolds == aux) {
                         sink.addChannelingIntSet(state, v, rounded)
@@ -365,7 +365,7 @@ internal class LinearInvariant(
 
     override fun updateBoolBreakMakeForFlip(state: LocalSearchState, factorId: Int, flippedVar: Int) {
         if (flippedVar != activatorVar) return
-        val holds = linearHolds(state.longPayload[factorId], op, bound)
+        val holds = op.holds(state.longPayload[factorId], bound)
         when (reification) {
             Linear.Reification.NONE -> Unit
             Linear.Reification.IMPLIED -> {
@@ -400,8 +400,8 @@ internal class LinearInvariant(
         val coeff = coeffIndex.coeffOf(intVar)
         val newValue = state.assignment.intValue(intVar)
         val oldSum = newSum - coeff * (newValue - oldValue)
-        val oldHolds = linearHolds(oldSum, op, bound)
-        val newHolds = linearHolds(newSum, op, bound)
+        val oldHolds = op.holds(oldSum, bound)
+        val newHolds = op.holds(newSum, bound)
         if (oldHolds == newHolds) return
         when (reification) {
             Linear.Reification.NONE -> Unit
