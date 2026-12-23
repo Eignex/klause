@@ -50,27 +50,14 @@ internal fun collectHoleAndBoundAntecedents(
         out.add(extraLit)
         seen.add(extraLit)
     }
-    var anyAboveRoot = false
-    for (v in vars) {
-        state.work++
-        if (state.intLevel[v] > 0) {
-            anyAboveRoot = true
-            break
-        }
-    }
+    val anyAboveRoot = anyAboveRoot(state, vars.size) { state.intLevel[vars[it]] > 0 }
     for (v in vars) {
         state.work++
         if (anyAboveRoot && state.intLevel[v] <= 0) continue
         val d = state.intDomains[v]
         val orig = state.rootDomains[v]
-        if (d.min > orig.min) {
-            val lit = Lit.make(state.atomVarGe(v, d.min), false)
-            if (seen.add(lit)) out.add(lit)
-        }
-        if (d.max < orig.max) {
-            val lit = Lit.make(state.atomVarLe(v, d.max), false)
-            if (seen.add(lit)) out.add(lit)
-        }
+        citeBound(state, v, lower = true, seen, out)
+        citeBound(state, v, lower = false, seen, out)
         val holes = d.holeCount
         if (holes == 0L) continue
         val lo = maxOf(d.min, orig.min)
@@ -99,6 +86,29 @@ internal fun collectHoleAndBoundAntecedents(
     return reason
 }
 
+// Whether any of `n` terms other than `excludeIdx` sits above the root.
+private inline fun anyAboveRoot(
+    state: PropagationState,
+    n: Int,
+    excludeIdx: Int = -1,
+    aboveRoot: (Int) -> Boolean,
+): Boolean {
+    for (j in 0 until n) {
+        state.work++
+        if (j != excludeIdx && aboveRoot(j)) return true
+    }
+    return false
+}
+
+// Cites the live bound on one side of `v` when it is tighter than the root.
+private fun citeBound(state: PropagationState, v: Int, lower: Boolean, seen: IntHashSet, out: IntArrayList) {
+    val d = state.intDomains[v]
+    val root = state.rootDomains[v]
+    if (if (lower) d.min <= root.min else d.max >= root.max) return
+    val lit = boundLiteralLiftedBy(state, v, lower, if (lower) d.min else d.max, step = 0L)
+    if (seen.add(lit)) out.add(lit)
+}
+
 // A linear deduction is driven by one sum extreme, so only the bounds on that side are cited, and only when
 // tighter than the root. Sharper than `collectLinearTightenAntecedents`, so learned clauses generalise further.
 internal fun collectLinearDirAntecedents(
@@ -109,6 +119,25 @@ internal fun collectLinearDirAntecedents(
     extraLit: Int,
     includeExtraLit: Boolean = false,
     useLo: Boolean,
+): IntArray? = collectBoundAntecedents(state, vars, excludeIdx, extraLit, includeExtraLit) { j, lower ->
+    coeffs[j] != 0L && lower == ((coeffs[j] > 0L) == useLo)
+}
+
+internal fun collectLinearTightenAntecedents(
+    state: PropagationState,
+    vars: IntArray,
+    excludeIdx: Int,
+    extraLit: Int,
+    includeExtraLit: Boolean = false,
+): IntArray? = collectBoundAntecedents(state, vars, excludeIdx, extraLit, includeExtraLit) { _, _ -> true }
+
+private inline fun collectBoundAntecedents(
+    state: PropagationState,
+    vars: IntArray,
+    excludeIdx: Int,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+    cites: (j: Int, lower: Boolean) -> Boolean,
 ): IntArray? {
     val seen = IntHashSet(vars.size * 2)
     val out = IntArrayList()
@@ -116,36 +145,14 @@ internal fun collectLinearDirAntecedents(
         out.add(extraLit)
         seen.add(extraLit)
     }
-    var anyAboveRoot = false
+    val anyAboveRoot = anyAboveRoot(state, vars.size, excludeIdx) { state.intLevel[vars[it]] > 0 }
     for (j in vars.indices) {
         state.work++
         if (j == excludeIdx) continue
-        if (state.intLevel[vars[j]] > 0) {
-            anyAboveRoot = true
-            break
-        }
-    }
-    for (j in vars.indices) {
-        state.work++
-        if (j == excludeIdx) continue
-        val c = coeffs[j]
-        if (c == 0L) continue
         val v = vars[j]
         if (anyAboveRoot && state.intLevel[v] <= 0) continue
-        val citeMin = if (useLo) c > 0 else c < 0
-        val d = state.intDomains[v]
-        val orig = state.rootDomains[v]
-        if (citeMin) {
-            if (d.min > orig.min) {
-                val lit = Lit.make(state.atomVarGe(v, d.min), false)
-                if (seen.add(lit)) out.add(lit)
-            }
-        } else {
-            if (d.max < orig.max) {
-                val lit = Lit.make(state.atomVarLe(v, d.max), false)
-                if (seen.add(lit)) out.add(lit)
-            }
-        }
+        if (cites(j, true)) citeBound(state, v, lower = true, seen, out)
+        if (cites(j, false)) citeBound(state, v, lower = false, seen, out)
     }
     if (out.size == 0) return null
     return out.toIntArray()
@@ -339,14 +346,7 @@ private fun citedTerms(
     aboveRoot: BooleanArray,
     cited: IntArrayList,
 ) {
-    var anyAboveRoot = false
-    for (j in vars.indices) {
-        state.work++
-        if (j != excludeIdx && aboveRoot[j]) {
-            anyAboveRoot = true
-            break
-        }
-    }
+    val anyAboveRoot = anyAboveRoot(state, vars.size, excludeIdx) { aboveRoot[it] }
     for (j in vars.indices) {
         state.work++
         if (j == excludeIdx) continue
@@ -373,48 +373,6 @@ private fun liftable(state: PropagationState, v: Int, citeMin: Boolean, level: I
     val reason = if (citeMin) state.intMinReason[v] else state.intMaxReason[v]
     val decisions = state.levelToDecisionVar
     return reason < 0 && decisions.size == level && decisions[level - 1] == state.problem.numBoolVars + v
-}
-
-internal fun collectLinearTightenAntecedents(
-    state: PropagationState,
-    vars: IntArray,
-    excludeIdx: Int,
-    extraLit: Int,
-    includeExtraLit: Boolean = false,
-): IntArray? {
-    val seen = IntHashSet(vars.size * 2)
-    val out = IntArrayList()
-    if (includeExtraLit) {
-        out.add(extraLit)
-        seen.add(extraLit)
-    }
-    var anyAboveRoot = false
-    for (j in vars.indices) {
-        state.work++
-        if (j == excludeIdx) continue
-        if (state.intLevel[vars[j]] > 0) {
-            anyAboveRoot = true
-            break
-        }
-    }
-    for (j in vars.indices) {
-        state.work++
-        if (j == excludeIdx) continue
-        val v = vars[j]
-        if (anyAboveRoot && state.intLevel[v] <= 0) continue
-        val d = state.intDomains[v]
-        val orig = state.rootDomains[v]
-        if (d.min > orig.min) {
-            val lit = Lit.make(state.atomVarGe(v, d.min), false)
-            if (seen.add(lit)) out.add(lit)
-        }
-        if (d.max < orig.max) {
-            val lit = Lit.make(state.atomVarLe(v, d.max), false)
-            if (seen.add(lit)) out.add(lit)
-        }
-    }
-    if (out.size == 0) return null
-    return out.toIntArray()
 }
 
 // Detects definite violation only, so an overflowing state is still rejected exactly; tightening resumes once

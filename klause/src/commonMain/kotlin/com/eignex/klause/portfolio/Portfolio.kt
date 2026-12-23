@@ -48,6 +48,7 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.random.Random
 import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -259,15 +260,7 @@ class Portfolio(
             val handle = opened.getOrNull()
             val openingFailure = opened.exceptionOrNull()
             if (opening && (handle != null || openingFailure != null)) {
-                claim.initializationNanos = setup.elapsedNow().inWholeNanoseconds
-                claim.initializationWork = handle?.initialWork
-                    ?: (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
-                run.log.initialized(
-                    arm,
-                    setup.elapsedNow().inWholeMilliseconds,
-                    handle?.initialWork ?: (openingFailure as? SearchInitializationCancelled)?.work ?: 0L,
-                    openingFailure is SearchInitializationCancelled,
-                )
+                run.recordOpening(claim, setup.elapsedNow(), handle?.initialWork, openingFailure)
             }
             val r: SolveResult?
             if (openingFailure == null) run.locked { run.firstQuery(arm) }
@@ -281,12 +274,7 @@ class Portfolio(
                 val workBefore = handle.work - if (opening) handle.initialWork else 0L
                 val instructionsBefore = if (worker.acceptsInstructionBudget) handle.stats.ls.moves.sum else 0.0
                 val auxiliaryBefore = (handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L
-                val turn = run.activeTurn
-                val solveNodes = when {
-                    turn == null -> claim.handleNodes
-                    claim.handleNodes < 0L -> turn.decisionsLeft(nodeBudget)
-                    else -> minOf(claim.handleNodes, turn.decisionsLeft(nodeBudget))
-                }
+                val solveNodes = nodesFor(claim, run.activeTurn)
                 val outcome = runCatching {
                     val millis = remainingMillis(armToken)
                     if (worker.acceptsInstructionBudget && handle is InstructionSlicedSolve) {
@@ -684,15 +672,7 @@ class Portfolio(
             val handle = opened.getOrNull()
             val openingFailure = opened.exceptionOrNull()
             if (opening && (handle != null || openingFailure != null)) {
-                claim.initializationNanos = setup.elapsedNow().inWholeNanoseconds
-                claim.initializationWork = handle?.initialWork
-                    ?: (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
-                run.log.initialized(
-                    arm,
-                    setup.elapsedNow().inWholeMilliseconds,
-                    handle?.initialWork ?: (openingFailure as? SearchInitializationCancelled)?.work ?: 0L,
-                    openingFailure is SearchInitializationCancelled,
-                )
+                run.recordOpening(claim, setup.elapsedNow(), handle?.initialWork, openingFailure)
             }
             val atomicHandle = handle != null && worker.atomicOptimizationOpening
             var openingConsumedSlice = false
@@ -731,11 +711,7 @@ class Portfolio(
                                 reserve?.isCancelled() == true || turn.paused(nodeBudget)
                             }
                         }
-                        val nonPausableNodes = when {
-                            turn == null -> claim.handleNodes
-                            claim.handleNodes < 0L -> turn.decisionsLeft(nodeBudget)
-                            else -> minOf(claim.handleNodes, turn.decisionsLeft(nodeBudget))
-                        }
+                        val nonPausableNodes = nodesFor(claim, turn)
                         when {
                             pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
                                 accept(claim, it)
@@ -1048,6 +1024,12 @@ class Portfolio(
         return if (reason == null) Verification.Accepted(Candidate(sample, value)) else Verification.Rejected(reason)
     }
 
+    private fun nodesFor(claim: PortfolioClaim, turn: ActiveTurn?): Long = when {
+        turn == null -> claim.handleNodes
+        claim.handleNodes < 0L -> turn.decisionsLeft(nodeBudget)
+        else -> minOf(claim.handleNodes, turn.decisionsLeft(nodeBudget))
+    }
+
     private class ActiveTurn(
         val decisionAllowance: Long,
         val workAllowance: Long,
@@ -1087,6 +1069,18 @@ class Portfolio(
         private var availability: ((Int) -> Boolean)? = null
         private val observedContinuations = if (onProgress == null) null else BooleanArray(workers.size)
         val exits = if (workerExitReporting) onProgress?.let { PortfolioExitObservations(workers.size) } else null
+
+        fun recordOpening(
+            claim: PortfolioClaim,
+            elapsed: Duration,
+            initialWork: Long?,
+            failure: Throwable?,
+        ) {
+            val cancelled = failure as? SearchInitializationCancelled
+            claim.initializationNanos = elapsed.inWholeNanoseconds
+            claim.initializationWork = initialWork ?: cancelled?.work ?: 0L
+            log.initialized(claim.arm, elapsed.inWholeMilliseconds, claim.initializationWork, cancelled != null)
+        }
 
         @Suppress("LongParameterList")
         fun observeContinuation(

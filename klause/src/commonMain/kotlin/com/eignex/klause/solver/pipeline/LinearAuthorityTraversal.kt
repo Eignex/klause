@@ -615,26 +615,7 @@ internal class LinearAuthorityTraversal(
                 return BnbIncumbentCheck.Indeterminate(allocationStop ?: TerminationReason.BudgetExhausted)
             }
             observe("numericalFractionalSplits")
-            val below = ProofNode(
-                condition.bound(coord, threshold, upper = true),
-                splitCoord = coord,
-                splitThreshold = threshold,
-            )
-            val above = ProofNode(
-                condition.bound(coord, threshold + BigFraction.ONE, upper = false),
-                splitCoord = coord,
-                splitThreshold = threshold,
-            )
-            return BnbIncumbentCheck.NeedsBranching(
-                BnbBranch(
-                    children = listOf(
-                        BnbBranchChild(adapterState = below, preferred = true, branchUpper = true),
-                        BnbBranchChild(adapterState = above, preferred = false, branchUpper = false),
-                    ),
-                    source = BnbBranchSource.ADAPTER,
-                    column = intCoordIndex[coord] ?: -1,
-                ),
-            )
+            return BnbIncumbentCheck.NeedsBranching(splitAt(condition, coord, threshold))
         }
 
         // No relaxation split: check indicator integer pins.
@@ -653,30 +634,28 @@ internal class LinearAuthorityTraversal(
                     return BnbIncumbentCheck.Indeterminate(allocationStop ?: TerminationReason.BudgetExhausted)
                 }
                 observe("numericalIndicatorSplits")
-                val below = ProofNode(
-                    condition.bound(coord, threshold, upper = true),
-                    splitCoord = coord,
-                    splitThreshold = threshold,
-                )
-                val above = ProofNode(
-                    condition.bound(coord, threshold + BigFraction.ONE, upper = false),
-                    splitCoord = coord,
-                    splitThreshold = threshold,
-                )
-                return BnbIncumbentCheck.NeedsBranching(
-                    BnbBranch(
-                        children = listOf(
-                            BnbBranchChild(adapterState = below, preferred = true, branchUpper = true),
-                            BnbBranchChild(adapterState = above, preferred = false, branchUpper = false),
-                        ),
-                        source = BnbBranchSource.ADAPTER,
-                        column = intCoordIndex[coord] ?: -1,
-                    ),
-                )
+                return BnbIncumbentCheck.NeedsBranching(splitAt(condition, coord, threshold))
             }
         }
         observe("numericalUnavailableGuidance")
         return BnbIncumbentCheck.Indeterminate(TerminationReason.Unsupported)
+    }
+
+    private fun splitAt(condition: SourceCondition, coord: SourceCoordinate, threshold: BigFraction): BnbBranch {
+        fun child(end: BigFraction, upper: Boolean) = BnbBranchChild(
+            adapterState = ProofNode(
+                condition.bound(coord, end, upper),
+                splitCoord = coord,
+                splitThreshold = threshold,
+            ),
+            preferred = upper,
+            branchUpper = upper,
+        )
+        return BnbBranch(
+            children = listOf(child(threshold, upper = true), child(threshold + BigFraction.ONE, upper = false)),
+            source = BnbBranchSource.ADAPTER,
+            column = intCoordIndex[coord] ?: -1,
+        )
     }
 
     override fun checkUnbounded(
