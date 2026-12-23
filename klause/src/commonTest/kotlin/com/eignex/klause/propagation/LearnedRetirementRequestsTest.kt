@@ -15,9 +15,7 @@ class LearnedRetirementRequestsTest {
     @Test
     fun `selected retirement should wait for completed publication`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val captured = session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
                 256L, 256L, 1_024L) { false }
@@ -47,9 +45,7 @@ class LearnedRetirementRequestsTest {
     @Test
     fun `captured identities should survive physical compaction`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 8)
             val handle = assertNotNull(session.queueLearnedRetirement(1, session.learnedRetirementGeneration,
@@ -72,9 +68,7 @@ class LearnedRetirementRequestsTest {
     @Test
     fun `compaction should reject a stale uncaptured selection`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 8)
             val generation = session.learnedRetirementGeneration
@@ -91,9 +85,7 @@ class LearnedRetirementRequestsTest {
     @Test
     fun `protected requests should allow later eligible requests to advance`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
             session.addLearnedClause(Clause(intArrayOf(1)), 1, permanent = true)
@@ -117,9 +109,7 @@ class LearnedRetirementRequestsTest {
     @Test
     fun `cancellation after the debit should preserve an authorized request`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val handle = assertNotNull(session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
                 256L, 256L, 1_024L, { false }).handle)
@@ -145,8 +135,7 @@ class LearnedRetirementRequestsTest {
             Triple(0L, 256L, 1_024L), Triple(1L, 256L, 1_024L), Triple(10L, 256L, 1_024L),
             Triple(256L, 64L, 1_024L), Triple(256L, 256L, 69L),
         )) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = false)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
 
             val result = session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
@@ -182,8 +171,7 @@ class LearnedRetirementRequestsTest {
     @Test
     fun `scope reset should invalidate unpublished and authorized handles`() {
         for (authorize in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = false)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val handle = assertNotNull(session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
                 256L, 256L, 1_024L, { false }).handle)
@@ -200,9 +188,7 @@ class LearnedRetirementRequestsTest {
     fun `selected retirement should preserve suspended ranking priorities`() {
         for (native in listOf(false, true)) {
             for (grant in listOf(32L, 50L, 64L, 80L, 96L, 128L)) {
-                val session = PropagationSession(Problem(4, 0, emptyArray(),
-                    arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
+                val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
                 repeat(7) { session.addLearnedClause(Clause(intArrayOf(0, 2)), it + 1) }
                 session.maintainCapWindow(4, grant, 64L, { false }) { false }
                 val handle = assertNotNull(session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
@@ -228,9 +214,7 @@ class LearnedRetirementRequestsTest {
     @Test
     fun `selected retirement should remove a suspended policy survivor from the floor`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             repeat(3) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9 - it) }
             session.maintainCapWindow(1, 50L, 64L, { false }) { index -> index == 0 }
             val handle = assertNotNull(session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
@@ -249,9 +233,7 @@ class LearnedRetirementRequestsTest {
     @Test
     fun `a compacted target should not alias a later admission`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val handle = assertNotNull(session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
                 256L, 256L, 1_024L, { false }).handle)
@@ -271,8 +253,7 @@ class LearnedRetirementRequestsTest {
 
     @Test
     fun `closing the store should release outstanding request scopes`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = false)
+        val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         val handle = assertNotNull(session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
             256L, 256L, 1_024L, { false }).handle)
@@ -287,9 +268,7 @@ class LearnedRetirementRequestsTest {
     @Test
     fun `repeated protected capture should preserve metadata room for a later eligible row`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
             session.addLearnedClause(Clause(intArrayOf(1)), 1, permanent = true)

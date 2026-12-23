@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Problem
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -29,8 +28,7 @@ class LearnedReclamationCompactionTest(
         @JvmStatic
         @BeforeClass
         fun initializePropagation() {
-            val session = PropagationSession(Problem(2, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(0, 2)))), nativeSat = true)
+            val session = clauseSession(2, Clause(intArrayOf(0, 2)), nativeSat = true)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             session.compactLearnedClauses(20_000_000L, 1_048_576L, { false }) { _, _ -> false }
         }
@@ -38,9 +36,7 @@ class LearnedReclamationCompactionTest(
 
     @Test
     fun `native compaction should preserve unfunded stores with bounded retry work`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
+        val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
         repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         val revision = session.learnedClauseRevision
         if (funded) {

@@ -59,10 +59,8 @@ class ConflictAnalyzerTest {
     fun `a factor conflict should count its seed by arithmetic source`() {
         for (arithmetic in listOf(false, true)) {
             val session = if (arithmetic) {
-                PropagationSession(Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                    Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                ))).also { assertIs<PropagationResult.Implied>(it.pinIntAtMost(2, 7)) }
+                PropagationSession(doublingProblem())
+                    .also { assertIs<PropagationResult.Implied>(it.pinIntAtMost(2, 7)) }
             } else {
                 PropagationSession(clauses(2, intArrayOf(Lit.make(0, false), Lit.make(1, true)),
                     intArrayOf(Lit.make(0, false), Lit.make(1, false))))

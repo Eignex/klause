@@ -32,9 +32,7 @@ class BindingScopeTest {
     @Test
     fun `a clause learned under a binding should retire with it after compaction`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(6, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 2)
             session.pinBool(5, true)
             session.beginBindingScope(session.decisionLevel)
@@ -65,8 +63,7 @@ class BindingScopeTest {
     @Test
     fun `propagating after a retraction below the binding top should fail until the scope ends`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             session.pinBool(3, true)
             session.beginBindingScope(session.decisionLevel)
             session.popToLevel(0)

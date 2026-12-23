@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -22,8 +21,7 @@ import kotlin.test.assertTrue
 class LearnedReclamationTest {
     @Test
     fun `a funded native compaction should retry cancellation with its root reason intact`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)))), nativeSat = true)
+        val session = clauseSession(6, Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)), nativeSat = true)
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         val reason = assertNotNull(session.boolReasonClause(1)).toList()
         repeat(4000) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }
@@ -62,9 +60,7 @@ class LearnedReclamationTest {
 
     @Test
     fun `native compaction should retain a large payload within index scratch`() {
-        val session = PropagationSession(Problem(4096, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(0, 1)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
+        val session = clauseSession(4096, Clause(intArrayOf(0, 1)), nativeSat = true)
         session.addLearnedClause(Clause(IntArray(4096) { it * 2 }), 2)
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
 
@@ -79,9 +75,7 @@ class LearnedReclamationTest {
     @Test
     fun `reclamation should release unused payload watches and primitive metadata on both stores`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(6, 7)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
             repeat(16) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 2) }
             val before = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
@@ -103,9 +97,7 @@ class LearnedReclamationTest {
     fun `tiny work allowances should defer without changing either learned store`() {
         for (native in listOf(false, true)) {
             for (allowance in listOf(0L, 1L, 7L)) {
-                val session = PropagationSession(Problem(4, 0, emptyArray(),
-                    arrayOf(Clause(intArrayOf(6, 7)))), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
+                val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
                 session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
                 val revision = session.learnedClauseRevision
 
@@ -125,9 +117,7 @@ class LearnedReclamationTest {
     fun `tiny scratch allowances should preserve the learned watches on both stores`() {
         for (native in listOf(false, true)) {
             for (allowance in listOf(0L, 1L, 63L)) {
-                val session = PropagationSession(Problem(4, 0, emptyArray(),
-                    arrayOf(Clause(intArrayOf(6, 7)))), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
+                val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
                 session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
 
                 val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L,
@@ -144,9 +134,7 @@ class LearnedReclamationTest {
     @Test
     fun `an exhausted preparation allowance should defer before publication on both stores`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(6, 7)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
             val allowance = session.sharingMemory(maxWork = 1_000_000L).work + 2L
             val revision = session.learnedClauseRevision
@@ -193,9 +181,7 @@ class LearnedReclamationTest {
     @Test
     fun `reclamation should keep the live reason usable after sibling undo`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(3, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 5)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(3, Clause(intArrayOf(4, 5)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(4, 5)), 4)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
             session.pinBool(0, false)
@@ -216,9 +202,7 @@ class LearnedReclamationTest {
     @Test
     fun `reclamation of a grown store should retain a branch reason through sibling undo`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(3, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 5)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(3, Clause(intArrayOf(4, 5)), nativeSat = native)
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(4, 5)), 4) }
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
@@ -268,9 +252,7 @@ class LearnedReclamationTest {
         val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
         session.addLearnedClause(Clause(intArrayOf(0, 1)), 4)
-        val row = requireNotNull(IntegerConflictRow.source(
-            LinearPropagator(intArrayOf(), intArrayOf(0), longArrayOf(1), intArrayOf(0), LinearOp.LE, 8),
-            useLo = true))
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 8)
         session.addLearnedIntegerRow(row, 2)
         session.pinIntAtMost(0, 4)
 
@@ -289,9 +271,7 @@ class LearnedReclamationTest {
         val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
         repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 1)), 4) }
-        val row = requireNotNull(IntegerConflictRow.source(
-            LinearPropagator(intArrayOf(), intArrayOf(0), longArrayOf(1), intArrayOf(0), LinearOp.LE, 8),
-            useLo = true))
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 8)
         session.addLearnedIntegerRow(row, 2)
         repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
         assertEquals(1, session.activeLearnedClauseCount)
@@ -343,9 +323,7 @@ class LearnedReclamationTest {
     @Test
     fun `releasing a session should make retained memory stale on both stores`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(6, 7)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
             val work = session.work
 
@@ -365,8 +343,7 @@ class LearnedReclamationTest {
 
     @Test
     fun `native full compaction should release a live row beside already retired payload slots`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(6, 7)))), nativeSat = true)
+        val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = true)
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }) { it == 0 }
         assertEquals(1, session.activeLearnedClauseCount)
@@ -406,9 +383,7 @@ class LearnedReclamationTest {
     @Test
     fun `repeated growth should leave both swept stores within a limit one grown store exceeds`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(6, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = native)
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
 
             val baseline = footprint(session)
@@ -436,9 +411,7 @@ class LearnedReclamationTest {
     @Test
     fun `growing retirement should keep a live root reason usable after sibling undo on both stores`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(6, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(6, Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)), nativeSat = native)
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val reason = assertNotNull(session.boolReasonClause(1)).toList()
@@ -461,8 +434,7 @@ class LearnedReclamationTest {
     @Test
     fun `a pending root assertion should survive growing cap windows on both stores`() {
         for (native in listOf(false, true)) {
-            fun session() = PropagationSession(Problem(6, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)))), nativeSat = native)
+            fun session() = clauseSession(6, Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)), nativeSat = native)
             val shared = SharedClause(intArrayOf(0, 2), longArrayOf(), 2)
             val unchanged = session()
             unchanged.importClause(shared, origin = 7)
@@ -501,9 +473,7 @@ class LearnedReclamationTest {
     @Test
     fun `cancelled cleanup of a grown store should resume to the released footprint on both stores`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(6, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = native)
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
@@ -532,9 +502,7 @@ class LearnedReclamationTest {
     @Test
     fun `a reseed retracting a decision mid cleanup should still release a grown store on both stores`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(6, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = native)
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
