@@ -575,10 +575,7 @@ private fun ExactLpNumber.roundTripsThroughFloat(): Boolean =
     } == true
 
 // Shared by the certificates priced against one node model.
-internal class FloatNodeView(
-    val model: LpModel,
-    val openSide: ((Int, Boolean) -> Unit)? = null,
-) {
+internal class FloatNodeView(model: LpModel) {
     val finite: Boolean by lazy { model.finiteExactInput() }
     val evidence = FloatEvidenceModel(model)
     val rows = lazy { RowView(evidence) }
@@ -711,7 +708,7 @@ internal class FloatDeductionCertificate private constructor(
             val certificate = if (node.finite) {
                 build(
                     node.evidence, node.rows, y, declined, requireOpenSideSupport, retainDeductions = true,
-                    openSide = node.openSide, feasibilityTolerance = feasibilityTolerance,
+                    feasibilityTolerance = feasibilityTolerance,
                 ) { checkedModel, duals, reduced, sides, citedRows, lowerBound, continuousBound ->
                     FloatDeductionCertificate(checkedModel, duals, checkNotNull(reduced), checkNotNull(sides),
                         checkNotNull(citedRows), lowerBound, continuousBound, node.integralObjectiveRows)
@@ -726,7 +723,6 @@ internal class FloatDeductionCertificate private constructor(
         private fun <T> build(
             view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
             requireOpenSideSupport: Boolean, retainDeductions: Boolean,
-            openSide: ((Int, Boolean) -> Unit)? = null,
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
             finish: (LpModel, DoubleArray, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
         ): T? {
@@ -769,10 +765,7 @@ internal class FloatDeductionCertificate private constructor(
                 if (abs(d) > error) {
                     val boxed = if (d > 0.0) lower else upper
                     declined[0] = if (j >= view.n) "OPEN_SLACK" else "OPEN_COLUMN"
-                    val side = if (boxed.isFinite()) boxed else implied(j, d > 0.0) ?: run {
-                        openSide?.invoke(j, d > 0.0)
-                        return null
-                    }
+                    val side = if (boxed.isFinite()) boxed else implied(j, d > 0.0) ?: return null
                     value += d * side
                     magnitude += abs(d * side)
                     margin += error * abs(side)
@@ -785,7 +778,6 @@ internal class FloatDeductionCertificate private constructor(
                 val high = if (upper.isFinite()) upper else implied(j, false) ?: unsupported
                 if (openSideArithmetic != null && (low.isNaN() || high.isNaN())) {
                     if (view.residualIsZeroWithoutRounding(j, duals, openSideArithmetic)) continue
-                    openSide?.invoke(j, low.isNaN())
                     declined[0] = "OPEN_SIDE_ROUNDING"
                     return null
                 }
