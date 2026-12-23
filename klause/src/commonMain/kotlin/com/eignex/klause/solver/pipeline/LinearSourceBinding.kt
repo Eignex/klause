@@ -78,21 +78,9 @@ internal fun Problem.linearAuthorityContext(
     return captured.view(checker = BoundLinearSourceChecker(this, captured))
 }
 
-internal sealed interface CheckedAffinePoint {
-    val context: SourceProofContext
-    val sample: Sample
-}
-
-internal fun checkInheritedWitness(proof: CheckedAffinePoint, cancellation: ExecutionControl): SourceEvidenceCheck =
-    when (val checker = proof.context.semanticsChecker) {
-        is BoundLinearSourceChecker -> checker.witnessAfterAffine(proof, cancellation)
-        null -> SourceEvidenceCheck.Checked
-        else -> checker.witness(proof.sample, proof.context.scope, cancellation)
-    }
-
 private class BoundLinearSourceChecker(
     private val source: Problem,
-    private val captured: SourceProofContext,
+    captured: SourceProofContext,
 ) : SourceSemanticsChecker {
     private val affine = LinearSourceSemanticsChecker(
         captured.coordinates,
@@ -104,17 +92,6 @@ private class BoundLinearSourceChecker(
     override fun witness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck {
         val checked = affine.witness(sample, scope, cancellation)
         return if (checked == SourceEvidenceCheck.Checked) integerDomains(sample, cancellation) else checked
-    }
-
-    fun witnessAfterAffine(proof: CheckedAffinePoint, cancellation: ExecutionControl): SourceEvidenceCheck {
-        val context = proof.context
-        if (context.semanticsChecker !== this || context.scope.revision != captured.scope.revision ||
-            context.scope.objective != captured.scope.objective ||
-            !context.scope.condition.implies(captured.scope.condition) || !context.hasSameLinearData(captured)) {
-            return SourceEvidenceCheck.Rejected("affine witness proof belongs to another source scope")
-        }
-        cancellation.charge(source.numIntVars.toLong())
-        return integerDomains(proof.sample, cancellation)
     }
 
     private fun integerDomains(sample: Sample, cancellation: ExecutionControl): SourceEvidenceCheck {
