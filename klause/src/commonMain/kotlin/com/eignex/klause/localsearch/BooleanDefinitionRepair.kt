@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.holds
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.floorDivOrNull
@@ -461,12 +462,7 @@ internal class BooleanDefinitionRepair(
     }
 
     private fun normalizeOp(op: LinearOp, strict: Boolean, desired: Boolean, rhs: Long): Pair<LinearOp, Long>? {
-        val effOp = if (desired) op else when (op) {
-            LinearOp.EQ -> LinearOp.NE
-            LinearOp.NE -> LinearOp.EQ
-            LinearOp.LE -> LinearOp.GE
-            LinearOp.GE -> LinearOp.LE
-        }
+        val effOp = if (desired) op else op.complemented()
         val effStrict = if (desired) strict else (op == LinearOp.LE || op == LinearOp.GE) && !strict
         val shift = when {
             !effStrict -> 0L

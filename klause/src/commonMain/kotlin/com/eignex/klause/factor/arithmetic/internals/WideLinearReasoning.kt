@@ -63,20 +63,6 @@ internal fun wideSumRange(state: PropagationState, vars: IntArray, coeffs: Array
         finish = { minimum, maximum -> minimum to maximum },
     )
 
-internal fun wideAlwaysHolds(op: LinearOp, sumLo: BigInt, sumHi: BigInt, bound: BigInt): Boolean = when (op) {
-    LinearOp.LE -> sumHi <= bound
-    LinearOp.GE -> sumLo >= bound
-    LinearOp.EQ -> sumLo == bound && sumHi == bound
-    LinearOp.NE -> sumHi < bound || sumLo > bound
-}
-
-internal fun wideNeverHolds(op: LinearOp, sumLo: BigInt, sumHi: BigInt, bound: BigInt): Boolean = when (op) {
-    LinearOp.LE -> sumLo > bound
-    LinearOp.GE -> sumHi < bound
-    LinearOp.EQ -> sumLo > bound || sumHi < bound
-    LinearOp.NE -> sumLo == bound && sumHi == bound
-}
-
 // `auxLit` joins every antecedent; null for an unreified row, since 0 is a valid literal.
 internal fun wideEnforceRow(
     state: PropagationState,

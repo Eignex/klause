@@ -19,6 +19,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
+import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.constsOf
 import com.eignex.klause.ir.singleBound
 import com.eignex.klause.ir.singleRelation
@@ -288,7 +289,7 @@ internal fun buildExactLinear(
     validateActivation(reification, activatorLit)
     val flipEquivalent = reification == Linear.Reification.EQUIVALENT && !Lit.isPositive(activatorLit)
     val effActivator = if (flipEquivalent) Lit.make(Lit.variable(activatorLit), true) else activatorLit
-    val effOp = if (flipEquivalent) complementOp(op) else op
+    val effOp = if (flipEquivalent) op.complemented() else op
     val effStrict = if (flipEquivalent && (op == LinearOp.LE || op == LinearOp.GE)) !strict else strict
     return when (effOp) {
         LinearOp.LE -> buildExactIntervalRow(
@@ -453,7 +454,7 @@ private fun buildIntegralLongRow(
     validateActivation(reification, activatorLit)
     val flipEquivalent = reification == Linear.Reification.EQUIVALENT && !Lit.isPositive(activatorLit)
     val effActivator = if (flipEquivalent) Lit.make(Lit.variable(activatorLit), true) else activatorLit
-    val effOp = if (flipEquivalent) complementOp(op) else op
+    val effOp = if (flipEquivalent) op.complemented() else op
 
     // Strict integer complement shifts bound by +/- 1.
     var shiftedBound: Long? = bound
@@ -503,7 +504,7 @@ internal fun buildIntegralWideRow(
     validateActivation(reification, activatorLit)
     val flipEquivalent = reification == Linear.Reification.EQUIVALENT && !Lit.isPositive(activatorLit)
     val effActivator = if (flipEquivalent) Lit.make(Lit.variable(activatorLit), true) else activatorLit
-    val effOp = if (flipEquivalent) complementOp(op) else op
+    val effOp = if (flipEquivalent) op.complemented() else op
     val shiftedBound = if (!flipEquivalent) bound else when (op) {
         LinearOp.LE -> bound + BIG_ONE
         LinearOp.GE -> bound - BIG_ONE
@@ -721,13 +722,6 @@ internal fun validateActivation(reification: Linear.Reification, activatorLit: I
         Linear.Reification.IMPLIED, Linear.Reification.EQUIVALENT ->
             require(activatorLit >= 0) { "activated linear row requires a valid Boolean literal" }
     }
-}
-
-private fun complementOp(op: LinearOp): LinearOp = when (op) {
-    LinearOp.LE -> LinearOp.GE
-    LinearOp.GE -> LinearOp.LE
-    LinearOp.EQ -> LinearOp.NE
-    LinearOp.NE -> LinearOp.EQ
 }
 
 private fun validSourceDivisor(bound: BigInt?, values: Array<BigInt>, divisor: BigInt): Boolean =
