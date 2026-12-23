@@ -3,6 +3,7 @@ package com.eignex.klause.factor.tree
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.lazyReason
 
@@ -135,7 +136,7 @@ private class TreePropagation(private val graph: TreeGraph) {
             state.checkFiniteWork()
             if (excludedNode[node] || dfs.entry[node] >= 0 || state.litFalse(tree.nodes[node])) continue
             val premises = reason ?: cutReason(state, 0, dfs.visited)
-                .add(Lit.negate(tree.nodes[anchor])).toArray().also { reason = it }
+                .apply { add(Lit.negate(tree.nodes[anchor])) }.literals().also { reason = it }
             if (!pin(state, Lit.negate(tree.nodes[node]), premises)) return false
         }
         return true
@@ -186,7 +187,7 @@ private class TreePropagation(private val graph: TreeGraph) {
         }
         if (excludedBelow) reason.add(Lit.make(state.atomVarGe(tree.root, domain.min), false))
         if (excludedAbove) reason.add(Lit.make(state.atomVarLe(tree.root, domain.max), false))
-        val premises = reason.toArray()
+        val premises = reason.literals()
         for (i in begin until end) {
             state.checkFiniteWork()
             if (!pin(state, Lit.negate(tree.nodes[dfs.order[i]]), premises)) return false
@@ -196,8 +197,8 @@ private class TreePropagation(private val graph: TreeGraph) {
 
     private fun available(edge: Int, other: Int): Boolean = !excludedEdge[edge] && !excludedNode[other]
 
-    private fun cutReason(state: PropagationState, begin: Int, end: Int): TreeReason {
-        val reason = TreeReason()
+    private fun cutReason(state: PropagationState, begin: Int, end: Int): ReasonLiterals {
+        val reason = ReasonLiterals()
         for (i in begin until end) {
             val node = dfs.order[i]
             for (arc in graph.starts[node] until graph.starts[node + 1]) {

@@ -2,13 +2,11 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 
 // Bound consistency after K. Mehlhorn and S. Thiel, "Faster Algorithms for Bound-Consistency of the
 // Sortedness and the Alldifferent Constraint", CP 2000, https://doi.org/10.1007/3-540-45349-0_23: normalize
@@ -77,23 +75,12 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     var failure: IntArray? = null
         private set
 
-    private class Lits {
-        private val seen = IntHashSet()
-        private val out = IntArrayList()
-
-        fun add(lit: Int) {
-            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
-        }
-
-        fun toArray(): IntArray = out.toIntArray()
-    }
-
-    private fun Lits.bound(v: Int, lower: Boolean, need: Long) =
+    private fun ReasonLiterals.bound(v: Int, lower: Boolean, need: Long) =
         add(state.boundLiteral(v, lower, need, state.undo.size, state.currentLevel))
 
     // `ys` is `xs` sorted, so y(i) is the (i+1)-th smallest x: it is at most `b` once a later y is, or once
     // i+1 of the xs are.
-    private fun Lits.yAtMost(i: Int, b: Long): Boolean {
+    private fun ReasonLiterals.yAtMost(i: Int, b: Long): Boolean {
         for (k in i + 1 until n) {
             if (yub(k) <= b) {
                 bound(ys[k], false, b)
@@ -106,7 +93,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         return true
     }
 
-    private fun Lits.yAtLeast(i: Int, l: Long): Boolean {
+    private fun ReasonLiterals.yAtLeast(i: Int, l: Long): Boolean {
         for (k in 0 until i) {
             if (ylb(k) >= l) {
                 bound(ys[k], true, l)
@@ -120,7 +107,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     }
 
     // x(j) is at least `l` once the ys that may lie below l are all taken by other xs that must.
-    private fun Lits.xAtLeast(j: Int, l: Long): Boolean {
+    private fun ReasonLiterals.xAtLeast(j: Int, l: Long): Boolean {
         val k0 = (0 until n).firstOrNull { ylb(it) >= l } ?: return false
         val below = (0 until n).filter { it != j && xub(it) <= l - 1 }
         if (below.size < k0) return false
@@ -129,7 +116,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         return true
     }
 
-    private fun Lits.xAtMost(j: Int, u: Long): Boolean {
+    private fun ReasonLiterals.xAtMost(j: Int, u: Long): Boolean {
         val k1 = (n - 1 downTo 0).firstOrNull { yub(it) <= u } ?: return false
         val above = (0 until n).filter { it != j && xlb(it) >= u + 1 }
         if (above.size < n - 1 - k1) return false
@@ -139,13 +126,13 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     }
 
     // The reason `witness` finds, or every variable's bounds when it finds none.
-    private fun reason(witness: Lits.() -> Boolean): IntArray? {
+    private fun reason(witness: ReasonLiterals.() -> Boolean): IntArray? {
         if (state.currentLevel == 0) return null
-        val lits = Lits()
-        return if (lits.witness()) lits.toArray() else collectLinearTightenAntecedents(state, intVars, -1, 0)
+        val lits = ReasonLiterals()
+        return if (lits.witness()) lits.literals() else collectLinearTightenAntecedents(state, intVars, -1, 0)
     }
 
-    private fun tightenMin(v: Int, bound: Long, witness: Lits.() -> Boolean): Boolean {
+    private fun tightenMin(v: Int, bound: Long, witness: ReasonLiterals.() -> Boolean): Boolean {
         if (bound <= state.intDomains[v].min) return true
         val ant = reason(witness)
         if (state.tightenIntMin(v, bound, ant)) return true
@@ -153,7 +140,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         return false
     }
 
-    private fun tightenMax(v: Int, bound: Long, witness: Lits.() -> Boolean): Boolean {
+    private fun tightenMax(v: Int, bound: Long, witness: ReasonLiterals.() -> Boolean): Boolean {
         if (bound >= state.intDomains[v].max) return true
         val ant = reason(witness)
         if (state.tightenIntMax(v, bound, ant)) return true
