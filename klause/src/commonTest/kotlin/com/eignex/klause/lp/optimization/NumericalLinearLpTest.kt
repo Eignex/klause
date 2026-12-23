@@ -60,6 +60,46 @@ class NumericalLinearLpTest {
     }
 
     @Test
+    fun `repeated non-growing grants stop instead of looping on bounds preparation`() {
+        val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
+        val one = ExactLpSide(ExactLpNumber.of(BigFraction.ONE))
+        val count = 128
+        val columns = List(count) { ExactLpColumn(ExactLpBounds(zero, one), integral = false) }
+        val rows = List(count / 2) { i ->
+            ExactRationalInequality(
+                intArrayOf(i * 2, i * 2 + 1),
+                listOf(BigFraction.ONE, BigFraction.ONE),
+                BigFraction.ONE,
+            )
+        }
+        val bounds = List(count) { i -> LpBoundAssertion(i, false, zero, 0, i + 1) }
+        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).also { it.grant(Long.MAX_VALUE) }
+        val budget = SourceLpBudget(maxOperations = 16, funding = funding)
+        val offer = 2L * SOURCE_LP_ADMISSION_WORK + 4L
+
+        for (primeRegion in listOf(false, true)) {
+            NumericalLinearLp(columns, List(count) { BigFraction.ONE }, budget).use { lp ->
+                if (primeRegion) {
+                    val primed = funding.withinWorkAllowance(500_000L) {
+                        lp.advance(rows, emptyList(), ExecutionControl.Never, 500_000L, false)
+                    }
+                    assertIs<NumericalLinearLpResult.Optimal>(primed)
+                }
+                var last: NumericalLinearLpResult = NumericalLinearLpResult.Paused
+                var attempts = 0
+                while (last == NumericalLinearLpResult.Paused && attempts < 10) {
+                    attempts++
+                    last = funding.withinWorkAllowance(offer) {
+                        lp.advance(rows, bounds, ExecutionControl.Never, offer, largerPreparationOfferPossible = true)
+                    }
+                }
+
+                assertIs<NumericalLinearLpResult.Stopped>(last)
+            }
+        }
+    }
+
+    @Test
     fun `root cuts close the gap of a half integral packing row`() {
         val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
         val one = ExactLpSide(ExactLpNumber.of(BigFraction.ONE))
