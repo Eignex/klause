@@ -42,8 +42,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a common logarithm used only by a free NL row should leave its argument unrestricted`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows(
                 "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
             ) + """
@@ -57,7 +56,6 @@ class AmplNlModeTest {
             b
             4 -1
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("v x0=-1" in output.lines(), output)
@@ -91,8 +89,7 @@ class AmplNlModeTest {
 
     @Test
     fun `the NL CLI should optimize a mixed affine objective in source units`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("2 1 1 0 0", discrete = "0 1 0 0 0", nonzeros = "2 2") + """
             C0
             n0
@@ -112,7 +109,6 @@ class AmplNlModeTest {
             0 1
             1 3
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
@@ -122,8 +118,7 @@ class AmplNlModeTest {
 
     @Test
     fun `affine NL leaves should recover a point inside the original absolute bands`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("2 2 1 0 0", discrete = "0 1 0 0 0", nonzeros = "2 0") + """
             C0
             n0
@@ -144,7 +139,7 @@ class AmplNlModeTest {
             J1 1
             0 1
             """.trimIndent(),
-            "-p", "1", "-e", "cp",
+            exact = false,
         )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
@@ -153,8 +148,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a polynomial NL row and a logical row should share the same source coordinate`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1 1", nonlinear = "1 0", nonlinearVariables = "1 0 0", nonzeros = "1 0") + """
             C0
             o5
@@ -172,7 +166,6 @@ class AmplNlModeTest {
             J0 1
             0 0
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
@@ -209,8 +202,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an NL complementarity row should enforce its interior equality`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 0", nonlinear = "0 0 1 0 0 0", nonzeros = "1 0") + """
             C0
             n-1
@@ -222,7 +214,6 @@ class AmplNlModeTest {
             J0 1
             0 1
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
@@ -231,8 +222,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a logarithm in an inactive NL branch should impose no domain restriction`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o35
@@ -251,7 +241,6 @@ class AmplNlModeTest {
             b
             4 0
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
@@ -260,8 +249,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an inverse hyperbolic operation should keep its domain inside the selected branch`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 0 1 0 0", nonlinear = "0 1", nonlinearVariables = "0 1 0") + """
             O0 0
             o35
@@ -274,7 +262,6 @@ class AmplNlModeTest {
             b
             4 0
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("o 7" in output.lines(), output)
@@ -282,8 +269,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an NL square root should determine its operand through an irrational value`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
@@ -295,7 +281,6 @@ class AmplNlModeTest {
             b
             0 0 4
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("v x0=2" in output.lines(), output)
@@ -303,8 +288,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an NL fixed fractional power should recover the original base`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
@@ -315,7 +299,6 @@ class AmplNlModeTest {
             b
             0 0 6
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue(output.lines().any { it == "v x0=4" || it == "v x0=root(1;[-64,0,0,1])" }, output)
@@ -323,8 +306,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an NL quotient should determine its variable divisor`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o3
@@ -335,7 +317,6 @@ class AmplNlModeTest {
             b
             0 -3 3
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("v x0=2" in output.lines(), output)
@@ -343,8 +324,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an evaluated NL quotient should require a nonzero divisor`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o3
@@ -355,7 +335,6 @@ class AmplNlModeTest {
             b
             4 0
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
@@ -363,8 +342,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an inactive NL quotient should permit a zero divisor`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o35
@@ -380,7 +358,6 @@ class AmplNlModeTest {
             b
             4 0
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
@@ -388,8 +365,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a numerical NL conditional should refute an active zero divisor`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0", discrete = "0 0 0 1 0") + """
             C0
             o35
@@ -405,7 +381,7 @@ class AmplNlModeTest {
             b
             4 0
             """.trimIndent(),
-            "-p", "1", "-e", "cp",
+            exact = false,
         )
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
@@ -417,6 +393,9 @@ class AmplNlModeTest {
 
         assertTrue(output.lines().any { it == "v x0=-2" || it == "v x0=root(1;[8,0,0,1])" }, output)
     }
+
+    private fun solveNl(text: String, exact: Boolean = true): String =
+        solveSource(".nl", text, *(if (exact) arrayOf("--exact") else emptyArray<String>()), "-p", "1", "-e", "cp")
 
     private fun solveSingleNlRow(
         expression: String,
@@ -443,8 +422,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an NL quotient should share coordinates with real functions`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o3
@@ -456,7 +434,6 @@ class AmplNlModeTest {
             b
             4 0
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("v x0=0" in output.lines(), output)
@@ -664,8 +641,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a numerical NL logical disjunction should accept a decisive operand`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0", commonExpressions = "2 0 0 0 0") + """
             V1 0 0
             o44
@@ -686,7 +662,7 @@ class AmplNlModeTest {
             b
             4 0
             """.trimIndent(),
-            "-p", "1", "-e", "cp",
+            exact = false,
         )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
@@ -755,8 +731,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a numerical two argument arctangent should qualify a row with two bounded operands`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("2 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "2 0 0") + """
             C0
             o48
@@ -768,7 +743,7 @@ class AmplNlModeTest {
             0 1 2
             0 1 2
             """.trimIndent(),
-            "-p", "1", "-e", "cp",
+            exact = false,
         )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
@@ -844,8 +819,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an NL disjunction should leave its unused operands unevaluated`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 0 0 0 0 1") + """
             L0
             o20
@@ -859,7 +833,6 @@ class AmplNlModeTest {
             b
             4 0
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
@@ -867,8 +840,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a singleton NL distinct operation should require a defined operand`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 0 0 0 0 1") + """
             L0
             o74
@@ -878,7 +850,6 @@ class AmplNlModeTest {
             b
             4 0
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
@@ -886,8 +857,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an empty NL numberof operation should require a defined target`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o60
@@ -899,7 +869,6 @@ class AmplNlModeTest {
             b
             4 0
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
@@ -907,8 +876,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an NL piecewise-linear term should keep its zero anchor between breakpoints`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o64
@@ -922,7 +890,6 @@ class AmplNlModeTest {
             b
             4 -2
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
@@ -931,8 +898,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a common NL expression should preserve the mixed integer objective`() {
-        val output = solveSource(
-            ".nl",
+        val output = solveNl(
             """
             g3 1 1 0
              2 0 1 0 0
@@ -958,7 +924,6 @@ class AmplNlModeTest {
             0 0
             1 0
             """.trimIndent(),
-            "--exact", "-p", "1", "-e", "cp",
         )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
