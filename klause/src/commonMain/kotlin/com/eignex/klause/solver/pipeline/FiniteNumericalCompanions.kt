@@ -248,7 +248,6 @@ internal class FiniteNumericalCompanions private constructor(
             }))
         return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, ArmFamily.LocalSearch, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
-            pendingIncumbentTrial = { repair.incumbentTrialPending },
             open = { repair.search(adaptive = false, seed = slot.seed) })
     }
 
