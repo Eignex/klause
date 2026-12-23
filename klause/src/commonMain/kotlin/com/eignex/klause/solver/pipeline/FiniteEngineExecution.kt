@@ -748,8 +748,6 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         request.problem,
         scenario,
         objective = request.objective,
-        lsObjective = null,
-        definitionalSweep = null,
         onEvent = request.onPortfolioEvent,
         onFault = request.onPortfolioFault,
         preparedPlan = request.preparedPlan,

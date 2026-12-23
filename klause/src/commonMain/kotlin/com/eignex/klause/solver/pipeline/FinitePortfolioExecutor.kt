@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -30,7 +29,6 @@ import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
@@ -47,12 +45,10 @@ fun FinitePipeline.portfolioExecutor(
     problem: BakedProblem,
     scenario: PortfolioScenario,
     objective: LinearObjective?,
-    lsObjective: IncrementalObjective?,
-    definitionalSweep: DefinitionalSweep?,
     onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
     onFault: ((ArmFault) -> Unit)? = null,
 ): PortfolioExecutor = portfolioExecutor(
-    problem, scenario, objective, lsObjective, definitionalSweep, onEvent, onFault,
+    problem, scenario, objective, onEvent, onFault,
     problem.prepareExecutionPlan(objective = objective, preferFinite = true), ExecutionControl.Never,
 )
 
@@ -60,23 +56,18 @@ internal fun FinitePipeline.portfolioExecutor(
     problem: BakedProblem,
     scenario: PortfolioScenario,
     objective: LinearObjective?,
-    lsObjective: IncrementalObjective?,
-    definitionalSweep: DefinitionalSweep?,
     onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
     onFault: ((ArmFault) -> Unit)?,
     preparedPlan: PreparedSourcePlan,
     cancellation: ExecutionControl,
 ): PortfolioExecutor = portfolioExecutor(
-    problem, scenario, objective, lsObjective, definitionalSweep,
-    onEvent, onFault, preparedPlan, cancellation, false,
+    problem, scenario, objective, onEvent, onFault, preparedPlan, cancellation, false,
 )
 
 internal fun FinitePipeline.portfolioExecutor(
     problem: BakedProblem,
     scenario: PortfolioScenario,
     objective: LinearObjective?,
-    lsObjective: IncrementalObjective?,
-    definitionalSweep: DefinitionalSweep?,
     onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
     onFault: ((ArmFault) -> Unit)?,
     preparedPlan: PreparedSourcePlan,
@@ -115,7 +106,7 @@ internal fun FinitePipeline.portfolioExecutor(
             numericalRepairCheck = numericalCompanions?.numericalRepairCheck),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
-        problem, scenario, objective, lsObjective, definitionalSweep, onEvent,
+        problem, scenario, objective, null, null, onEvent,
         profile, numericalCompletion, sourceHints, onLpQuery,
         acceptedIncumbents = companionArms.guidanceIncumbents?.let { canonical ->
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }

@@ -493,7 +493,7 @@ class PortfolioBuilderTest {
             seed = 17,
             lpCeiling = LpConfig.OFF,
         )
-        val executor = FinitePipeline.portfolioExecutor(source, scenario, objective, null, null, null)
+        val executor = FinitePipeline.portfolioExecutor(source, scenario, objective, null)
 
         val result = executor.use { it.minimize() }
 

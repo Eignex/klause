@@ -45,7 +45,7 @@ class FiniteExecutionTest {
             val scenario = PortfolioScenario(1, 1, if (optimize) Kind.COP else Kind.CSP,
                 EngineMix.LOCAL_SEARCH, seed = 17L, lpCeiling = LpConfig.OFF)
 
-            val verdict = FinitePipeline.portfolioExecutor(problem.bake(), scenario, objective, null, null, null)
+            val verdict = FinitePipeline.portfolioExecutor(problem.bake(), scenario, objective, null)
                 .use { executor ->
                     if (optimize) executor.minimize().finitePortfolioVerdict()
                     else executor.solve().finitePortfolioVerdict()
