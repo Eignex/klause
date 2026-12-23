@@ -513,7 +513,6 @@ class Portfolio(
             run.incumbentAvailable(incumbent.current()?.version ?: 0)
         }
         val pending = MutableList<Candidate<MinimizeResult.WithSample, V>?>(workers.size) { null }
-        val finiteCutoffConsumers = workers.any { it.canonicalIncumbentIsCutoff }
         val start = runTimeSource.markNow()
         val observedCutoffs = arrayOfNulls<Double>(workers.size)
         val staleCredits = DoubleArray(workers.size)
@@ -539,13 +538,7 @@ class Portfolio(
             if (incumbent.offer(r.sample, candidate.objective) !is Publication.Installed) return
             claim.acceptedIncumbents++
             run.scheduler.endFeasibilityCoverage()
-            val cutoffChanged = if (finiteCutoffConsumers && before != null) {
-                val previousCutoff = incumbents.bound(before)
-                val installedCutoff = incumbents.bound()
-                !previousCutoff.isFinite() || !installedCutoff.isFinite() ||
-                    previousCutoff.toBits() != installedCutoff.toBits()
-            } else true
-            run.scheduler.incumbentImproved(cutoffChanged)
+            run.scheduler.incumbentImproved()
             run.incumbentAvailable(incumbent.current()?.version ?: 0)
             try {
                 acceptedVersion++
@@ -1669,7 +1662,6 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     improvementOnly = improvementOnly,
     restartingSearch = restartingSearch,
     permitsSourceProofs = permitsSourceProofs,
-    canonicalIncumbentIsCutoff = canonicalIncumbentIsCutoff,
     acceptsInstructionBudget = acceptsInstructionBudget,
     constructionNanos = constructionNanos,
 )
