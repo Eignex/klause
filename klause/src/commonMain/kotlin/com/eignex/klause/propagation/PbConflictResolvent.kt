@@ -716,7 +716,8 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
         } else null
         val halfMinFalse = minFalseWeight / 2L
-        val excessFloor = maxOf(falseSum, keepMinDegree)
+        val scaledFloor = mulExactOrNull(keepMinDegree, PB_CUTOFF_NON_FALSE_DEGREE_FACTOR) ?: Long.MAX_VALUE
+        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
         var changed = false
         for (i in 0 until count) {
             val idx = order?.get(i) ?: i
@@ -883,7 +884,8 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (pCmp != 0) pCmp else weights[nfIdx[a]].compareTo(weights[nfIdx[b]])
             }
         } else null
-        val excessFloor = maxOf(falseSum, keepMinDegree)
+        val scaledFloor = keepMinDegree * bigIntOf(PB_CUTOFF_NON_FALSE_DEGREE_FACTOR)
+        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
         for (k in 0 until nfIdx.size) {
             val pos = nfOrder?.get(k) ?: k
             val i = nfIdx[pos]
