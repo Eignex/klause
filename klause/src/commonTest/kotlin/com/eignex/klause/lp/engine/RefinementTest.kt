@@ -226,12 +226,8 @@ class RefinementTest {
     fun `large precision inputs should decline before creating a numerical child`() {
         val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 160, BIG_ONE))
         val state = LpExactState(
-            ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(huge)), integral = false)),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(1L))),
+            exactModel(
+                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(huge)), integral = false)), costs = longArrayOf(1L),
             ),
         )
         LpScopedSolver(state).use { owner ->
@@ -247,15 +243,12 @@ class RefinementTest {
     }
 
     private fun oneThirdState(): LpExactState {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         return LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(3L)))),
-                listOf(one),
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false) },
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(zero, one)),
+            exactModel(
+                List(2) { exactColumn(0L, 1L, integral = false) },
+                matrix = listOf(exactEntries(3L)),
+                rhs = longArrayOf(1L),
+                costs = longArrayOf(0L, 1L),
             ),
         )
     }

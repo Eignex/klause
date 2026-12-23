@@ -16,12 +16,8 @@ class StrictFeasibilityTest {
     @Test
     fun `strict eligibility should decline before scanning an unadmitted source`() {
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            List(3) { emptyList() },
-            emptyList(),
+        val source = exactModel(
             List(3) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true)), integral = false) },
-            emptyList(),
-            ExactLpObjective(List(3) { zero }),
         )
         val cases = listOf(
             LpRefinementLimits(maxCoordinates = 2) to LpRefinementDecline.DIMENSION,
@@ -47,15 +43,14 @@ class StrictFeasibilityTest {
     fun `a stronger closed logical bound should preserve strict margin recovery`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(ExactLpNumber.of(2L)),
+        val source = exactModel(
             listOf(
                 ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(one)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+                exactColumn(0L, integral = false),
             ),
-            listOf(ExactLpRow(strict = true)),
-            ExactLpObjective(listOf(zero, zero)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(2L),
+            rows = listOf(ExactLpRow(strict = true)),
         )
         LpScopedSolver(LpExactState(source)).use { owner ->
             assertTrue(owner.assertBound(1, false, ExactLpSide(one), 7L))
@@ -76,12 +71,8 @@ class StrictFeasibilityTest {
     fun `strict rational admission should respect the source bit budget`() {
         val zero = ExactLpNumber.of(0L)
         val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 40))
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
+        val source = exactModel(
             listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(tiny)), integral = false)),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
         )
         LpScopedSolver(LpExactState(source)).use { owner ->
             val result = refineLp(
@@ -139,18 +130,13 @@ class StrictFeasibilityTest {
     fun `spent cumulative pivots should prevent another strict child`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(3L)))),
-            listOf(one),
+        val source = exactModel(
             listOf(
-                ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(one)),
-                    integral = false,
-                ),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(one)), integral = false),
+                exactColumn(0L, 0L, integral = false),
             ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
+            matrix = listOf(exactEntries(3L)),
+            rhs = longArrayOf(1L),
         )
         LpScopedSolver(LpExactState(source)).use { owner ->
             val first = refineLp(
@@ -175,9 +161,7 @@ class StrictFeasibilityTest {
     fun `a closure endpoint should move inside exact open intervals`() {
         for (denominator in listOf(1L, 1_000_000_000_000L)) {
             val upper = BigFraction.of(BIG_ONE, bigIntOf(denominator))
-            val model = ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
+            val model = exactModel(
                 listOf(
                     ExactLpColumn(
                         ExactLpBounds(
@@ -187,8 +171,6 @@ class StrictFeasibilityTest {
                         integral = false,
                     ),
                 ),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(0L))),
             )
 
             val result = solveAndCertify(model)
@@ -203,17 +185,10 @@ class StrictFeasibilityTest {
     @Test
     fun `a strict cycle conflict should contain only source equations and active witnesses`() {
         val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val source = ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, one), ExactLpEntry(1, minusOne)),
-                listOf(ExactLpEntry(0, minusOne), ExactLpEntry(1, one)),
-            ),
-            listOf(zero, zero),
-            List(4) { ExactLpColumn(ExactLpBounds(), integral = false) },
-            List(2) { ExactLpRow() },
-            ExactLpObjective(List(4) { zero }),
+        val source = exactModel(
+            List(4) { exactColumn(integral = false) },
+            matrix = listOf(exactEntries(1L, -1L), exactEntries(-1L, 1L)),
+            rhs = longArrayOf(0L, 0L),
         )
         LpScopedSolver(LpExactState(source)).use { owner ->
             assertTrue(owner.push())
@@ -317,17 +292,13 @@ class StrictFeasibilityTest {
 
     private fun unitInterval(upperStrict: Boolean = false): ExactLpModel {
         val zero = ExactLpNumber.of(0L)
-        return ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
+        return exactModel(
             listOf(
                 ExactLpColumn(
                     ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(ExactLpNumber.of(1L), upperStrict)),
                     integral = false,
                 ),
             ),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
         )
     }
 

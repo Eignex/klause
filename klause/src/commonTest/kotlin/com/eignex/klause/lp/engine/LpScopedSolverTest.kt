@@ -24,11 +24,12 @@ class LpScopedSolverTest {
     fun `a bound query along an open direction should end without a point and leave the owner usable`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val nonnegative = ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, minusOne))), listOf(minusOne), listOf(nonnegative, nonnegative),
-            listOf(ExactLpRow()), ExactLpObjective(listOf(minusOne, zero)),
+        val nonnegative = exactColumn(0L)
+        val source = exactModel(
+            listOf(nonnegative, nonnegative),
+            matrix = listOf(exactEntries(-1L)),
+            rhs = longArrayOf(-1L),
+            costs = longArrayOf(-1L, 0L),
         )
 
         LpScopedSolver(LpExactState(source)).use { owner ->
@@ -60,7 +61,7 @@ class LpScopedSolverTest {
     fun `zero preparation funding should preserve the source scope during an append`() {
         val source = LpExactState(scopedLowerBoundModel())
         val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
-        val row = LpScopedRow(source.rows.lastId + 1L, listOf(0 to huge), huge, ExactLpColumn(ExactLpBounds()))
+        val row = LpScopedRow(source.rows.lastId + 1L, listOf(0 to huge), huge, exactColumn())
 
         LpScopedSolver(source).use { owner ->
             assertTrue(owner.prepare())
@@ -112,7 +113,7 @@ class LpScopedSolverTest {
 
             assertTrue(owner.append(LpScopedRow(12L,
                 listOf(0 to ExactLpNumber.of(-1L), 4 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))), false))
+                exactColumn(0L)), false))
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(8L), result.lowerBound)
@@ -153,11 +154,10 @@ class LpScopedSolverTest {
         LpScopedSolver(state, componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
             val before = owner.metrics.preparationRefactorizations
-            val zero = ExactLpNumber.of(0L)
 
             assertTrue(owner.replaceRows(emptySet(), emptyList(), listOf(
                 LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
+                    exactColumn(0L)),
             ), false, assertions = listOf(
                 LpBoundAssertion(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L, 0),
             )))
@@ -303,8 +303,7 @@ class LpScopedSolverTest {
     @Test
     fun `unprojectable assertions should remain available for a later contradictory batch`() {
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(listOf(emptyList()), emptyList(), listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(), ExactLpObjective(listOf(zero)))
+        val source = exactModel(listOf(exactColumn()))
         val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
         LpScopedSolver(LpExactState(source)).use { owner ->
             assertNotNull(owner.solve())
@@ -380,7 +379,7 @@ class LpScopedSolverTest {
         val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
         val trail = LpBoundTrail(source)
         assertTrue(trail.append(LpScopedRow(2L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-2L),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))), false))
+            exactColumn(0L)), false))
         LpScopedSolver(trail.state, componentSplit = true).use { owner ->
             val result = assertNotNull(owner.solve())
 
@@ -433,9 +432,8 @@ class LpScopedSolverTest {
         LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
             assertTrue(owner.push())
-            val zero = ExactLpNumber.of(0L)
             assertTrue(owner.append(LpScopedRow(2L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), true))
+                exactColumn(0L)), true))
 
             val result = assertNotNull(owner.solve())
 
@@ -459,12 +457,11 @@ class LpScopedSolverTest {
         val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
         LpScopedSolver(LpExactState(source), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
-            val zero = ExactLpNumber.of(0L)
             val one = ExactLpNumber.of(1L)
-            val column = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(5L))))
+            val column = exactColumn(0L, 5L)
             assertTrue(owner.append(listOf(LpStructuralColumn(column, one)), listOf(
                 LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L), 3 to ExactLpNumber.of(-1L)),
-                    ExactLpNumber.of(-3L), ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
+                    ExactLpNumber.of(-3L), exactColumn(0L)),
             ), false))
             val changed = assertNotNull(owner.solve())
             assertEquals(3, assertNotNull(changed.float).blocks)
@@ -502,16 +499,15 @@ class LpScopedSolverTest {
 
     @Test
     fun `new columns rows and bound assertions should publish in one preparation`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val column = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(5L))), integral = true)
+        val column = exactColumn(0L, 5L)
         val row = LpScopedRow(
             0L,
             listOf(0 to ExactLpNumber.of(-1L)),
             ExactLpNumber.of(-1L),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+            exactColumn(0L),
         )
-        val empty = ExactLpModel(emptyList(), emptyList(), emptyList(), emptyList(), ExactLpObjective(emptyList()))
+        val empty = exactModel(emptyList(), matrix = emptyList())
         LpScopedSolver(LpExactState(empty)).use { owner ->
             assertTrue(owner.push())
 
@@ -543,7 +539,7 @@ class LpScopedSolverTest {
             1L,
             listOf(0 to ExactLpNumber.of(-1L)),
             ExactLpNumber.of(-2L),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
+            exactColumn(0L),
         )
         LpScopedSolver(LpExactState(assertNotNull(source.authoritativeModel()))).use { owner ->
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
@@ -570,7 +566,7 @@ class LpScopedSolverTest {
     @Test
     fun `mixed row lifetimes should prepare once and keep a permanent definition through pop`() {
         val source = LpBuilder().apply { addVar(0L, 3L, cost = 1L) }.build(Sense.MINIMIZE)
-        val logical = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))
+        val logical = exactColumn(0L)
         val rows = listOf(
             LpScopedRow(0L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-1L), logical),
             LpScopedRow(1L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-2L), logical),
@@ -652,15 +648,11 @@ class LpScopedSolverTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val state = LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, one))),
-                listOf(ExactLpNumber.of(2L)),
-                listOf(
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(3L)))),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-                ),
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(one, zero)),
+            exactModel(
+                listOf(exactColumn(0L, 3L), exactColumn(0L)),
+                matrix = listOf(exactEntries(1L)),
+                rhs = longArrayOf(2L),
+                costs = longArrayOf(1L, 0L),
             ),
         )
         LpScopedSolver(state).use { owner ->
@@ -683,18 +675,16 @@ class LpScopedSolverTest {
     @Test
     fun `exact source validation should use shifted coordinates logical costs and minimized scale`() {
         val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(-1L)))),
-            listOf(ExactLpNumber.of(-1L)),
+        val model = exactModel(
             listOf(
                 ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L))),
-                    origin = ExactLpNumber.of(1L),
+                    ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L))), origin = ExactLpNumber.of(1L),
                 ),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+                exactColumn(0L),
             ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(
+            matrix = listOf(exactEntries(-1L)),
+            rhs = longArrayOf(-1L),
+            objective = ExactLpObjective(
                 listOf(ExactLpNumber.of(2L), ExactLpNumber.of(3L)),
                 constant = ExactLpNumber.of(4L),
                 scale = ExactLpNumber.of(2L),
@@ -713,18 +703,12 @@ class LpScopedSolverTest {
 
     @Test
     fun `a published replacement should stay accepted and clear solve metrics when old owner cleanup throws`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, minusOne))),
-            listOf(minusOne),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(2L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, zero)),
+        val source = exactModel(
+            listOf(exactColumn(0L, 2L), exactColumn(0L)),
+            matrix = listOf(exactEntries(-1L)),
+            rhs = longArrayOf(-1L),
+            costs = longArrayOf(1L, 0L),
         )
         val cleanup = IllegalStateException("old owner cleanup failure")
         val factory = persistentEngineFactory { request ->
@@ -739,7 +723,7 @@ class LpScopedSolverTest {
         LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { solver ->
             assertNotNull(solver.solve())
             assertTrue(solver.lastMetrics.workOps > 0L)
-            val row = LpScopedRow(2, listOf(0 to one), one, ExactLpColumn(ExactLpBounds()))
+            val row = LpScopedRow(2, listOf(0 to one), one, exactColumn())
 
             val failure = assertFailsWith<IllegalStateException> { solver.append(row, false) }
 
@@ -757,14 +741,8 @@ class LpScopedSolverTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val minusOne = ExactLpNumber.of(-1L)
-        val logical = ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val logical = exactColumn(0L)
+        val source = exactModel(listOf(exactColumn()))
         LpScopedSolver(LpExactState(source)).use { solver ->
             assertTrue(
                 solver.append(
@@ -812,15 +790,8 @@ class LpScopedSolverTest {
 
     @Test
     fun `explicit deactivation of strict sides should permit the exact boundary witness`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))),
-            emptyList(),
-            ExactLpObjective(listOf(one)),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
         LpScopedSolver(LpExactState(source)).use { solver ->
             assertTrue(
                 solver.append(
@@ -849,13 +820,7 @@ class LpScopedSolverTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val bounds = ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(bounds)),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val source = exactModel(listOf(ExactLpColumn(bounds)))
         LpScopedSolver(LpExactState(source)).use { solver ->
             assertTrue(solver.push())
             assertTrue(solver.append(LpScopedRow(1, listOf(0 to one), one, ExactLpColumn(bounds), cost = one), true))
@@ -882,13 +847,7 @@ class LpScopedSolverTest {
     fun `failed append preparation should close staged owners and preserve the current solve`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))),
-            emptyList(),
-            ExactLpObjective(listOf(one)),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
         for (failure in listOf("singular", "arithmetic", "unexpected")) {
             var fail = false
             var closes = 0
@@ -931,7 +890,7 @@ class LpScopedSolverTest {
                 val original = assertNotNull(solver.solve())
                 val before = solver.state
                 fail = true
-                val row = LpScopedRow(1, listOf(0 to one), zero, ExactLpColumn(ExactLpBounds()))
+                val row = LpScopedRow(1, listOf(0 to one), zero, exactColumn())
                 if (failure == "unexpected") {
                     assertFailsWith<IllegalStateException> { solver.append(row, true) }
                 } else {
@@ -947,14 +906,11 @@ class LpScopedSolverTest {
 
     @Test
     fun `failed compaction staging or reduced build should preserve tombstones and the live owner`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))), ExactLpColumn(ExactLpBounds())),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, zero)),
+        val source = exactModel(
+            listOf(exactColumn(0L, 1L), exactColumn()),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(1L, 0L),
         )
         for (failureOffset in listOf(1, 2)) {
             var builds = 0
@@ -991,13 +947,7 @@ class LpScopedSolverTest {
     fun `resource and adoption declines should be atomic and cancelled solves should withhold committed assertions`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))),
-            emptyList(),
-            ExactLpObjective(listOf(one)),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
         var reject = false
         val factory = persistentEngineFactory { request ->
             val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
@@ -1013,7 +963,7 @@ class LpScopedSolverTest {
         ).use { solver ->
             val original = assertNotNull(solver.solve())
             val before = solver.state
-            assertFalse(solver.append(LpScopedRow(0, emptyList(), zero, ExactLpColumn(ExactLpBounds())), false))
+            assertFalse(solver.append(LpScopedRow(0, emptyList(), zero, exactColumn()), false))
             assertSame(before, solver.state)
             reject = true
             assertFalse(solver.assertBound(0, false, ExactLpSide(one), 1))
@@ -1049,22 +999,15 @@ class LpScopedSolverTest {
 
     @Test
     fun `partial strict margin checks should reuse unchanged LP scopes`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val source = ExactLpModel(
+        val source = exactModel(
             listOf(
-                listOf(ExactLpEntry(0, one)),
-                listOf(ExactLpEntry(0, one)),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, integral = false),
             ),
-            listOf(one),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, minusOne, zero)),
+            matrix = listOf(exactEntries(1L), exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(0L, -1L, 0L),
         )
         var unavailable = false
         val factory = persistentEngineFactory { request ->
@@ -1155,15 +1098,11 @@ class LpScopedSolverTest {
         val columns = 4097
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val minusThree = ExactLpNumber.of(-3L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, minusThree))) + List(columns - 1) { emptyList() },
-            listOf(minusOne),
-            listOf(ExactLpColumn(ExactLpBounds(), integral = false)) +
-                List(columns) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false) },
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one) + List(columns) { zero }),
+        val source = exactModel(
+            listOf(exactColumn(integral = false)) + List(columns) { exactColumn(0L, integral = false) },
+            matrix = listOf(exactEntries(-3L)) + List(columns - 1) { emptyList() },
+            rhs = longArrayOf(-1L),
+            objective = ExactLpObjective(listOf(one) + List(columns) { zero }),
         )
 
         LpScopedSolver(LpExactState(source)).use { owner ->
@@ -1220,33 +1159,24 @@ class LpScopedSolverTest {
     }
 
     private fun zeroMarginSource(slope: ExactLpBounds = ExactLpBounds()): ExactLpModel {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val three = ExactLpNumber.of(3L)
-        val ten = ExactLpNumber.of(10L)
-        val fifteen = ExactLpNumber.of(15L)
         // 3x + 3e <= 3, -x + 3e <= -1 forces e <= 0 with non-dyadic duals (-1/12, -1/4) on free x;
         // z + w <= 15 stays independent so tightening z changes the model without refuting until z + w > 15.
-        return ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, three), ExactLpEntry(1, minusOne)),
-                listOf(ExactLpEntry(0, three), ExactLpEntry(1, three)),
-                listOf(ExactLpEntry(2, one)),
-                listOf(ExactLpEntry(2, one)),
-            ),
-            listOf(three, minusOne, fifteen),
+        return exactModel(
             listOf(
                 ExactLpColumn(slope, integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ten)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ten)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, 10L, integral = false),
+                exactColumn(0L, 10L, integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
             ),
-            listOf(ExactLpRow(), ExactLpRow(), ExactLpRow()),
-            ExactLpObjective(listOf(zero, minusOne, zero, zero, zero, zero, zero)),
+            matrix = listOf(
+                exactEntries(3L, -1L), exactEntries(3L, 3L), listOf(ExactLpEntry(2, one)), listOf(ExactLpEntry(2, one)),
+            ),
+            rhs = longArrayOf(3L, -1L, 15L),
+            costs = longArrayOf(0L, -1L, 0L, 0L, 0L, 0L, 0L),
         )
     }
 }
@@ -1294,14 +1224,10 @@ internal fun scopedLowerBoundModel(): ExactLpModel {
     val zero = ExactLpNumber.of(0L)
     val one = ExactLpNumber.of(1L)
     val minusOne = ExactLpNumber.of(-1L)
-    return ExactLpModel(
-        listOf(listOf(ExactLpEntry(0, minusOne))),
-        listOf(minusOne),
-        listOf(
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L)))),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-        ),
-        listOf(ExactLpRow()),
-        ExactLpObjective(listOf(one, zero)),
+    return exactModel(
+        listOf(exactColumn(0L, 10L), exactColumn(0L)),
+        matrix = listOf(exactEntries(-1L)),
+        rhs = longArrayOf(-1L),
+        costs = longArrayOf(1L, 0L),
     )
 }

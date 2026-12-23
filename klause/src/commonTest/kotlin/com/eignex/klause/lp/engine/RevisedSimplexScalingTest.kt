@@ -111,19 +111,13 @@ class RevisedSimplexScalingTest {
     @Test
     fun `an unsafe objective refresh should retire scaled factors and solve unscaled`() {
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(
+        val source = exactModel(
+            listOf(exactColumn(0L, 1L), exactColumn(0L, 1L), exactColumn(0L)),
+            matrix = listOf(
                 listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e-300))),
                 listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e300))),
             ),
-            listOf(ExactLpNumber.of(0L)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero, zero)),
+            rhs = longArrayOf(0L),
         )
         val trail = LpBoundTrail(source)
         val solver = RevisedSimplex(assertNotNull(trail.state.toWorkingModel()))
@@ -242,21 +236,11 @@ class RevisedSimplexScalingTest {
     }
 
     private fun exactScaledModel(): ExactLpModel {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        return ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, one)),
-                listOf(ExactLpEntry(0, ExactLpNumber.of(1_000_000L))),
-            ),
-            listOf(ExactLpNumber.of(3_000_000L)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, ExactLpNumber.of(2L), zero)),
+        return exactModel(
+            listOf(exactColumn(0L, 10L), exactColumn(0L, 10L), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L), exactEntries(1_000_000L)),
+            rhs = longArrayOf(3_000_000L),
+            costs = longArrayOf(1L, 2L, 0L),
         )
     }
 }

@@ -1,13 +1,10 @@
 package com.eignex.klause.lp
 
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.checkedLpWitness
+import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -29,7 +26,7 @@ class SparseSourceLpTest {
             ExactRationalInequality(intArrayOf(0, 1), listOf(BigFraction.ONE, BigFraction.MINUS_ONE), BigFraction.ZERO),
         )
         val prepared = assertNotNull(SparseSourceLp.prepare(rows,
-            List(2) { ExactLpColumn(ExactLpBounds()) }, List(2) { BigFraction.ZERO }, BigFraction.ZERO, limits,
+            List(2) { exactColumn() }, List(2) { BigFraction.ZERO }, BigFraction.ZERO, limits,
             rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES).prepared)
         for ((inactive, expected) in listOf(setOf(2) to setOf(1), setOf(0, 1) to setOf(0),
             setOf(0, 1, 2) to setOf(0, 1))) {
@@ -46,7 +43,7 @@ class SparseSourceLpTest {
             ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
         )
         val prepared = assertNotNull(SparseSourceLp.prepare(rows,
-            listOf(ExactLpColumn(ExactLpBounds())), listOf(BigFraction.ZERO), BigFraction.ZERO, limits,
+            listOf(exactColumn()), listOf(BigFraction.ZERO), BigFraction.ZERO, limits,
             rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES).prepared)
         for (inactive in listOf(setOf(0), setOf(1))) {
             val mapped = prepared.emittedInactiveRows(inactive, ExecutionControl.Never) { _, _ -> true }
@@ -62,7 +59,7 @@ class SparseSourceLpTest {
             ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
         )
         val prepared = assertNotNull(SparseSourceLp.prepare(rows,
-            listOf(ExactLpColumn(ExactLpBounds())), listOf(BigFraction.ZERO), BigFraction.ZERO, limits,
+            listOf(exactColumn()), listOf(BigFraction.ZERO), BigFraction.ZERO, limits,
             rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES).prepared)
         var charges = 0
 
@@ -80,7 +77,7 @@ class SparseSourceLpTest {
                 BigFraction.MINUS_ONE),
         )
         val prepared = assertNotNull(SparseSourceLp.prepare(rows,
-            List(2) { ExactLpColumn(ExactLpBounds()) }, List(2) { BigFraction.ZERO }, BigFraction.ZERO, limits,
+            List(2) { exactColumn() }, List(2) { BigFraction.ZERO }, BigFraction.ZERO, limits,
             rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES).prepared)
         val model = assertNotNull(LpExactState(prepared.model).toWorkingModel())
         val points = listOf(
@@ -106,7 +103,7 @@ class SparseSourceLpTest {
         )
         for (sign in listOf(BigFraction.ONE, BigFraction.MINUS_ONE)) {
             val prepared = assertNotNull(SparseSourceLp.prepare(rows,
-                List(2) { ExactLpColumn(ExactLpBounds()) }, List(2) { sign }, BigFraction.ZERO, limits,
+                List(2) { exactColumn() }, List(2) { sign }, BigFraction.ZERO, limits,
                 rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES).prepared)
             val model = assertNotNull(LpExactState(prepared.model).toWorkingModel())
 
@@ -136,7 +133,7 @@ class SparseSourceLpTest {
                 SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
         )
         for ((rows, policy) in cases) {
-            val prepared = assertNotNull(SparseSourceLp.prepare(rows, listOf(ExactLpColumn(ExactLpBounds())),
+            val prepared = assertNotNull(SparseSourceLp.prepare(rows, listOf(exactColumn()),
                 listOf(BigFraction.ZERO), BigFraction.ZERO, limits, rowPolicy = policy).prepared)
 
             assertEquals(2, prepared.emittedRowCount)
@@ -152,8 +149,8 @@ class SparseSourceLpTest {
             ExactRationalInequality(intArrayOf(1), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
         )
         val columns = listOf(
-            ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(-2L)))),
-            ExactLpColumn(ExactLpBounds(upper = ExactLpSide(ExactLpNumber.of(7L)))),
+            exactColumn(-2L),
+            exactColumn(upper = 7L),
         )
 
         val preparation = SparseSourceLp.prepare(rows, columns, listOf(third, BigFraction.ONE), third, limits)
@@ -241,7 +238,7 @@ class SparseSourceLpTest {
         val policy = SparseSourceLpPolicy()
         var decline: SparseSourceLpDecline? = null
         fun admit(variables: Int) = budget.admitSparse(ExecutionControl.Never) { token ->
-            SparseSourceLp.prepare(emptyList(), List(variables) { ExactLpColumn(ExactLpBounds()) },
+            SparseSourceLp.prepare(emptyList(), List(variables) { exactColumn() },
                 List(variables) { BigFraction.ZERO }, BigFraction.ZERO, policy, token, funding = funding)
                 .also { decline = it.decline }
         }
@@ -300,7 +297,7 @@ class SparseSourceLpTest {
         allowance: SparseSourceLpLimits,
         cost: BigFraction = BigFraction.ONE,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ) = SparseSourceLp.prepare(rows, listOf(ExactLpColumn(ExactLpBounds())), listOf(cost),
+    ) = SparseSourceLp.prepare(rows, listOf(exactColumn()), listOf(cost),
         BigFraction.ZERO, allowance, cancellation)
 
     private val limits = SparseSourceLpLimits(100_000L, 4L * 1024L * 1024L)

@@ -29,6 +29,9 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.exactColumn
+import com.eignex.klause.lp.engine.exactEntries
+import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.propagation.bake
@@ -114,17 +117,10 @@ class BnbEngineTest {
     @Test
     fun `node carries real column box updates and local linear rows before warm started LP solve`() {
         // Minimize -x_0 (real in [0, 4]) subject to x_0 <= 4, with a local row x_0 <= 1.5 and box [0.5, 2.0].
-        val x0 = ExactLpColumn(
-            ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(4L))),
-            integral = false,
-        )
-        val s0 = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false)
-        val model = ExactLpModel(
-            matrix = listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
-            rhs = listOf(ExactLpNumber.of(4L)),
-            columns = listOf(x0, s0),
-            rows = listOf(ExactLpRow()),
-            objective = ExactLpObjective(listOf(ExactLpNumber.of(-1L), ExactLpNumber.of(0L))),
+        val x0 = exactColumn(0L, 4L, integral = false)
+        val s0 = exactColumn(0L, integral = false)
+        val model = exactModel(
+            listOf(x0, s0), matrix = listOf(exactEntries(1L)), rhs = longArrayOf(4L), costs = longArrayOf(-1L, 0L),
         )
         BnbNodeLpDriver(LpScopedSolver(LpExactState(model), context = LpSolveContext.finite(true))).use { driver ->
             val root = BnbNode(
@@ -141,7 +137,7 @@ class BnbEngineTest {
                 id = 100L,
                 terms = ExactLpRowTerms.fromColumns(intArrayOf(0)) { ExactLpNumber.of(1L) },
                 rhs = ExactLpNumber.ofIeee(1.5),
-                logical = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false),
+                logical = exactColumn(0L, integral = false),
                 metadata = ExactLpRow(global = false),
             )
             val child = BnbNode(
@@ -697,17 +693,10 @@ class BnbEngineTest {
 
     @Test
     fun `driver syncs across sibling tree jump that pops and re pushes local linear rows`() {
-        val x0 = ExactLpColumn(
-            ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(4L))),
-            integral = false,
-        )
-        val s0 = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false)
-        val model = ExactLpModel(
-            matrix = listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
-            rhs = listOf(ExactLpNumber.of(4L)),
-            columns = listOf(x0, s0),
-            rows = listOf(ExactLpRow()),
-            objective = ExactLpObjective(listOf(ExactLpNumber.of(-1L), ExactLpNumber.of(0L))),
+        val x0 = exactColumn(0L, 4L, integral = false)
+        val s0 = exactColumn(0L, integral = false)
+        val model = exactModel(
+            listOf(x0, s0), matrix = listOf(exactEntries(1L)), rhs = longArrayOf(4L), costs = longArrayOf(-1L, 0L),
         )
         BnbNodeLpDriver(LpScopedSolver(LpExactState(model), context = LpSolveContext.finite(true))).use { driver ->
             val root = BnbNode(
@@ -725,14 +714,14 @@ class BnbEngineTest {
                 id = 100L,
                 terms = ExactLpRowTerms.fromColumns(intArrayOf(0)) { ExactLpNumber.of(1L) },
                 rhs = ExactLpNumber.ofIeee(1.5),
-                logical = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false),
+                logical = exactColumn(0L, integral = false),
                 metadata = ExactLpRow(global = false),
             )
             val rowB2 = LpScopedRow(
                 id = 100L,
                 terms = ExactLpRowTerms.fromColumns(intArrayOf(0)) { ExactLpNumber.of(1L) },
                 rhs = ExactLpNumber.ofIeee(2.5),
-                logical = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false),
+                logical = exactColumn(0L, integral = false),
                 metadata = ExactLpRow(global = false),
             )
             val b1 = BnbNode(
@@ -769,12 +758,11 @@ class BnbEngineTest {
             ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(upper))),
             integral = false,
         )
-        val slack = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false)
-        val model = ExactLpModel(
-            matrix = List(2) { listOf(ExactLpEntry(0, ExactLpNumber.of(1L))) },
-            rhs = listOf(ExactLpNumber.of(8L)),
-            columns = listOf(variable(4L), variable(4L), slack),
-            rows = listOf(ExactLpRow()),
+        val slack = exactColumn(0L, integral = false)
+        val model = exactModel(
+            listOf(variable(4L), variable(4L), slack),
+            matrix = List(2) { exactEntries(1L) },
+            rhs = longArrayOf(8L),
             objective = ExactLpObjective(List(3) { ExactLpNumber.of(if (it < 2) -1L else 0L) }),
         )
         val rows = List(2) { column ->
@@ -920,25 +908,18 @@ class BnbEngineTest {
         // 1. Row 2 x0 - 1e-12 x1 <= 1 with x0 in [0, 1] int, x1 in [0, 1e12] real.
         // Feasible integer point: x0 = 1, x1 = 1e12 (2*1 - 1e-12*1e12 = 1 <= 1).
         // Any valid cut must be satisfied by (1.0, 1e12).
-        val mirModel = ExactLpModel(
-            matrix = listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
-                listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(-1e-12))),
-            ),
-            rhs = listOf(ExactLpNumber.of(1L)),
-            columns = listOf(
-                ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
-                    integral = true,
-                ),
+        val mirModel = exactModel(
+            listOf(
+                exactColumn(0L, 1L),
                 ExactLpColumn(
                     ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.ofIeee(1e12))),
                     integral = false,
                 ),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false),
+                exactColumn(0L, integral = false),
             ),
-            rows = listOf(ExactLpRow()),
-            objective = ExactLpObjective(listOf(ExactLpNumber.of(-1L), ExactLpNumber.of(0L), ExactLpNumber.of(0L))),
+            matrix = listOf(exactEntries(2L), listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(-1e-12)))),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(-1L, 0L, 0L),
         )
         val mirCuts = ModelCutSeparator.separate(
             exactModel = mirModel,
@@ -960,37 +941,11 @@ class BnbEngineTest {
 
         // 1b. Row 4 x0 + x1 + 4 x2 <= 5 with x0,x1,x2 in {0,1} and primal (0.75, 0, 0.5).
         // With d=4, scaled(x1)=0.25 <= f0=0.25 -> fl=0, extra=0: must NOT emit -4.9E-324 on x1.
-        val zeroCoeffModel = ExactLpModel(
-            matrix = listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.of(4L))),
-                listOf(ExactLpEntry(0, ExactLpNumber.of(1L))),
-                listOf(ExactLpEntry(0, ExactLpNumber.of(4L))),
-            ),
-            rhs = listOf(ExactLpNumber.of(5L)),
-            columns = listOf(
-                ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
-                    integral = true,
-                ),
-                ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
-                    integral = true,
-                ),
-                ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
-                    integral = true,
-                ),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false),
-            ),
-            rows = listOf(ExactLpRow()),
-            objective = ExactLpObjective(
-                listOf(
-                    ExactLpNumber.of(-1L),
-                    ExactLpNumber.of(0L),
-                    ExactLpNumber.of(-1L),
-                    ExactLpNumber.of(0L),
-                ),
-            ),
+        val zeroCoeffModel = exactModel(
+            listOf(exactColumn(0L, 1L), exactColumn(0L, 1L), exactColumn(0L, 1L), exactColumn(0L, integral = false)),
+            matrix = listOf(exactEntries(4L), exactEntries(1L), exactEntries(4L)),
+            rhs = longArrayOf(5L),
+            costs = longArrayOf(-1L, 0L, -1L, 0L),
         )
         val zeroCuts = ModelCutSeparator.separate(
             exactModel = zeroCoeffModel,
@@ -1010,34 +965,22 @@ class BnbEngineTest {
         // 2. Two near-integer rows: 0.99999996 x0 + x1 <= 100_000_000 and 0.99999996 x0 + x1 <= 100_000_001.
         // Sum has coeff 1.99999992 on x0 (strictly < 2!). Valid integer point: x0 = 100_000_001, x1 = 0.
         // {0,1/2}-CG must NOT round 1.99999992 up to 2 and cut off (100_000_001, 0).
-        val zhModel = ExactLpModel(
+        val zhModel = exactModel(
+            listOf(
+                exactColumn(0L, 200_000_000L),
+                exactColumn(0L, 200_000_000L),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
+            ),
             matrix = listOf(
                 listOf(
                     ExactLpEntry(0, ExactLpNumber.ofIeee(0.99999996)),
                     ExactLpEntry(1, ExactLpNumber.ofIeee(0.99999996)),
                 ),
-                listOf(
-                    ExactLpEntry(0, ExactLpNumber.of(1L)),
-                    ExactLpEntry(1, ExactLpNumber.of(1L)),
-                ),
+                listOf(ExactLpEntry(0, ExactLpNumber.of(1L)), ExactLpEntry(1, ExactLpNumber.of(1L))),
             ),
-            rhs = listOf(ExactLpNumber.of(100_000_000L), ExactLpNumber.of(100_000_001L)),
-            columns = listOf(
-                ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(200_000_000L))),
-                    integral = true,
-                ),
-                ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(200_000_000L))),
-                    integral = true,
-                ),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false),
-            ),
-            rows = listOf(ExactLpRow(), ExactLpRow()),
-            objective = ExactLpObjective(
-                listOf(ExactLpNumber.of(-1L), ExactLpNumber.of(-1L), ExactLpNumber.of(0L), ExactLpNumber.of(0L)),
-            ),
+            rhs = longArrayOf(100_000_000L, 100_000_001L),
+            costs = longArrayOf(-1L, -1L, 0L, 0L),
         )
         val zhCuts = ModelCutSeparator.separate(
             exactModel = zhModel,
@@ -1255,19 +1198,10 @@ class BnbEngineTest {
         val costs = longArrayOf(-4L, -3L, -3L, -2L)
         val matrix = List(4) { j -> listOf(ExactLpEntry(0, ExactLpNumber.of(weights[j]))) }
         val vars = List(4) {
-            ExactLpColumn(
-                ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
-                integral = true,
-            )
-        } + ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))), integral = false)
+            exactColumn(0L, 1L)
+        } + exactColumn(0L, integral = false)
         val objCosts = List(4) { ExactLpNumber.of(costs[it]) } + ExactLpNumber.of(0L)
-        return ExactLpModel(
-            matrix = matrix,
-            rhs = listOf(ExactLpNumber.of(5L)),
-            columns = vars,
-            rows = listOf(ExactLpRow()),
-            objective = ExactLpObjective(objCosts),
-        )
+        return exactModel(vars, matrix = matrix, rhs = longArrayOf(5L), objective = ExactLpObjective(objCosts))
     }
 
     private class SimpleMipAdapter(

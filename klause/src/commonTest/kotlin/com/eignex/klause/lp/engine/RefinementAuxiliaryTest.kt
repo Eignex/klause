@@ -10,19 +10,15 @@ import kotlin.test.assertTrue
 class RefinementAuxiliaryTest {
     @Test
     fun `an attained auxiliary should recover exact multipliers for a free source column`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val state = LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(3L)), ExactLpEntry(1, ExactLpNumber.of(8L)))),
-                listOf(one, one),
+            exactModel(
                 listOf(
-                    ExactLpColumn(ExactLpBounds(), integral = false),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)), integral = false),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)), integral = false),
+                    exactColumn(integral = false),
+                    exactColumn(0L, 0L, integral = false),
+                    exactColumn(0L, 0L, integral = false),
                 ),
-                List(2) { ExactLpRow() },
-                ExactLpObjective(List(3) { zero }),
+                matrix = listOf(exactEntries(3L, 8L)),
+                rhs = longArrayOf(1L, 1L),
             ),
         )
         LpScopedSolver(state).use { owner ->
@@ -46,19 +42,16 @@ class RefinementAuxiliaryTest {
 
     @Test
     fun `an improving cone on an infeasible source should yield a source Farkas proof`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val state = LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, one)), emptyList()),
-                listOf(ExactLpNumber.of(-1L)),
+            exactModel(
                 listOf(
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)), integral = false),
+                    exactColumn(0L, integral = false),
+                    exactColumn(0L, integral = false),
+                    exactColumn(0L, 0L, integral = false),
                 ),
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(zero, ExactLpNumber.of(-1L), zero)),
+                matrix = listOf(exactEntries(1L), emptyList()),
+                rhs = longArrayOf(-1L),
+                costs = longArrayOf(0L, -1L, 0L),
             ),
         )
         LpScopedSolver(state).use { owner ->
@@ -78,15 +71,8 @@ class RefinementAuxiliaryTest {
 
     @Test
     fun `a true recession should require an independently feasible source point`() {
-        val zero = ExactLpNumber.of(0L)
         val state = LpExactState(
-            ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(upper = ExactLpSide(zero)), integral = false)),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(1L))),
-            ),
+            exactModel(listOf(exactColumn(upper = 0L, integral = false)), costs = longArrayOf(1L)),
         )
         LpScopedSolver(state).use { owner ->
             val result = refineLp(
@@ -105,17 +91,14 @@ class RefinementAuxiliaryTest {
     fun `a positive strict margin should give a source witness without attaining its infimum`() {
         val zero = ExactLpNumber.of(0L)
         val state = LpExactState(
-            ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
+            exactModel(
                 listOf(
                     ExactLpColumn(
                         ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(ExactLpNumber.of(1L))),
                         integral = false,
                     ),
                 ),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(1L))),
+                costs = longArrayOf(1L),
             ),
         )
         LpScopedSolver(state).use { owner ->
@@ -135,13 +118,7 @@ class RefinementAuxiliaryTest {
     @Test
     fun `an integer recession should rescale a rational direction using an integer feasible point`() {
         val state = LpExactState(
-            ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(upper = ExactLpSide(ExactLpNumber.of(0L))))),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(1L))),
-            ),
+            exactModel(listOf(exactColumn(upper = 0L)), costs = longArrayOf(1L)),
         )
         LpScopedSolver(state).use { owner ->
             val result = refineLp(
@@ -159,18 +136,12 @@ class RefinementAuxiliaryTest {
 
     @Test
     fun `a fractional integer coordinate should prevent a mixed integer unboundedness claim`() {
-        val zero = ExactLpNumber.of(0L)
         val state = LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(2L))), emptyList()),
-                listOf(ExactLpNumber.of(1L)),
-                listOf(
-                    ExactLpColumn(ExactLpBounds()),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
-                ),
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(zero, ExactLpNumber.of(-1L), zero)),
+            exactModel(
+                listOf(exactColumn(), exactColumn(0L), exactColumn(0L, 0L)),
+                matrix = listOf(exactEntries(2L), emptyList()),
+                rhs = longArrayOf(1L),
+                costs = longArrayOf(0L, -1L, 0L),
             ),
         )
         LpScopedSolver(state).use { owner ->

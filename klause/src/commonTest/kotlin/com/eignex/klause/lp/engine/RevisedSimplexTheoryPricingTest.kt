@@ -84,18 +84,16 @@ class RevisedSimplexTheoryPricingTest {
         val freeBasic = 1
         val sparseCandidate = 2
         val transformedCandidate = 3
-        val source = ExactLpModel(
-            listOf(
+        val source = exactModel(
+            listOf(ExactLpColumn(box), exactColumn(), ExactLpColumn(box), ExactLpColumn(box)) +
+                List(3) { ExactLpColumn(fixed) },
+            matrix = listOf(
                 listOf(ExactLpEntry(0, one), ExactLpEntry(2, one)),
-                listOf(ExactLpEntry(0, one), ExactLpEntry(1, one)),
-                listOf(ExactLpEntry(0, minusOne)),
+                exactEntries(1L, 1L),
+                exactEntries(-1L),
                 listOf(ExactLpEntry(1, one), ExactLpEntry(2, minusOne)),
             ),
-            listOf(minusOne, zero, minusOne),
-            listOf(ExactLpColumn(box), ExactLpColumn(ExactLpBounds()), ExactLpColumn(box), ExactLpColumn(box)) +
-                List(3) { ExactLpColumn(fixed) },
-            List(3) { ExactLpRow() },
-            ExactLpObjective(List(7) { zero }),
+            rhs = longArrayOf(-1L, 0L, -1L),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val warm = Basis(
@@ -260,18 +258,11 @@ class RevisedSimplexTheoryPricingTest {
 
     private fun exactCoverModel(): ExactLpModel {
         val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
         val box = ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L)))
-        return ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, minusOne)),
-                listOf(ExactLpEntry(0, minusOne)),
-            ),
-            listOf(minusOne),
-            listOf(ExactLpColumn(box), ExactLpColumn(box), ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero, zero)),
+        return exactModel(
+            listOf(ExactLpColumn(box), ExactLpColumn(box), exactColumn(0L)),
+            matrix = listOf(exactEntries(-1L), exactEntries(-1L)),
+            rhs = longArrayOf(-1L),
         )
     }
 

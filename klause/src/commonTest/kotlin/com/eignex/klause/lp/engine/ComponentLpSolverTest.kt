@@ -28,7 +28,7 @@ class ComponentLpSolverTest {
     // [state] with a fourth row joining its first two components.
     private fun joinedTrail(state: LpExactState): LpBoundTrail {
         val minus = ExactLpNumber.of(-1L)
-        val slack = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))
+        val slack = exactColumn(0L)
         val next = LpBoundTrail(state)
         assertTrue(next.append(LpScopedRow(3L, listOf(0 to minus, 1 to minus), ExactLpNumber.of(-3L), slack), false))
         return next
@@ -77,7 +77,7 @@ class ComponentLpSolverTest {
                 List(base.n) { column ->
                     if (column != 0) base.columnEntries(column) else when (change) {
                         0 -> emptyList()
-                        1 -> listOf(ExactLpEntry(0, ExactLpNumber.of(3L)))
+                        1 -> exactEntries(3L)
                         else -> base.columnEntries(column) + ExactLpEntry(1, ExactLpNumber.of(1L))
                     }
                 },
@@ -86,7 +86,7 @@ class ComponentLpSolverTest {
             )
             val next = LpBoundTrail(altered)
             assertTrue(next.append(LpScopedRow(3L, listOf(2 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))), false))
+                exactColumn(0L)), false))
             assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
                 val before = assertNotNull(owner.solve())
 
@@ -106,10 +106,9 @@ class ComponentLpSolverTest {
     fun `cancellation before publication leaves the scalar owner usable`() {
         val state = LpExactState(independentRows(3))
         val next = LpBoundTrail(state)
-        val zero = ExactLpNumber.of(0L)
         assertTrue(next.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
         assertTrue(next.append(LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
+            exactColumn(0L)), false))
         var cancelled = false
 
         assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
@@ -144,7 +143,7 @@ class ComponentLpSolverTest {
             val next = LpBoundTrail(state)
             assertTrue(next.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
             assertTrue(next.append(LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))), false))
+                exactColumn(0L)), false))
 
             val accepted = owner.appendLocalRows(next.state, ExecutionControl { cancelled }, 100_000L,
                 fork = { source, previous, target, warm, token, staging ->
@@ -183,10 +182,9 @@ class ComponentLpSolverTest {
             assertNotNull(owner.solve())
             val next = LpBoundTrail(state)
             assertTrue(next.assertBound(2, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
-            val zero = ExactLpNumber.of(0L)
             val minus = ExactLpNumber.of(-1L)
             assertTrue(next.append(LpScopedRow(4L, listOf(0 to minus, 1 to minus), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
+                exactColumn(0L)), false))
 
             assertTrue(owner.appendLocalRows(next.state, ExecutionControl.Never, 0L) { model, token, work ->
                 newPersistentLpSolver(model, cancellation = token, workLimit = work, factory = factory)
@@ -206,7 +204,7 @@ class ComponentLpSolverTest {
     fun `stored zeros in appended rows should preserve an independent child`() {
         val trail = LpBoundTrail(independentRows(3))
         val zero = ExactLpNumber.of(0L)
-        val slack = ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))
+        val slack = exactColumn(0L)
         val minus = ExactLpNumber.of(-1L)
         val added = listOf(
             LpScopedRow(3L, listOf(0 to minus), ExactLpNumber.of(-2L), slack),
@@ -331,10 +329,9 @@ class ComponentLpSolverTest {
         assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
             assertNotNull(owner.solve())
             val next = LpBoundTrail(state)
-            val zero = ExactLpNumber.of(0L)
             repeat(2) { column ->
                 assertTrue(next.append(LpScopedRow(3L + column, listOf(column to ExactLpNumber.of(-1L)),
-                    ExactLpNumber.of(-3L), ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
+                    ExactLpNumber.of(-3L), exactColumn(0L)), false))
             }
             var constructed = 0
             var closed = 0
@@ -374,9 +371,8 @@ class ComponentLpSolverTest {
             assertNotNull(owner.solve())
             val next = LpBoundTrail(state)
             assertTrue(next.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
-            val zero = ExactLpNumber.of(0L)
             assertTrue(next.append(LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false))
+                exactColumn(0L)), false))
 
             assertTrue(owner.appendLocalRows(next.state, ExecutionControl.Never, 0L) { model, token, work ->
                 newPersistentLpSolver(model, cancellation = token, workLimit = work, factory = factory)
@@ -846,19 +842,16 @@ class ComponentLpSolverTest {
     @Test
     fun `zero cost isolated columns should receive a witness inside strict one sided bounds`() {
         val one = ExactLpNumber.of(1L)
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one)), listOf(ExactLpEntry(1, one)), emptyList()),
-            listOf(one, one),
+        val source = exactModel(
             listOf(
-                ExactLpColumn(ExactLpBounds()),
-                ExactLpColumn(ExactLpBounds()),
+                exactColumn(),
+                exactColumn(),
                 ExactLpColumn(ExactLpBounds(lower = ExactLpSide(one, strict = true))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
+                exactColumn(0L, 0L),
+                exactColumn(0L, 0L),
             ),
-            listOf(ExactLpRow(), ExactLpRow()),
-            ExactLpObjective(List(5) { zero }),
+            matrix = listOf(exactEntries(1L), listOf(ExactLpEntry(1, one)), emptyList()),
+            rhs = longArrayOf(1L, 1L),
         )
         val model = assertNotNull(LpExactState(source).ownerWorkingModel())
 

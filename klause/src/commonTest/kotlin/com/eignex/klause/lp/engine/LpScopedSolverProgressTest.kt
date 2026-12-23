@@ -530,7 +530,7 @@ class LpScopedSolverProgressTest {
                     ))
                 } else {
                     assertTrue(owner.append(LpScopedRow(1L, listOf(0 to ExactLpNumber.of(-1L)),
-                        ExactLpNumber.of(-2L), ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))), false))
+                        ExactLpNumber.of(-2L), exactColumn(0L)), false))
                 }
                 val result = owner.solve()
 

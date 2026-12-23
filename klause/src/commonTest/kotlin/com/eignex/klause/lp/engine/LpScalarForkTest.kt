@@ -162,9 +162,13 @@ class LpScalarForkTest {
         builder.addRow(intArrayOf(variable), longArrayOf(2L), Relation.GE, 1L)
         val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
         val model = assertNotNull(state.ownerWorkingModel())
-        val changed = ExactLpModel(listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(3L)))),
-            listOf(state.model.rhs(0)), List(state.model.numVars) { state.model.column(it) },
-            listOf(state.model.row(0)), state.model.objective)
+        val changed = ExactLpModel(
+            listOf(exactEntries(3L)),
+            listOf(state.model.rhs(0)),
+            List(state.model.numVars) { state.model.column(it) },
+            listOf(state.model.row(0)),
+            state.model.objective,
+        )
         val shifted = state.model.recentered(listOf(ExactLpNumber.of(1L)))
         RevisedSimplex(model).use { parent ->
             val original = assertNotNull(parent.solve())
@@ -213,14 +217,13 @@ class LpScalarForkTest {
     @Test
     fun `unsafe scalar refresh should retain its work without allocating a workspace`() {
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e-300))),
-                listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e300)))),
-            listOf(zero),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-            listOf(ExactLpRow()), ExactLpObjective(listOf(zero, zero, zero)),
+        val source = exactModel(
+            listOf(exactColumn(0L, 1L), exactColumn(0L, 1L), exactColumn(0L)),
+            matrix = listOf(
+                listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e-300))),
+                listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(1e300))),
+            ),
+            rhs = longArrayOf(0L),
         )
         val trail = LpBoundTrail(source)
         val model = assertNotNull(trail.state.ownerWorkingModel())

@@ -17,12 +17,12 @@ import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
+import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.RelaxationCapability
@@ -41,7 +41,7 @@ import kotlin.test.assertTrue
 class LpRetainedSourcesTest {
     @Test
     fun `cancelled bound planning stops before visiting the full edit`() {
-        val columns = List(128) { LpStructuralColumn(ExactLpColumn(ExactLpBounds())) }
+        val columns = List(128) { LpStructuralColumn(exactColumn()) }
         val bound = ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(1L)))
         var reads = 0
         val requested = object : AbstractList<ExactLpBounds>() {

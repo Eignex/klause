@@ -126,7 +126,7 @@ class IntegerDualBoundTest {
             1L,
             listOf(0 to ExactLpNumber.of(-1L)),
             ExactLpNumber.of(-2L),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
+            exactColumn(0L),
         )
         assertTrue(trail.append(row, true))
 
@@ -191,7 +191,7 @@ class IntegerDualBoundTest {
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         assertTrue(trail.push())
         val coefficient = ExactLpNumber.of(BigFraction.ofLong(3L).reciprocal())
-        val logical = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))
+        val logical = exactColumn(0L)
         assertTrue(
             trail.append(
                 emptyList(),

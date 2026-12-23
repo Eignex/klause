@@ -52,7 +52,7 @@ class ExactLpModelTest {
     @Test
     fun `invalid matrix row indices should be rejected`() {
         val one = ExactLpNumber.of(1L)
-        val column = ExactLpColumn(ExactLpBounds())
+        val column = exactColumn()
         val rows = List(2) { ExactLpRow() }
         val rhs = List(rows.size) { one }
         val columns = List(rows.size + 1) { column }
@@ -74,7 +74,7 @@ class ExactLpModelTest {
         val base = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
         val one = ExactLpNumber.of(1L)
         val appended = LpScopedRow(
-            0L, listOf(variable to one, variable to one), one, ExactLpColumn(ExactLpBounds()),
+            0L, listOf(variable to one, variable to one), one, exactColumn(),
         )
 
         assertFailsWith<IllegalArgumentException> { base.appendScopedRow(appended) }

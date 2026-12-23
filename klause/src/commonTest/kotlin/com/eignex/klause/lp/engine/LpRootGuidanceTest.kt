@@ -8,13 +8,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpRootGuidanceTest {
-    private val zero = ExactLpNumber.of(0L)
-    private val model = ExactLpModel(
-        listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
-        listOf(ExactLpNumber.of(-1L)),
-        List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-        listOf(ExactLpRow()),
-        ExactLpObjective(listOf(zero, zero)),
+    private val model = exactModel(
+        List(2) { exactColumn(0L) }, matrix = listOf(exactEntries(1L)), rhs = longArrayOf(-1L),
     )
 
     @Test
