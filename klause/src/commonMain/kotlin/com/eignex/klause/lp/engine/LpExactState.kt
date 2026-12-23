@@ -608,12 +608,7 @@ internal class LpExactState internal constructor(
                 if (origins != null) origins[j] = origin
             }
         }
-        val constant = model.objective.constant.project()
-        if (constant.isNaN() || model.objective.scale.project(nonzeroRequired = true).isNaN() ||
-            model.objective.externalConstant.project().isNaN()
-        ) {
-            return null
-        }
+        val constant = model.objective.projectConstant() ?: return null
         meter.poll()
         return constant
     }
@@ -771,37 +766,13 @@ private class LpVectorProjection(
             val lowerBound = bounds.lower
             val lowerValue = if (lowerBound == null) 0.0 else lowerBound.number.project()
             if (lowerValue.isNaN()) return null
-            if (lower[column].toRawBits() != lowerValue.toRawBits()) {
-                if (nextLower === lower) {
-                    meter.reserve(lower.size.toLong(), lower.size * 8L, matrix = false)
-                    nextLower = lower.copyOf()
-                }
-                nextLower[column] = lowerValue
-            }
-            if (hasLower[column] != (lowerBound != null)) {
-                if (nextHasLower === hasLower) {
-                    meter.reserve(hasLower.size.toLong(), hasLower.size.toLong(), matrix = false)
-                    nextHasLower = hasLower.copyOf()
-                }
-                nextHasLower[column] = lowerBound != null
-            }
+            nextLower = nextLower.withEntry(column, lowerValue, lower, meter)
+            nextHasLower = nextHasLower.withEntry(column, lowerBound != null, hasLower, meter)
             val bound = bounds.upper
             val value = if (bound == null) 0.0 else bound.number.project()
             if (value.isNaN()) return null
-            if (upper[column].toRawBits() != value.toRawBits()) {
-                if (nextUpper === upper) {
-                    meter.reserve(upper.size.toLong(), upper.size * 8L, matrix = false)
-                    nextUpper = upper.copyOf()
-                }
-                nextUpper[column] = value
-            }
-            if (hasUpper[column] != (bounds.upper != null)) {
-                if (nextHasUpper === hasUpper) {
-                    meter.reserve(hasUpper.size.toLong(), hasUpper.size.toLong(), matrix = false)
-                    nextHasUpper = hasUpper.copyOf()
-                }
-                nextHasUpper[column] = bounds.upper != null
-            }
+            nextUpper = nextUpper.withEntry(column, value, upper, meter)
+            nextHasUpper = nextHasUpper.withEntry(column, bound != null, hasUpper, meter)
         }
         meter.poll()
         return LpVectorProjection(
@@ -825,24 +796,40 @@ private class LpVectorProjection(
             meter.poll()
             val value = model.objective.cost(column).project(nonzeroRequired = true)
             if (value.isNaN()) return null
-            if (cost[column].toRawBits() != value.toRawBits()) {
-                if (nextCost === cost) {
-                    meter.reserve(cost.size.toLong(), cost.size * 8L, matrix = false)
-                    nextCost = cost.copyOf()
-                }
-                nextCost[column] = value
-            }
+            nextCost = nextCost.withEntry(column, value, cost, meter)
         }
-        val nextConstant = model.objective.constant.project()
-        if (nextConstant.isNaN() || model.objective.scale.project(nonzeroRequired = true).isNaN() ||
-            model.objective.externalConstant.project().isNaN()
-        ) {
-            return null
-        }
+        val nextConstant = model.objective.projectConstant() ?: return null
         meter.poll()
         return LpVectorProjection(rhs, nextCost, lower, hasLower, upper, hasUpper, nextConstant, origins, layout,
             nonzero.withCosts(model, columns, meter))
     }
+}
+
+// Copy-on-write edits of a projected vector: the receiver is `original` until the first entry that differs from it.
+private fun DoubleArray.withEntry(
+    column: Int,
+    value: Double,
+    original: DoubleArray,
+    meter: LpProjectionMeter,
+): DoubleArray {
+    if (original[column].toRawBits() == value.toRawBits()) return this
+    if (this === original) meter.reserve(original.size.toLong(), original.size * 8L, matrix = false)
+    val edited = if (this === original) original.copyOf() else this
+    edited[column] = value
+    return edited
+}
+
+private fun BooleanArray.withEntry(
+    column: Int,
+    value: Boolean,
+    original: BooleanArray,
+    meter: LpProjectionMeter,
+): BooleanArray {
+    if (original[column] == value) return this
+    if (this === original) meter.reserve(original.size.toLong(), original.size.toLong(), matrix = false)
+    val edited = if (this === original) original.copyOf() else this
+    edited[column] = value
+    return edited
 }
 
 private class LpMatrixProjection(
@@ -903,5 +890,13 @@ private class LpMatrixProjection(
                 pointers, indices, values, values.size - zeros, LpMatrixProjectionStatus(underflows, overflows),
             )
         }
+    }
+}
+
+// The objective constant, or null when it or one of the scalars that map it to source units does not project.
+private fun ExactLpObjective.projectConstant(): Double? {
+    val projected = constant.project()
+    return projected.takeUnless {
+        it.isNaN() || scale.project(nonzeroRequired = true).isNaN() || externalConstant.project().isNaN()
     }
 }
