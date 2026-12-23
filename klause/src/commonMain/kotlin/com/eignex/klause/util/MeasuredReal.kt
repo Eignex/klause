@@ -27,9 +27,10 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
 
     fun isOne(): Boolean = hi == 1.0 && lo == 0.0 && error == 0.0
 
+    // The value itself when it was measured exactly, and its nearest binary64 number otherwise.
     fun fraction(): BigFraction? {
         val leading = BigFraction.ofDouble(hi) ?: return null
-        return if (lo == 0.0) leading else BigFraction.ofDouble(lo)?.let { leading + it }
+        return if (lo == 0.0 || error != 0.0) leading else BigFraction.ofDouble(lo)?.let { leading + it }
     }
 
     // The sign of the value, or null when `error` leaves it open.
@@ -45,6 +46,18 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
 
     // Whether the value is certainly at most zero.
     fun isAtMostZero(): Boolean = isDecided && hi + (lo + error) <= 0.0
+
+    // Whether this miss is at most `slack`; null when its error leaves that open. A miss that equals the slack to the
+    // resolution of the pair is covered.
+    fun coveredBy(slack: MeasuredReal): Boolean? {
+        val excess = this - slack
+        return when {
+            excess.isAtMostZero() -> true
+            excess.sign() == 1 -> false
+            excess.error <= slack.hi * PAIR_RESOLUTION -> true
+            else -> null
+        }
+    }
 
     operator fun unaryMinus(): MeasuredReal = MeasuredReal(-hi, -lo, error)
 
@@ -211,6 +224,7 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
         private const val CORRECTION_ROUNDING = 8.0 * UNIT
         private const val VELTKAMP = 134_217_729.0 // 2^27 + 1
         private const val TINY_PRODUCT = 1e-250
+        private const val PAIR_RESOLUTION = 8.271806125530277E-25 // 2^-80
         private const val EXPONENT_BIAS = 1023
         private const val FRACTION_BITS = 52
         private const val SCALE_STEP = 1000

@@ -1025,7 +1025,7 @@ class LinearSourceExecutionTest {
         val point = assertNotNull(assertNotNull(result.linearSource).incumbent)
         assertEquals(1, point.values.size)
         assertEquals(BigFraction.ZERO, point.values.single())
-        assertEquals(BigFraction.ofLong(3) * BigFraction.ofLong(10).reciprocal(), point.objective)
+        assertEquals(BigFraction.ofDouble(0.3), point.objective)
         assertEquals(1, assertNotNull(invocation.preparedPlan).sourceRealCount)
         assertEquals(2, assertNotNull(invocation.preparedPlan).model?.numRealVars)
     }

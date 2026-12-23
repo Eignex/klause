@@ -75,7 +75,7 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
 
         val outcome = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
-        assertEquals(tenth, outcome.incumbent?.objective)
+        assertEquals(cost, outcome.incumbent?.objective)
         assertEquals(!exact, outcome.numericalClaims)
     }
 
