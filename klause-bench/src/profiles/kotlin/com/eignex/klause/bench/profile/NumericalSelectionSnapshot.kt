@@ -34,12 +34,6 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
             Long::class.javaPrimitiveType, ExecutionControl::class.java).newInstance(64, 1_000_000L, 16_777_216L, stop)
     }
 
-    fun attach(invocation: Any): Any {
-        val journal = journal()
-        invocation.javaClass.getDeclaredMethod("captureTo", journal.javaClass).invoke(invocation, journal)
-        return journal
-    }
-
     fun capture(journal: Any): JsonObject = buildJsonObject {
         put("maximumRecords", field(journal, "maximumRecords") as Int)
         put("maximumEntries", field(journal, "maximumEntries") as Long)
@@ -54,59 +48,6 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
         put("independentProofCheck", false)
         put("records", buildJsonArray { records(journal).forEach { if (!stop()) add(query(it)) } })
         put("inspectionStopped", stop())
-    }
-
-    fun replay(journal: Any, emit: (JsonObject) -> Unit) {
-        val type = Class.forName("com.eignex.klause.lp.optimization.LinearAuthorityReplay")
-        val instance = type.getField("INSTANCE").get(null)
-        val run = type.declaredMethods.single { it.name == "run" }
-        val parents = records(journal).asSequence().filter { field(it, "point") != null && rows(it).isNotEmpty() }
-            .distinctBy { record ->
-                (field(record, "context") as SourceProofContext).scope to
-                    rows(record).map { field(it, "inequality") }
-            }.take(4)
-        for (record in parents) {
-            if (stop()) return
-            val all = rows(record).indices.toSet()
-            val installed = rows(record).filter { field(it, "installed") == true }
-                .mapTo(HashSet()) { field(it, "id") as Int }
-            for (name in listOf("disabled", "installed", "all")) {
-                for (repeat in 0..1) {
-                    if (stop()) return
-                    val mask = when (name) {
-                        "all" -> all
-                        "installed" -> installed
-                        else -> emptySet()
-                    }
-                    val replay = run.invoke(instance, record, mask,
-                        20_000_000L, 67_108_864L, stop)
-                    emit(buildJsonObject {
-                        put("originalQuery", field(record, "id") as Int)
-                        put("mask", name)
-                        put("repeat", repeat)
-                        put("poolIdentity", "captured")
-                        put("capturedMask", buildJsonArray { mask.sorted().forEach { add(JsonPrimitive(it)) } })
-                        put("decline", field(replay, "decline") as String?)
-                        put("diagnosticOnly", true)
-                        put("maximumWork", 20_000_000L)
-                        put("maximumAllocation", 67_108_864L)
-                        put("maximumOperations", 1)
-                        put("operations", field(replay, "operations") as Int)
-                        put("work", field(replay, "work") as Long)
-                        put("allocation", field(replay, "allocation") as Long)
-                        put("stopped", field(replay, "stopped") as Boolean)
-                        field(replay, "query")?.let { put("query", query(it)) }
-                        @Suppress("UNCHECKED_CAST")
-                        put("queries", buildJsonArray {
-                            (field(replay, "queries") as List<Any>).forEach { add(query(it)) }
-                        })
-                        (field(replay, "strongestBound") as SourceEvidence?)?.let {
-                            put("strongestBound", evidence(field(record, "context") as SourceProofContext, it))
-                        }
-                    })
-                }
-            }
-        }
     }
 
     @Suppress("UNCHECKED_CAST")
