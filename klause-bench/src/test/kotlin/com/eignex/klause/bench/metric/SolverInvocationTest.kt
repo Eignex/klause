@@ -11,6 +11,7 @@ import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.SourceStaging
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -84,91 +85,79 @@ class SolverInvocationTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["cache", "temporary"])
-    fun `compressed input reaches the solver as original bytes and is retired afterwards`(target: String) {
-        val root = Files.createTempDirectory("solver-source").toFile()
-        try {
-            val body = "p cnf 2 1\n1 -2 0\n"
-            val packed = File(root, "input.cnf.zst")
-            ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).use { it.write(body.toByteArray()) }
-            var staged: File? = null
+    fun `compressed input reaches the solver as original bytes and is retired afterwards`(
+        target: String,
+        @TempDir root: File,
+    ) {
+        val body = "p cnf 2 1\n1 -2 0\n"
+        val packed = File(root, "input.cnf.zst")
+        ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).use { it.write(body.toByteArray()) }
+        var staged: File? = null
 
-            val staging = SourceStaging.parse(target)
-            val result = SolverInvocation.withSourceInput(packed, Budget(10_000), staging = staging) {
-                    plain,
-                    remaining,
-                ->
+        val staging = SourceStaging.parse(target)
+        val result = SolverInvocation.withSourceInput(packed, Budget(10_000), staging = staging) {
+                plain,
+                remaining,
+            ->
+            staged = plain
+            assertEquals(body, plain.readText())
+            assertEquals(staging.directory.canonicalFile, plain.parentFile.parentFile.canonicalFile)
+            assertTrue(remaining.timeoutMillis in 1..10_000)
+            SolverInvocation.Result(true, null, 2L, proven = false,
+                stats = emptyMap(), stdout = SolverOutput.Text("sat"), command = plain.path, elapsedMs = 3L)
+        }
+
+        assertFalse(assertNotNull(staged).exists())
+        assertEquals(body, CorpusFiles.readText(packed))
+        assertEquals(3L, result.elapsedMs)
+        assertEquals(2L, result.timeToBestMs)
+        assertTrue(listOf("sourceDecodeMs", "sourceCleanupMs", "sourceCliMs", "sourceInvocationMs")
+            .all { it in result.stats })
+    }
+
+    @Test
+    fun `source preparation stops at its containing deadline before invoking the solver`(@TempDir root: File) {
+        val packed = File(root, "input.cnf.zst")
+        ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).use { it.write(ByteArray(32 * 1024)) }
+        var ticks = 0L
+
+        val result = SolverInvocation.withSourceInput(packed, Budget(5), nanoTime = { ticks++ * 1_000_000 }) {
+                _,
+                _,
+            ->
+            error("deadline exhausted")
+        }
+
+        assertNull(result.feasible)
+        assertEquals("true", result.stats["sourcePreparationBudgetExhausted"])
+        assertEquals("0", result.stats["sourceCliMs"])
+        assertTrue(requireNotNull(result.stats["sourceDecodeMs"]).toLong() >= 5L)
+        assertTrue(requireNotNull(result.stats["sourceInvocationMs"]).toLong() >= 5L)
+    }
+
+    @Test
+    fun `failed invocations retain source timings and partial solver output`(@TempDir root: File) {
+        val packed = File(root, "input.cnf.zst")
+        ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).use { it.write("p cnf 0 0\n".toByteArray()) }
+        var staged: File? = null
+
+        val failure = assertFailsWith<SolverInvocation.Failure> {
+            SolverInvocation.withSourceInput(packed, Budget(10_000)) { plain, _ ->
                 staged = plain
-                assertEquals(body, plain.readText())
-                assertEquals(staging.directory.canonicalFile, plain.parentFile.parentFile.canonicalFile)
-                assertTrue(remaining.timeoutMillis in 1..10_000)
-                SolverInvocation.Result(true, null, 2L, proven = false,
-                    stats = emptyMap(), stdout = SolverOutput.Text("sat"), command = plain.path, elapsedMs = 3L)
+                throw SolverInvocation.Failure(
+                    SolverInvocation.Result(null, null, null, proven = false, stats = mapOf("exit" to "2"),
+                        stdout = SolverOutput.Text("partial"), command = "cli", elapsedMs = 3),
+                    "failed",
+                )
             }
-
-            assertFalse(assertNotNull(staged).exists())
-            assertEquals(body, CorpusFiles.readText(packed))
-            assertEquals(3L, result.elapsedMs)
-            assertEquals(2L, result.timeToBestMs)
-            assertTrue(listOf("sourceDecodeMs", "sourceCleanupMs", "sourceCliMs", "sourceInvocationMs")
-                .all { it in result.stats })
-        } finally {
-            root.deleteRecursively()
         }
-    }
 
-    @Test
-    fun `source preparation stops at its containing deadline before invoking the solver`() {
-        val root = Files.createTempDirectory("solver-source").toFile()
-        try {
-            val packed = File(root, "input.cnf.zst")
-            ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).use { it.write(ByteArray(32 * 1024)) }
-            var ticks = 0L
-
-            val result = SolverInvocation.withSourceInput(packed, Budget(5), nanoTime = { ticks++ * 1_000_000 }) {
-                    _,
-                    _,
-                ->
-                error("deadline exhausted")
-            }
-
-            assertNull(result.feasible)
-            assertEquals("true", result.stats["sourcePreparationBudgetExhausted"])
-            assertEquals("0", result.stats["sourceCliMs"])
-            assertTrue(requireNotNull(result.stats["sourceDecodeMs"]).toLong() >= 5L)
-            assertTrue(requireNotNull(result.stats["sourceInvocationMs"]).toLong() >= 5L)
-        } finally {
-            root.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun `failed invocations retain source timings and partial solver output`() {
-        val root = Files.createTempDirectory("solver-source").toFile()
-        try {
-            val packed = File(root, "input.cnf.zst")
-            ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).use { it.write("p cnf 0 0\n".toByteArray()) }
-            var staged: File? = null
-
-            val failure = assertFailsWith<SolverInvocation.Failure> {
-                SolverInvocation.withSourceInput(packed, Budget(10_000)) { plain, _ ->
-                    staged = plain
-                    throw SolverInvocation.Failure(
-                        SolverInvocation.Result(null, null, null, proven = false, stats = mapOf("exit" to "2"),
-                            stdout = SolverOutput.Text("partial"), command = "cli", elapsedMs = 3),
-                        "failed",
-                    )
-                }
-            }
-
-            assertFalse(assertNotNull(staged).exists())
-            assertEquals(SolverOutput.Text("partial"), failure.result.stdout)
-            assertEquals("2", failure.result.stats["exit"])
-            assertEquals(3L, failure.result.elapsedMs)
-            assertTrue(listOf("sourceDecodeMs", "sourceCleanupMs", "sourceCliMs", "sourceInvocationMs")
-                .all { it in failure.result.stats })
-        } finally {
-            root.deleteRecursively()
-        }
+        assertFalse(assertNotNull(staged).exists())
+        assertEquals(SolverOutput.Text("partial"), failure.result.stdout)
+        assertEquals("2", failure.result.stats["exit"])
+        assertEquals(3L, failure.result.elapsedMs)
+        assertTrue(listOf("sourceDecodeMs", "sourceCleanupMs", "sourceCliMs", "sourceInvocationMs")
+            .all { it in failure.result.stats })
     }
 
     @ParameterizedTest
@@ -380,19 +369,14 @@ class SolverInvocationTest {
     }
 
     @Test
-    fun `exhausted input preparation supplies no solver verdict`() {
-        val root = Files.createTempDirectory("solver-source").toFile()
-        try {
-            val packed = File(root, "input.cnf.zst")
-            ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).use { it.write("p cnf 0 0\n".toByteArray()) }
-            val result = SolverInvocation.withSourceInput(packed, Budget(0)) { _, _ -> error("budget exhausted") }
+    fun `exhausted input preparation supplies no solver verdict`(@TempDir root: File) {
+        val packed = File(root, "input.cnf.zst")
+        ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).use { it.write("p cnf 0 0\n".toByteArray()) }
+        val result = SolverInvocation.withSourceInput(packed, Budget(0)) { _, _ -> error("budget exhausted") }
 
-            assertNull(result.feasible)
-            assertFalse(result.proven)
-            assertEquals("true", result.stats["sourcePreparationBudgetExhausted"])
-        } finally {
-            root.deleteRecursively()
-        }
+        assertNull(result.feasible)
+        assertFalse(result.proven)
+        assertEquals("true", result.stats["sourcePreparationBudgetExhausted"])
     }
 
     @ParameterizedTest

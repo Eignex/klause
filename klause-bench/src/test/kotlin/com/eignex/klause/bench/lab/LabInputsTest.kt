@@ -12,6 +12,7 @@ import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Files
@@ -135,25 +136,20 @@ class LabInputsTest {
     }
 
     @Test
-    fun `accepted packed inputs verify against their recorded stored hash`() {
-        val corpus = Files.createTempDirectory("accepted-packed-input-")
-        try {
-            val packed = corpus.resolve("model.cnf.zst")
-            val model = "p cnf 1 1\n1 0\n".encodeToByteArray()
-            ZstdOutputStreamNoFinalizer(Files.newOutputStream(packed), 1).use { it.write(model) }
-            val stored = Files.readAllBytes(packed)
-            val sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(stored))
-            val input = BenchInput("model.cnf.zst", BenchInputRoot.CORPUS, "model", sha256)
-            val accepted = BenchCase("accepted", inputs = listOf(input))
-            val context = BenchContext(corpus, corpusDirectory = corpus)
+    fun `accepted packed inputs verify against their recorded stored hash`(@TempDir corpus: Path) {
+        val packed = corpus.resolve("model.cnf.zst")
+        val model = "p cnf 1 1\n1 0\n".encodeToByteArray()
+        ZstdOutputStreamNoFinalizer(Files.newOutputStream(packed), 1).use { it.write(model) }
+        val stored = Files.readAllBytes(packed)
+        val sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(stored))
+        val input = BenchInput("model.cnf.zst", BenchInputRoot.CORPUS, "model", sha256)
+        val accepted = BenchCase("accepted", inputs = listOf(input))
+        val context = BenchContext(corpus, corpusDirectory = corpus)
 
-            LabInputs.verify(accepted, context, cacheDirectory = null)
+        LabInputs.verify(accepted, context, cacheDirectory = null)
 
-            ZstdOutputStreamNoFinalizer(Files.newOutputStream(packed), 1).setChecksum(true).use { it.write(model) }
-            assertFailsWith<IllegalArgumentException> { LabInputs.verify(accepted, context, cacheDirectory = null) }
-        } finally {
-            corpus.toFile().deleteRecursively()
-        }
+        ZstdOutputStreamNoFinalizer(Files.newOutputStream(packed), 1).setChecksum(true).use { it.write(model) }
+        assertFailsWith<IllegalArgumentException> { LabInputs.verify(accepted, context, cacheDirectory = null) }
     }
 
     @ParameterizedTest
@@ -193,24 +189,19 @@ class LabInputsTest {
     }
 
     @Test
-    fun `cached input trees retain exact digests and detect changed membership`() {
-        val root = Files.createTempDirectory("cached-input-tree-")
-        try {
-            val inputs = Files.createDirectory(root.resolve("inputs"))
-            Files.writeString(inputs.resolve("original"), "source")
-            val cache = root.resolve("checksums")
-            val fresh = LabInputs.treeHash(inputs, null)
-            assertEquals(fresh, LabInputs.treeHash(inputs, cache))
-            assertEquals(fresh, LabInputs.treeHash(inputs, cache))
+    fun `cached input trees retain exact digests and detect changed membership`(@TempDir root: Path) {
+        val inputs = Files.createDirectory(root.resolve("inputs"))
+        Files.writeString(inputs.resolve("original"), "source")
+        val cache = root.resolve("checksums")
+        val fresh = LabInputs.treeHash(inputs, null)
+        assertEquals(fresh, LabInputs.treeHash(inputs, cache))
+        assertEquals(fresh, LabInputs.treeHash(inputs, cache))
 
-            val added = Files.writeString(inputs.resolve("added"), "extra")
-            val changed = LabInputs.treeHash(inputs, cache)
-            Files.delete(added)
+        val added = Files.writeString(inputs.resolve("added"), "extra")
+        val changed = LabInputs.treeHash(inputs, cache)
+        Files.delete(added)
 
-            assertNotEquals(fresh, changed)
-            assertEquals(fresh, LabInputs.treeHash(inputs, cache))
-        } finally {
-            root.toFile().deleteRecursively()
-        }
+        assertNotEquals(fresh, changed)
+        assertEquals(fresh, LabInputs.treeHash(inputs, cache))
     }
 }

@@ -12,9 +12,11 @@ import com.eignex.klause.bench.source.CorpusIndex
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -256,21 +258,18 @@ class SourceEligibilityTest {
     }
 
     @Test
-    fun `descriptor checks name the missing decoded hash and a stored hash the committed index contradicts`() {
-        val workspace = Files.createTempDirectory("eligibility-").toFile()
-        try {
-            val entry = CorpusIndex.Entry("timtab1CUTS.mps.zst", hash('1'), 10)
-            CommittedCorpusIndexes.write(CorpusIndex("miplib2017", listOf(entry)), workspace)
-            val templates = SourceEligibility.descriptor(Json.parseToJsonElement(cases))
+    fun `descriptor checks name the missing decoded hash and a stored hash the committed index contradicts`(
+        @TempDir workspace: File,
+    ) {
+        val entry = CorpusIndex.Entry("timtab1CUTS.mps.zst", hash('1'), 10)
+        CommittedCorpusIndexes.write(CorpusIndex("miplib2017", listOf(entry)), workspace)
+        val templates = SourceEligibility.descriptor(Json.parseToJsonElement(cases))
 
-            val report = SourceEligibility.check(templates, null, workspace)
+        val report = SourceEligibility.check(templates, null, workspace)
 
-            assertEquals(2, report.descriptorErrors.size, report.descriptorErrors.toString())
-            assertTrue(report.descriptorErrors.any { "sourcePlainSha256 is missing" in it })
-            assertTrue(report.descriptorErrors.any { "committed index records ${hash('1')}" in it })
-            assertEquals(Status.UNRESOLVED, report.cases.single().status)
-        } finally {
-            workspace.deleteRecursively()
-        }
+        assertEquals(2, report.descriptorErrors.size, report.descriptorErrors.toString())
+        assertTrue(report.descriptorErrors.any { "sourcePlainSha256 is missing" in it })
+        assertTrue(report.descriptorErrors.any { "committed index records ${hash('1')}" in it })
+        assertEquals(Status.UNRESOLVED, report.cases.single().status)
     }
 }
