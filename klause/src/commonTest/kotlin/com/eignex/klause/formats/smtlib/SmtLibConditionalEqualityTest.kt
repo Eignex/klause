@@ -16,6 +16,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
+import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.StringCharSource
@@ -30,30 +31,44 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SmtLibConditionalEqualityTest {
-    @Test
-    fun `late child images should reject multiple values within one shared allowance`() {
+    private fun admitLimited(workLimit: Int, text: String): SmtLibProblem {
         val builder = Compiler.Builder(
             Long.MIN_VALUE,
             Long.MAX_VALUE,
-            conditionalEqualities = SmtLibConditionalEquality(workLimit = 6),
+            conditionalEqualities = SmtLibConditionalEquality(workLimit = workLimit),
         )
-        val reader =
-            SExprReader(
-                StringCharSource(
-                    """
+        val reader = SExprReader(StringCharSource(text))
+        while (true) builder.command(reader.readCommandOrNull() ?: break)
+        return builder.build()
+    }
+
+    // The clauses of [parsed] alone, unless [arithmetic] joins them.
+    private fun searchSession(parsed: SmtLibProblem, arithmetic: ExactLiraSearchComponent? = null) = SearchSession(
+        listOfNotNull(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), arithmetic),
+        atoms = SearchAtomRegistry(parsed.model.numBoolVars),
+    )
+
+    private fun withAssignment(parsed: SmtLibProblem, block: (ExactLiraAssignment) -> Unit) {
+        ExactLiraSearchComponent(parsed.model).use { component ->
+            val session = searchSession(parsed, component)
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
+            block(assertNotNull(result.model.valueOf(component.assignmentKey)))
+        }
+    }
+
+    @Test
+    fun `late child images should reject multiple values within one shared allowance`() {
+        val parsed = admitLimited(
+            workLimit = 6,
+            """
             (declare-const b Bool) (declare-const s Int) (assert (<= 0 s 1))
             (declare-const r10 Bool) (declare-const r11 Bool) (declare-const r12 Bool)
             (assert (let ((v (ite b (ite (= s 0) 1 2) 3)))
                 (and (= r10 (= v 10)) (= r11 (= v 11)) (= r12 (= v 12)))))
-                    """.trimIndent(),
-                ),
-            )
-        while (true) builder.command(reader.readCommandOrNull() ?: break)
-        val parsed = builder.build()
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
+            """.trimIndent(),
         )
+        val session = searchSession(parsed)
 
         val result = session.initialize()
 
@@ -65,24 +80,15 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `an incomplete late image should retain exact numeric comparisons`() {
-        val builder = Compiler.Builder(
-            Long.MIN_VALUE,
-            Long.MAX_VALUE,
-            conditionalEqualities = SmtLibConditionalEquality(workLimit = 3),
-        )
-        val reader =
-            SExprReader(
-                StringCharSource(
-                    """
+        val parsed = admitLimited(
+            workLimit = 3,
+            """
             (declare-const b Bool) (declare-const s Int) (assert (<= 0 s 1))
             (declare-const r10 Bool) (declare-const r11 Bool) (declare-const r12 Bool)
             (assert (let ((v (ite b (ite (= s 0) 1 2) 3)))
                 (and (= r10 (= v 10)) (= r11 (= v 11)) (= r12 (= v 12)))))
-                    """.trimIndent(),
-                ),
-            )
-        while (true) builder.command(reader.readCommandOrNull() ?: break)
-        val parsed = builder.build()
+            """.trimIndent(),
+        )
 
         val result = BacktrackSolver.source(parsed.model)
             .solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
@@ -94,28 +100,16 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `completed guard images should exclude an open default without bounding its source`() {
-        val builder = Compiler.Builder(
-            Long.MIN_VALUE,
-            Long.MAX_VALUE,
-            conditionalEqualities = SmtLibConditionalEquality(workLimit = 128),
-        )
-        val reader =
-            SExprReader(
-                StringCharSource(
-                    """
+        val parsed = admitLimited(
+            workLimit = 128,
+            """
             (declare-const b Bool) (declare-const s Int) (declare-const x Int)
             (assert (<= 0 s 1)) (assert (> x 1000000))
             (assert (let ((v (ite b (ite (= s 0) 1 2) 3)))
                 (= (ite (= v 1) 4 (ite (= v 2) 5 (ite (= v 3) 6 x))) 99)))
-                    """.trimIndent(),
-                ),
-            )
-        while (true) builder.command(reader.readCommandOrNull() ?: break)
-        val parsed = builder.build()
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
+            """.trimIndent(),
         )
+        val session = searchSession(parsed)
 
         val result = session.initialize()
 
@@ -186,22 +180,11 @@ class SmtLibConditionalEqualityTest {
         )
         for (guard in listOf("b", "(= x 0)")) {
             for (term in terms) {
-                val builder = Compiler.Builder(
-                    Long.MIN_VALUE,
-                    Long.MAX_VALUE,
-                    conditionalEqualities = SmtLibConditionalEquality(workLimit = 0),
+                val parsed = admitLimited(
+                    workLimit = 0,
+                    "(declare-const b Bool) (declare-const x Int) (assert (let ((c $guard)) (= $term 3)))",
                 )
-                val reader = SExprReader(
-                    StringCharSource(
-                        "(declare-const b Bool) (declare-const x Int) (assert (let ((c $guard)) (= $term 3)))",
-                    ),
-                )
-                while (true) builder.command(reader.readCommandOrNull() ?: break)
-                val parsed = builder.build()
-                val session = SearchSession(
-                    listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-                    atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-                )
+                val session = searchSession(parsed)
 
                 assertIs<ComponentResult.Conflict>(session.initialize(), "$guard: $term")
             }
@@ -218,16 +201,7 @@ class SmtLibConditionalEqualityTest {
                 (and (= (ite b inner 9) 9) (= inner 7))))
             """.trimIndent(),
         )
-        ExactLiraSearchComponent(parsed.model).use { component ->
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), component),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
-            assertIs<ComponentResult.Consistent>(session.initialize())
-
-            val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
-
-            val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
+        withAssignment(parsed) { assignment ->
             assertEquals(bigIntOf(5), assignment.ints[parsed.intVarNames.getValue("x")])
         }
     }
@@ -246,85 +220,46 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `a covered identity default should exclude its old selector values without expansion`() {
-        val builder = Compiler.Builder(
-            Long.MIN_VALUE,
-            Long.MAX_VALUE,
-            conditionalEqualities = SmtLibConditionalEquality(workLimit = 0),
+        val parsed = admitLimited(
+            workLimit = 0,
+            """
+            (declare-const b Bool)
+            (assert (let ((s (ite b 1 2)))
+                (let ((r (ite (= s 1) 3 (ite (= s 2) 4 s)))) (= r 1))))
+            """.trimIndent(),
         )
-        val reader = SExprReader(
-            StringCharSource(
-                """
-                (declare-const b Bool)
-                (assert (let ((s (ite b 1 2)))
-                    (let ((r (ite (= s 1) 3 (ite (= s 2) 4 s)))) (= r 1))))
-                """.trimIndent(),
-            ),
-        )
-        while (true) builder.command(reader.readCommandOrNull() ?: break)
-        val parsed = builder.build()
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-        )
+        val session = searchSession(parsed)
 
         assertIs<ComponentResult.Conflict>(session.initialize())
     }
 
     @Test
     fun `an uncovered selector value should retain its open default without expansion`() {
-        val builder = Compiler.Builder(
-            Long.MIN_VALUE,
-            Long.MAX_VALUE,
-            conditionalEqualities = SmtLibConditionalEquality(workLimit = 0),
+        val parsed = admitLimited(
+            workLimit = 0,
+            """
+            (declare-const b Bool) (declare-const x Int)
+            (assert (not b))
+            (assert (let ((s (ite b 1 2))) (let ((r (ite (= s 1) 3 x))) (= r 99))))
+            """.trimIndent(),
         )
-        val reader = SExprReader(
-            StringCharSource(
-                """
-                (declare-const b Bool) (declare-const x Int)
-                (assert (not b))
-                (assert (let ((s (ite b 1 2))) (let ((r (ite (= s 1) 3 x))) (= r 99))))
-                """.trimIndent(),
-            ),
-        )
-        while (true) builder.command(reader.readCommandOrNull() ?: break)
-        val parsed = builder.build()
-        ExactLiraSearchComponent(parsed.model).use { component ->
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), component),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
-            assertIs<ComponentResult.Consistent>(session.initialize())
-
-            val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
-
-            val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
+        withAssignment(parsed) { assignment ->
             assertEquals(bigIntOf(99), assignment.ints[parsed.intVarNames.getValue("x")])
         }
     }
 
     @Test
     fun `a final comparison should refute the source after earlier comparisons exceed the expansion budget`() {
-        val builder = Compiler.Builder(
-            Long.MIN_VALUE,
-            Long.MAX_VALUE,
-            conditionalEqualities = SmtLibConditionalEquality(workLimit = 3),
+        val parsed = admitLimited(
+            workLimit = 3,
+            """
+            (declare-const x Int) (declare-const s Int) (declare-const early Bool)
+            (assert (>= s 0)) (assert (<= s 2))
+            (assert (= early (= (ite (<= x 0) x 2) 1)))
+            (assert (= (ite (= s 0) s 2) 1))
+            """.trimIndent(),
         )
-        val reader = SExprReader(
-            StringCharSource(
-                """
-                (declare-const x Int) (declare-const s Int) (declare-const early Bool)
-                (assert (>= s 0)) (assert (<= s 2))
-                (assert (= early (= (ite (<= x 0) x 2) 1)))
-                (assert (= (ite (= s 0) s 2) 1))
-                """.trimIndent(),
-            ),
-        )
-        while (true) builder.command(reader.readCommandOrNull() ?: break)
-        val parsed = builder.build()
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-        )
+        val session = searchSession(parsed)
 
         assertIs<ComponentResult.Conflict>(session.initialize())
     }
@@ -332,32 +267,15 @@ class SmtLibConditionalEqualityTest {
     @Test
     fun `an exhausted comparison expansion should retain its exact arithmetic meaning`() {
         for (value in listOf(0, 1)) {
-            val builder = Compiler.Builder(
-                Long.MIN_VALUE,
-                Long.MAX_VALUE,
-                conditionalEqualities = SmtLibConditionalEquality(workLimit = 0),
+            val parsed = admitLimited(
+                workLimit = 0,
+                """
+                (declare-const x Int) (declare-const result Bool)
+                (assert (= x $value))
+                (assert (= result (= (ite (<= x 0) x 2) 0)))
+                """.trimIndent(),
             )
-            val reader = SExprReader(
-                StringCharSource(
-                    """
-                    (declare-const x Int) (declare-const result Bool)
-                    (assert (= x $value))
-                    (assert (= result (= (ite (<= x 0) x 2) 0)))
-                    """.trimIndent(),
-                ),
-            )
-            while (true) builder.command(reader.readCommandOrNull() ?: break)
-            val parsed = builder.build()
-            ExactLiraSearchComponent(parsed.model).use { component ->
-                val session = SearchSession(
-                    listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), component),
-                    atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-                )
-                assertIs<ComponentResult.Consistent>(session.initialize())
-
-                val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
-
-                val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
+            withAssignment(parsed) { assignment ->
                 assertEquals(value == 0, assignment.bools[parsed.boolVarNames.getValue("result")])
             }
         }
@@ -379,10 +297,7 @@ class SmtLibConditionalEqualityTest {
             val parsed = admitSmt(
                 "(declare-const x Int) (assert (= (ite $guard 1 1) 1))",
             )
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
+            val session = searchSession(parsed)
             assertIs<ComponentResult.Consistent>(session.initialize())
 
             assertIs<SearchResult.Satisfied>(
@@ -419,16 +334,7 @@ class SmtLibConditionalEqualityTest {
                 (assert (= x $value))
                 """.trimIndent(),
             )
-            ExactLiraSearchComponent(parsed.model).use { component ->
-                val session = SearchSession(
-                    listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), component),
-                    atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-                )
-                assertIs<ComponentResult.Consistent>(session.initialize())
-
-                val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
-
-                val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
+            withAssignment(parsed) { assignment ->
                 assertEquals(true, assignment.bools[parsed.boolVarNames.getValue("b")])
                 assertEquals(value == 3, assignment.bools[parsed.boolVarNames.getValue("result")])
             }
@@ -445,10 +351,7 @@ class SmtLibConditionalEqualityTest {
                 (assert $comparison)
                 """.trimIndent(),
             )
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
+            val session = searchSession(parsed)
 
             assertIs<ComponentResult.Conflict>(session.initialize(), comparison)
         }
@@ -465,10 +368,7 @@ class SmtLibConditionalEqualityTest {
                         (and (or (= other 5) (= other 7)) (= updated 1))))))
             """.trimIndent(),
         )
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-        )
+        val session = searchSession(parsed)
 
         assertIs<ComponentResult.Conflict>(session.initialize())
     }
@@ -483,16 +383,7 @@ class SmtLibConditionalEqualityTest {
                 (assert (= result (= (ite (= s 0) 2 s) 1)))
                 """.trimIndent(),
             )
-            ExactLiraSearchComponent(parsed.model).use { component ->
-                val session = SearchSession(
-                    listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), component),
-                    atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-                )
-                assertIs<ComponentResult.Consistent>(session.initialize())
-
-                val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
-
-                val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
+            withAssignment(parsed) { assignment ->
                 assertEquals(value == 1, assignment.bools[parsed.boolVarNames.getValue("result")])
             }
         }
@@ -507,16 +398,7 @@ class SmtLibConditionalEqualityTest {
             (assert (= (ite (= s 0) t 2) 1))
             """.trimIndent(),
         )
-        ExactLiraSearchComponent(parsed.model).use { component ->
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), component),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
-            assertIs<ComponentResult.Consistent>(session.initialize())
-
-            val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
-
-            val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
+        withAssignment(parsed) { assignment ->
             assertEquals(bigIntOf(1), assignment.ints[parsed.intVarNames.getValue("t")])
         }
     }
@@ -530,16 +412,7 @@ class SmtLibConditionalEqualityTest {
             (assert (= (ite (not (= (- x) (- 9223372036854775808))) x 0) (- 9223372036854775808)))
             """.trimIndent(),
         )
-        ExactLiraSearchComponent(parsed.model).use { component ->
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), component),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
-            assertIs<ComponentResult.Consistent>(session.initialize())
-
-            val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
-
-            val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
+        withAssignment(parsed) { assignment ->
             assertEquals(bigIntOf(Long.MIN_VALUE), assignment.ints[parsed.intVarNames.getValue("x")])
         }
     }
@@ -554,16 +427,7 @@ class SmtLibConditionalEqualityTest {
             (assert (= r (+ (to_real (ite b x 7)) 0.5)))
             """.trimIndent(),
         )
-        ExactLiraSearchComponent(parsed.model).use { component ->
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), component),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
-            assertIs<ComponentResult.Consistent>(session.initialize())
-
-            val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
-
-            val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
+        withAssignment(parsed) { assignment ->
             assertEquals(
                 BigFraction.of(bigIntOf(19), bigIntOf(2)),
                 assignment.reals[parsed.realVarNames.getValue("r")],
@@ -588,10 +452,7 @@ class SmtLibConditionalEqualityTest {
                     (let ((result $chain)) (= result ${if (branch) 150 else 0}))))
                 """.trimIndent(),
             )
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
+            val session = searchSession(parsed)
             assertIs<ComponentResult.Consistent>(session.initialize())
 
             assertIs<SearchResult.Satisfied>(
@@ -611,16 +472,7 @@ class SmtLibConditionalEqualityTest {
                 (assert (let ((t (ite b 1 2))) (and (= t $branch) (= (+ t x) 4))))
                 """.trimIndent(),
             )
-            ExactLiraSearchComponent(parsed.model).use { component ->
-                val session = SearchSession(
-                    listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), component),
-                    atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-                )
-                assertIs<ComponentResult.Consistent>(session.initialize())
-
-                val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
-
-                val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
+            withAssignment(parsed) { assignment ->
                 assertEquals(bigIntOf(4 - branch), assignment.ints[parsed.intVarNames.getValue("x")])
             }
         }
@@ -635,16 +487,7 @@ class SmtLibConditionalEqualityTest {
             (assert (let ((inner (ite c 4 9))) (let ((outer (ite b inner 8))) (= x outer))))
             """.trimIndent(),
         )
-        ExactLiraSearchComponent(parsed.model).use { component ->
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>()), component),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
-            assertIs<ComponentResult.Consistent>(session.initialize())
-
-            val result = assertIs<SearchResult.Satisfied>(session.solve(parsed.model.numBoolVars))
-
-            val assignment = assertNotNull(result.model.valueOf(component.assignmentKey))
+        withAssignment(parsed) { assignment ->
             assertEquals(bigIntOf(9), assignment.ints[parsed.intVarNames.getValue("x")])
         }
     }
@@ -693,10 +536,7 @@ class SmtLibConditionalEqualityTest {
         val parsed = admitSmt(
             "(declare-const b Bool) (assert $prefix (or (= t127 1) false)${")".repeat(128)} )",
         )
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-        )
+        val session = searchSession(parsed)
 
         assertIs<ComponentResult.Consistent>(session.initialize())
 
@@ -711,10 +551,7 @@ class SmtLibConditionalEqualityTest {
             (assert (not (= (ite b 5 (ite b 3 41)) 5)))
             """.trimIndent(),
         )
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-        )
+        val session = searchSession(parsed)
 
         assertIs<ComponentResult.Consistent>(session.initialize())
 
@@ -732,10 +569,7 @@ class SmtLibConditionalEqualityTest {
             (assert (or (= (ite b 1 (ite c 3 5)) 2) false))
             """.trimIndent(),
         )
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-        )
+        val session = searchSession(parsed)
 
         assertIs<ComponentResult.Conflict>(session.initialize())
     }
@@ -750,10 +584,7 @@ class SmtLibConditionalEqualityTest {
                 (assert (let ((t (ite b 7 x))) (and (not b) $assertion (= result (= x 7)))))
                 """.trimIndent(),
             )
-            val session = SearchSession(
-                listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-                atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-            )
+            val session = searchSession(parsed)
 
             assertIs<ComponentResult.Consistent>(session.initialize())
 
@@ -770,10 +601,7 @@ class SmtLibConditionalEqualityTest {
                 (and (or (= t 1) false) (let ((t (ite c 1 2))) (not (= t 1))))))
             """.trimIndent(),
         )
-        val session = SearchSession(
-            listOf(ClauseSearchComponent(parsed.model.factors.filterIsInstance<Clause>())),
-            atoms = SearchAtomRegistry(parsed.model.numBoolVars),
-        )
+        val session = searchSession(parsed)
 
         assertIs<ComponentResult.Consistent>(session.initialize())
 
