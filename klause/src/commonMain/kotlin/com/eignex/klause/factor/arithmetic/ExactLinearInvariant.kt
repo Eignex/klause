@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -82,22 +83,15 @@ internal class ExactLinearInvariant(
     }
 
     // `sign` is the sign of `sum - bound`.
-    private fun holdsSign(sign: Int): Boolean = when (op) {
-        LinearOp.LE -> sign <= 0
-        LinearOp.GE -> sign >= 0
-        LinearOp.EQ -> sign == 0
-        LinearOp.NE -> sign != 0
-    }
-
     private fun bodyDegree(sign: Int, magnitude: Long, softCap: Int): Int = when (op) {
         LinearOp.NE -> if (sign != 0) 0 else 1
-        else -> if (holdsSign(sign)) 0 else compressViolation(magnitude, softCap)
+        else -> if (op.holds(sign)) 0 else compressViolation(magnitude, softCap)
     }
 
     private fun degreeOf(sign: Int, magnitude: Long, aux: Boolean, softCap: Int): Int = when (reification) {
         Linear.Reification.NONE -> bodyDegree(sign, magnitude, softCap)
         Linear.Reification.IMPLIED -> if (!aux) 0 else bodyDegree(sign, magnitude, softCap)
-        Linear.Reification.EQUIVALENT -> reifiedDegree(aux, holdsSign(sign)) { bodyDegree(sign, magnitude, softCap) }
+        Linear.Reification.EQUIVALENT -> reifiedDegree(aux, op.holds(sign)) { bodyDegree(sign, magnitude, softCap) }
     }
 
     private fun degree(value: ExactIntSum, scratch: ExactIntSum, aux: Boolean, softCap: Int): Int {
@@ -250,7 +244,7 @@ internal class ExactLinearInvariant(
         }
         val want = reification != Linear.Reification.EQUIVALENT || aux
         val sign = residualSign(sum)
-        if (holdsSign(sign) == want) return
+        if (op.holds(sign) == want) return
         if (activatorVar >= 0) sink.addBoolFlip(activatorVar)
         if (boolLits.isNotEmpty()) {
             val needIncrease = when (op) {

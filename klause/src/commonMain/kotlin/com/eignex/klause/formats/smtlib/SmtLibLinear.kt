@@ -14,7 +14,6 @@ import com.eignex.klause.lowering.linCombDiff
 import com.eignex.klause.lowering.reifyDifferenceLinear
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
-import com.eignex.klause.lowering.wideConstHolds
 
 // Head-op matching alone misjudges an int-sorted `ite`/`let` operand, hence the scope-aware `isBoolExpr`.
 internal fun Compiler.Builder.isArithmeticRelation(t: SExpr.SList): Boolean {
@@ -69,7 +68,7 @@ internal fun Compiler.Builder.assertRelation(op: String, a: IntComb, b: IntComb)
         is LinRelation.LongRel -> assertLinearRow(rel.coeffs, rel.vars, linOp, rel.bound)
 
         is LinRelation.WideRel -> if (rel.vars.isEmpty()) {
-            if (!wideConstHolds(linOp, rel.bound)) forceTrue(Lit.negate(trueLit()))
+            if (!constRelationHolds(linOp, rel.bound)) forceTrue(Lit.negate(trueLit()))
         } else {
             factors.add(Linear(rel.vars, rel.coeffs, linOp, rel.bound))
         }
@@ -85,7 +84,7 @@ internal fun Compiler.Builder.reifyRelation(op: String, a: IntComb, b: IntComb):
         }
 
         is LinRelation.WideRel -> if (rel.vars.isEmpty()) {
-            if (wideConstHolds(linOp, rel.bound)) trueLit() else Lit.negate(trueLit())
+            if (constRelationHolds(linOp, rel.bound)) trueLit() else Lit.negate(trueLit())
         } else {
             reifyLinear(rel.coeffs, rel.vars, linOp, rel.bound)
         }

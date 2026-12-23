@@ -1,12 +1,10 @@
 package com.eignex.klause.lowering
 
-import com.eignex.klause.ir.LinearOp
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExact
@@ -125,11 +123,4 @@ internal fun constProduct(consts: List<IntComb>): IntComb {
 internal fun scaleByConst(term: IntComb, k: IntComb): IntComb = when (k) {
     is IntComb.Narrow -> scaleIntComb(term, k.lin.constant)
     is IntComb.Wide -> scaleIntCombWide(term, k.lin.constant)
-}
-
-internal fun wideConstHolds(op: LinearOp, bound: BigInt): Boolean = when (op) {
-    LinearOp.LE -> BIG_ZERO <= bound
-    LinearOp.GE -> BIG_ZERO >= bound
-    LinearOp.EQ -> bound == BIG_ZERO
-    LinearOp.NE -> bound != BIG_ZERO
 }

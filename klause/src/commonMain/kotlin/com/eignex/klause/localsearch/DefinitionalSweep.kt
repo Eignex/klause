@@ -12,6 +12,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.holds
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.objective.BooleanObjectiveDelta
@@ -698,13 +699,7 @@ class DefinitionalSweep internal constructor(
             override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
                 var sum = 0L
                 for (k in vars.indices) sum += coeffs[k] * assignment.intValue(vars[k])
-                val holds = when (op) {
-                    LinearOp.LE -> sum <= rhs
-                    LinearOp.GE -> sum >= rhs
-                    LinearOp.EQ -> sum == rhs
-                    LinearOp.NE -> sum != rhs
-                }
-                return if (holds) 1L else 0L
+                return if (op.holds(sum, rhs)) 1L else 0L
             }
         }
 
@@ -883,22 +878,12 @@ class DefinitionalSweep internal constructor(
             val holds = if (row != null) {
                 var sum = 0L
                 for (k in f.vars.indices) sum += row.coeff(k) * assignment.intValue(f.vars[k])
-                when (f.op) {
-                    LinearOp.LE -> sum <= row.bound
-                    LinearOp.GE -> sum >= row.bound
-                    LinearOp.EQ -> sum == row.bound
-                    LinearOp.NE -> sum != row.bound
-                }
+                f.op.holds(sum, row.bound)
             } else {
                 val wide = f.wideConstants ?: continue
                 var sum = BIG_ZERO
                 for (k in f.vars.indices) sum += wide.exactCoeff(k) * bigIntOf(assignment.intValue(f.vars[k]))
-                when (f.op) {
-                    LinearOp.LE -> sum <= wide.bound
-                    LinearOp.GE -> sum >= wide.bound
-                    LinearOp.EQ -> sum == wide.bound
-                    LinearOp.NE -> sum != wide.bound
-                }
+                f.op.holds(sum.compareTo(wide.bound))
             }
             assignment.setBool(aux, holds)
         }

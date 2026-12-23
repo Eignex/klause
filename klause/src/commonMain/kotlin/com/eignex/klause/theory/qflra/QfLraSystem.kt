@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.ir.holds
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactOrderedTerms
@@ -342,16 +343,10 @@ internal class LiveQfLraSystem(
         if (!arithmetic.admitted(comparison.bound)) return false
         val value = sourcePoint[ordered] ?: ordered.valueAt(point, arithmetic)?.also { sourcePoint[ordered] = it }
             ?: return false
-        return when (comparison.op) {
-            LinearOp.LE -> if (comparison.strict) value < comparison.bound else value <= comparison.bound
-            LinearOp.GE -> if (comparison.strict) value > comparison.bound else value >= comparison.bound
-            LinearOp.EQ -> value == comparison.bound
-            LinearOp.NE -> when (direction) {
-                LinearOp.LE -> value < comparison.bound
-                LinearOp.GE -> value > comparison.bound
-                else -> value != comparison.bound
-            }
-        }
+        val order = value.compareTo(comparison.bound)
+        val side = direction.takeIf { comparison.op == LinearOp.NE }
+        return if (side == LinearOp.LE || side == LinearOp.GE) side.holds(order, strict = true)
+        else comparison.op.holds(order, comparison.strict)
     }
 
     fun install(): Boolean {

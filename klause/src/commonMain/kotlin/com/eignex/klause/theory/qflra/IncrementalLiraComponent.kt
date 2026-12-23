@@ -4,6 +4,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.ir.holds
 import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.ExactRowTermPool
 import com.eignex.klause.lp.asFraction
@@ -17,7 +18,6 @@ import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
-import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpCertificationObserver
@@ -1069,15 +1069,8 @@ class IncrementalLiraComponent :
         return true
     }
 
-    private fun relationSatisfied(relation: NormalizedRelation, point: List<BigFraction>): Boolean {
-        val value = evaluateOrdered(relation.ordered, point)
-        return when (relation.op) {
-            LinearOp.LE -> if (relation.strict) value < relation.rhs else value <= relation.rhs
-            LinearOp.GE -> if (relation.strict) value > relation.rhs else value >= relation.rhs
-            LinearOp.EQ -> value == relation.rhs
-            LinearOp.NE -> value != relation.rhs
-        }
-    }
+    private fun relationSatisfied(relation: NormalizedRelation, point: List<BigFraction>): Boolean =
+        relation.op.holds(evaluateOrdered(relation.ordered, point).compareTo(relation.rhs), relation.strict)
 
     private fun evaluateOrdered(ordered: ExactOrderedTerms, point: List<BigFraction>): BigFraction {
         var sum = BigFraction.ZERO

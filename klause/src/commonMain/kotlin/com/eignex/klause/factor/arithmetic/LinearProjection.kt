@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationState
@@ -152,17 +153,10 @@ private class ExactDiscreteLinearPropagator(private val factor: Linear) : Propag
             (bigInterval.lower == null || activity >= bigInterval.lower) &&
                 (bigInterval.upper == null || activity <= bigInterval.upper)
         } else {
-            exactCompare(activity - integral.exactBound, factor.op)
+            factor.op.holds(activity.compareTo(integral.exactBound))
         }
         return if (factor.isEquivalent) holds == actTruth else holds
     }
-}
-
-private fun exactCompare(diff: BigInt, op: LinearOp): Boolean = when (op) {
-    LinearOp.LE -> diff <= BIG_ZERO
-    LinearOp.GE -> diff >= BIG_ZERO
-    LinearOp.EQ -> diff == BIG_ZERO
-    LinearOp.NE -> diff != BIG_ZERO
 }
 
 internal fun IntegerConstants.permitsCompactPropagation(reified: Boolean): Boolean {

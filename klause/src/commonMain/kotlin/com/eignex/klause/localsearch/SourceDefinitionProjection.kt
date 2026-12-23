@@ -4,6 +4,7 @@ import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.objective.FunctionalObjective
@@ -94,15 +95,7 @@ internal class CapturedBooleanDefinition(internal val hint: DefinitionHint.Boole
     private val members = (hint as? DefinitionHint.Membership)?.values?.toHashSet()
 
     fun holds(intOf: (Int) -> Long): Boolean = when (val source = hint) {
-        is DefinitionHint.Comparison -> {
-            val comparison = compare(source, intOf)
-            when (source.relation) {
-                LinearOp.EQ -> comparison == 0
-                LinearOp.NE -> comparison != 0
-                LinearOp.LE -> if (source.strict) comparison < 0 else comparison <= 0
-                LinearOp.GE -> if (source.strict) comparison > 0 else comparison >= 0
-            }
-        }
+        is DefinitionHint.Comparison -> source.relation.holds(compare(source, intOf), source.strict)
         is DefinitionHint.Membership -> intOf(source.input) in checkNotNull(members)
         else -> error("a Boolean source predicate is required")
     }

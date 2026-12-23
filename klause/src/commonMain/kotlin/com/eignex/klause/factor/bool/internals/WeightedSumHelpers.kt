@@ -20,13 +20,6 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.subExactOrNull
 
-internal fun linearHolds(sum: Long, op: LinearOp, bound: Long): Boolean = when (op) {
-    LinearOp.LE -> sum <= bound
-    LinearOp.EQ -> sum == bound
-    LinearOp.GE -> sum >= bound
-    LinearOp.NE -> sum != bound
-}
-
 internal fun linearDegree(sum: Long, op: LinearOp, bound: Long, softCap: Int): Int {
     val d = sum - bound
     return when (op) {

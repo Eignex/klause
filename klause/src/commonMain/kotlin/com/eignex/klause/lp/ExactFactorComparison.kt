@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.ir.holds
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.sortedRowTerms
 import com.eignex.util.numbers.BIG_ONE
@@ -54,15 +55,7 @@ internal class ExactComparison(
         return total
     }
 
-    fun holdsAt(values: ExactColumnValues): Boolean {
-        val value = activityAt(values)
-        return when (op) {
-            LinearOp.LE -> if (strict) value < bound else value <= bound
-            LinearOp.GE -> if (strict) value > bound else value >= bound
-            LinearOp.EQ -> value == bound
-            LinearOp.NE -> value != bound
-        }
-    }
+    fun holdsAt(values: ExactColumnValues): Boolean = op.holds(activityAt(values).compareTo(bound), strict)
 
     // Reading the side of a `≠` off a satisfying point keeps the row implied by the model rather than
     // strengthening it.
@@ -91,13 +84,7 @@ internal class ExactComparison(
         retainConstant: Boolean = false,
     ) {
         if (ordered.isEmpty() && !retainConstant) {
-            val holds = when (op) {
-                LinearOp.LE -> if (strict) BigFraction.ZERO < bound else BigFraction.ZERO <= bound
-                LinearOp.GE -> if (strict) BigFraction.ZERO > bound else BigFraction.ZERO >= bound
-                LinearOp.EQ -> bound.isZero
-                LinearOp.NE -> !bound.isZero
-            }
-            if (!holds) rows += exactRow(emptyMap(), BigFraction.MINUS_ONE)
+            if (!op.holds(-bound.signum(), strict)) rows += exactRow(emptyMap(), BigFraction.MINUS_ONE)
             return
         }
         when (op) {
