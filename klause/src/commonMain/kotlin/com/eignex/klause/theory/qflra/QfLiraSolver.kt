@@ -99,7 +99,6 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
-import kotlin.time.TimeSource
 
 /** An exact integer/rational witness for an open QF_LIRA or QF_LIA model. */
 class ExactLiraAssignment(
@@ -243,8 +242,6 @@ class ExactLiraSearchComponent internal constructor(
     private var allSourceRowsPending = false
     private var assertedRootFixings: List<BigFraction?>? = null
     private var sourceRowVisits = 0L
-    private var sourceRowTouches = 0L
-    private var sourceRowInvalidations = 0L
     private var impliedDisjunct = false
     private val reduction = ExactLiraReductionCache(
         model, exactForms, disjunctionAtoms, indexGuardedByFactor, { solveContext },
@@ -297,23 +294,12 @@ class ExactLiraSearchComponent internal constructor(
     private var incrementalLinearPropagation = false
     private var partialLinearCandidates: List<PreparedSourceRow>? = null
     private var partialLinearIndex: PartialLinearCandidateIndex? = null
-    private var partialLinearInvocations = 0L
-    private var partialLinearVisited = 0L
-    private var partialLinearEligible = 0L
-    private var partialLinearDeductions = 0L
-    private var partialLinearDeferrals = 0L
     private var partialLinearCache = false
     private val partialLinearDeclines = HashMap<PreparedSourceRow, PartialLinearInputs>()
     private var partialLinearInputModel: ExactLpModel? = null
     private var partialLinearInputAffine = false
     private val partialLinearSharedInputs = HashMap<ExactOrderedTerms, List<PartialLinearSide?>>()
-    private var partialLinearEvaluations = 0L
     private var partialLinearUnchanged = 0L
-    private var partialLinearCost = false
-    private var partialLinearProducerNs = 0L
-    private var partialLinearAssertionNs = 0L
-    private var partialLinearNumericalNs = 0L
-    private var linearOperationStops = 0L
     private var sourceInstalled = false
     private var solveContext = LpSolveContext.Production
     private var solveStop: ExecutionControl? = null
@@ -570,31 +556,6 @@ class ExactLiraSearchComponent internal constructor(
         incrementalSourceRows = true
     }
 
-    internal val partialLinearPropagationStats: PartialLinearPropagationStats
-        get() = PartialLinearPropagationStats(partialLinearCandidates?.size ?: 0,
-            partialLinearInvocations, partialLinearVisited, partialLinearEligible,
-            partialLinearDeductions, partialLinearDeferrals, partialLinearEvaluations, partialLinearUnchanged,
-            partialLinearProducerNs, partialLinearAssertionNs, partialLinearNumericalNs,
-            system.assertionCost.definitionAppends, system.assertionCost.definitionNs,
-            system.assertionCost.boundCalls, system.assertionCost.boundSides, system.assertionCost.boundNs,
-            sourceRowVisits, sourceRowTouches, sourceRowInvalidations, linearOperationStops)
-
-    internal fun observePartialLinearCost() {
-        check(context == null || context?.decisionLevel == 0)
-        partialLinearCost = true
-        system.observeAssertionCost = true
-    }
-
-    private inline fun <T> measurePartialLinearPhase(record: (Long) -> Unit, action: () -> T): T {
-        if (!partialLinearCost) return action()
-        val started = TimeSource.Monotonic.markNow()
-        return try {
-            action()
-        } finally {
-            record(started.elapsedNow().inWholeNanoseconds)
-        }
-    }
-
     internal fun reusePartialLinearDeclines() {
         check(context == null || context?.decisionLevel == 0)
         partialLinearCache = true
@@ -627,11 +588,6 @@ class ExactLiraSearchComponent internal constructor(
         if (lpStop.poll()) return null
         return candidates.toList().also { partialLinearCandidates = it }
     }
-
-    private fun derivePartialLinearImplications(current: SearchContext, applyLocally: Boolean): PartialLinearProbe =
-        measurePartialLinearPhase({ partialLinearProducerNs += it }) {
-            derivePartialLinearImplicationsWithin(current, applyLocally)
-        }
 
     private class PartialLinearCandidateIndex(
         val byColumn: Array<IntArrayList?>,
@@ -793,7 +749,7 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    private fun derivePartialLinearImplicationsWithin(
+    private fun derivePartialLinearImplications(
         current: SearchContext, applyLocally: Boolean,
     ): PartialLinearProbe {
         var visited = 0
@@ -805,7 +761,6 @@ class ExactLiraSearchComponent internal constructor(
         var terminal: ComponentResult? = null
         val previousUnchanged = partialLinearUnchanged
         val deductions = ArrayList<PartialLinearDeduction>()
-        partialLinearInvocations++
         try {
             val state = lp.state ?: return PartialLinearProbe(0, 0, 0, false, emptyList())
             val candidates = partialLinearCandidateRows()
@@ -846,7 +801,6 @@ class ExactLiraSearchComponent internal constructor(
                 } else
                     null
                 var unavailable = false
-                partialLinearEvaluations++
                 val implication = affine ?: partialLinearImplication(comparison, { column, upper ->
                     val metadata = state.model.column(column)
                     if (metadata.tag != column || !metadata.origin.value.isZero)
@@ -972,9 +926,6 @@ class ExactLiraSearchComponent internal constructor(
                 visited, eligible, unexplained, operationStop(), deductions, indexDeductions, terminal,
             )
         } finally {
-            partialLinearVisited += visited
-            partialLinearEligible += eligible
-            partialLinearDeductions += deductions.size
             if (completeTraversalObserved && partialLinearPropagation) {
                 smtStats?.observeCompleteSearchStage("PARTIAL_LINEAR_VISITED", visited.toLong())
                 smtStats?.observeCompleteSearchStage("PARTIAL_LINEAR_DECLINE_REUSE",
@@ -2132,7 +2083,6 @@ class ExactLiraSearchComponent internal constructor(
                 return null
             }
             changedSourceBooleanMarks[variable] = false
-            sourceRowTouches += rowCount
             if (!allSourceRowsPending) {
                 for (pos in from until to) markPendingSourceRow(rows[pos])
             }
@@ -2251,7 +2201,6 @@ class ExactLiraSearchComponent internal constructor(
         hintStop.end()
         if (operationStop() && !context.cancelled()) {
             operationBudgetExhausted = true
-            linearOperationStops++
             context.executionControls.reportStop(SearchStopCause.OperationAllowance)
         }
         operationStop = parentStop
@@ -2301,7 +2250,7 @@ class ExactLiraSearchComponent internal constructor(
             return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         if (operationStop()) return ComponentResult.Indeterminate
-        val asserted = measurePartialLinearPhase({ partialLinearAssertionNs += it }) { assertSource(context) }
+        val asserted = assertSource(context)
         if (!asserted || operationStop()) {
             return ComponentResult.Indeterminate
         }
@@ -2321,7 +2270,6 @@ class ExactLiraSearchComponent internal constructor(
             if (operationStop()) return ComponentResult.Indeterminate
             propagated.terminal?.let { return it }
             if (propagated.deductions.isNotEmpty() || propagated.indexDeductions > 0) {
-                partialLinearDeferrals++
                 return ComponentResult.Consistent
             }
         }
@@ -2364,9 +2312,7 @@ class ExactLiraSearchComponent internal constructor(
             context.decisionLevel == 0 && solveContext.certificationPolicy === ProductionLpCertificationPolicy
         firstNumericalQuery = false
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
-        var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            if (lpPartialConflictOnly) solvePartialPrimaryLp() else solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
-        }
+        var result = if (lpPartialConflictOnly) solvePartialPrimaryLp() else solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
         var projectedWitness: ExactLiraAssignment? = null
         if (!lpPartialConflictOnly && result != null && result.verdict != LpVerdict.INFEASIBLE &&
             system.usesStrictMargin && !system.hasPositiveMargin(result.exactPrimal) &&
@@ -3145,7 +3091,6 @@ class ExactLiraSearchComponent internal constructor(
             sourceAssertionLevels[index] = -1
             if (incrementalSourceRows) {
                 markPendingSourceRow(index)
-                sourceRowInvalidations++
                 invalidated++
             }
         }
