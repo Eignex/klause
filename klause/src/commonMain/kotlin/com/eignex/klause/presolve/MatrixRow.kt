@@ -215,6 +215,45 @@ internal sealed class MatrixRow(
         )
     }
 
+    // This row with one side opened, keeping the strictness and the divisor of the other.
+    fun withoutSide(dropLower: Boolean): MatrixRow = when (this) {
+        is LongRow -> LongRow(
+            refs = refs,
+            coeffs = coeffs,
+            hasLower = !dropLower && hasLower,
+            lower = if (dropLower) 0L else lower,
+            hasUpper = dropLower && hasUpper,
+            upper = if (dropLower) upper else 0L,
+            lowerStrict = !dropLower && lowerStrict,
+            upperStrict = dropLower && upperStrict,
+            excluded = false,
+            activator = activator,
+            lowerDivisor = if (dropLower) BIG_ONE else lowerDivisor,
+            upperDivisor = if (dropLower) upperDivisor else BIG_ONE,
+        )
+        is WideRow -> ofWide(
+            refs = refs,
+            coeffs = coeffs,
+            lower = if (dropLower) null else lower,
+            upper = if (dropLower) upper else null,
+            lowerStrict = !dropLower && lowerStrict,
+            upperStrict = dropLower && upperStrict,
+            activator = activator,
+            lowerDivisor = if (dropLower) BIG_ONE else lowerDivisor,
+            upperDivisor = if (dropLower) upperDivisor else BIG_ONE,
+        )
+        is DoubleRow -> DoubleRow(
+            refs = refs,
+            coeffs = coeffs,
+            lower = if (dropLower) Double.NEGATIVE_INFINITY else lower,
+            upper = if (dropLower) upper else Double.POSITIVE_INFINITY,
+            lowerStrict = !dropLower && lowerStrict,
+            upperStrict = dropLower && upperStrict,
+            excluded = false,
+            activator = activator,
+        )
+    }
+
     // Compact 64-bit integral storage (fast path, zero BigInt allocations on common rows).
     class LongRow internal constructor(
         refs: IntArray,
@@ -1427,36 +1466,6 @@ private fun foldSingleRealExact(
         return RowFoldResult.Retain(row, changedReal = ch)
     }
     // One side of a two-sided exact real row folded into column bounds; retain only the remaining non-dyadic side.
-    val remaining = dropFoldedSide(row, dropLower = foldedLower)
+    val remaining = row.withoutSide(dropLower = foldedLower).let { it.withRefs(it.refs) }
     return RowFoldResult.Retain(remaining, changedReal = ch)
-}
-
-private fun dropFoldedSide(row: MatrixRow, dropLower: Boolean): MatrixRow = when (row) {
-    is MatrixRow.DoubleRow -> MatrixRow.ofDouble(
-        refs = row.refs,
-        coeffs = row.coeffs,
-        lower = if (dropLower) Double.NEGATIVE_INFINITY else row.lower,
-        upper = if (dropLower) row.upper else Double.POSITIVE_INFINITY,
-        activator = row.activator,
-    )
-    is MatrixRow.LongRow -> MatrixRow.ofLong(
-        refs = row.refs,
-        coeffs = row.coeffs,
-        hasLower = !dropLower && row.hasLower,
-        lower = if (dropLower) 0L else row.lower,
-        hasUpper = dropLower && row.hasUpper,
-        upper = if (dropLower) row.upper else 0L,
-        activator = row.activator,
-        lowerDivisor = if (dropLower) BIG_ONE else row.lowerDivisor,
-        upperDivisor = if (dropLower) row.upperDivisor else BIG_ONE,
-    )
-    is MatrixRow.WideRow -> MatrixRow.ofWide(
-        refs = row.refs,
-        coeffs = row.coeffs,
-        lower = if (dropLower) null else row.lower,
-        upper = if (dropLower) row.upper else null,
-        activator = row.activator,
-        lowerDivisor = if (dropLower) BIG_ONE else row.lowerDivisor,
-        upperDivisor = if (dropLower) row.upperDivisor else BIG_ONE,
-    )
 }
