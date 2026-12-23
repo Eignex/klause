@@ -98,7 +98,7 @@ internal object ExternalCollections {
         license: String = "SMT-LIB (per-family licenses)",
     ) = ExternalCollection(
         id = "smtlib-${logic.lowercase()}",
-        url = "https://zenodo.org/records/15493090/files/$logic.tar.zst?download=1",
+        url = "https://zenodo.org/records/24841428/files/$logic.tar.zst?download=1",
         license = license,
         reason = reason,
         fetch = FetchMethod.TarballZst,
@@ -109,7 +109,8 @@ internal object ExternalCollections {
         "QF_AUFLIA", "QF_AUFNIA", "QF_AX", "QF_BV", "QF_BVFP", "QF_BVFPLRA", "QF_DT", "QF_FP",
         "QF_FPLRA", "QF_NIA", "QF_NIRA", "QF_S", "QF_SLIA", "QF_SNIA", "QF_UF", "QF_UFBV",
         "QF_UFBVDT", "QF_UFDT", "QF_UFDTLIA", "QF_UFDTLIRA", "QF_UFDTNIA", "QF_UFFP",
-        "QF_UFFPDTNIRA", "QF_UFIDL", "QF_UFLIA", "QF_UFLRA", "QF_UFNIA", "QF_UFNRA",
+        "QF_UFFPDTNIRA", "QF_UFIDL", "QF_UFLIA", "QF_UFLIRA", "QF_UFLRA", "QF_UFNIA",
+        "QF_UFNIRA", "QF_UFNRA",
     ).associateWith { logic ->
         smtlibArchive(
             logic,
