@@ -614,7 +614,7 @@ internal object MatrixRowSweep {
             (origin is com.eignex.klause.factor.bool.Cardinality ||
                 origin is com.eignex.klause.factor.arithmetic.ReifiedCardinality)
         val dropsSide = row.hasLower && row.hasUpper && !isCardinalityOrigin && (lowerVacuous || upperVacuous)
-        val outRow = if (dropsSide) dropRowSide(row, dropLower = lowerVacuous) else row
+        val outRow = if (dropsSide) row.withoutSide(dropLower = lowerVacuous) else row
 
         // Tightens every column that the other terms leave a finite remainder for.
         fun tightenSide(isUpper: Boolean, sum: Long, terms: LongArray, infCount: Int, infIdx: Int): Boolean {
@@ -867,7 +867,7 @@ internal object MatrixRowSweep {
             return ActivityOutcome.Infeasible
         }
         val dropsSide = lower != null && upper != null && (lowerVacuous || upperVacuous)
-        return ActivityOutcome.Keep(if (dropsSide) dropRowSide(row, dropLower = lowerVacuous) else row)
+        return ActivityOutcome.Keep(if (dropsSide) row.withoutSide(dropLower = lowerVacuous) else row)
     }
 
     private fun <T : Any> tightenExactTerm(
@@ -1058,8 +1058,8 @@ internal object MatrixRowSweep {
 
         var outRow = row
         if (hasLo && hasHi) {
-            if (lowerVacuous) outRow = dropRowSide(row, dropLower = true)
-            else if (upperVacuous) outRow = dropRowSide(row, dropLower = false)
+            if (lowerVacuous) outRow = row.withoutSide(dropLower = true)
+            else if (upperVacuous) outRow = row.withoutSide(dropLower = false)
         }
 
         if (hasHi && !upperVacuous && !row.upperStrict && infMinCount <= 1) {
@@ -1159,45 +1159,6 @@ internal object MatrixRowSweep {
         if (row.isUnconditional) return ActivityOutcome.Tombstone
         matrix.pinBool(row.activator, true, scan)
         return if (matrix.infeasible) ActivityOutcome.Infeasible else ActivityOutcome.Tombstone
-    }
-
-    private fun dropRowSide(row: MatrixRow, dropLower: Boolean): MatrixRow = when (row) {
-        is MatrixRow.LongRow -> MatrixRow.LongRow(
-            refs = row.refs,
-            coeffs = row.coeffs,
-            hasLower = !dropLower && row.hasLower,
-            lower = if (dropLower) 0L else row.lower,
-            hasUpper = dropLower && row.hasUpper,
-            upper = if (dropLower) row.upper else 0L,
-            lowerStrict = if (dropLower) false else row.lowerStrict,
-            upperStrict = if (dropLower) row.upperStrict else false,
-            excluded = false,
-            activator = row.activator,
-            lowerDivisor = if (dropLower) BIG_ONE else row.lowerDivisor,
-            upperDivisor = if (dropLower) row.upperDivisor else BIG_ONE,
-        )
-        is MatrixRow.WideRow -> MatrixRow.ofWide(
-            refs = row.refs,
-            coeffs = row.coeffs,
-            lower = if (dropLower) null else row.lower,
-            upper = if (dropLower) row.upper else null,
-            lowerStrict = if (dropLower) false else row.lowerStrict,
-            upperStrict = if (dropLower) row.upperStrict else false,
-            excluded = false,
-            activator = row.activator,
-            lowerDivisor = if (dropLower) BIG_ONE else row.lowerDivisor,
-            upperDivisor = if (dropLower) row.upperDivisor else BIG_ONE,
-        )
-        is MatrixRow.DoubleRow -> MatrixRow.DoubleRow(
-            refs = row.refs,
-            coeffs = row.coeffs,
-            lower = if (dropLower) Double.NEGATIVE_INFINITY else row.lower,
-            upper = if (dropLower) row.upper else Double.POSITIVE_INFINITY,
-            lowerStrict = if (dropLower) false else row.lowerStrict,
-            upperStrict = if (dropLower) row.upperStrict else false,
-            excluded = false,
-            activator = row.activator,
-        )
     }
 
     // --- Rule (c): GCD reduction and bounded-integer / knapsack coefficient clamping ---
