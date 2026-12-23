@@ -527,10 +527,11 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         val targetPostings = if (overPosting) (postingCap / PB_POSTING_REDUCE_DIVISOR).coerceAtLeast(1L) else postingCap
         val targetCount = if (overPosting) (cap / 2).coerceAtLeast(1) else cap
         val candidates = PbReductionCandidates(glueThreshold)
-        for (rowId in rows.indices) {
-            state.work++
+        val active = activeRowIds()
+        for (i in 0 until active.size) {
+            val rowId = active[i]
             val row = rows[rowId]
-            if (row.retired || row.permanent || row.reasonRefCount > 0) continue
+            if (row.permanent || row.reasonRefCount > 0) continue
             val used = row.used
             var tier: ClauseTier? = null
             if (tiered) {
