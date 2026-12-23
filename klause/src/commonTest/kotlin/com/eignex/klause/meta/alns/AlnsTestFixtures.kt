@@ -13,6 +13,9 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.Optimizer
+import com.eignex.klause.solver.ResumableOptimizer
+import com.eignex.klause.solver.ResumableSearch
+import com.eignex.klause.solver.SolverParams
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
@@ -77,6 +80,12 @@ internal object AlnsTestFixtures {
         object : Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
             override fun minimize(objective: Objective, params: LocalSearchParams): MinimizeResult =
                 MinimizeResult.BestFound(sample, objective.evaluate(sample), TerminationReason.BudgetExhausted)
+        }
+
+    // This optimizer with every resumable search replaced by `handle`.
+    fun <P : SolverParams> Optimizer<P>.opening(handle: ResumableSearch): ResumableOptimizer<P> =
+        object : ResumableOptimizer<P>, Optimizer<P> by this {
+            override fun resumable(objective: Objective, params: P): ResumableSearch = handle
         }
 
     fun chainProblem(): BakedProblem = Problem(
