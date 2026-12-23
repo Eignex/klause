@@ -33,7 +33,6 @@ import kotlin.math.sqrt
 // Every route (finite CP-LP, numerical MIP, and exact linear authority) separates through `lp/cut`
 // using this shared representation.
 internal class ModelCut(
-    val family: CutFamily,
     val columns: IntArray,
     val coefficients: DoubleArray,
     val rhs: Double,
@@ -111,10 +110,10 @@ internal object ModelCutSeparator {
                 feasibilityTolerance = feasibilityTolerance,
             )
             for (cut in tableau.gomory) {
-                toModelCut(cut, CutFamily.GOMORY, primal, globalBoundsOnly, efficacyFloor)?.let(candidates::add)
+                toModelCut(cut, primal, globalBoundsOnly, efficacyFloor)?.let(candidates::add)
             }
             for (cut in tableau.mir) {
-                toModelCut(cut, CutFamily.MIR, primal, globalBoundsOnly, efficacyFloor)?.let(candidates::add)
+                toModelCut(cut, primal, globalBoundsOnly, efficacyFloor)?.let(candidates::add)
             }
         }
 
@@ -143,7 +142,6 @@ internal object ModelCutSeparator {
 
     private fun toModelCut(
         cut: Cut,
-        family: CutFamily,
         primal: DoubleArray,
         global: Boolean,
         efficacyFloor: Double,
@@ -176,7 +174,6 @@ internal object ModelCutSeparator {
         }
         val exactRhs = BigFraction.ofLong(if (flip) -cut.rhs else cut.rhs)
         return ModelCut(
-            family = family,
             columns = cols,
             coefficients = coeffs,
             rhs = rhs,
@@ -560,10 +557,8 @@ internal object ModelCutSeparator {
 
                 val colArr = outCols.toIntArray()
                 val coeffArr = DoubleArray(outCoeffs.size) { outCoeffs[it] }
-                val family = if (row.pureInteger) CutFamily.MIR else CutFamily.SOURCE_MIXED_ROUNDING
                 out.add(
                     ModelCut(
-                        family = family,
                         columns = colArr,
                         coefficients = coeffArr,
                         rhs = unshiftedRhs,
@@ -718,10 +713,8 @@ internal object ModelCutSeparator {
 
                 val colArr = outCols.toIntArray()
                 val coeffArr = DoubleArray(outDoubles.size) { outDoubles[it] }
-                val family = if (row.pureInteger) CutFamily.MIR else CutFamily.SOURCE_MIXED_ROUNDING
                 out.add(
                     ModelCut(
-                        family = family,
                         columns = colArr,
                         coefficients = coeffArr,
                         rhs = rhsD,
@@ -844,7 +837,6 @@ internal object ModelCutSeparator {
                 )
                 out.add(
                     ModelCut(
-                        family = CutFamily.AGGREGATION_MIR,
                         columns = sortedCols,
                         coefficients = sortedCoeffs,
                         rhs = rhsD,
