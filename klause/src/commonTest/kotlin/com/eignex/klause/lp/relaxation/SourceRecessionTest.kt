@@ -291,4 +291,42 @@ class SourceRecessionTest {
 
         assertEquals(false, provesWithinTenth(listOf(minimum), origin, listOf(-1L, 0L)))
     }
+
+    // Integers `x0`, `x1` and `x2` without bounds, minimizing `x2` from `point` along `step`.
+    private fun provesIntegerRay(factor: Factor, point: List<Long>, step: List<Long>): Boolean {
+        val tenth = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
+        val problem = Problem(
+            0, 3, Array(3) { IntDomain(0, 0) }, arrayOf(factor),
+            openIntLo = BooleanArray(3) { true }, openIntHi = BooleanArray(3) { true },
+            semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
+                feasibilityTolerance = tenth).resolve(),
+        )
+        return problem.provesUnboundedWithinTolerance(
+            LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L)),
+            Sample(BooleanArray(0), point.toLongArray(), DoubleArray(0)),
+            emptyList(), tenth, integers = step.map(BigFraction::ofLong),
+        )
+    }
+
+    @Test
+    fun `an integer ray should follow every relation without rounding`() {
+        val product = Product(0, 1, 2)
+        val level = Linear(longArrayOf(1_000_000_000_000_000L, -1L), intArrayOf(1, 2), LinearOp.EQ, 0L)
+        val excluded = Linear(longArrayOf(1L), intArrayOf(2), LinearOp.NE, 5L)
+
+        val cases = mapOf(
+            "product holding an operand" to provesIntegerRay(product, listOf(1L, 0L, 0L), listOf(0L, -1L, -1L)),
+            "product moving both operands" to provesIntegerRay(product, listOf(0L, 0L, 0L), listOf(1L, -1L, -1L)),
+            "product result alone" to provesIntegerRay(product, listOf(1L, 0L, 0L), listOf(0L, 0L, -1L)),
+            "level row" to provesIntegerRay(level, listOf(0L, 0L, 0L), listOf(0L, -1L, -1_000_000_000_000_000L)),
+            "row off level by one" to
+                provesIntegerRay(level, listOf(0L, 0L, 0L), listOf(0L, -1L, -1_000_000_000_000_001L)),
+            "away from an excluded value" to provesIntegerRay(excluded, listOf(0L, 0L, 4L), listOf(0L, 0L, -1L)),
+            "across an excluded value" to provesIntegerRay(excluded, listOf(0L, 0L, 6L), listOf(0L, 0L, -1L)),
+        )
+
+        assertEquals(mapOf("product holding an operand" to true, "product moving both operands" to false,
+            "product result alone" to false, "level row" to true, "row off level by one" to false,
+            "away from an excluded value" to true, "across an excluded value" to false), cases)
+    }
 }

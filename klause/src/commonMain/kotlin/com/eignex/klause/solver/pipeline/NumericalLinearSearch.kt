@@ -792,8 +792,13 @@ internal class NumericalLinearSearch(
             if (denominator > scale) scale = denominator
         }
         val step = if (scale == BIG_ONE) direction else direction.map { it * BigFraction.of(scale, BIG_ONE) }
-        if (stop() || !checkRay(witness.sample, step, stop) || stop()) return false
-        unbounded = NumericalLinearRecession(witness, step)
+        if (stop()) return false
+        val accepted = if (checkRay(witness.sample, step, stop)) step else {
+            // Integer rows are read exactly, and a rounded ratio such as 1/3 levels none of them.
+            raw.integralRay(reals, stop)?.takeIf { !stop() && checkRay(witness.sample, it, stop) } ?: return false
+        }
+        if (stop()) return false
+        unbounded = NumericalLinearRecession(witness, accepted)
         return true
     }
 
