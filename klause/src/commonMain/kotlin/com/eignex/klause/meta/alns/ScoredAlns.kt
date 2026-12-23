@@ -11,7 +11,6 @@ import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
 import kotlin.random.Random
 
@@ -81,10 +80,6 @@ private fun readVariables(problem: BakedProblem, support: ObjectiveSupport, swee
 // Frees a uniform draw of the variables the score reads; a score does not say which of them would improve it.
 private class SupportDraw(private val cone: IntArray) : DestroyOperator {
     override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
-    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
-
-    override fun destroy(
         rng: Random,
         problem: BakedProblem,
         incumbent: Sample,
@@ -93,38 +88,29 @@ private class SupportDraw(private val cone: IntArray) : DestroyOperator {
         assumptions: Assumptions,
         cancellation: ExecutionControl,
     ): FreedVars {
-        val empty = FreedVars(emptyIntArray(), emptyIntArray())
         val boolCount = problem.numBoolVars
         val ids = IntArray(cone.size)
         var open = 0
         for (id in cone) {
-            if (!visitDestroyEntry(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
             val pinned = if (id < boolCount) assumptions.isFrozenBool(id) else assumptions.isFrozenInt(id - boolCount)
             if (!pinned) ids[open++] = id
         }
         val total = boolCount + problem.numIntVars
         val count = minOf((fraction * total).toInt().coerceAtLeast(1), open)
         for (i in 0 until count) {
-            if (!visitDestroyEntry(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
             val pick = i + rng.nextInt(open - i)
             val id = ids[pick]
             ids[pick] = ids[i]
             ids[i] = id
         }
-        val freed = ids.copyOf(count)
-        return FreedVars(
-            freed.filter { it < boolCount }.toIntArray(),
-            freed.filter { it >= boolCount }.map { it - boolCount }.toIntArray(),
-        )
+        return FreedVars.split(ids.copyOf(count), boolCount)
     }
 }
 
 // Frees a connected co-occurrence cluster grown from one variable the score reads.
 private class SupportCluster(private val cone: IntArray) : DestroyOperator {
-    override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
-    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
-
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
@@ -134,10 +120,9 @@ private class SupportCluster(private val cone: IntArray) : DestroyOperator {
         assumptions: Assumptions,
         cancellation: ExecutionControl,
     ): FreedVars {
-        val empty = FreedVars(emptyIntArray(), emptyIntArray())
-        if (cancellation()) return empty
+        if (cancellation()) return FreedVars.NONE
         val projection = if (problem.numFactors == 0) null else {
-            LocalSearchProblem.adjacencyOccurrences(problem, cancellation) ?: return empty
+            LocalSearchProblem.adjacencyOccurrences(problem, cancellation) ?: return FreedVars.NONE
         }
         return expandCluster(rng, problem, projection, cone[rng.nextInt(cone.size)], fraction, cancellation)
     }
