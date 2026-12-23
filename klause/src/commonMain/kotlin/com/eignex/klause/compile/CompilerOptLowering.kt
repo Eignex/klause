@@ -1,13 +1,11 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.factor.Reified
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
 import com.eignex.klause.lowering.allDifferentWindowSize
@@ -249,14 +247,7 @@ private fun Lowering.reifyCircuitFactor(succ: List<IntExpr>, valueOffset: Int, s
 private fun Lowering.zeroBasedSuccessor(source: Int, valueOffset: Int): Int {
     val domain = intDomains[source]
     val offset = valueOffset.toLong()
-    val shifted = newIntVar(IntDomain(subExact(domain.min, offset), subExact(domain.max, offset)))
-    factors += Linear(
-        coeffs = intArrayOf(1, -1),
-        vars = intArrayOf(source, shifted),
-        op = LinearOp.EQ,
-        bound = valueOffset,
-    )
-    return shifted
+    return shiftedColumn(source, valueOffset, IntDomain(subExact(domain.min, offset), subExact(domain.max, offset)))
 }
 
 private fun Lowering.reifyCumulativeFactor(

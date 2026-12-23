@@ -281,19 +281,16 @@ internal fun Lowering.assertCircuit(succ: List<IntExpr>, valueOffset: Int, sub: 
     val ids = if (valueOffset == 0) {
         srcIds
     } else {
-        IntArray(n) { i ->
-            // Channel: aux = src - valueOffset, with aux ∈ [0, n − 1].
-            val auxId = newIntVar(IntDomain(0L, (n - 1).toLong()))
-            factors += Linear(
-                coeffs = intArrayOf(1, -1),
-                vars = intArrayOf(srcIds[i], auxId),
-                op = LinearOp.EQ,
-                bound = valueOffset,
-            )
-            auxId
-        }
+        IntArray(n) { shiftedColumn(srcIds[it], valueOffset, IntDomain(0L, (n - 1).toLong())) }
     }
     factors += CircuitFactor(succ = ids, subcircuit = sub)
+}
+
+// The auxiliary column `source - valueOffset` over domain.
+internal fun Lowering.shiftedColumn(source: Int, valueOffset: Int, domain: IntDomain): Int {
+    val shifted = newIntVar(domain)
+    factors += Linear(intArrayOf(1, -1), intArrayOf(source, shifted), LinearOp.EQ, valueOffset)
+    return shifted
 }
 
 internal fun Lowering.assertCumulative(expr: CumulativeExpr) {
