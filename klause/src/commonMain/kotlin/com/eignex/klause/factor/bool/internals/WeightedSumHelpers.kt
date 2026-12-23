@@ -48,19 +48,6 @@ internal inline fun reifiedDegree(aux: Boolean, holds: Boolean, violatedDegree: 
     else -> 1
 }
 
-internal fun linearResidual(sum: Long, op: LinearOp, bound: Long, softCap: Int): Int = when (op) {
-    LinearOp.LE -> compressViolation(sum - bound, softCap)
-
-    LinearOp.GE -> compressViolation(bound - sum, softCap)
-
-    LinearOp.EQ -> {
-        val d = sum - bound
-        compressViolation(if (d < 0) -d else d, softCap)
-    }
-
-    LinearOp.NE -> 1
-}
-
 internal fun snapLinearTarget(op: LinearOp, bound: Long, coeff: Long, sumWithout: Long, wantHolds: Boolean): Long? {
     if (coeff == 0L) return null
     val c = coeff
