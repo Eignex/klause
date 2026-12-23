@@ -25,6 +25,7 @@ import com.eignex.klause.solver.pipeline.resolvedModel
 import com.eignex.klause.solver.pipeline.workingLinearObjective
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.cos
@@ -843,6 +844,109 @@ class SpatialBnbTest {
         adapter.use {
             val terminal = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-7)).run(ExecutionControl.Never)
             assertIs<BnbTerminal.Optimal>(terminal)
+        }
+    }
+
+    @Test
+    fun `checkPrimalPoint stops tangent rounds when no cuts are violated`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 2.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 4.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val root = BnbNode(
+            id = 0, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
+            dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
+            branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
+            parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
+            adapterState = null,
+        )
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            if (abs(pt[1] - pt[0] * pt[0]) <= 1e-6) SpatialWitnessOutcome.Accepted(pt[1], null, pt.copyOf())
+            else SpatialWitnessOutcome.Rejected
+        }
+        val satisfied = BnbNodeLpResult.Optimal(
+            objective = 1.0,
+            certifiedBound = 1.0,
+            exactBound = null,
+            primal = doubleArrayOf(1.0, 1.0),
+            duals = DoubleArray(0),
+            basis = null,
+            iterations = 1,
+        )
+
+        var singleRoundPolls = 0
+        requireNotNull(
+            SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 1), checker),
+        ).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val outcome = adapter.checkPrimalPoint(root, satisfied, ExecutionControl { singleRoundPolls++; false })
+            assertIs<BnbIncumbentCheck.Feasible>(outcome)
+        }
+
+        var polls = 0
+        requireNotNull(
+            SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 3), checker),
+        ).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val outcome = adapter.checkPrimalPoint(root, satisfied, ExecutionControl { ++polls > singleRoundPolls })
+            assertIs<BnbIncumbentCheck.Feasible>(outcome)
+        }
+    }
+
+    @Test
+    fun `checkPrimalPoint stops tangent rounds on non-optimal refinement`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 2.0),
+                SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 4.0),
+                SpatialColumnSpec("z", BnbColumnKind.REAL, Double.NEGATIVE_INFINITY, 0.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
+        )
+        val root = BnbNode(
+            id = 0, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
+            dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
+            branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
+            parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
+            adapterState = null,
+        )
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            if (abs(pt[1] - pt[0] * pt[0]) <= 1e-6) SpatialWitnessOutcome.Accepted(pt[2], null, pt.copyOf())
+            else SpatialWitnessOutcome.Rejected
+        }
+        val violated = BnbNodeLpResult.Optimal(
+            objective = 0.0,
+            certifiedBound = 0.0,
+            exactBound = null,
+            primal = doubleArrayOf(1.0, 0.0, 0.0),
+            duals = DoubleArray(0),
+            basis = null,
+            iterations = 1,
+        )
+
+        var singleRoundPolls = 0
+        requireNotNull(
+            SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 1), checker),
+        ).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val outcome = adapter.checkPrimalPoint(root, violated, ExecutionControl { singleRoundPolls++; false })
+            assertIs<BnbIncumbentCheck.Feasible>(outcome)
+        }
+
+        var polls = 0
+        requireNotNull(
+            SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 3), checker),
+        ).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val outcome = adapter.checkPrimalPoint(root, violated, ExecutionControl { ++polls > singleRoundPolls })
+            assertIs<BnbIncumbentCheck.Feasible>(outcome)
         }
     }
 }

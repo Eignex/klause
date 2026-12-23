@@ -592,7 +592,8 @@ internal class SpatialBnbAdapter(
         var currentRes = result
         var currentPrimal = currentRes.primal
         var currentExactPrimal =
-            (currentRes.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)?.witness?.primal
+            (currentRes.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)
+                ?.witness?.primal?.takeIf { it.size >= graph.numColumns }
 
         // 0. In exact satisfaction mode, test the initial LP primal point before spending tangent work.
         if (!numericalMode && config.satisfactionOnly &&
@@ -606,10 +607,10 @@ internal class SpatialBnbAdapter(
 
         // 1. Try tangent separation rounds at the current LP point when nonlinear ops are violated.
         if (!currentRes.isFallback && currentPrimal.size >= graph.numColumns) {
-            repeat(config.maxTangentRoundsPerNode) {
+            for (round in 0 until config.maxTangentRoundsPerNode) {
                 if (stop()) return BnbIncumbentCheck.Indeterminate(TerminationReason.Cancelled)
                 val cuts = separateViolatedTangents(currentPrimal, currentExactPrimal, stop)
-                if (cuts.isEmpty()) return@repeat
+                if (cuts.isEmpty()) break
                 tangentCutsAdded += cuts.size
                 when (driver.applyNodeEdits(emptyList(), cuts, stop)) {
                     false -> return BnbIncumbentCheck.Infeasible
@@ -621,13 +622,14 @@ internal class SpatialBnbAdapter(
                 when (val refined = solveNodeLp(node, currentRes.basis, stop)) {
                     is BnbNodeLpResult.Infeasible -> return BnbIncumbentCheck.Infeasible
                     is BnbNodeLpResult.Optimal -> {
-                        if (refined.isFallback) return@repeat
+                        if (refined.isFallback || refined.primal.size < graph.numColumns) break
                         currentRes = refined
                         currentPrimal = refined.primal
                         currentExactPrimal =
-                            (refined.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)?.witness?.primal
+                            (refined.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)
+                                ?.witness?.primal?.takeIf { it.size >= graph.numColumns }
                     }
-                    else -> return@repeat
+                    else -> break
                 }
             }
         }
