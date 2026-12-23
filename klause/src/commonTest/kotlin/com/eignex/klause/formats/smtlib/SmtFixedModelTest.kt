@@ -270,4 +270,21 @@ class SmtFixedModelTest {
         assertEquals("(exp 0.0)", constructed)
         assertEquals("0.0", selected)
     }
+
+    @Test
+    fun `match catch all variable may share a constructor name from another datatype`() {
+        val source = SExprReader("(declare-datatype A ((a))) (declare-datatype B ((b)))").readAll()
+        val values = object : SmtModelValues {
+            override fun checkpoint(units: Long) = Unit
+            override fun boolean(name: String): Boolean = error(name)
+            override fun integer(name: String): String = error(name)
+            override fun real(name: String): String = error(name)
+            override fun value(name: String): SmtValue = error(name)
+        }
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
+
+        val matched = model.evaluate(SExprReader("(match a ((b (= b a))))").readAll().single())
+
+        assertEquals("true", matched)
+    }
 }

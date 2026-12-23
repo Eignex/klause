@@ -412,17 +412,27 @@ class DatatypeTheoryComponent(
             val sortId = cc.sortOf(term)
             val spec = sorts[sortId] ?: continue
 
-            // Check pairwise mutual exclusion for assigned true testers.
+            // Check pairwise mutual exclusion and all-false exhaustiveness for assigned testers.
             var firstTrueCtor = -1
+            var allFalse = true
             for (c in lits.indices) {
                 val lit = lits[c]
-                if (lit < 0) continue
+                if (lit < 0) {
+                    allFalse = false
+                    continue
+                }
                 if (literalTrue(context, lit)) {
+                    allFalse = false
                     if (firstTrueCtor >= 0) {
                         return injectLemma(context, intArrayOf(lits[firstTrueCtor] xor 1, lit xor 1))
                     }
                     firstTrueCtor = c
+                } else if (!literalFalse(context, lit)) {
+                    allFalse = false
                 }
+            }
+            if (allFalse) {
+                return injectLemma(context, IntArray(lits.size) { lits[it] })
             }
 
             val rep = cc.representative(term)
@@ -629,7 +639,6 @@ class DatatypeTheoryComponent(
                 table[c] = variable shl 1
             }
         }
-        exhaustivenessEmitted.add(term)
         val exhaustClause = IntArray(m) { table[it] }
         val exhaustResult = injectLemma(context, exhaustClause)
         if (exhaustResult !is ComponentCheck.Feasible) return exhaustResult
@@ -641,6 +650,7 @@ class DatatypeTheoryComponent(
                 }
             }
         }
+        exhaustivenessEmitted.add(term)
         return null
     }
 

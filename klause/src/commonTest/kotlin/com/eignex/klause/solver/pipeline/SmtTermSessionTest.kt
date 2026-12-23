@@ -255,4 +255,78 @@ class SmtTermSessionTest {
             assertEquals(listOf(0), wrong.unsatAssumptionIndices)
         }
     }
+
+    @Test
+    fun `mutually recursive cycle model synthesis should keep distinct constants distinct`() {
+        SmtTermSession().use { smt ->
+            val sortA = SmtTermSort.Datatype("A")
+            val sortB = SmtTermSort.Datatype("B")
+            val sortC = SmtTermSort.Datatype("C")
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = sortA,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("a0"),
+                            SmtDatatypeConstructor("ab", listOf(SmtDatatypeField("toB", sortB))),
+                        ),
+                    ),
+                    SmtDatatypeDeclaration(
+                        sort = sortB,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("b0"),
+                            SmtDatatypeConstructor("bc", listOf(SmtDatatypeField("toC", sortC))),
+                        ),
+                    ),
+                    SmtDatatypeDeclaration(
+                        sort = sortC,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("c0"),
+                            SmtDatatypeConstructor("ca", listOf(SmtDatatypeField("toA", sortA))),
+                        ),
+                    ),
+                ),
+            )
+            val a1 = smt.declareConst("a1", sortA)
+            val a2 = smt.declareConst("a2", sortA)
+            val a3 = smt.declareConst("a3", sortA)
+            smt.assertFormula(smt.distinct(listOf(a1, a2, a3)))
+            smt.assertFormula(smt.isConstructor(a1, 1))
+            smt.assertFormula(smt.isConstructor(a2, 1))
+            smt.assertFormula(smt.isConstructor(a3, 1))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            val values = setOf(sat.model.datatypeValue(a1), sat.model.datatypeValue(a2), sat.model.datatypeValue(a3))
+            assertEquals(3, values.size)
+        }
+    }
+
+    @Test
+    fun `interrupted exhaustiveness emission should not skip exhaustiveness on a later checkSat`() {
+        SmtTermSession().use { smt ->
+            val color = SmtTermSort.Datatype("Color")
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = color,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("red"),
+                            SmtDatatypeConstructor("green"),
+                        ),
+                    ),
+                ),
+            )
+            val c = smt.declareConst("c", color)
+            smt.assertFormula(smt.not(smt.isConstructor(c, 0)))
+            smt.assertFormula(smt.not(smt.isConstructor(c, 1)))
+
+            // Sweep tiny work limits so cancellation interrupts right inside ensureExhaustiveness/addLemma.
+            for (limit in 1L..12L) {
+                val res = smt.checkSat(workLimit = limit)
+                if (res is SmtTermCheckResult.Unsatisfiable) break
+                assertIs<SmtTermCheckResult.Unknown>(res)
+            }
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
 }

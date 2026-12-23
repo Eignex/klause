@@ -1419,8 +1419,8 @@ class SmtTermSession(
             val value = if (datatypes.isRecursiveSort(sortId)) {
                 val cycle = cycleCache.getOrPut(sortId) { findRecursiveCycle(sortId) }
                 if (cycle != null) {
-                    val targetDepth = (k + 1) * (maxHeight + 1)
-                    val rounds = (targetDepth + cycle.size - 1) / cycle.size
+                    val roundsPerStep = (maxHeight + cycle.size) / cycle.size
+                    val rounds = (k + 1) * roundsPerStep
                     var cur = base
                     repeat(rounds) {
                         for (step in cycle.asReversed()) {

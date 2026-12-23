@@ -258,6 +258,8 @@ internal class SmtFixedModel(
                 is FixedFrame.Coerce -> stack.addLast(coerce(stack.removeLast(), frame.sort))
                 is FixedFrame.Match -> {
                     val value = stack.removeLast() as SmtValue.Application
+                    val scrutineeConstructors = sourceScope.datatypes.instance(valueSort(value))
+                        ?.constructors?.map { symbol(it.name) }?.toSet() ?: constructors
                     var selected = false
                     for (case in frame.cases.items) {
                         val pair = case as SExpr.SList
@@ -271,7 +273,7 @@ internal class SmtFixedModel(
                                 }
                                 frame.locals + names.zip(value.arguments)
                             }
-                            pattern is SExpr.Atom && constructor !in constructors ->
+                            pattern is SExpr.Atom && constructor !in scrutineeConstructors ->
                                 if (constructor == "_") frame.locals else frame.locals + (constructor to value)
                             else -> continue
                         }
