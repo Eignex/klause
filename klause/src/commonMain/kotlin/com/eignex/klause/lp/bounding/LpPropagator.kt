@@ -229,23 +229,6 @@ internal class LpPropagator(
         return true
     }
 
-    fun rootBoundPremises(): Map<Pair<Int, Boolean>, SearchAtomPremise>? {
-        val current = state ?: return null
-        if (current.depth != 0) return null
-        val result = HashMap<Pair<Int, Boolean>, SearchAtomPremise>()
-        for (column in 0 until current.model.numVars) {
-            for (upper in listOf(false, true)) {
-                val active = current.activeSide(column, upper) ?: continue
-                result[column to upper] = if (active.witness < 0L) {
-                    SearchAtomPremise.All(emptyList())
-                } else {
-                    boundPremise(active.witness)
-                }
-            }
-        }
-        return result.toMap()
-    }
-
     private fun newOwner(initial: LpExactState): LpScopedSolver {
         val profile = effort()
         return LpScopedSolver(
