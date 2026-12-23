@@ -111,26 +111,7 @@ private fun PropagationState.protectedLearnedMemory(
 ): SharingMemoryObservation.Seen<Int> {
     val protected = sample.seenIds()
     val count = nativeEngine?.count ?: learned.size
-    fun protect(fid: Int) {
-        sample.step()
-        val index = fid - baseFactorCount
-        if (index in 0 until count) sample.retain(protected, index)
-    }
-    booleanReasons.forEachFactorPage(sample::step) { it.forEach(::protect) }
-    intMinReason.forEach(::protect)
-    intMaxReason.forEach(::protect)
-    for (i in 0 until undo.size) {
-        sample.step()
-        if (undo.tagAt(i) == 1) {
-            protect(undo.minReason[i])
-            protect(undo.maxReason[i])
-        }
-    }
-    for (i in 0 until learned.pendingAttach.size) {
-        sample.step()
-        val fid = learned.pendingAttach[i]
-        if (learned.store[fid - baseFactorCount, GeneralLearnedRows.STAGES] and 2 == 0) protect(fid)
-    }
+    forEachLearnedReference(count, sample::step) { sample.retain(protected, it) }
     sample.record(mapOf("reasonProtectedObjects" to protected.size.toLong()))
     return protected
 }

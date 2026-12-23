@@ -121,15 +121,7 @@ internal fun PropagationState.addLearnedPb(
         sortedLiterals,
         degree,
     )
-    val newFid = totalFactorCount
-    addGeneralLearnedRow(prop, 16, lbd, permanent, OWN_ORIGIN)
-    learned.nonClauseCount++
-    admittedPbRows++
-    work++
-    work += learned.trackCapObject(learned.size - 1, permanent, LearnedKind.Pb)
-
-    learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Admitted)
-    arithmeticLearningTrace?.stored(newFid, "pb")
+    val newFid = admitPbRow(prop, 16, lbd, permanent)
     val pbRows = generalPbRows ?: GeneralPbRows(this).also { generalPbRows = it }
     pbRows.addRow(newFid, prop)
     return newFid
@@ -158,16 +150,26 @@ internal fun PropagationState.addLearnedPb(
     }
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
     val prop = LearnedExactPbPropagator(weights.copyOf(), literals.copyOf(), degree)
+    val factor = admitPbRow(prop, 0, lbd, permanent)
+    for (literal in prop.literals) installLitWatch(literal, factor, NO_BLOCKER)
+    refPayload[factor] = prop.literals
+    return factor
+}
+
+private fun PropagationState.admitPbRow(
+    prop: LearnedPropagator,
+    initialStage: Int,
+    lbd: Int,
+    permanent: Boolean,
+): Int {
     val factor = totalFactorCount
-    addGeneralLearnedRow(prop, 0, lbd, permanent, OWN_ORIGIN)
+    addGeneralLearnedRow(prop, initialStage, lbd, permanent, OWN_ORIGIN)
     learned.nonClauseCount++
     admittedPbRows++
     work++
     work += learned.trackCapObject(learned.size - 1, permanent, LearnedKind.Pb)
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Admitted)
     arithmeticLearningTrace?.stored(factor, "pb")
-    for (literal in prop.literals) installLitWatch(literal, factor, NO_BLOCKER)
-    refPayload[factor] = prop.literals
     return factor
 }
 
@@ -507,6 +509,22 @@ internal fun PropagationState.remapReasons(reasons: IntArray, remap: IntArray, r
             reasons[i] = if (idx < remap.size && remap[idx] >= 0) refBase + remap[idx] else -1
         }
     }
+}
+
+// Releases what row `index` holds outside its metadata. A retirement the cap ranking did not choose also invalidates
+// that ranking's handles.
+internal fun PropagationState.retireLearnedRow(index: Int) {
+    val propagator = learned.store[index]
+    learned.retire(index, learnedKind(index))
+    if (propagator is ClausePropagator) forgetDeferredClause(propagator.literals)
+    if (propagator is WatchedPseudoBooleanPropagator) generalPbRows?.retireFactor(baseFactorCount + index)
+    if (propagator is LearnedIntegerPropagator) {
+        val rows = checkNotNull(learned.integerRows)
+        rows.unlink(propagator)
+        if (rows.isEmpty()) learned.integerRows = null
+    }
+    learned.store[index] = RetiredLearnedPropagator
+    learned.store.setPayload(index, null)
 }
 
 internal fun PropagationState.learnedKind(index: Int): LearnedKind = when (learned.store[index]) {

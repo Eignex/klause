@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.solver.search.LearnedKind
 
 internal fun PropagationState.learnedAdmissionKey(index: Int): Long =
     nativeEngine?.admissionKeyOf(index) ?: learned.store.admission(index)
@@ -50,10 +49,7 @@ private fun PropagationState.retireSelectedGeneralClause(
     ) return LearnedRetirementResult(LearnedRetirementStatus.ProtectedFloor)
     budget.visit(32L)
     budget.visit(0L)
-    learned.retire(index, LearnedKind.Clause)
+    retireLearnedRow(index)
     learned.capRanking.invalidateRetiredHandles()
-    forgetDeferredClause(clause.literals)
-    learned.store[index] = RetiredLearnedPropagator
-    learned.store.setPayload(index, null)
     return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
 }
