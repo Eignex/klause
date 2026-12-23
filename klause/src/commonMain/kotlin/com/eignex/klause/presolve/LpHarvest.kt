@@ -25,32 +25,7 @@ import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 
-/**
- * Fold the LP relaxation's proven reductions into [problem] permanently, sharing one root-LP build:
- *  - a certified-infeasible root relaxation turns [problem] into a proven contradiction;
- *  - [LpEngine.shaveVariableBounds] proves integer bounds tighter than declared;
- *  - [LpEngine.shaveObjectiveLb] proves a lower bound on a single ascending objective variable;
- *  - [LpEngine.redundantConstraintReductions] drops or narrows redundant rows and
- *    [LpEngine.impliedEqualities] appends implied equalities.
- *
- * As a `Problem -> Problem` transform, the tightened domains reach every backend and later presolve passes.
- * Every shaved bound is backed by an infeasibility proof, so only values no solution can take are removed.
- *
- * Reduced-cost fixing is not harvested: it is valid only relative to an incumbent, and a transform has no
- * channel to retain that incumbent, so folding it in could discard the optimum itself.
- *
- * Probes beyond root infeasibility need variable or objective shaving enabled and a relaxation within
- * `LP_HARVEST_MAX_RELAXATION_COST`; otherwise [problem] is returned unchanged.
- */
-fun lpHarvest(
-    problem: BakedProblem,
-    objective: LinearObjective,
-    plan: LpPlan,
-    bakeConfig: BakeConfig = BakeConfig.NONE,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): Problem = lpHarvestReporting(problem, objective, plan, bakeConfig, cancellation).problem
-
-/** [lpHarvest]'s transformed [problem] paired with its report and LP telemetry. */
+/** [lpHarvestReporting]'s transformed [problem] paired with its report and LP telemetry. */
 class LpHarvestResult(
     /** Problem after the root harvest's sound reductions. */
     val problem: BakedProblem,
@@ -60,28 +35,10 @@ class LpHarvestResult(
     val stats: LpStats = LpStats(),
 )
 
-/**
- * Whether the root LP relaxation is Farkas-certifiably infeasible over [problem]'s declared domains, built
- * without the O(domain span) bake fixpoint, so a wide infeasible model can skip the root bake.
- */
-fun lpRootInfeasible(
-    problem: Problem,
-    objective: LinearObjective,
-    plan: LpPlan,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-    randomSeed: Long? = null,
-): Boolean = lpRootInfeasibleReporting(
-    problem,
-    objective,
-    plan,
-    cancellation,
-    zeroObjectivePricing,
-    randomSeed,
-).infeasible
-
 internal class LpRootInfeasibleResult(val infeasible: Boolean, val stats: LpStats)
 
+// Whether the root LP relaxation is infeasible over the declared domains, built without the O(domain span)
+// bake fixpoint, so a wide infeasible model can skip the root bake.
 internal fun lpRootInfeasibleReporting(
     problem: Problem,
     objective: LinearObjective,
@@ -138,29 +95,10 @@ private inline fun <T : Any> onRootEngine(
     }
 }
 
-/**
- * [problem] with integer domains tightened by the no-bake root-LP OBBT ([LpEngine.rootLpBoundsNoBake]), so
- * the O(span) root bake of a wide model starts from collapsed domains. Solution-set preserving; returns
- * [problem] unchanged when the LP tightens nothing.
- */
-fun lpRootBounds(
-    problem: Problem,
-    objective: LinearObjective,
-    plan: LpPlan,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-    randomSeed: Long? = null,
-): Problem = lpRootBoundsReporting(
-    problem,
-    objective,
-    plan,
-    cancellation,
-    zeroObjectivePricing,
-    randomSeed,
-).problem
-
 internal class LpRootBoundsResult(val problem: Problem, val stats: LpStats)
 
+// `problem` with integer domains tightened by `LpEngine.rootLpBoundsNoBake`, so the O(span) root bake of a wide
+// model starts from collapsed domains. Preserves the solution set; `problem` itself when nothing tightens.
 internal fun lpRootBoundsReporting(
     problem: Problem,
     objective: LinearObjective,
@@ -214,7 +152,24 @@ internal fun lpRootBoundsReporting(
     )
 }
 
-/** [lpHarvest] with a breakdown of the harvest's own effect, isolated from the surrounding passes. */
+/**
+ * Fold the LP relaxation's proven reductions into [problem] permanently, sharing one root-LP build:
+ *  - a certified-infeasible root relaxation turns [problem] into a proven contradiction;
+ *  - [LpEngine.shaveVariableBounds] proves integer bounds tighter than declared;
+ *  - [LpEngine.shaveObjectiveLb] proves a lower bound on a single ascending objective variable;
+ *  - [LpEngine.redundantConstraintReductions] drops or narrows redundant rows and
+ *    [LpEngine.impliedEqualities] appends implied equalities.
+ *
+ * As a `Problem -> Problem` transform, the tightened domains reach every backend and later presolve passes.
+ * Every shaved bound is backed by an infeasibility proof, so only values no solution can take are removed.
+ *
+ * Reduced-cost fixing is not harvested: it is valid only relative to an incumbent, and a transform has no
+ * channel to retain that incumbent, so folding it in could discard the optimum itself.
+ *
+ * Probes beyond root infeasibility need variable or objective shaving enabled and a relaxation within
+ * `LP_HARVEST_MAX_RELAXATION_COST`; otherwise the result carries [problem] unchanged.
+ * The report covers the harvest's own effect, isolated from the surrounding passes.
+ */
 fun lpHarvestReporting(
     problem: BakedProblem,
     objective: LinearObjective,
