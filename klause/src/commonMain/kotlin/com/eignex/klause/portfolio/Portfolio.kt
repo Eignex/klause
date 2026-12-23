@@ -1380,7 +1380,6 @@ class Portfolio(
             val search = handle as? ResumableSearch
             return ArmSnapshot(
                 canContinuePreparation = guard?.canContinuePreparation == true,
-                incumbentTrialPending = guard?.incumbentTrialPending == true,
                 preparationPending = failed || search?.preparationPending != false,
                 bootstrapPending = (handle as? IncumbentBootstrapSearch)?.bootstrapPending == true,
                 hasResumableSearch = search != null,

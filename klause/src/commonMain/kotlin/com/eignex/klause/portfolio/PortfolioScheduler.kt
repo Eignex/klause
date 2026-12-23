@@ -56,9 +56,7 @@ internal class PortfolioScheduler(
     fun paused(claim: PortfolioClaim, openingConsumedSlice: Boolean, noMoves: Boolean) {
         val arm = claim.arm
         val snapshot = roster[arm]
-        if ((claim.improved && snapshot.canContinuePreparation) || snapshot.incumbentTrialPending) {
-            continuations.continuePreparation(arm)
-        }
+        if (claim.improved && snapshot.canContinuePreparation) continuations.continuePreparation(arm)
         val unstarted = workers[arm].family == ArmFamily.LocalSearch && noMoves
         if (!improving && (openingConsumedSlice || snapshot.preparationPending || unstarted)) {
             continuations.revisitPreparation(arm)
