@@ -29,18 +29,7 @@ internal class InversePropagator(
     private val disjoint = fIndexOf.size == f.size && gIndexOf.size == g.size && f.none(gIndexOf::contains)
 
     // Channel GAC reads interior domains; the dirty-variable delta scopes the O(n²) sweep to changed rows.
-    override val initialIntEventWatches: IntArray = run {
-        val distinct = intVars.toHashSet()
-        val out = IntArray(distinct.size * IntEvent.COUNT)
-        var w = 0
-        for (v in distinct) {
-            out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-            out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-            out[w++] = IntEvent.pack(v, IntEvent.VALUE_REMOVED)
-            out[w++] = IntEvent.pack(v, IntEvent.FIXED)
-        }
-        out
-    }
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(intVars)
 
     override val consumesIntEventDelta: Boolean = true
 

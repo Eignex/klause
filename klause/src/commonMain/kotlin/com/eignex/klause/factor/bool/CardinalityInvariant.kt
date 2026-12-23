@@ -1,9 +1,10 @@
 package com.eignex.klause.factor.bool
 
-import com.eignex.klause.factor.bool.internals.buildSignedLitsByVar
+import com.eignex.klause.factor.bool.internals.buildSignedWeightByVar
 import com.eignex.klause.factor.bool.internals.nonReifiedBoolUpdateBreakMakeLoop
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move.BoolFlip
@@ -17,7 +18,7 @@ internal class CardinalityInvariant(
     private val max: Int,
 ) : Invariant {
 
-    private val signedByVar: IntLongMap = buildSignedLitsByVar(literals)
+    private val signedByVar: IntLongMap = buildSignedWeightByVar(UnitConsts(literals.size), literals)
 
     private fun signedForVar(v: Int): Long = signedByVar[v]
 

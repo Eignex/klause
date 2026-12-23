@@ -1,13 +1,13 @@
 package com.eignex.klause.factor.circuit
 
 import com.eignex.klause.factor.circuit.internals.CpGate
-import com.eignex.klause.factor.circuit.internals.buildSuccWatches
 import com.eignex.klause.factor.circuit.internals.cpGateShouldSkip
 import com.eignex.klause.factor.circuit.internals.excludeClaimedSuccessors
 import com.eignex.klause.factor.circuit.internals.tightenSuccToRange
 import com.eignex.klause.factor.circuit.internals.walkPredChain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.exclusionLiteral
@@ -17,7 +17,7 @@ import com.eignex.util.collections.IntArrayList
 // partial tour and prunes almost nothing else.
 internal class SubcircuitPropagator(private val succ: IntArray, private val n: Int) : Propagator {
 
-    override val initialIntEventWatches: IntArray = buildSuccWatches(succ)
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(succ)
     override val consumesIntEventDelta: Boolean = true
 
     private class Work(n: Int) : CpGate() {
