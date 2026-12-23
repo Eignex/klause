@@ -14,13 +14,14 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ComponentLpSolverTest {
-    // [count] columns with their own row `2x >= 1`, so every column is a component.
-    private fun independentRows(count: Int): ExactLpModel {
+    // [count] columns with their own row `2x >= 1`, so every column is a component, and whatever [extend] adds.
+    private fun independentRows(count: Int, extend: LpBuilder.() -> Unit = {}): ExactLpModel {
         val builder = LpBuilder()
         repeat(count) {
             val column = builder.addVar(0L, 5L, cost = 1L)
             builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
         }
+        builder.extend()
         return assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
     }
 
@@ -461,8 +462,7 @@ class ComponentLpSolverTest {
 
     @Test
     fun `an isolated improving direction withholds complete component points and tableaux`() {
-        builder.addRealVar(0.0, null, cost = -1.0)
-        val state = LpExactState(independentRows(2))
+        val state = LpExactState(independentRows(2) { addRealVar(0.0, null, cost = -1.0) })
         val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel())))
         owner.use {
             assertNull(it.solve())
