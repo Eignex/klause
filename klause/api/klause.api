@@ -3843,6 +3843,16 @@ public final class com/eignex/klause/formats/xcsp3/XmlElementKt {
 	public static final fun parseXml (Ljava/lang/String;)Lcom/eignex/klause/formats/xcsp3/XmlElement;
 }
 
+public final class com/eignex/klause/ir/AssignmentCheckCapability : java/lang/Enum {
+	public static final field EXACT Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public static final field REDUNDANT Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public static final field SOURCE_CERTIFICATION Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public static final field UNSUPPORTED Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public static fun values ()[Lcom/eignex/klause/ir/AssignmentCheckCapability;
+}
+
 public final class com/eignex/klause/ir/BoolFoldDefinition {
 	public fun <init> (I[IZ)V
 	public final fun getLits ()[I
@@ -4652,6 +4662,17 @@ public final class com/eignex/klause/ir/ProblemSettings {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/ir/PropagationCapability : java/lang/Enum {
+	public static final field BOUNDS_FILTERING Lcom/eignex/klause/ir/PropagationCapability;
+	public static final field DOMAIN_FILTERING Lcom/eignex/klause/ir/PropagationCapability;
+	public static final field INERT Lcom/eignex/klause/ir/PropagationCapability;
+	public static final field SOUND_FILTERING Lcom/eignex/klause/ir/PropagationCapability;
+	public static final field UNSUPPORTED Lcom/eignex/klause/ir/PropagationCapability;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/ir/PropagationCapability;
+	public static fun values ()[Lcom/eignex/klause/ir/PropagationCapability;
+}
+
 public final class com/eignex/klause/ir/QuadraticCoefficient {
 	public static final field Companion Lcom/eignex/klause/ir/QuadraticCoefficient$Companion;
 	public fun equals (Ljava/lang/Object;)Z
@@ -4757,6 +4778,24 @@ public final class com/eignex/klause/ir/RealVars : com/eignex/klause/ir/VarList 
 	public fun getInts ()[I
 	public fun getReals ()[I
 	public fun getSpanInts ()[I
+}
+
+public final class com/eignex/klause/ir/RelaxationCapability : java/lang/Enum {
+	public static final field NONE Lcom/eignex/klause/ir/RelaxationCapability;
+	public static final field SOUND Lcom/eignex/klause/ir/RelaxationCapability;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/ir/RelaxationCapability;
+	public static fun values ()[Lcom/eignex/klause/ir/RelaxationCapability;
+}
+
+public final class com/eignex/klause/ir/ScoringCapability : java/lang/Enum {
+	public static final field GRADED Lcom/eignex/klause/ir/ScoringCapability;
+	public static final field HEURISTIC Lcom/eignex/klause/ir/ScoringCapability;
+	public static final field INERT Lcom/eignex/klause/ir/ScoringCapability;
+	public static final field UNSUPPORTED Lcom/eignex/klause/ir/ScoringCapability;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/ir/ScoringCapability;
+	public static fun values ()[Lcom/eignex/klause/ir/ScoringCapability;
 }
 
 public final class com/eignex/klause/ir/SearchGroup {
@@ -5981,10 +6020,10 @@ public final class com/eignex/klause/localsearch/RestartPolicy$DefaultImpls {
 }
 
 public final class com/eignex/klause/localsearch/ScoringProjection {
-	public fun <init> (Lcom/eignex/klause/solver/ScoringCapability;Lcom/eignex/klause/solver/AssignmentCheckCapability;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/ScoringCapability;Lcom/eignex/klause/solver/AssignmentCheckCapability;Ljava/lang/String;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getAssignmentCheck ()Lcom/eignex/klause/solver/AssignmentCheckCapability;
-	public final fun getCapability ()Lcom/eignex/klause/solver/ScoringCapability;
+	public fun <init> (Lcom/eignex/klause/ir/ScoringCapability;Lcom/eignex/klause/ir/AssignmentCheckCapability;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (Lcom/eignex/klause/ir/ScoringCapability;Lcom/eignex/klause/ir/AssignmentCheckCapability;Ljava/lang/String;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAssignmentCheck ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public final fun getCapability ()Lcom/eignex/klause/ir/ScoringCapability;
 	public final fun getInertReason ()Ljava/lang/String;
 }
 
@@ -6757,8 +6796,8 @@ public final class com/eignex/klause/lp/RelaxationBuilderKt {
 }
 
 public final class com/eignex/klause/lp/RelaxationProjection {
-	public fun <init> (Lcom/eignex/klause/solver/RelaxationCapability;Lkotlin/jvm/functions/Function2;)V
-	public final fun getCapability ()Lcom/eignex/klause/solver/RelaxationCapability;
+	public fun <init> (Lcom/eignex/klause/ir/RelaxationCapability;Lkotlin/jvm/functions/Function2;)V
+	public final fun getCapability ()Lcom/eignex/klause/ir/RelaxationCapability;
 }
 
 public abstract interface class com/eignex/klause/lp/RelaxationProjectionProvider {
@@ -10579,10 +10618,10 @@ public final class com/eignex/klause/propagation/PropagationProblem {
 }
 
 public final class com/eignex/klause/propagation/PropagationProjection {
-	public fun <init> (Lcom/eignex/klause/solver/PropagationCapability;Lcom/eignex/klause/solver/AssignmentCheckCapability;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/PropagationCapability;Lcom/eignex/klause/solver/AssignmentCheckCapability;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getAssignmentCheck ()Lcom/eignex/klause/solver/AssignmentCheckCapability;
-	public final fun getCapability ()Lcom/eignex/klause/solver/PropagationCapability;
+	public fun <init> (Lcom/eignex/klause/ir/PropagationCapability;Lcom/eignex/klause/ir/AssignmentCheckCapability;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lcom/eignex/klause/ir/PropagationCapability;Lcom/eignex/klause/ir/AssignmentCheckCapability;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAssignmentCheck ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public final fun getCapability ()Lcom/eignex/klause/ir/PropagationCapability;
 	public final fun getInertReason ()Ljava/lang/String;
 }
 
@@ -11207,35 +11246,25 @@ public final class com/eignex/klause/solver/Assignment {
 	public final fun snapshot ()Lcom/eignex/klause/solver/Sample;
 }
 
-public final class com/eignex/klause/solver/AssignmentCheckCapability : java/lang/Enum {
-	public static final field EXACT Lcom/eignex/klause/solver/AssignmentCheckCapability;
-	public static final field REDUNDANT Lcom/eignex/klause/solver/AssignmentCheckCapability;
-	public static final field SOURCE_CERTIFICATION Lcom/eignex/klause/solver/AssignmentCheckCapability;
-	public static final field UNSUPPORTED Lcom/eignex/klause/solver/AssignmentCheckCapability;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/AssignmentCheckCapability;
-	public static fun values ()[Lcom/eignex/klause/solver/AssignmentCheckCapability;
-}
-
 public final class com/eignex/klause/solver/ExactRealSampleCheckKt {
 	public static final fun checkExactRealSample (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/Sample;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/Boolean;
 	public static synthetic fun checkExactRealSample$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/Sample;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/Boolean;
 }
 
 public final class com/eignex/klause/solver/FactorExecutionCapabilities {
-	public final fun component1 ()Lcom/eignex/klause/solver/PropagationCapability;
-	public final fun component2 ()Lcom/eignex/klause/solver/AssignmentCheckCapability;
-	public final fun component3 ()Lcom/eignex/klause/solver/AssignmentCheckCapability;
-	public final fun component4 ()Lcom/eignex/klause/solver/ScoringCapability;
-	public final fun component5 ()Lcom/eignex/klause/solver/RelaxationCapability;
+	public final fun component1 ()Lcom/eignex/klause/ir/PropagationCapability;
+	public final fun component2 ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public final fun component3 ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public final fun component4 ()Lcom/eignex/klause/ir/ScoringCapability;
+	public final fun component5 ()Lcom/eignex/klause/ir/RelaxationCapability;
 	public final fun component6 ()Ljava/lang/String;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAssignmentCheck ()Lcom/eignex/klause/solver/AssignmentCheckCapability;
+	public final fun getAssignmentCheck ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
 	public final fun getInertReason ()Ljava/lang/String;
-	public final fun getPropagation ()Lcom/eignex/klause/solver/PropagationCapability;
-	public final fun getPropagationCheck ()Lcom/eignex/klause/solver/AssignmentCheckCapability;
-	public final fun getRelaxation ()Lcom/eignex/klause/solver/RelaxationCapability;
-	public final fun getScoring ()Lcom/eignex/klause/solver/ScoringCapability;
+	public final fun getPropagation ()Lcom/eignex/klause/ir/PropagationCapability;
+	public final fun getPropagationCheck ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
+	public final fun getRelaxation ()Lcom/eignex/klause/ir/RelaxationCapability;
+	public final fun getScoring ()Lcom/eignex/klause/ir/ScoringCapability;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -11294,25 +11323,6 @@ public final class com/eignex/klause/solver/ProblemProfileKt {
 	public static final fun isClausal (Lcom/eignex/klause/ir/Problem;)Z
 	public static final fun problemClassOf (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/stats/ProblemClass;
 	public static final fun problemProfileOf (Lcom/eignex/klause/ir/Problem;Z)Lcom/eignex/klause/stats/ProblemProfile;
-}
-
-public final class com/eignex/klause/solver/PropagationCapability : java/lang/Enum {
-	public static final field BOUNDS_FILTERING Lcom/eignex/klause/solver/PropagationCapability;
-	public static final field DOMAIN_FILTERING Lcom/eignex/klause/solver/PropagationCapability;
-	public static final field INERT Lcom/eignex/klause/solver/PropagationCapability;
-	public static final field SOUND_FILTERING Lcom/eignex/klause/solver/PropagationCapability;
-	public static final field UNSUPPORTED Lcom/eignex/klause/solver/PropagationCapability;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/PropagationCapability;
-	public static fun values ()[Lcom/eignex/klause/solver/PropagationCapability;
-}
-
-public final class com/eignex/klause/solver/RelaxationCapability : java/lang/Enum {
-	public static final field NONE Lcom/eignex/klause/solver/RelaxationCapability;
-	public static final field SOUND Lcom/eignex/klause/solver/RelaxationCapability;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/RelaxationCapability;
-	public static fun values ()[Lcom/eignex/klause/solver/RelaxationCapability;
 }
 
 public abstract interface class com/eignex/klause/solver/ResumableOptimizer : com/eignex/klause/solver/Optimizer {
@@ -11416,16 +11426,6 @@ public final class com/eignex/klause/solver/Sample {
 
 public final class com/eignex/klause/solver/SampleExactRealsKt {
 	public static final fun exactRealValue (Lcom/eignex/klause/solver/Sample;I)Lcom/eignex/klause/util/ExactRealValue;
-}
-
-public final class com/eignex/klause/solver/ScoringCapability : java/lang/Enum {
-	public static final field GRADED Lcom/eignex/klause/solver/ScoringCapability;
-	public static final field HEURISTIC Lcom/eignex/klause/solver/ScoringCapability;
-	public static final field INERT Lcom/eignex/klause/solver/ScoringCapability;
-	public static final field UNSUPPORTED Lcom/eignex/klause/solver/ScoringCapability;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/ScoringCapability;
-	public static fun values ()[Lcom/eignex/klause/solver/ScoringCapability;
 }
 
 public abstract interface class com/eignex/klause/solver/SearchStream : java/lang/AutoCloseable, java/util/Iterator, kotlin/jvm/internal/markers/KMappedMarker, kotlin/sequences/Sequence {

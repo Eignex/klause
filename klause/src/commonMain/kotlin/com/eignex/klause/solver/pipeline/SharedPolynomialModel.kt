@@ -8,6 +8,7 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
@@ -17,7 +18,6 @@ import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.validation.FinitePointCheck

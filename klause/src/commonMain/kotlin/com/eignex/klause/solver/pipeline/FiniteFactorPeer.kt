@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.util.ExecutionControl
 
 internal fun PreparedFactorProjections.hasFinitePeer(index: Int): Boolean =

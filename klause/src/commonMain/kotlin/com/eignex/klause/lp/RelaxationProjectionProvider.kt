@@ -11,8 +11,8 @@ import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.ir.impliedLinearRows
-import com.eignex.klause.solver.RelaxationCapability
 
 /** Selects model-facing relaxation emission; null contributes no relaxation. */
 fun interface RelaxationProjectionProvider {

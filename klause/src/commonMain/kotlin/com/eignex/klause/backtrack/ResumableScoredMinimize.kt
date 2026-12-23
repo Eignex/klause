@@ -4,7 +4,6 @@ import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SliceWorkAccounting
-import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
@@ -18,6 +17,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.followStopControl
+import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.workScheduled
 
 // Minimization of a caller-scored objective: a satisfaction traversal that decides every column, scores each model it

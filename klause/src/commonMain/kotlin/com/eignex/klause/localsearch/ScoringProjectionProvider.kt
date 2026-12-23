@@ -10,12 +10,12 @@ import com.eignex.klause.factor.scheduling.*
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.tree.RootedTree
+import com.eignex.klause.ir.AssignmentCheckCapability
+import com.eignex.klause.ir.CONTINUOUS_ENFORCEMENT
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.solver.AssignmentCheckCapability
-import com.eignex.klause.solver.CONTINUOUS_ENFORCEMENT
-import com.eignex.klause.solver.ScoringCapability
 
 /** Selects local-search semantics from immutable factor data; null refuses scoring. */
 fun interface ScoringProjectionProvider {

@@ -25,15 +25,15 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolverParams
-import com.eignex.klause.solver.forInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
-import com.eignex.klause.solver.withLifetime
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.forInvocation
+import com.eignex.klause.util.withLifetime
 
 /**
  * Per-call params for [BacktrackSolver].

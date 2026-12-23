@@ -11,6 +11,7 @@ import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -21,6 +22,8 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.PropagationCapability
+import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceTolerance
@@ -45,10 +48,7 @@ import com.eignex.klause.realRow
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
-import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PropagationCapability
-import com.eignex.klause.solver.ScoringCapability
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.pipeline.ExecutionStrategy
 import com.eignex.klause.solver.pipeline.FactorOwner

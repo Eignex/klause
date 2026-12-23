@@ -1,8 +1,5 @@
-package com.eignex.klause.solver
+package com.eignex.klause.util
 
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.unboundStopControl
-import com.eignex.klause.util.workScheduled
 import kotlin.time.ComparableTimeMark
 
 internal fun ExecutionControl.lifetimeCancellation(): ExecutionControl =
