@@ -11,7 +11,6 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import kotlin.random.Random

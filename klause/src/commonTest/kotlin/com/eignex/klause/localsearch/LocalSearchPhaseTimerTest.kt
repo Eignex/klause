@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test

@@ -199,7 +199,7 @@ internal class ObjectiveScorer(
 
 /**
  * An [Objective] that scores local-search moves without evaluating the neighbour. A caller's own objective may
- * implement it. Supplied through `LocalSearchParams.lsObjective`, as [FunctionalObjective] is, it is a per-move
+ * implement it. Supplied through `LocalSearchParams.lsObjective`, it is a per-move
  * view of a linear objective and must agree with it at every feasible assignment so incumbents stay comparable
  * across engines.
  */

@@ -7,7 +7,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.solution.Assignment
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.MutableIntIntMap

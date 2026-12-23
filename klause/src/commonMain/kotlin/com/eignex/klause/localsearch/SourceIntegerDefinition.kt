@@ -3,8 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
-import com.eignex.klause.solver.objective.CapturedIntegerDefinition
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact

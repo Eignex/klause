@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.objective.FunctionalObjective
 
 internal class ConditionalProductRepair(
     private val state: LocalSearchState,

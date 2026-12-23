@@ -3,8 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.objective.BooleanObjectiveDelta
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl

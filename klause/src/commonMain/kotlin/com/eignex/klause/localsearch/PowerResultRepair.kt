@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.powerPreimage
-import com.eignex.klause.solver.objective.FunctionalObjective
 
 internal class PowerResultRepair(private val state: LocalSearchState, private val sink: MoveSink) {
     fun propose(output: Int, target: Long) {

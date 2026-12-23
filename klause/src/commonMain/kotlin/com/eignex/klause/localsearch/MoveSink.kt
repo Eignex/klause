@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.util.collections.LongArrayList
 
 /**

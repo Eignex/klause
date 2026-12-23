@@ -1,7 +1,5 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.solver.objective.FunctionalObjective
-
 internal class AbsResultRepair(private val state: LocalSearchState, private val sink: MoveSink) {
     fun propose(variable: Int, value: Long) {
         if (sink.absRepairDepth >= REPAIR_MAX_DEPTH) return

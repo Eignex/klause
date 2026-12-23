@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.objective
+package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.util.numbers.BIG_ZERO
