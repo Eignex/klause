@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -128,7 +127,7 @@ internal class JointRepairObservationCapture(
 
     fun proposal(sequence: Long, operator: Int, schedulingRound: Long, proposalRound: Long,
         requested: Int, effective: Int, kind: String, centers: List<BigFraction>, integers: Int,
-        eligible: IntArray?, roots: List<Int>, condition: ExactNeighborhoodCondition) = capture {
+        eligible: IntArray?, condition: ExactNeighborhoodCondition) = capture {
         val copied = linkedMapOf<Int, BigFraction>()
         val freed = mutableListOf<Int>()
         for (id in eligible?.asIterable() ?: (0 until integers)) {
@@ -143,35 +142,11 @@ internal class JointRepairObservationCapture(
         }
         val lower = bounds(condition.lower) ?: return@capture null
         val upper = bounds(condition.upper) ?: return@capture null
-        val refutationRoots = mutableListOf<Int>()
-        for (root in roots) {
-            if (!entry()) return@capture null
-            refutationRoots += root
-        }
         if (!scalar(condition.cutoff)) return@capture null
         JointRepairObservation(sequence, 0L, "proposal", "constructed", operator, schedulingRound,
-            proposalRound, requested, effective, kind, copied, bools, lower, upper, freed, refutationRoots,
+            proposalRound, requested, effective, kind, copied, bools, lower, upper, freed,
             cutoff = condition.cutoff, integerCount = integers, realCount = centers.size - integers,
             booleanCount = condition.bools.size)
-    }
-
-    fun feedback(proposal: Long, query: Long, disposition: String,
-        assumptions: Set<SourceDerivation.Assumption>?, condition: ExactNeighborhoodCondition,
-        integers: Int) = capture {
-        val support = mutableListOf<JointRepairObservedBound>()
-        for (assumption in assumptions.orEmpty()) {
-            if (!entry()) return@capture null
-            val coordinate = assumption.coordinate
-            val id = when (coordinate.kind) {
-                SourceCoordinate.Kind.Integer -> coordinate.id
-                SourceCoordinate.Kind.Real -> integers + coordinate.id
-                SourceCoordinate.Kind.Boolean -> null
-            }
-            val value = id?.let { if (assumption.upper) condition.upper[it] else condition.lower[it] }
-            if (!scalar(value)) return@capture null
-            support += JointRepairObservedBound(coordinate, assumption.upper, value)
-        }
-        JointRepairObservation(proposal, query, "feedback", disposition, support = support)
     }
 
     fun event(proposal: Long, query: Long, phase: String, disposition: String) = capture {

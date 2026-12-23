@@ -84,7 +84,6 @@ internal class JointLinearRepair(
     private var observationQuery = 0L
     private var observedOperator = 0
     private var observedSchedulingRound = 0L
-    private var observedRoots: List<Int> = emptyList()
     private var comparisonCount = 0
     private var conditionSequence = 0L
     private var importedCenter: Sample? = null
@@ -136,8 +135,9 @@ internal class JointLinearRepair(
         completeSearchStages = (observations() + mapOf(
             "jointRepairSelectedIntegers" to (selection?.selectedIntegers ?: 0),
             "jointRepairConnectivityVisits" to (selection?.visitedEntries ?: 0),
-            "jointRepairRefutationSeeds" to (selection?.refutationSeeds ?: 0),
-            "jointRepairAdditionalRefutationSeeds" to (selection?.additionalRefutationSeeds ?: 0),
+            // No refutation seeds a proposal; the zeros keep the recorded key set.
+            "jointRepairRefutationSeeds" to 0L,
+            "jointRepairAdditionalRefutationSeeds" to 0L,
             "jointRepairPreparationEntries" to preparationWork,
             "jointRepairLpPreparations" to authority.preparations,
             "jointRepairLpReuses" to authority.reuses,
@@ -206,7 +206,6 @@ internal class JointLinearRepair(
             return null
         }
         compare("center", "checked", completed = value, cutoff = cutoff)
-        selection?.clearRefutation()
         refutedConditions.clear()
         return CheckedCenter(sample, value)
     }
@@ -310,10 +309,7 @@ internal class JointLinearRepair(
                     observe("jointRepairSourceInputProposals")
                     minOf(count, 2)
                 } else count
-                if (pooled != null) {
-                    selection?.clearRefutation()
-                    onIncumbentUse?.invoke()
-                }
+                if (pooled != null) onIncumbentUse?.invoke()
                 val proposalRound = if (bootstrap) 0L else round
                 val size = if (enlargedTrialPending && width > checkedTrialWidth)
                     minOf(width, checkedTrialWidth + 1) else width
@@ -338,7 +334,7 @@ internal class JointLinearRepair(
                                     pooled == null -> "stored"
                                     else -> "checked-pooled"
                                 },
-                                from, model.numIntVars, sourceIntegers, observedRoots, condition)
+                                from, model.numIntVars, sourceIntegers, condition)
                         }
                         guidedProposal = condition.takeIf { guided }
                         if (enlargedTrialPending && width > checkedTrialWidth) enlargedTrialProposal = condition
@@ -362,7 +358,6 @@ internal class JointLinearRepair(
             }
             selection = JointRepairNeighborhood.prepare(source, model.numIntVars, model.numRealVars, construction,
                 sourceIntegers)
-            selection?.onRefutationRoots = observation?.let { { roots -> observedRoots = roots } }
             if (selection == null) {
                 declined = !stop() && !cancellation()
                 return false
@@ -500,7 +495,6 @@ internal class JointLinearRepair(
             if (cancellation()) return JointRepairAttempt(ExactNeighborhoodResult.Paused)
             if (reused) {
                 queryFreedIntegers = 0
-                selection?.clearRefutation()
                 observe("jointRepairRepeatedQueriesSkipped")
                 observation?.event(proposalSequence, 0L, "reuse", "checked-regional-refutation")
                 compare("reuse", "checked-refutation")
@@ -586,7 +580,6 @@ internal class JointLinearRepair(
             } else retire()
             if (accepted) {
                 anchor = sample
-                selection?.clearRefutation()
                 refutedConditions.clear()
                 observe("jointRepairCheckedIncumbents")
                 return JointRepairAttempt(ExactNeighborhoodResult.Witness(sample),
@@ -712,51 +705,6 @@ internal class JointLinearRepair(
         refutedConditions.addLast(key)
     }
 
-    private fun guideRefutation(condition: ExactNeighborhoodCondition, querySource: SourceProofContext,
-        feedback: SourceNumericalFeedbackResult) {
-        observe("jointRepairRefutationFeedbackObserved")
-        if (feedback !is SourceNumericalFeedbackResult.Available) {
-            observe("jointRepairRefutationFeedbackUnavailable")
-            observation?.event(proposalSequence, observationQuery, "feedback", "unavailable")
-            return
-        }
-        if (!feedback.compatible(querySource, null)) {
-            observe("jointRepairRefutationScopeIncompatible")
-            observation?.event(proposalSequence, observationQuery, "feedback", "incompatible-scope")
-            return
-        }
-        if (feedback.query.refutation == null) {
-            observe("jointRepairRefutationClaimMissing")
-            observation?.event(proposalSequence, observationQuery, "feedback", "missing-refutation")
-            return
-        }
-        when (val support = sourceNumericalRefutationSupport(feedback, funding, stop)) {
-            is SourceNumericalSupportResult.Available -> {
-                observe("jointRepairRefutationSupportAvailable")
-                val selector = selection
-                val disposition = when {
-                    selector == null -> "jointRepairRefutationSelectorMissing"
-                    selector.guideRefutation(support.assumptions, condition, budget, stop) ->
-                        "jointRepairRefutationGuidance"
-                    else -> "jointRepairRefutationSeedDeclined"
-                }
-                observe(disposition)
-                observation?.feedback(proposalSequence, observationQuery, disposition, support.assumptions,
-                    condition, model.numIntVars)
-            }
-            is SourceNumericalSupportResult.Unavailable -> {
-                observe("jointRepairRefutationSupport${support.reason}")
-                observation?.event(proposalSequence, observationQuery, "feedback",
-                    "support-${support.reason}-${support.limitStage}")
-                support.limitStage?.let { observe("jointRepairRefutationSupportLimit$it") }
-                if (support.reason == SourceNumericalSupportResult.Reason.Funding) {
-                    observe(if (funding.exhausted) "jointRepairRefutationOwnerExhausted"
-                    else "jointRepairRefutationGrantPaused")
-                }
-            }
-        }
-    }
-
     private fun retire() {
         val observations = queryObservations(authority.cutObservations().keys)
         for ((key, value) in observations) stages[key] = combine(key, stages[key] ?: 0, value)
@@ -784,7 +732,6 @@ internal class JointLinearRepair(
         relaxationProposal = null
         bootstrapHint = null
         guidedProposal = null
-        selection?.clearRefutation()
         refutedConditions.clear()
         queryFreedIntegers = 0
         val resources = SearchInvocationResources()

@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
@@ -87,125 +86,6 @@ class JointRepairNeighborhoodTest {
                 consumer, ExecutionControl { variant == "cancelled" })
 
             assertNull(condition)
-        }
-    }
-
-    @Test
-    fun `a cited eligible pin should persist until its advice is cleared`() {
-        val columns = (0..3).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
-        val source = SourceProofContext(SourceScope(SourceRevision("refuted-pins", "exact")), columns.toSet(),
-            mapOf("edge" to premise(1L, columns[2] to 1L, columns[3] to 1L)))
-        val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 4, 0, ExecutionControl.Never,
-            sourceIntegers = intArrayOf(0, 2, 3)))
-        val centers = List(4) { BigFraction.ZERO }
-        val pinned = repair.propose(centers, booleanArrayOf(), 2, 0, BigFraction.ONE, null)
-        val ordinary = repair.propose(centers, booleanArrayOf(), 2, 1, BigFraction.ONE, null)
-        val funding = SourceLpFunding(1_000, 1_000).also { it.grant(1_000) }
-        assertTrue(repair.guideRefutation(linkedSetOf(
-            SourceDerivation.Assumption(columns[1], false), SourceDerivation.Assumption(columns[2], true)),
-            pinned, SourceLpBudget(funding = funding), ExecutionControl.Never))
-
-        val guided = repair.propose(centers, booleanArrayOf(), 2, 1, BigFraction.ONE, null)
-
-        assertEquals(mapOf(0 to BigFraction.ZERO), guided.lower)
-        assertEquals(guided.lower, guided.upper)
-        assertEquals(guided, repair.propose(centers, booleanArrayOf(), 2, 1, BigFraction.ONE, null))
-        repair.clearRefutation()
-        assertEquals(ordinary, repair.propose(centers, booleanArrayOf(), 2, 1, BigFraction.ONE, null))
-        assertTrue(funding.spent > 0)
-        assertTrue(funding.allocated > 0)
-    }
-
-    @Test
-    fun `stale or unpaid refutation guidance should retain the ordinary proposal`() {
-        val columns = (0..2).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
-        val source = SourceProofContext(SourceScope(SourceRevision("refuted-fallback", "exact")),
-            columns.toSet() + SourceCoordinate(SourceCoordinate.Kind.Boolean, 0), emptyMap())
-        for (variant in listOf("center", "boolean", "cutoff", "cancelled", "work", "allocation", "unpinned")) {
-            val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 3, 0, ExecutionControl.Never))
-            val centers = List(3) { BigFraction.ZERO }
-            val pinned = repair.propose(centers, booleanArrayOf(false), 2, 0, BigFraction.ONE, null)
-            val funding = SourceLpFunding(if (variant == "work") 0 else 1_000,
-                if (variant == "allocation") 0 else 1_000).also { it.grant(1_000) }
-            repair.guideRefutation(setOf(SourceDerivation.Assumption(columns[2], false)),
-                if (variant == "unpinned") pinned.copy(upper = emptyMap()) else pinned,
-                SourceLpBudget(funding = funding), ExecutionControl { variant == "cancelled" })
-            val current = if (variant == "center") listOf(BigFraction.ZERO, BigFraction.ZERO, BigFraction.ONE)
-            else centers
-            val cutoff = if (variant == "cutoff") BigFraction.ONE else null
-
-            val proposed = repair.propose(current, booleanArrayOf(variant == "boolean"), 2, 1, BigFraction.ONE, cutoff)
-
-            assertEquals(mapOf(1 to current[1], 2 to current[2]), proposed.lower)
-            assertEquals(proposed.lower, proposed.upper)
-        }
-    }
-
-    @Test
-    fun `independent refuted pins should share the existing free variable quota`() {
-        val columns = (0..2).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
-        val source = SourceProofContext(SourceScope(SourceRevision("independent-pins", "exact")),
-            columns.toSet(), emptyMap())
-        val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 3, 0, ExecutionControl.Never))
-        val centers = List(3) { BigFraction.ZERO }
-        val budget = SourceLpBudget(funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) })
-        val pinned = repair.propose(centers, booleanArrayOf(), 2, 0, BigFraction.ONE, null)
-        assertTrue(repair.guideRefutation(setOf(SourceDerivation.Assumption(columns[0], false)),
-            pinned, budget, ExecutionControl.Never))
-        val first = repair.propose(centers, booleanArrayOf(), 2, 1, BigFraction.ONE, null)
-        assertTrue(repair.guideRefutation(setOf(SourceDerivation.Assumption(columns[1], false)),
-            first, budget, ExecutionControl.Never))
-
-        val combined = repair.propose(centers, booleanArrayOf(), 2, 2, BigFraction.ONE, null)
-
-        assertEquals(mapOf(2 to BigFraction.ZERO), combined.lower)
-        assertEquals(combined.lower, combined.upper)
-    }
-
-    @Test
-    fun `retained guidance should spend containing funding without renewing a numerical grant`() {
-        val columns = (0..2).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
-        val source = SourceProofContext(SourceScope(SourceRevision("retained-funding", "exact")), columns.toSet(),
-            mapOf("edge" to premise(1L, columns[1] to 1L, columns[2] to 1L)))
-        val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 3, 0, ExecutionControl.Never))
-        val centers = List(3) { BigFraction.ZERO }
-        val funding = SourceLpFunding(10_000, 10_000).also { it.grant(1_000) }
-        val pinned = repair.propose(centers, booleanArrayOf(), 2, 0, BigFraction.ONE, null)
-        assertTrue(repair.guideRefutation(setOf(SourceDerivation.Assumption(columns[2], false)),
-            pinned, SourceLpBudget(funding = funding), ExecutionControl.Never))
-        funding.grant(0)
-        val before = funding.spent
-
-        val guided = repair.propose(centers, booleanArrayOf(), 2, 1, BigFraction.ONE, null)
-
-        assertEquals(mapOf(0 to BigFraction.ZERO), guided.lower)
-        assertTrue(funding.spent > before)
-        assertEquals(0L, funding.availableWork)
-    }
-
-    @Test
-    fun `exhausted or cancelled retained guidance should restore ordinary selection`() {
-        val columns = (0..2).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
-        val source = SourceProofContext(SourceScope(SourceRevision("retained-stop", "exact")), columns.toSet(),
-            mapOf("edge" to premise(1L, columns[1] to 1L, columns[2] to 1L)))
-        for (variant in listOf("work", "allocation", "cancellation")) {
-            val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 3, 0, ExecutionControl.Never))
-            val centers = List(3) { BigFraction.ZERO }
-            val ordinary = repair.propose(centers, booleanArrayOf(), 2, 1, BigFraction.ONE, null)
-            val funding = SourceLpFunding(10_000, 10_000).also { it.grant(1_000) }
-            val pinned = repair.propose(centers, booleanArrayOf(), 2, 0, BigFraction.ONE, null)
-            var cancelled = false
-            assertTrue(repair.guideRefutation(setOf(SourceDerivation.Assumption(columns[2], false)),
-                pinned, SourceLpBudget(funding = funding), ExecutionControl { cancelled }))
-            when (variant) {
-                "work" -> funding.charge(funding.remainingWork)
-                "allocation" -> funding.charge(0L, funding.remainingAllocation)
-                else -> cancelled = true
-            }
-
-            val proposed = repair.propose(centers, booleanArrayOf(), 2, 1, BigFraction.ONE, null)
-
-            assertEquals(ordinary, proposed)
         }
     }
 

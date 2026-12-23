@@ -116,6 +116,25 @@ class LinearAuthorityTest {
     }
 
     @Test
+    fun `a refutation through an added premise should be rejected by the source without it`() {
+        val half = BigFraction.ofLong(2).reciprocal()
+        val source = SourceProofContext(scope, setOf(integer), mapOf(
+            "lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)), BigFraction.MINUS_ONE)),
+        ), mapOf(integer to BigFraction.ONE))
+        val conditioned = SourceProofContext(scope, source.coordinates, source.premises + ("improve" to
+            SourcePremise(SourceInequality(mapOf(integer to BigFraction.ONE), half, strict = true))), source.objective)
+        val evidence = SourceEvidence(scope, SourceClaim.Refutation, LinearPinnedRefutation(
+            SourceDerivation.Combination(listOf(
+                SourceDerivation.Combination.Term(half, SourceDerivation.Premise("lower")),
+                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("improve")),
+            ))))
+
+        assertEquals(SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(conditioned.withLinearAuthority()).verify(evidence))
+        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence))
+    }
+
+    @Test
     fun `pinned refutation scope reduction should require complete Boolean substitution`() {
         val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val source = SourceProofContext(scope, setOf(bool), mapOf(

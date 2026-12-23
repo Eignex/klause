@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
@@ -28,16 +27,7 @@ internal class JointRepairNeighborhood private constructor(
         BooleanArray(integers).also { mask -> indices.forEach { mask[it] = true } }
     }
     private var seeds = inputs?.toList() ?: (0 until integers).toList()
-    var onRefutationRoots: ((List<Int>) -> Unit)? = null
     private var rankedSeeds: List<Int>? = null
-    private val refutedPins = ArrayDeque<Pair<Int, BigFraction>>()
-    private var refutationBools: Map<Int, Boolean>? = null
-    private var refutationBudget: SourceLpBudget? = null
-    private var refutationToken: ExecutionControl = ExecutionControl.Never
-    var refutationSeeds: Long = 0
-        private set
-    var additionalRefutationSeeds: Long = 0
-        private set
     var selectedIntegers: Long = 0
         private set
     var visitedEntries: Long = 0
@@ -45,94 +35,19 @@ internal class JointRepairNeighborhood private constructor(
 
     fun guide(point: Map<SourceCoordinate, Double>) {
         rankedSeeds = null
-        clearRefutation()
         seeds = seeds.sortedByDescending { id ->
             val value = point[SourceCoordinate(SourceCoordinate.Kind.Integer, id)]
             if (value == null || !value.isFinite()) 0.0 else abs(value - round(value))
         }
     }
 
-    fun eligibleInteger(id: Int): Boolean =
-        id in 0 until integers && eligible?.get(id) != false
-
-    fun clearRefutation() {
-        refutedPins.clear()
-        refutationBools = null
-        refutationBudget = null
-        refutationToken = ExecutionControl.Never
-    }
-
-    fun guideRefutation(assumptions: Set<SourceDerivation.Assumption>, condition: ExactNeighborhoodCondition,
-        budget: SourceLpBudget, token: ExecutionControl): Boolean {
-        val funding = budget.funding
-        if (funding == null || condition.cutoff != null || condition.bools.size > REPAIR_MAX_REFUTATION_BOOLEANS) {
-            clearRefutation()
-            return false
-        }
-        for (assumption in assumptions) {
-            if (token() || funding.availableWork <= 1L || funding.remainingAllocation <= 64L) break
-            budget.observe(preparation = 1L)
-            funding.charge(0L, 64L)
-            val coordinate = assumption.coordinate
-            if (coordinate.kind != SourceCoordinate.Kind.Integer || coordinate.id !in 0 until integers ||
-                eligible?.get(coordinate.id) == false) continue
-            val value = condition.lower[coordinate.id] ?: continue
-            if (condition.upper[coordinate.id] != value) continue
-            val bits = value.numeratorBitLength().toLong() + value.denominatorBitLength()
-            if (bits > REPAIR_MAX_GUIDANCE_SCALAR_BITS || !payRefutation(budget, token,
-                    1L + condition.bools.size + REPAIR_MAX_REFUTED_PINS * (1L + bits),
-                    128L + 64L * condition.bools.size)) break
-            if (refutationBudget !== budget || refutationBools != condition.bools ||
-                refutedPins.any { it.first == coordinate.id && it.second != value }) clearRefutation()
-            refutedPins.removeAll { it.first == coordinate.id }
-            if (refutedPins.size == REPAIR_MAX_REFUTED_PINS) refutedPins.removeFirst()
-            refutedPins.addLast(coordinate.id to value)
-            refutationBools = refutationBools ?: condition.bools.toMap()
-            refutationBudget = budget
-            refutationToken = token
-            return true
-        }
-        clearRefutation()
-        return false
-    }
-
-    private fun payRefutation(budget: SourceLpBudget, token: ExecutionControl, work: Long, bytes: Long): Boolean {
+    private fun pay(budget: SourceLpBudget, token: ExecutionControl, work: Long, bytes: Long): Boolean {
         val funding = budget.funding ?: return false
         if (token() || funding.remainingWork <= work || funding.remainingAllocation <= bytes) return false
         // Advisory metadata spends the containing ledger without renewing a numerical query grant.
         budget.observe(preparation = work)
         funding.charge(0L, bytes)
         return !token() && !funding.exhausted
-    }
-
-    private fun refutationRoots(centers: List<BigFraction>, bools: BooleanArray, cutoff: BigFraction?): List<Int> {
-        val context = refutationBools ?: return emptyList()
-        val budget = refutationBudget ?: return emptyList()
-        val token = refutationToken
-        if (cutoff != null || !payRefutation(budget, token, 1L + context.size + refutedPins.size, 64L) ||
-            context.any { (id, value) -> id !in bools.indices || bools[id] != value }) {
-            clearRefutation()
-            return emptyList()
-        }
-        var work = 1L
-        for ((id, value) in refutedPins) {
-            if (token() || id !in centers.indices) {
-                clearRefutation()
-                return emptyList()
-            }
-            val center = centers[id]
-            val bits = center.numeratorBitLength().toLong() + center.denominatorBitLength()
-            if (bits > REPAIR_MAX_GUIDANCE_SCALAR_BITS) {
-                clearRefutation()
-                return emptyList()
-            }
-            work += 1L + bits + value.numeratorBitLength() + value.denominatorBitLength()
-        }
-        if (!payRefutation(budget, token, work, 256L) || refutedPins.any { (id, value) -> centers[id] != value }) {
-            clearRefutation()
-            return emptyList()
-        }
-        return refutedPins.reversed().map { it.first }
     }
 
     fun guide(hint: LinearRepairGuidance.Hint?, centers: List<BigFraction>,
@@ -174,17 +89,9 @@ internal class JointRepairNeighborhood private constructor(
         radius: BigFraction, cutoff: BigFraction?,
     ): ExactNeighborhoodCondition {
         val order = rankedSeeds ?: seeds
-        onRefutationRoots?.invoke(emptyList())
         val freed = if (round == 0L || order.isEmpty()) emptySet() else {
             val width = minOf(inputs?.size ?: integers, maxOf(2, count), REPAIR_MAX_FREE_INTEGERS)
-            val preferred = refutationRoots(centers, bools, cutoff).take(width)
-            onRefutationRoots?.invoke(preferred)
-            val roots = preferred.ifEmpty { listOf(order[((round - 1) % order.size).toInt()]) }
-            if (preferred.isNotEmpty()) {
-                refutationSeeds++
-                additionalRefutationSeeds += preferred.size - 1
-            }
-            connected(roots, width)
+            connected(order[((round - 1) % order.size).toInt()], width)
         }
         selectedIntegers += freed.size
         val pins = (inputs?.asIterable() ?: (0 until integers)).filter { it !in freed }.associateWith { centers[it] }
@@ -203,7 +110,7 @@ internal class JointRepairNeighborhood private constructor(
             val center = centers[id]
             val bits = center.numeratorBitLength().toLong() + center.denominatorBitLength()
             if (bits > REPAIR_MAX_GUIDANCE_SCALAR_BITS ||
-                !payRefutation(budget, token, 1L + bits * bits / 64L, 128L + 8L * bits)) return null
+                !pay(budget, token, 1L + bits * bits / 64L, 128L + 8L * bits)) return null
             val value = center.toDouble()
             val relaxed = hint.integer(id)
             if (!value.isFinite()) return null
@@ -223,7 +130,7 @@ internal class JointRepairNeighborhood private constructor(
         val integralityTol = lpIntegralityTolerance(budget.context.feasibilityTolerance)
         val pins = linkedMapOf<Int, BigFraction>()
         for (id in 0 until integers) {
-            if (!payRefutation(budget, token, 16L, 256L) ||
+            if (!pay(budget, token, 16L, 256L) ||
                 !bounds.hasLower(id) || !bounds.hasUpper(id) || bounds.lower(id) < 0L || bounds.upper(id) > 1L
             ) return null
             val center = centers[id]
@@ -232,17 +139,17 @@ internal class JointRepairNeighborhood private constructor(
             if (center.isZero && abs(relaxed) <= integralityTol) pins[id] = BigFraction.ZERO
         }
         if (token() || pins.size == integers ||
-            !payRefutation(budget, token, integers.toLong(), 256L * integers)) return null
+            !pay(budget, token, integers.toLong(), 256L * integers)) return null
         if (recordSelection) selectedIntegers += integers - pins.size
         // Incumbent ones stay free so a repair can exchange them for several entering variables.
         return ExactNeighborhoodCondition(bools.indices.associateWith { bools[it] }, pins, pins, cutoff)
     }
 
-    private fun connected(roots: List<Int>, count: Int): Set<Int> {
-        val selected = roots.toCollection(linkedSetOf())
-        val seenColumns = IntHashSet().also { seen -> roots.forEach { seen.add(it) } }
+    private fun connected(root: Int, count: Int): Set<Int> {
+        val selected = linkedSetOf(root)
+        val seenColumns = IntHashSet().also { it.add(root) }
         val seenRows = IntHashSet()
-        val queue = IntArrayDeque().also { queue -> roots.forEach { queue.addLast(it) } }
+        val queue = IntArrayDeque().also { it.addLast(root) }
         var visits = 0
         while (queue.isNotEmpty() && selected.size < count && visits < REPAIR_MAX_SELECTION_VISITS) {
             val column = queue.removeFirst()
