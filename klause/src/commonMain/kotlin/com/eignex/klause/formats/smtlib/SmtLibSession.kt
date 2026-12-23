@@ -89,6 +89,7 @@ class SmtLibSession private constructor(
     private var logic: SExpr.SList? = null
     private var result: SmtSessionResult? = null
     private var exited = false
+    private var expired = false
     private var started = false
     private var objectiveScopeLevel = -1
     private var objectiveSource: SExpr? = null
@@ -112,7 +113,7 @@ class SmtLibSession private constructor(
     /** Execute commands in order; errors preserve state and leave the session usable. */
     fun execute(reader: SExprReader) {
         while (!exited) {
-            checkpoint()
+            if (!expired) checkpoint()
             val command = try {
                 reader.readCommandOrNull() ?: break
             } catch (error: UnsupportedSmtException) {
@@ -125,9 +126,10 @@ class SmtLibSession private constructor(
 
     /** Execute one command, returning whether the session remains open. */
     fun execute(expression: SExpr): Boolean {
-        if (exited) return false
-        checkpoint()
         val commandName = (((expression as? SExpr.SList)?.items?.firstOrNull()) as? SExpr.Atom)?.text
+        if (expired && commandName != "get-model") exited = true
+        if (exited) return false
+        if (!expired) checkpoint()
         try {
             val command = expression as? SExpr.SList ?: fail("expected a command")
             when (val head = command.atom(0)) {
@@ -484,7 +486,11 @@ class SmtLibSession private constructor(
         started = true
         channels.regular(solved.result.status)
         solved.result.observations.forEach(::comment)
-        if (cancellation()) exited = true
+        if (cancellation()) {
+            // Printing a model the check already holds needs no solving time.
+            expired = true
+            exited = solved.result.model == null
+        }
     }
 
     private fun getValue(command: SExpr.SList) {
