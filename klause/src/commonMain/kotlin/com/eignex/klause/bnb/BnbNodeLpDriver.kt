@@ -261,6 +261,7 @@ internal class BnbNodeLpDriver(
             localRowOrigins.remove(id)
         }
     }
+
     // Reset tracked synced path after root cuts or model compaction change the base LP layout.
     fun resetSyncTracking() {
         syncedPath.clear()
