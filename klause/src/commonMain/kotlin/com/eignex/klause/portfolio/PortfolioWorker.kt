@@ -101,7 +101,6 @@ class PortfolioWorker private constructor(
     }
 
     internal var controlsObjectiveCutoff: Boolean = false
-    internal var canonicalIncumbentIsCutoff: Boolean = false
 
     private var configuredModel: ModelIdentity? = null
     private var provesSourceResults = true
@@ -243,7 +242,6 @@ class PortfolioWorker private constructor(
             worker.restartingSearch = restartingSearch
             worker.atomicOptimizationOpening = atomicOptimizationOpening
             worker.controlsObjectiveCutoff = controlsObjectiveCutoff
-            worker.canonicalIncumbentIsCutoff = canonicalIncumbentIsCutoff
             worker.auxiliaryProof = auxiliaryProof
             worker.nativeProjection = nativeProjection
             worker.sharingMeter = sharingMeter

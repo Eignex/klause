@@ -16,7 +16,6 @@ internal class SchedulingArm(
     val improvementOnly: Boolean = false,
     val restartingSearch: Boolean = false,
     val permitsSourceProofs: Boolean = true,
-    val canonicalIncumbentIsCutoff: Boolean = false,
     val acceptsInstructionBudget: Boolean = false,
     val constructionNanos: Long = 0L,
 )

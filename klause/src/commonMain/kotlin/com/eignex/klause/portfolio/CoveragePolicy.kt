@@ -24,7 +24,6 @@ internal class CoveragePolicy(
     var chargedWork = 0L
         private set
     private var incumbentElapsed: DoubleArray? = null
-    private var cutoffElapsed: DoubleArray? = null
 
     private val reservedBudget = settings.continuationBudget.takeIf {
         settings.reserveByNodeBudget && minShares.isNotEmpty()
@@ -69,10 +68,8 @@ internal class CoveragePolicy(
         return charge
     }
 
-    fun incumbentImproved(cutoffChanged: Boolean = true) {
-        val elapsed = DoubleArray(workers.size) { elapsedNanos(it) }
-        incumbentElapsed = elapsed
-        if (cutoffChanged || cutoffElapsed == null) cutoffElapsed = elapsed
+    fun incumbentImproved() {
+        incumbentElapsed = DoubleArray(workers.size) { elapsedNanos(it) }
     }
 
     private fun elapsedNanos(arm: Int): Double =
@@ -154,24 +151,9 @@ internal class CoveragePolicy(
         val free = complete.filter { !roster.busy(it) }
         if (free.isEmpty()) return null
         val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
-        val total = elapsed.values.sum()
-        val cutoffBaseline = cutoffElapsed ?: baseline
-        if (cutoffBaseline === baseline) {
-            val owed = total * improvementProofShare / complete.size
-            return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
-        }
-        val cutoffTime = active.associateWith {
-            (elapsedNanos(it) - cutoffBaseline[it]).coerceAtLeast(0.0)
-        }
-        val cutoffTotal = cutoffTime.values.sum()
         // Retained exhaustive traversal can close a proof without earning a progress signal.
         // Fund it throughout the incumbent epoch so a long competing segment cannot consume its catch-up time.
-        val debt = free.associateWith { arm ->
-            val boundOnly = workers[arm].canonicalIncumbentIsCutoff
-            val available = if (boundOnly) cutoffTotal else total
-            val spent = (if (boundOnly) cutoffTime else elapsed).getValue(arm)
-            available * improvementProofShare / complete.size - spent
-        }
-        return free.maxBy { debt.getValue(it) }.takeIf { debt.getValue(it) > 0.0 }
+        val owed = elapsed.values.sum() * improvementProofShare / complete.size
+        return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
     }
 }

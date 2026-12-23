@@ -47,7 +47,7 @@ internal class PortfolioScheduler(
         feasibilityComplete = true
     }
 
-    fun incumbentImproved(cutoffChanged: Boolean = true) = coverage.incumbentImproved(cutoffChanged)
+    fun incumbentImproved() = coverage.incumbentImproved()
 
     fun startImprovementPhase() = rewards.startImprovementPhase()
 
