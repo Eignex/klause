@@ -168,6 +168,6 @@ class TranscendentalArithmeticTest {
 
         assertFailsWith<TranscendentalResourceLimit> { arithmetic.exp(RationalEnclosure.point(q(100)), 4) }
     }
-
-    private fun q(value: Long): BigFraction = BigFraction.ofLong(value)
 }
+
+internal fun q(value: Long): BigFraction = BigFraction.ofLong(value)

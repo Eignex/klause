@@ -36,8 +36,6 @@ class BareissEchelonTest {
     private fun echelon(vararg rows: LongArray): BareissEchelon =
         bareissEchelon(sparseRows(*rows), rows.maxOf { it.size })
 
-    private fun vec(vararg v: Long) = Array(v.size) { bigIntOf(v[it]) }
-
     @Test
     fun `echelon should drop a dependent row from the rank`() {
         // Row 2 is twice row 1, so the rank is 1.

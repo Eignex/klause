@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
@@ -14,6 +13,7 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.theory.transcendental.constant
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -255,9 +255,4 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
             alnsIterations = 8,
         ),
     )
-
-    private fun constant(value: Long): TranscendentalExpression.Constant {
-        val fraction = BigFraction.ofLong(value)
-        return TranscendentalExpression.Constant(PolynomialExpression.Constant.of(fraction.num, fraction.den))
-    }
 }

@@ -1,7 +1,6 @@
 package com.eignex.klause.arithmetic.quadratic
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -205,6 +204,4 @@ class QuadraticCertificationTest {
 
         assertEquals(QuadraticStop.MATRIX_LIMIT, stop.reason)
     }
-
-    private fun q(value: Long): BigFraction = BigFraction.ofLong(value)
 }

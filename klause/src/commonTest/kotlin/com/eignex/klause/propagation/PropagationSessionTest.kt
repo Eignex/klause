@@ -843,13 +843,6 @@ class PropagationSessionTest {
         assertEquals(1, exported.size)
     }
 
-    private fun twoIntVars(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-        factors = emptyList(),
-    )
-
     @Test
     fun `exported int-atom literals should round-trip through import into another session`() {
         val src = PropagationSession(twoIntVars())
@@ -975,3 +968,10 @@ class PropagationSessionTest {
         }
     }
 }
+
+internal fun twoIntVars(): Problem = Problem(
+    numBoolVars = 0,
+    numIntVars = 2,
+    intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+    factors = emptyList(),
+)

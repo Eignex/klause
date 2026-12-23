@@ -1,6 +1,5 @@
 package com.eignex.klause.arithmetic.transcendental
 
-import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -28,6 +27,4 @@ class TranscendentalRelaxationTest {
             assertTrue(line.upperSlope * value + line.upperIntercept >= enclosure.upper)
         }
     }
-
-    private fun q(value: Long): BigFraction = BigFraction.ofLong(value)
 }

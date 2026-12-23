@@ -341,10 +341,10 @@ class IncrementalLiraComponentTest {
             assertTrue(spent > 0L)
         }
     }
-
-    private fun intTerm(variable: Int, coeff: Long): SourceBoundTerm =
-        SourceBoundTerm(SearchIntValue(variable), BigFraction.of(coeff, 1L))
-
-    private fun realTerm(variable: Int, coeff: Long): SourceBoundTerm =
-        SourceBoundTerm(SearchRealValue(variable), BigFraction.of(coeff, 1L))
 }
+
+internal fun intTerm(variable: Int, coeff: Long): SourceBoundTerm =
+    SourceBoundTerm(SearchIntValue(variable), BigFraction.of(coeff, 1L))
+
+internal fun realTerm(variable: Int, coeff: Long): SourceBoundTerm =
+    SourceBoundTerm(SearchRealValue(variable), BigFraction.of(coeff, 1L))

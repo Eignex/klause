@@ -10,14 +10,6 @@ import kotlin.test.assertTrue
 
 class CumulativeEnergeticBoundTest {
 
-    private fun problem(n: Int, spanHi: Int, durations: LongArray, resources: LongArray, capacity: Long): Problem =
-        Problem(
-            0,
-            n,
-            Array(n) { IntDomain(0, spanHi.toLong()) },
-            arrayOf<Factor>(Cumulative(IntArray(n) { it }, durations, resources, capacity)),
-        )
-
     @Test
     fun `energetic bound should not flag a feasible cumulative`() {
         val p = problem(2, 5, longArrayOf(2, 2), longArrayOf(1, 1), capacity = 2)
@@ -38,3 +30,11 @@ class CumulativeEnergeticBoundTest {
         assertTrue(clause.all { it >= 0 })
     }
 }
+
+internal fun problem(n: Int, spanHi: Int, durations: LongArray, resources: LongArray, capacity: Long): Problem =
+    Problem(
+        0,
+        n,
+        Array(n) { IntDomain(0, spanHi.toLong()) },
+        arrayOf<Factor>(Cumulative(IntArray(n) { it }, durations, resources, capacity)),
+    )

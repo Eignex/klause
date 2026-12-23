@@ -3,7 +3,6 @@ package com.eignex.klause.lowering
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
@@ -11,8 +10,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class WideIntDigitsTest {
-    private fun big(s: String) = parseBigInt(s)
-
     @Test
     fun `digits should round-trip a value past Long and cover its magnitude`() {
         val v = big("18446744073709551616") // 2^64

@@ -12,14 +12,6 @@ import kotlin.test.assertTrue
 
 class CumulativeFlowBoundTest {
 
-    private fun problem(n: Int, spanHi: Int, durations: LongArray, resources: LongArray, capacity: Long): Problem =
-        Problem(
-            0,
-            n,
-            Array(n) { IntDomain(0, spanHi.toLong()) },
-            arrayOf<Factor>(Cumulative(IntArray(n) { it }, durations, resources, capacity)),
-        )
-
     @Test
     fun `flow should route overlapping windows across shared breakpoints and idle intervals`() {
         val starts = arrayOf(IntDomain(0, 2), IntDomain(0, 0), IntDomain(7, 7), IntDomain(1, 2))

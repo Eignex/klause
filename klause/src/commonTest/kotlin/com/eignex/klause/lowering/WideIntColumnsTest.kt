@@ -14,8 +14,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WideIntColumnsTest {
-    private fun big(s: String) = parseBigInt(s)
-
     private fun counter(): (Long, Long) -> Int {
         var next = 0
         return { _, _ -> next++ }
@@ -68,3 +66,5 @@ class WideIntColumnsTest {
         assertEquals(WideIntDigits.digitCount(v, c.width) + 1, c.columns.size)
     }
 }
+
+internal fun big(s: String) = parseBigInt(s)

@@ -227,6 +227,6 @@ class QuadraticCandidatesTest : RuntimeInitializedTest() {
 
         assertNull(QuadraticCandidates().proposeActiveRows(model, listOf(Double.MAX_VALUE), iterations = 0))
     }
-
-    private fun q(value: Long): BigFraction = BigFraction.ofLong(value)
 }
+
+internal fun q(value: Long): BigFraction = BigFraction.ofLong(value)

@@ -81,9 +81,9 @@ class TranscendentalSourceCheckTest {
         emptyList(),
         bools,
     )
+}
 
-    private fun constant(value: Long): TranscendentalExpression.Constant {
-        val fraction = BigFraction.ofLong(value)
-        return TranscendentalExpression.Constant(PolynomialExpression.Constant.of(fraction.num, fraction.den))
-    }
+internal fun constant(value: Long): TranscendentalExpression.Constant {
+    val fraction = BigFraction.ofLong(value)
+    return TranscendentalExpression.Constant(PolynomialExpression.Constant.of(fraction.num, fraction.den))
 }
