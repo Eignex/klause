@@ -331,6 +331,32 @@ class DependentEqualitiesTest {
     }
 
     @Test
+    fun `rounded integral coefficients over bounded reals should not falsely refute an exact solution`() {
+        val refs = intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1))
+        val c0 = BigFraction.ofLong((1L shl 53) + 3L)
+        val c1 = BigFraction.ofLong((1L shl 53) + 5L)
+        val rhs = BigFraction.ofLong(-(1L shl 55))
+        val bound = (1L shl 54).toDouble()
+        val factors = listOf(
+            exact(refs, listOf(c0, c1), rhs),
+            exact(refs, listOf(BigFraction.ONE, BigFraction.ONE), BigFraction.ZERO),
+        )
+        val p = Problem(
+            0, 0, emptyArray(), factors,
+            numRealVars = 2, realLower = doubleArrayOf(-bound, -bound), realUpper = doubleArrayOf(bound, bound),
+            semantics = SourceSemantics(
+                SourceFormat.IR,
+                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
+            ).resolve(),
+        )
+
+        val outcome = dropped(p)
+
+        assertTrue(outcome.isEmpty)
+        assertFalse(outcome.infeasible)
+    }
+
+    @Test
     fun `coalesced authored real contributions that lose precision should not falsely refute under a tolerance`() {
         val authored = RealConsts(doubleArrayOf(0.0), doubleArrayOf(1e16, 1.0, -1e16), intArrayOf(0, 3))
         val row = TaggedLinearRow(
