@@ -9,6 +9,7 @@ import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.LinearOp
 
 internal fun Factor.lpHullFamily(): HullFamily? = when (this) {
     is ArrayMinMax -> if (!isReal) HullFamily.ARRAY_MIN_MAX else null
@@ -28,16 +29,6 @@ internal fun Factor.lpHullEnabled(flags: HullFlags, elementIndexes: Set<Int>? = 
 
 // `null` wherever the build emits no hull, open-sided columns included, so the gate never sizes a
 // family the relaxation declines.
-internal fun Factor.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? = when (this) {
-    is Element -> if (!isReal) estimateLpHull(boxes) else null
-    is GlobalCardinality -> estimateLpHull(boxes)
-    is Mdd -> estimateLpHull(boxes)
-    is NValue -> estimateLpHull(boxes)
-    is Regular -> estimateLpHull(boxes)
-    is Table -> estimateLpHull(boxes)
-    else -> null
-}
-
 internal suspend fun SequenceScope<Unit>.prepareLpHull(
     factor: Factor,
     boxes: RootBoxes,
@@ -49,4 +40,18 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(
     is Regular -> prepareLpHull(factor, boxes)
     is Table -> prepareLpHull(factor, boxes)
     else -> null
+}
+
+// Posts `Σ weight(k)·column(k) + totalWeight·total  op  0` over [size] hull columns and the integer variable [total].
+internal inline fun RelaxationBuilder.hullSumRow(
+    size: Int,
+    total: Int,
+    totalWeight: Long,
+    op: LinearOp,
+    column: (Int) -> Int,
+    weight: (Int) -> Long,
+) {
+    val cols = IntArray(size + 1) { if (it < size) column(it) else intColumn(total) }
+    val vals = LongArray(size + 1) { if (it < size) weight(it) else totalWeight }
+    row(cols, vals, op, 0L, Contribution.HULL)
 }

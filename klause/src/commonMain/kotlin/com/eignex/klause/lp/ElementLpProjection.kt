@@ -48,13 +48,6 @@ private fun Element.emitRealLpRelaxation(builder: RelaxationBuilder) {
     }
 }
 
-internal fun Element.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? {
-    if (isReal) return null
-    var result: LpSizeEstimate? = null
-    sequence<Unit> { result = prepareLpHull(this@estimateLpHull, boxes) }.forEach { }
-    return result
-}
-
 internal suspend fun SequenceScope<Unit>.prepareLpHull(
     factor: Element,
     boxes: RootBoxes,

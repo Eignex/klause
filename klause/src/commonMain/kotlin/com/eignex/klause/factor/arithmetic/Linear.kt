@@ -109,16 +109,7 @@ class Linear private constructor(
     override val size: Int get() = boolLits.size + vars.size + realVars.size
 
     /** Tagged [Term] reference of term [k] (Boolean literals, then integer columns, then real columns). */
-    override fun ref(k: Int): Int {
-        val boolCount = boolLits.size
-        if (k < boolCount) return Term.ofLit(boolLits[k])
-        val intOffset = k - boolCount
-        return if (intOffset < vars.size) {
-            Term.ofIntVar(vars[intOffset])
-        } else {
-            Term.ofRealVar(realVars[intOffset - vars.size])
-        }
-    }
+    override fun ref(k: Int): Int = columnRef(k, boolLits, vars, realVars)
 
     /** Activating Boolean variable id, or [LinearRow.ALWAYS] when unconditional. */
     val activatorBoolVar: Int
