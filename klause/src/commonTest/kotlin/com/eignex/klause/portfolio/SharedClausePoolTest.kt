@@ -1,11 +1,11 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.addLearnedClause
+import com.eignex.klause.propagation.twoIntVars
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -85,13 +85,6 @@ class SharedClausePoolTest {
             assertEquals(listOf(listOf(0, 2)), pool.drainSince(0).clauses.map { it.boolLits.toList() })
         }
     }
-
-    private fun twoIntVars(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-        factors = emptyList(),
-    )
 
     @Test
     fun `publishGlobal should share a globally-valid nogood the glue export would drop`() {

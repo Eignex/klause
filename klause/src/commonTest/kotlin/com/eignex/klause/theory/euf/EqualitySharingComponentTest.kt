@@ -10,12 +10,10 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
-import com.eignex.klause.solver.search.SearchIntValue
-import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
+import com.eignex.klause.theory.qflra.realTerm
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -225,10 +223,4 @@ class EqualitySharingComponentTest {
             }
         }
     }
-
-    private fun realTerm(variable: Int, coeff: Long): SourceBoundTerm =
-        SourceBoundTerm(SearchRealValue(variable), BigFraction.of(coeff, 1L))
-
-    private fun intTerm(variable: Int, coeff: Long): SourceBoundTerm =
-        SourceBoundTerm(SearchIntValue(variable), BigFraction.of(coeff, 1L))
 }

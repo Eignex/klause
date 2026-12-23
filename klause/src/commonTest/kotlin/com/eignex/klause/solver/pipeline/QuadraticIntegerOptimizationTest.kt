@@ -39,12 +39,9 @@ class QuadraticIntegerOptimizationTest {
                 feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
                 optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve())
         val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(listOf(
-            QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i),
-            QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), i)))
+        val objective = squareMinusSelf(i)
 
-        val result = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective,
-            engine = FiniteEngine.BACKTRACK).result
+        val result = backtrack(source, objective).result
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result)
         assertTrue(optimum.gapClosed)
@@ -54,27 +51,11 @@ class QuadraticIntegerOptimizationTest {
 
     @Test
     fun `fractional relaxation should split open integers before proving the optimum`() {
-        val source = NonlinearIntegerProblem(
-            PolynomialRealFormula.Constant(true),
-            1,
-            0,
-            mapOf("i" to 0),
-            emptyMap(),
-            emptyMap(),
-        )
+        val source = integerProblem(PolynomialRealFormula.Constant(true))
         val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), i),
-            ),
-        )
+        val objective = squareMinusSelf(i)
 
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            engine = FiniteEngine.BACKTRACK,
-        )
+        val execution = backtrack(source, objective)
 
         val result = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
@@ -104,11 +85,7 @@ class QuadraticIntegerOptimizationTest {
             QuadraticCoefficient.of(parseBigInt("10000000000000000000000000000000000000000")),
         )
 
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            engine = FiniteEngine.BACKTRACK,
-        )
+        val execution = backtrack(source, objective)
 
         val result = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(value, result.incumbent.sample.exactIntValue(0))
@@ -118,22 +95,11 @@ class QuadraticIntegerOptimizationTest {
 
     @Test
     fun `integral recession ray should prove open integer unboundedness`() {
-        val source = NonlinearIntegerProblem(
-            PolynomialRealFormula.Constant(true),
-            1,
-            0,
-            mapOf("i" to 0),
-            emptyMap(),
-            emptyMap(),
-        )
+        val source = integerProblem(PolynomialRealFormula.Constant(true))
         val i = QuadraticVariable.Int(SourceIntId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), i, i)))
 
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            engine = FiniteEngine.BACKTRACK,
-        )
+        val execution = backtrack(source, objective)
 
         assertIs<QuadraticOptimizationResult.Unbounded>(execution.result)
         assertTrue(execution.numericalWork > 0)
@@ -160,11 +126,7 @@ class QuadraticIntegerOptimizationTest {
             ),
         )
 
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            engine = FiniteEngine.BACKTRACK,
-        )
+        val execution = backtrack(source, objective)
 
         val result = assertIs<QuadraticOptimizationResult.Unbounded>(execution.result)
         val arithmetic = AlgebraicArithmetic()
@@ -174,14 +136,7 @@ class QuadraticIntegerOptimizationTest {
 
     @Test
     fun `integer maximization should preserve a nonzero source optimum and upper bound`() {
-        val source = NonlinearIntegerProblem(
-            PolynomialRealFormula.Constant(true),
-            1,
-            0,
-            mapOf("i" to 0),
-            emptyMap(),
-            emptyMap(),
-        )
+        val source = integerProblem(PolynomialRealFormula.Constant(true))
         val i = QuadraticVariable.Int(SourceIntId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
@@ -247,7 +202,7 @@ class QuadraticIntegerOptimizationTest {
     @Test
     fun `fractional real witnesses should not satisfy an integer square equation`() {
         val coordinate = PolynomialExpression.Variable(SourceRealId(0))
-        val source = NonlinearIntegerProblem(
+        val source = integerProblem(
             PolynomialRealFormula.And(
                 listOf(
                     PolynomialRealFormula.Atom(
@@ -262,41 +217,20 @@ class QuadraticIntegerOptimizationTest {
                     ),
                 ),
             ),
-            1,
-            0,
-            mapOf("i" to 0),
-            emptyMap(),
-            emptyMap(),
         )
         val i = QuadraticVariable.Int(SourceIntId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i)))
 
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            engine = FiniteEngine.BACKTRACK,
-        )
+        val execution = backtrack(source, objective)
 
         assertIs<QuadraticOptimizationResult.Infeasible>(execution.result)
     }
 
     @Test
     fun `parallel integer traversal should preserve the exact fractional relaxation optimum`() {
-        val source = NonlinearIntegerProblem(
-            PolynomialRealFormula.Constant(true),
-            1,
-            0,
-            mapOf("i" to 0),
-            emptyMap(),
-            emptyMap(),
-        )
+        val source = integerProblem(PolynomialRealFormula.Constant(true))
         val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), i),
-            ),
-        )
+        val objective = squareMinusSelf(i)
 
         val execution = OpenTheoryPipeline.minimize(
             source.pipelineRequest(),
@@ -337,25 +271,15 @@ class QuadraticIntegerOptimizationTest {
     @Test
     fun `sliced integer traversal should preserve exact completion and cumulative native work`() {
         val coordinate = PolynomialExpression.Variable(SourceRealId(0))
-        val source = NonlinearIntegerProblem(
+        val source = integerProblem(
             PolynomialRealFormula.Atom(
                 PolynomialExpression.Power(coordinate, 2),
                 PolynomialRelation.LE,
                 PolynomialExpression.Constant.of(BigFraction.ofLong(4).num),
             ),
-            1,
-            0,
-            mapOf("i" to 0),
-            emptyMap(),
-            emptyMap(),
         )
         val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), i),
-            ),
-        )
+        val objective = squareMinusSelf(i)
         val request = source.pipelineRequest()
         val params = NonlinearIntegerTheoryParams()
         val whole = OpenTheoryPipeline.minimize(request, objective, params, FiniteEngine.BACKTRACK)
@@ -386,4 +310,17 @@ class QuadraticIntegerOptimizationTest {
         assertEquals(whole.nativeWork, native.work)
         assertEquals(whole.result.stats.search.nodes.sum, result.stats.search.nodes.sum)
     }
+
+    private fun integerProblem(formula: PolynomialRealFormula) =
+        NonlinearIntegerProblem(formula, 1, 0, mapOf("i" to 0), emptyMap(), emptyMap())
+
+    private fun squareMinusSelf(variable: QuadraticVariable) = QuadraticObjectiveSpec(
+        listOf(
+            QuadraticObjectiveTerm(QuadraticCoefficient.ONE, variable, variable),
+            QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), variable),
+        ),
+    )
+
+    private fun backtrack(source: NonlinearIntegerProblem, objective: QuadraticObjectiveSpec) =
+        OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, engine = FiniteEngine.BACKTRACK)
 }

@@ -209,16 +209,6 @@ class PropagationStateTest {
         return PropagationState(problem, Assumptions.None).also { it.undoLogging = true }
     }
 
-    private fun materializeAllAtoms(s: PropagationState, numVars: Int, hi: Int) {
-        for (v in 0 until numVars) {
-            for (k in 0..hi) {
-                s.atomVarGe(v, k.toLong())
-                s.atomVarLe(v, k.toLong())
-                s.atomVarEq(v, k.toLong())
-            }
-        }
-    }
-
     private fun enterLevel(s: PropagationState, v: Int) {
         s.levelToDecisionVar.add(s.problem.numBoolVars + v)
         s.currentLevel = s.levelToDecisionVar.size

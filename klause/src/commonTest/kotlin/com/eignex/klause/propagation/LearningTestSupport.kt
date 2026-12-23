@@ -44,3 +44,20 @@ internal fun clauseSession(numBoolVars: Int, vararg clauses: Clause, nativeSat: 
     assertEquals(nativeSat, session.usesNativeSat)
     return session
 }
+
+internal fun twoIntVars(): Problem = Problem(
+    numBoolVars = 0,
+    numIntVars = 2,
+    intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+    factors = emptyList(),
+)
+
+internal fun materializeAllAtoms(s: PropagationState, numVars: Int, hi: Int) {
+    for (v in 0 until numVars) {
+        for (k in 0..hi) {
+            s.atomVarGe(v, k.toLong())
+            s.atomVarLe(v, k.toLong())
+            s.atomVarEq(v, k.toLong())
+        }
+    }
+}

@@ -20,7 +20,6 @@ import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
@@ -326,8 +325,6 @@ class ReifiedLinearPropagatorTest {
             AtomKind.EQ -> 2L == state.atoms.threshold[atom]
         }
     }
-
-    private val wideUnit = parseBigInt("18446744073709551616")
 
     private fun wideProblem(factor: Factor, xHi: Long = 5, yHi: Long = 5) = Problem(
         numBoolVars = 1,
