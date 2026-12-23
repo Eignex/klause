@@ -2,12 +2,9 @@ package com.eignex.klause.formats.nl
 
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.check
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -415,10 +412,9 @@ class AmplNlWitnessCheckerTest {
         verdicts: List<Pair<DoubleArray, Boolean>>,
     ) {
         val source = twoVariableRow(body, row, linear)
-        val prepared = assertNotNull(SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(AmplNl.parse(source), ProblemSettings()), ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK,
-        )).linearSource)
+        val prepared = assertNotNull(prepareSource(
+            SourceAttachment(AmplNl.parse(source), ProblemSettings()),
+        ).linearSource)
         for ((point, admitted) in verdicts) {
             val captured = prepared.check(Sample(booleanArrayOf(), longArrayOf(), point), ExecutionControl.Never)
 

@@ -16,7 +16,6 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
@@ -27,9 +26,9 @@ import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceFiniteControls
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.pipelineRequest
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf
@@ -121,8 +120,7 @@ class SmtLibAdmissionTest {
                     "(assert (= (+ x1 x2) 8)) (assert (= x1 (* 3 x3))) (assert (= x2 (* 6 x4))) $product",
             )
 
-            val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK))
+            val invocation = prepareSource(source.source)
 
             assertIs<SourceProblemRoute.Refuted>(invocation.route)
         }
@@ -159,8 +157,7 @@ class SmtLibAdmissionTest {
                 "(assert (= (* 2 x) (+ (* 2 y) 2))) (assert (= (* x y) 0))",
         )
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(source.source)
 
         assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
     }
@@ -280,8 +277,7 @@ class SmtLibAdmissionTest {
                 "(assert (= (* (to_real n) x) y)) (check-sat)",
         )
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(source.source)
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
             finiteRequest = {
                 FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
@@ -306,8 +302,7 @@ class SmtLibAdmissionTest {
                 "(assert (>= n 0)) (assert (= x 2)) (assert (= (* (to_real n) x) y)) (check-sat)",
         )
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(source.source)
 
         val route = assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
 

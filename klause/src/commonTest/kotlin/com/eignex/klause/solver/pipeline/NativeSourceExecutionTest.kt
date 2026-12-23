@@ -316,13 +316,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         )
         val settings = ProblemSettings(lpMaxTableauCells = 8192)
         val attachment = SourceAttachment(source, settings)
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                attachment,
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val invocation = prepareSource(attachment)
 
         val result = assertIs<SourceExecutionResult.Polynomial>(
             SourceSetup.execute(
@@ -363,13 +357,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             mapOf("x" to 0),
             emptyMap(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()))
 
         val result = assertIs<SourceExecutionResult.Polynomial>(
             SourceSetup.execute(
@@ -489,13 +477,8 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             emptyMap(),
         )
         var stopped = false
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-                cancellation = ExecutionControl { stopped },
-            ),
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), cancellation = ExecutionControl { stopped },
         )
         stopped = true
 
@@ -524,13 +507,8 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             emptyMap(),
             emptyMap(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-                cancellation = ExecutionControl.after(Duration.ZERO),
-            ),
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), cancellation = ExecutionControl.after(Duration.ZERO),
         )
 
         val result = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(invocation)))
@@ -550,13 +528,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             emptyMap(),
             emptyMap(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.MIXED,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), engine = FiniteEngine.MIXED)
         val controls = NonlinearIntegerTheoryParams(
             polynomial = PolynomialTheoryParams(maximumWork = 0),
             maximumCandidates = 0,
@@ -588,13 +560,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             emptyMap(),
             emptyMap(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()))
 
         val result = assertIs<SourceExecutionResult.Transcendental>(
             SourceSetup.execute(
@@ -623,13 +589,8 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             ),
             objectiveSense = ObjectiveSense.MAXIMIZE,
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.BACKTRACK,
-                maximize = true,
-            ),
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = true,
         )
 
         val result = assertIs<SourceExecutionResult.TranscendentalOptimization>(
@@ -680,13 +641,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             parsed.boolVarNames,
             smtLibSemantics.resolve(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()))
 
         assertFailsWith<IllegalArgumentException> {
             SourceSetup.execute(SourceExecutionRequest(invocation, TranscendentalTheoryParams()))
@@ -706,13 +661,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             parsed.boolVarNames,
             smtLibSemantics.resolve(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.ENUMERATE,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), ExecutionOperation.ENUMERATE)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
             finiteRequest = { error("native enumeration constructed a finite consumer") }))
@@ -747,12 +696,12 @@ internal fun openIntegerProductRequest(
             feasibilityTolerance = tolerance,
         ),
     )
-    val invocation = SourceSetup.prepare(
-        SourceSetupRequest(
-            source.sourceAttachment(),
-            if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
-            FiniteEngine.BACKTRACK, objective, maximize, boundCancellation = ExecutionControl { true },
-        ),
+    val invocation = prepareSource(
+        source.sourceAttachment(),
+        if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
+        objective = objective,
+        maximize = maximize,
+        boundCancellation = ExecutionControl { true },
     )
     val backtrack = BacktrackParams(
         randomSeed = 17,

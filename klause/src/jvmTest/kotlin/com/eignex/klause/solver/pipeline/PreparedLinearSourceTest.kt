@@ -79,8 +79,9 @@ class PreparedLinearSourceTest(private val sense: ObjectiveSense) {
                 feasibilityTolerance = SourceTolerance(SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
                 optimalityTolerance = policy).resolve(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = sense == ObjectiveSense.MAXIMIZE))
+        val invocation = prepareSource(
+            source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = sense == ObjectiveSense.MAXIMIZE,
+        )
         val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.engineRoute)
         val request = route.request.withPreparedPlan(route.preparedPlan.linearWorkingPlan(),
             assertNotNull(invocation.linearSource).workingGapTolerance()).withPresolve(PresolveConfig.NONE)

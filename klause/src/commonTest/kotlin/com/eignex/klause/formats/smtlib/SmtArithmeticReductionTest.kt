@@ -2,8 +2,6 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
@@ -13,8 +11,8 @@ import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceFiniteControls
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -375,8 +373,7 @@ class SmtArithmeticReductionTest {
     }
 
     private fun solve(input: SmtLibProblem): FiniteSolveVerdict {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(input.source, ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(input.source)
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
             finiteRequest = {
                 FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))

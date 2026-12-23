@@ -43,8 +43,9 @@ class FiniteNumericalCompanionsTest {
                 "BOUNDS\n UP B X 1\n UP B Y 5\nENDATA\n",
         ).toLinearSourceProblem())
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
+        )
 
         assertFalse(invocation.requestsFiniteNumericalCompanions)
     }

@@ -40,8 +40,7 @@ class TranscendentalOptimizationTest {
                 realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             )
             val source = objectiveSource("(declare-const i Int) (declare-const j Int)").withFactors(factors)
-            return SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, factors.settings),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
+            return prepareSource(SourceAttachment(source, factors.settings), ExecutionOperation.OPTIMIZE)
         }
     }
 
@@ -169,8 +168,7 @@ class TranscendentalOptimizationTest {
         val attachment = parsed.source.withWitnessValidator { _, _ ->
             if (++checked == 1) SourceEvidenceCheck.Checked else SourceEvidenceCheck.Unavailable("test decline")
         }
-        val invocation = SourceSetup.prepare(SourceSetupRequest(attachment, ExecutionOperation.OPTIMIZE,
-            FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(attachment, ExecutionOperation.OPTIMIZE)
         val accepted = ArrayList<BigFraction>()
 
         val execution = assertIs<SourceExecutionResult.TranscendentalOptimization>(SourceSetup.execute(

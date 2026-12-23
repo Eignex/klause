@@ -12,11 +12,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
@@ -54,17 +51,14 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
         var sample: Sample? = null
 
         val execution = FinitePipeline.solve(
-            FiniteSolveRequest(
-                shape = FiniteSolveShape(
+            finiteRequest(
+                FiniteSolveShape(
                     source, false, false, null, null, null, null,
                     componentPlan = assertNotNull(plan.componentPlan), preparedPlan = plan,
                 ),
-                engine = engine, presolveConfig = PresolveConfig.NONE, explicitPresolveConfig = true,
-                solutionSetSensitive = false, cancellation = ExecutionControl.Never, presolveBudget = null,
-                cores = 1, executionOptions = ExecutionOptions(), randomSeed = 17, defaultArms = 1,
-                lpConfig = LpConfig(), zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                nodeBudget = null, solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
+                engine,
+                explicitPresolveConfig = true,
+                lpConfig = LpConfig(),
             ),
             FiniteSolveCallbacks(onSample = { sample = it }, onImprovement = { sample = it.sample }),
         )

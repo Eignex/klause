@@ -17,8 +17,8 @@ import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -35,9 +35,7 @@ class FlatZincFloatSelectionTest {
             solve satisfy;
             """.trimIndent(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(program.sourceAttachment(), ExecutionOperation.ENUMERATE, FiniteEngine.FIXED),
-        )
+        val invocation = prepareSource(program.sourceAttachment(), ExecutionOperation.ENUMERATE, FiniteEngine.FIXED)
         val values = mutableListOf<Long>()
 
         SourceSetup.execute(

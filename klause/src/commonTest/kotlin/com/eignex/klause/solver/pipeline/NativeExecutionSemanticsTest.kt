@@ -22,9 +22,7 @@ class NativeExecutionSemanticsTest {
                 upper = BoundOverride.Value(SemanticRational.ONE),
             )),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(source.source)
 
         val completed = SourceSetup.execute(SourceExecutionRequest(invocation,
             polynomial = PolynomialTheoryParams(cancellation = ExecutionControl { true })))

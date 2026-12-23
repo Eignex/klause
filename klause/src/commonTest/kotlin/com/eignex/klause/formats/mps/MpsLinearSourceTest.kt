@@ -17,9 +17,9 @@ import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executionKind
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -200,9 +200,9 @@ class MpsLinearSourceTest {
         for (policy in policies) {
             val source = assertNotNull(Mps.parse(text, policy).toLinearSourceProblem())
             for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH)) {
-                val invocation = SourceSetup.prepare(SourceSetupRequest(
+                val invocation = prepareSource(
                     SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, engine,
-                ))
+                )
 
                 assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
             }
@@ -250,9 +250,7 @@ class MpsLinearSourceTest {
         )
         for (text in variants) {
             val source = assertNotNull(Mps.parse(text, overrides).toLinearSourceProblem())
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-            ))
+            val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE)
 
             val outcome = assertNotNull(SourceSetup.execute(SourceExecutionRequest(
                 invocation, ExecutionOptions(), nodeBudget = NodeBudget(100),

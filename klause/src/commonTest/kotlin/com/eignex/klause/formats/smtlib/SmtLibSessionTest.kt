@@ -1,12 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -23,10 +20,7 @@ class SmtLibSessionTest {
     fun `inconsistent product premises should refute a validated session snapshot during preparation`() {
         val replies = ArrayList<String>()
         val session = SmtLibSession.forSnapshots({ snapshot ->
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(snapshot.parse(), ProblemSettings()), ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            ))
+            val invocation = prepareSource(SourceAttachment(snapshot.parse(), ProblemSettings()))
             assertIs<SourceProblemRoute.Refuted>(invocation.route)
             SmtSessionResult("unsat")
         }, replies::add)

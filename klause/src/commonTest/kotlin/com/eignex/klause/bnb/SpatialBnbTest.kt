@@ -16,12 +16,11 @@ import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.SpatialBnbGraphBuilder
 import com.eignex.klause.solver.pipeline.SpatialBnbGraphResult
 import com.eignex.klause.solver.pipeline.check
 import com.eignex.klause.solver.pipeline.maximizeSourceObjective
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.pipeline.resolvedModel
 import com.eignex.klause.solver.pipeline.workingLinearObjective
 import com.eignex.klause.solver.validation.LinearSourceCheck
@@ -526,12 +525,8 @@ class SpatialBnbTest {
                 Y Y 2
             ENDATA
         """.trimIndent()
-        val inv = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(Mps.parse(mps), ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-            ),
+        val inv = prepareSource(
+            SourceAttachment(Mps.parse(mps), ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
         )
         val poly = assertIs<SourceProblemRoute.PolynomialTheory>(inv.route).request
         val model = poly.resolvedModel()

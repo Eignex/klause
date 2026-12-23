@@ -21,7 +21,6 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.retainedCoordinates
@@ -32,7 +31,6 @@ import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncoderProvider
@@ -101,8 +99,7 @@ class SourceSetupTest {
         )
         val budget = PresolveBudget(1)
         val optional = budget.orSpent(ExecutionControl.Never)
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK, boundCancellation = optional))
+        val invocation = prepareSource(source.source, boundCancellation = optional)
 
         assertTrue(optional())
         assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
@@ -125,8 +122,9 @@ class SourceSetupTest {
         val optional = object : ExecutionControl() {
             override val accounting = WorkMeter { stopped = true }
         }
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK, cancellation = ExecutionControl { stopped }, boundCancellation = optional))
+        val invocation = prepareSource(
+            source.source, cancellation = ExecutionControl { stopped }, boundCancellation = optional,
+        )
 
         assertTrue(stopped)
         val plan = assertNotNull(invocation.preparedPlan)
@@ -164,9 +162,7 @@ class SourceSetupTest {
         val document = Dimacs.parseWcnf("h 1 2 0\n2 0\n5 1 0\n7 -2 0\n3 -1 0\n")
         val guarded = Sample(booleanArrayOf(true, true, false, true, true), longArrayOf())
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(document), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
         val shape = invocation.finiteShape()
         val objective = assertNotNull(shape.linearObjective)
         val mapping = assertNotNull(shape.preparedPlan.finiteSourceMapping)
@@ -181,9 +177,7 @@ class SourceSetupTest {
     fun `unit costs above double integer precision retain the weighted objective`() {
         val document = Dimacs.parseWcnf("h 1 2 0\n9007199254740992 0\n1 1 0\n1 -2 0\n")
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(document), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
 
         val weighted = assertNotNull(invocation.finiteShape().preparedPlan.weightedClauses)
         assertEquals(document.numOriginalBoolVars, weighted.numOriginalBoolVars)
@@ -248,9 +242,7 @@ class SourceSetupTest {
         val outputs = intArrayOf(1)
         val attachment = SourceAttachment(source, outputs, emptyList())
         outputs[0] = 0
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            attachment, ExecutionOperation.SATISFY, FiniteEngine.LOCAL_SEARCH,
-        ))
+        val invocation = prepareSource(attachment, engine = FiniteEngine.LOCAL_SEARCH)
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(
             shape.problem, FiniteEngine.LOCAL_SEARCH, null, PresolveConfig.NONE, preparedPlan = shape.preparedPlan,
@@ -282,9 +274,9 @@ class SourceSetupTest {
         inputs[0] = Lit.make(0, false)
         folds.clear()
         val canonical = LinearObjective(boolWeights = longArrayOf(0, 0, 1))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            attachment, ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, canonical,
-        ))
+        val invocation = prepareSource(
+            attachment, ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, objective = canonical,
+        )
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(
             shape.problem, FiniteEngine.LOCAL_SEARCH, shape.linearObjective, PresolveConfig.NONE,
@@ -306,9 +298,7 @@ class SourceSetupTest {
     fun `complete only construction should not spend work inferring captured definitions`() {
         val source = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(10, 20)),
             arrayOf(Element(0, 1, longArrayOf(10, 20), arrIsVars = false, indexOffset = 0)))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source, intArrayOf(1), emptyList()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(source, intArrayOf(1), emptyList()))
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(
             shape.problem, FiniteEngine.BACKTRACK, null, PresolveConfig.NONE, preparedPlan = shape.preparedPlan,
@@ -344,13 +334,7 @@ class SourceSetupTest {
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)),
         ).bake(providers)
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(source))
 
         assertSame(providers, assertNotNull(invocation.preparedPlan).factorProjections?.providers)
         assertEquals(3, selections.size)
@@ -363,14 +347,7 @@ class SourceSetupTest {
             },
         )
 
-        val overridden = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-                providers = replacement,
-            ),
-        )
+        val overridden = prepareSource(SourceAttachment(source), providers = replacement)
 
         assertSame(replacement, assertNotNull(overridden.preparedPlan).factorProjections?.providers)
         assertEquals(3, replacements.size)
@@ -406,8 +383,7 @@ class SourceSetupTest {
 
         val routes = sources.mapValues { (_, source) ->
             val program = parseFlatZinc(source.first, semanticOverrides = source.second)
-            SourceSetup.prepare(SourceSetupRequest(program.sourceAttachment(), source.third,
-                FiniteEngine.FIXED)).route::class.simpleName
+            prepareSource(program.sourceAttachment(), source.third, FiniteEngine.FIXED).route::class.simpleName
         }
 
         assertEquals(mapOf("numerical rows" to "Finite", "exact rows" to "OpenTheory", "all solutions" to "OpenTheory",
@@ -431,8 +407,9 @@ class SourceSetupTest {
         val routes = sources.flatMap { (name, source) ->
             modes.map { (mode, overrides) ->
                 val program = parseFlatZinc(source, semanticOverrides = overrides)
-                "$mode $name" to SourceSetup.prepare(SourceSetupRequest(program.sourceAttachment(),
-                    ExecutionOperation.SATISFY, FiniteEngine.FIXED)).route::class.simpleName
+                "$mode $name" to prepareSource(
+                    program.sourceAttachment(), engine = FiniteEngine.FIXED,
+                ).route::class.simpleName
             }
         }.toMap()
 
@@ -445,27 +422,14 @@ class SourceSetupTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(3), constant = 7)
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK)) {
-            val invocation = SourceSetup.prepare(
-                SourceSetupRequest(
-                    SourceAttachment(source),
-                    ExecutionOperation.OPTIMIZE,
-                    engine,
-                    objective,
-                    maximize = true,
-                )
+            val invocation = prepareSource(
+                SourceAttachment(source), ExecutionOperation.OPTIMIZE, engine, objective = objective, maximize = true,
             )
             val shape = invocation.finiteShape()
             val publications = ArrayList<Sample>()
 
             val result = FinitePipeline.solve(
-                FiniteSolveRequest(
-                    shape, engine, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-                    presolveBudget = null, cores = 1, executionOptions = ExecutionOptions.parse(emptyList()),
-                    randomSeed = 3, defaultArms = 1, lpConfig = LpConfig.OFF,
-                    zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null,
-                    solveBudgetMillis = null, allSolutions = false, solutionCap = null, deadlineExceeded = { false },
-                    onEvent = null, onPortfolioEvent = null,
-                ),
+                finiteRequest(shape, engine, randomSeed = 3, lpConfig = LpConfig.OFF),
                 FiniteSolveCallbacks(publications::add, { publications += it.sample })
             )
 
@@ -509,23 +473,10 @@ class SourceSetupTest {
     @Test
     fun `an enumeration cap of one should retain its captured operation`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                ExecutionOperation.ENUMERATE,
-                FiniteEngine.FIXED,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(source), ExecutionOperation.ENUMERATE, FiniteEngine.FIXED)
         val shape = invocation.finiteShape()
         val publications = ArrayList<Sample>()
-        val request = FiniteSolveRequest(
-            shape, FiniteEngine.FIXED, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-            presolveBudget = null, cores = 1, executionOptions = ExecutionOptions.parse(emptyList()),
-            randomSeed = 3, defaultArms = 1, lpConfig = LpConfig.OFF,
-            zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null,
-            solveBudgetMillis = null, allSolutions = false, solutionCap = 1, deadlineExceeded = { false },
-            onEvent = null, onPortfolioEvent = null,
-        )
+        val request = finiteRequest(shape, randomSeed = 3, lpConfig = LpConfig.OFF, solutionCap = 1)
 
         FinitePipeline.solve(request, FiniteSolveCallbacks(publications::add, {}))
 
@@ -538,19 +489,11 @@ class SourceSetupTest {
 
     @Test
     fun `a captured invocation should reject another source or engine binding`() {
-        val first = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            ),
+        val first = prepareSource(
+            SourceAttachment(Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())), engine = FiniteEngine.FIXED,
         )
-        val second = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            ),
+        val second = prepareSource(
+            SourceAttachment(Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())), engine = FiniteEngine.FIXED,
         )
 
         assertFailsWith<IllegalArgumentException> {
@@ -565,25 +508,13 @@ class SourceSetupTest {
     fun `a stopped setup should not be restarted with an unlimited execution token`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
         var stopped = false
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-                cancellation = ExecutionControl { stopped },
-            ),
+        val invocation = prepareSource(
+            SourceAttachment(source), engine = FiniteEngine.FIXED, cancellation = ExecutionControl { stopped },
         )
         stopped = true
         var publications = 0
 
-        val request = FiniteSolveRequest(
-            invocation.finiteShape(), FiniteEngine.FIXED, PresolveConfig.NONE, false, false, ExecutionControl.Never,
-            presolveBudget = null, cores = 1, executionOptions = ExecutionOptions.parse(emptyList()),
-            randomSeed = 3, defaultArms = 1, lpConfig = LpConfig.OFF,
-            zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = null,
-            solveBudgetMillis = null, allSolutions = false, solutionCap = null, deadlineExceeded = { false },
-            onEvent = null, onPortfolioEvent = null,
-        )
+        val request = finiteRequest(invocation.finiteShape(), randomSeed = 3, lpConfig = LpConfig.OFF)
 
         val result = FinitePipeline.solve(request, FiniteSolveCallbacks({ publications++ }, {}))
         stopped = false
@@ -601,13 +532,11 @@ class SourceSetupTest {
             "var -3..3: x; var 0..3: a; " +
                 "constraint int_abs(x,a) :: defines_var(a); solve minimize a;",
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(program.problem, program.definitionHints),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.LOCAL_SEARCH,
-                assertNotNull(program.linearObjective()),
-            ),
+        val invocation = prepareSource(
+            SourceAttachment(program.problem, program.definitionHints),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+            objective = assertNotNull(program.linearObjective()),
         )
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(

@@ -25,9 +25,9 @@ import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.check
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.Cancellation
@@ -85,10 +85,9 @@ class AmplNlTest {
 
         for ((sense, value) in listOf(0 to 0L, 1 to 1L)) {
             val model = AmplNl.parse("$header\nO0 $sense\n$body")
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-                maximize = sense == 1,
-            ))
+            val invocation = prepareSource(
+                SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = sense == 1,
+            )
 
             val result = assertNotNull(SourceSetup.execute(SourceExecutionRequest(invocation)).linearSource)
 
@@ -233,9 +232,7 @@ class AmplNlTest {
         operation: ExecutionOperation = ExecutionOperation.SATISFY,
     ): LinearSourceConclusion? {
         val model = AmplNl.parse(text)
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), operation, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(model, ProblemSettings()), operation)
         return SourceSetup.execute(
             SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100)),
         ).linearSource?.conclusion
@@ -498,10 +495,9 @@ class AmplNlTest {
                 absolute = SemanticRational.of(bigIntOf(1), bigIntOf(8)),
             ), optimalityTolerance = OptimalityTolerance(absolute = ofLong(1))),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-            maximize = true,
-        ))
+        val invocation = prepareSource(
+            SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = true,
+        )
 
         val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
 
@@ -551,9 +547,7 @@ class AmplNlTest {
     }
 
     private fun prepareNumericalSource(model: AmplNlModel): PreparedLinearSource {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(model, ProblemSettings()))
         return assertNotNull(invocation.linearSource)
     }
 
@@ -593,10 +587,9 @@ class AmplNlTest {
             0 2
             """.trimIndent(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-            maximize = true,
-        ))
+        val invocation = prepareSource(
+            SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = true,
+        )
         val point = Sample(booleanArrayOf(), longArrayOf(2L, 1L))
 
         val accepted = assertIs<LinearSourceCheck.Accepted>(
@@ -639,9 +632,7 @@ class AmplNlTest {
                 absolute = SemanticRational.ZERO, relative = SemanticRational.of(bigIntOf(1), bigIntOf(1000)),
             )),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(model, ProblemSettings()))
         val point = Sample(booleanArrayOf(), longArrayOf(1L))
 
         val result = assertNotNull(invocation.linearSource).check(point, ExecutionControl.Never)
@@ -709,25 +700,14 @@ class AmplNlTest {
         val numerical = AmplNl.parse(text)
         var work = 0L
         val metered = ExecutionControl(Cancellation { work >= 1000L }, WorkMeter { work += it })
-        val cancelled = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(numerical, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-                cancellation = metered,
-            ),
+        val cancelled = prepareSource(
+            SourceAttachment(numerical, ProblemSettings()), engine = FiniteEngine.FIXED, cancellation = metered,
         )
         val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
         assertEquals(TerminationReason.Cancelled, declined.reason)
 
         val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-        val exactInvocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(exact, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            ),
-        )
+        val exactInvocation = prepareSource(SourceAttachment(exact, ProblemSettings()), engine = FiniteEngine.FIXED)
         val exactResult = assertIs<SourceExecutionResult.Polynomial>(
             SourceSetup.execute(
                 SourceExecutionRequest(exactInvocation, polynomial = PolynomialTheoryParams(maximumWork = 100L)),
@@ -926,13 +906,7 @@ class AmplNlTest {
         """.trimIndent()
 
         val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(exact, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(exact, ProblemSettings()), engine = FiniteEngine.FIXED)
         val result = assertIs<SourceExecutionResult.Polynomial>(
             SourceSetup.execute(
                 SourceExecutionRequest(invocation, polynomial = PolynomialTheoryParams(maximumWork = 100L)),
@@ -992,11 +966,7 @@ class AmplNlTest {
             val numerical = AmplNl.parse(text)
             assertIs<DeferredSourceOutcome.Ready>(numerical.prepare(ProblemSettings()))
             val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-            val exactInv = SourceSetup.prepare(
-                SourceSetupRequest(
-                    SourceAttachment(exact, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
-                ),
-            )
+            val exactInv = prepareSource(SourceAttachment(exact, ProblemSettings()), engine = FiniteEngine.FIXED)
             val exactRes = assertIs<SourceExecutionResult.Polynomial>(
                 SourceSetup.execute(SourceExecutionRequest(exactInv)),
             )

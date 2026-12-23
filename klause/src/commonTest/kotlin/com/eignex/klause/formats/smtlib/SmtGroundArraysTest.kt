@@ -5,8 +5,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
@@ -18,8 +16,8 @@ import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceFiniteControls
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -164,8 +162,7 @@ class SmtGroundArraysTest {
     fun `array conditionals should retain their selected branch`() {
         val source = source("(declare-const a (Array Bool Bool)) (assert (not (select a false))) " +
             "(assert (select (ite true (store a false true) a) false))")
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(source.source)
         val models = ArrayList<SmtSourceModel>()
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,

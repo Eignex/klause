@@ -21,9 +21,8 @@ import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.heuristicHints
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import org.junit.runner.RunWith
@@ -59,10 +58,12 @@ class LocalSearchWorkerBooleanCostsTest(
         val attached = if (wcnf) baseProblem else Problem(baseProblem.numBoolVars, 0,
             emptyArray(), baseProblem.factors)
         val canonical = costs.objective().toLinearObjective().let { if (minimize) it else it.negated() }
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
+        val invocation = prepareSource(
             SourceAttachment(attached, intArrayOf(), boolFolds),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, canonical,
-        ))
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+            objective = canonical,
+        )
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(shape.problem, FiniteEngine.LOCAL_SEARCH,
             shape.linearObjective, PresolveConfig.NONE, preparedPlan = shape.preparedPlan))

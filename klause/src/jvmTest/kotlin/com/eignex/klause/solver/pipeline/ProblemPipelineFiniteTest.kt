@@ -39,8 +39,9 @@ class ProblemPipelineFiniteTest(private val engine: FiniteEngine, private val te
             }
         })
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY, engine,
-            providers = providers, boundCancellation = ExecutionControl { true }))
+        val invocation = prepareSource(
+            source.source, engine = engine, providers = providers, boundCancellation = ExecutionControl { true },
+        )
 
         assertIs<SourceProblemRoute.Finite>(invocation.route)
         assertEquals(0, installations)

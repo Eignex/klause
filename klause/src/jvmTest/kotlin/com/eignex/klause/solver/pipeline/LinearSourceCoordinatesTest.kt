@@ -5,7 +5,6 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
@@ -53,8 +52,7 @@ class LinearSourceCoordinatesTest(private val realFirst: Boolean, private val ex
                 SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))).resolve(),
         )
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val plan = assertNotNull(invocation.preparedPlan)
         val working = invocation.finiteShape().problem
         val values = LongArray(2) { if (it == xColumn) 1 else 5 }
