@@ -187,9 +187,11 @@ internal data class LpSolveContext(
     companion object {
         val Production = LpSolveContext()
 
+        fun finite(numerical: Boolean): LpSolveContext = finite(numerical, SIMPLEX_FEASIBILITY_TOLERANCE)
+
         fun finite(
             numerical: Boolean,
-            feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+            feasibilityTolerance: Double,
         ): LpSolveContext = if (numerical) {
             LpSolveContext(
                 numericalDeductions = true,
