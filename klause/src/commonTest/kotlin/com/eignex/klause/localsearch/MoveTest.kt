@@ -23,10 +23,7 @@ class MoveTest {
             factors = arrayOf<Factor>(factor),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 5)
-        state.assignment.setInt(1, 5)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.assignAndRecompute(5, 5, 0)
         return problem to state
     }
 

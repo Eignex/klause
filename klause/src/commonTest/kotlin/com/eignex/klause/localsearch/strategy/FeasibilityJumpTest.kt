@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.assignAndRecompute
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,8 +22,7 @@ class FeasibilityJumpTest {
     fun `successful perturbations should restart their window and re-anchor after rewind`() {
         val problem = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, false)))))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(bools = booleanArrayOf(true))
         val perturbation: (LocalSearchState) -> Move? = StallPerturbation(2)
         assertNull(perturbation(state))
         state.tabu.step = 2L
@@ -52,8 +52,7 @@ class FeasibilityJumpTest {
                 val folds = listOf(BoolFoldDefinition(0, intArrayOf(), true))
                 state.invariants = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = folds)).network(0, 1)
             }
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(bools = booleanArrayOf(true))
             val perturbation = StallPerturbation(1)
             assertNull(perturbation(state))
             state.tabu.step++

@@ -53,6 +53,22 @@ internal fun randomPrimitiveLocalSearchMove(problem: Problem, state: LocalSearch
     }
 }
 
+internal fun LocalSearchState.assignInts(vararg ints: Long) {
+    for ((id, value) in ints.withIndex()) assignment.setInt(id, value)
+}
+
+internal fun LocalSearchState.assignAndRecompute(vararg ints: Long, bools: BooleanArray = BooleanArray(0)) {
+    assignInts(*ints)
+    for ((id, value) in bools.withIndex()) assignment.setBool(id, value)
+    recompute()
+}
+
+internal fun LocalSearchState.predictAndApply(move: Move): Long {
+    val predicted = netDelta(move)
+    apply(move)
+    return predicted
+}
+
 internal fun copyLocalSearchAssignment(src: LocalSearchState, dst: LocalSearchState) {
     for (b in 0 until src.problem.numBoolVars) dst.assignment.setBool(b, src.assignment.boolValue(b))
     for (i in 0 until src.problem.numIntVars) dst.assignment.setInt(i, src.assignment.intValue(i))

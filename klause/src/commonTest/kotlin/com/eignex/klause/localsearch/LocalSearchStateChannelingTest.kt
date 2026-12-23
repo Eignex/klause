@@ -52,12 +52,7 @@ class LocalSearchStateChannelingTest {
                 4,
                 1,
             )
-            state.assignment.setInt(0, if (bound == 1) 0 else 1)
-            state.assignment.setInt(1, 1)
-            state.assignment.setInt(2, 3)
-            state.assignment.setInt(3, 3)
-            state.assignment.setBool(0, bound == 1)
-            state.recompute()
+            state.assignAndRecompute(if (bound == 1) 0 else 1, 1, 3, 3, bools = booleanArrayOf(bound == 1))
 
             state.moveSink.addChannelingIntSet(state, 3, 1)
             assertTrue(state.moveSink.list.isEmpty())
@@ -66,8 +61,7 @@ class LocalSearchStateChannelingTest {
                 state.moveSink.clear()
                 state.moveSink.addChannelingIntSet(state, 3, target)
                 val move = assertNotNull(state.moveSink.list.firstOrNull())
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                val predicted = state.predictAndApply(move)
 
                 assertEquals(target, state.assignment.intValue(3))
                 assertEquals(target / 3, state.assignment.intValue(1))
@@ -132,8 +126,7 @@ class LocalSearchStateChannelingTest {
             }
             if (owned >= 0) state.moveSink.setOwners(IntArray(4) { if (it == owned) 4 else -1 })
             for ((id, value) in longArrayOf(0, 1, 3, 3).withIndex()) state.assignment.setInt(id, value)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(bools = booleanArrayOf(true))
             val snapshot = state.assignment.snapshot()
 
             state.moveSink.addChannelingIntSet(state, 3, 0)
@@ -157,10 +150,7 @@ class LocalSearchStateChannelingTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setBool(0, false)
-        state.recompute()
+        state.assignAndRecompute(0, 0, bools = booleanArrayOf(false))
 
         state.apply(state.synthesizeChannelingMove(0, 1))
 
@@ -204,8 +194,7 @@ class LocalSearchStateChannelingTest {
 
             for (coordinate in listOf(1L, 2L, 1L)) {
                 val move = state.synthesizeChannelingMove(0, coordinate)
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                val predicted = state.predictAndApply(move)
                 val cost = state.cost
                 val expected = if (coordinate == 1L) bound.toLong() else 1L - bound
 
@@ -240,11 +229,7 @@ class LocalSearchStateChannelingTest {
             if (protection == "definition") {
                 state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 3)).network(3, 1)
             }
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 0)
-            state.assignment.setInt(2, 0)
-            state.assignment.setBool(0, false)
-            state.recompute()
+            state.assignAndRecompute(0, 0, 0, bools = booleanArrayOf(false))
 
             state.apply(state.synthesizeChannelingMove(0, 1))
 
@@ -265,10 +250,7 @@ class LocalSearchStateChannelingTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 2)
-        state.assignment.setBool(0, false)
-        state.recompute()
+        state.assignAndRecompute(0, 2, bools = booleanArrayOf(false))
 
         state.apply(state.synthesizeChannelingMove(0, 1))
 
@@ -288,10 +270,7 @@ class LocalSearchStateChannelingTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setBool(0, false)
-        state.recompute()
+        state.assignAndRecompute(0, 0, bools = booleanArrayOf(false))
 
         state.apply(state.synthesizeChannelingMove(0, 1))
 
@@ -310,15 +289,11 @@ class LocalSearchStateChannelingTest {
                 arrayOf<Factor>(Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, current + 1)),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, current)
-            state.assignment.setInt(2, 1)
-            state.recompute()
+            state.assignAndRecompute(0, current, 1)
 
             state.moveSink.addChannelingIntSet(state, 0, 1)
             val move = state.moveSink.list.single()
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(1L, state.assignment.intValue(0))
             assertEquals(current, state.assignment.intValue(1))
@@ -362,8 +337,7 @@ class LocalSearchStateChannelingTest {
 
             state.moveSink.addChannelingIntSet(state, 0, 1)
             val move = state.moveSink.list.single()
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(1L, state.assignment.intValue(0))
             assertEquals(1L, state.assignment.intValue(1))
@@ -384,15 +358,11 @@ class LocalSearchStateChannelingTest {
             arrayOf<Factor>(Linear(intArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 4)),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 1)
-        state.assignment.setInt(2, 2)
-        state.recompute()
+        state.assignAndRecompute(0, 1, 2)
 
         state.moveSink.addChannelingIntSet(state, 0, 1)
         val move = state.moveSink.list.single()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(1L, state.assignment.intValue(0))
         assertEquals(1L, state.assignment.intValue(1))
@@ -412,14 +382,11 @@ class LocalSearchStateChannelingTest {
             arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 0)),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.recompute()
+        state.assignAndRecompute(0, 0)
 
         state.moveSink.addChannelingIntSet(state, 0, 1)
         val move = state.moveSink.list.single()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(Move.IntSet(0, 1), move)
         assertEquals(1L, state.assignment.intValue(0))
@@ -439,9 +406,7 @@ class LocalSearchStateChannelingTest {
             factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4)),
         )
         val state = LocalSearchState(problem.bake(), Random(1))
-        state.assignment.setInt(0, 2)
-        state.assignment.setInt(1, 2)
-        state.recompute()
+        state.assignAndRecompute(2, 2)
 
         val move = state.synthesizeChannelingMove(intVar = 0, newValue = 1)
 

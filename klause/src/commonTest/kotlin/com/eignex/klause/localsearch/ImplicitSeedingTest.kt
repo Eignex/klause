@@ -94,10 +94,7 @@ class ImplicitSeedingTest {
             factors = arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), 0, 3)),
         )
         val state = LocalSearchState(problem.bake(), Random(5))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.assignAndRecompute(0, 0, 0)
         state.seedImplicitFeasible()
         state.recompute()
         assertTrue(state.cost == 0L, "seeding leaves the all-different satisfied")

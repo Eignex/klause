@@ -25,8 +25,7 @@ class ExtremumRepairTest {
             val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, problem.numIntVars, parsed.definedVars))
             val state = LocalSearchState(problem.bake(), Random(0))
             state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-            state.assignment.setInt(0, 0L)
-            state.assignment.setInt(1, if (extreme == "min") 3L else 0L)
+            state.assignInts(0L, if (extreme == "min") 3L else 0L)
             sweep.sweep(state.assignment, state.rootDomains)
             state.recompute()
 
@@ -57,8 +56,7 @@ class ExtremumRepairTest {
             val pins = if (restriction == "pin") Assumptions(ints = mapOf(0 to 0L)) else Assumptions.None
             val state = LocalSearchState(problem.bake(), Random(0), pins)
             state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-            state.assignment.setInt(0, 0L)
-            state.assignment.setInt(1, 3L)
+            state.assignInts(0L, 3L)
             sweep.sweep(state.assignment, state.rootDomains)
             state.recompute()
             if (restriction == "owner") {
@@ -172,8 +170,7 @@ class ExtremumRepairTest {
         val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, problem.numIntVars, parsed.definedVars))
         val state = LocalSearchState(problem.bake(), Random(0))
         state.invariants = sweep.network(problem.numIntVars, problem.numBoolVars)
-        state.assignment.setInt(0, 0L)
-        state.assignment.setInt(1, -2L)
+        state.assignInts(0L, -2L)
         sweep.sweep(state.assignment, state.rootDomains)
         state.recompute()
 

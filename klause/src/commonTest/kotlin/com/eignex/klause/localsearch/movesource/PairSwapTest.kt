@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
@@ -28,11 +29,7 @@ class PairSwapTest {
         val state = LocalSearchState(problem().bake(), Random(seed))
         state.shaping.objective = LinearObjective(intCoefficients = longArrayOf(0, 1, 0, 1))
         // Distinct values so int swaps are always legal.
-        state.assignment.setInt(0, 2)
-        state.assignment.setInt(1, 4)
-        state.assignment.setInt(2, 1)
-        state.assignment.setInt(3, 3)
-        state.recompute()
+        state.assignAndRecompute(2, 4, 1, 3)
         return state
     }
 

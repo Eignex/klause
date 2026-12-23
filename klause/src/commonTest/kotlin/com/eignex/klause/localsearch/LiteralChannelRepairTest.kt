@@ -99,8 +99,7 @@ class LiteralChannelRepairTest {
             state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
             val move = state.moveSink.list.first()
             val before = state.cost
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(desired, state.assignment.intValue(0) == 42L)
             assertEquals(-before, predicted)
@@ -160,15 +159,12 @@ class LiteralChannelRepairTest {
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3))).network(4, 1)
-            state.assignment.setInt(0, initial / 6)
-            state.assignment.setInt(1, initial % 6)
-            state.recompute()
+            state.assignAndRecompute(initial / 6, initial % 6)
 
             state.moveSink.addChannelingIntSet(state, 2, target)
             val move = state.moveSink.list.single()
             val before = state.cost
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(target, state.assignment.intValue(2))
             assertEquals(if (target == 8L) 1L else 0L, state.assignment.intValue(3))
@@ -199,9 +195,7 @@ class LiteralChannelRepairTest {
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3))).network(4, 1)
             if (protection == "source owner") state.moveSink.setOwners(intArrayOf(7, -1, -1, -1))
             if (protection == "output owner") state.moveSink.setOwners(intArrayOf(-1, -1, 7, -1))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 0)
-            state.recompute()
+            state.assignAndRecompute(0, 0)
 
             state.moveSink.addChannelingIntSet(state, 2, 8)
 
@@ -222,9 +216,7 @@ class LiteralChannelRepairTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2))).network(3, 1)
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.recompute()
+        state.assignAndRecompute(0, 0)
 
         for (target in listOf(-1L, 9L)) state.moveSink.addChannelingIntSet(state, 2, target)
 
@@ -254,10 +246,7 @@ class LiteralChannelRepairTest {
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
             if (protection == "source owner") state.moveSink.setOwners(intArrayOf(7, -1))
             if (protection == "output owner") state.moveSink.setOwners(intArrayOf(-1, 7))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, bools = booleanArrayOf(true))
 
             state.moveSink.addChannelingIntSet(state, 1, 0)
 
@@ -288,17 +277,13 @@ class LiteralChannelRepairTest {
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
-            state.assignment.setInt(0, if (bound == 1) 0L else 1L)
-            state.assignment.setInt(1, 1)
-            state.assignment.setBool(0, bound == 1)
-            state.recompute()
+            state.assignAndRecompute(if (bound == 1) 0L else 1L, 1, bools = booleanArrayOf(bound == 1))
             val before = state.cost
 
             state.factors[2].proposeRepairMoves(state, 2, state.moveSink)
             assertEquals(if (bound == 1) 4 else 1, state.moveSink.list.size)
             val move = state.moveSink.list.first()
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(0L, state.assignment.intValue(1))
             assertEquals(0, state.factorDegree[2])
@@ -322,16 +307,11 @@ class LiteralChannelRepairTest {
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1, 2))).network(3, 1)
         state.moveSink.setOwners(intArrayOf(-1, -1, 7))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 1)
-        state.assignment.setInt(2, 1)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(0, 1, 1, bools = booleanArrayOf(true))
 
         state.moveSink.addChannelingIntSet(state, 1, 0)
         val move = state.moveSink.list.first()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(0L, state.assignment.intValue(1))
         assertEquals(1L, state.assignment.intValue(2))
@@ -361,10 +341,7 @@ class LiteralChannelRepairTest {
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
             if (protection == "output owner") state.moveSink.setOwners(intArrayOf(-1, 7))
             if (protection == "source owner") state.moveSink.setOwners(intArrayOf(7, -1))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, bools = booleanArrayOf(true))
 
             state.moveSink.addChannelingIntSet(state, 1, 0)
 
@@ -389,10 +366,7 @@ class LiteralChannelRepairTest {
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, bools = booleanArrayOf(true))
 
             state.moveSink.addChannelingIntSet(state, 1, 0)
 
@@ -415,18 +389,12 @@ class LiteralChannelRepairTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3))).network(4, 1)
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 2)
-        state.assignment.setInt(2, 0)
-        state.assignment.setInt(3, 1)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(0, 2, 0, 1, bools = booleanArrayOf(true))
         val before = state.cost
 
         state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
         val move = state.moveSink.list.first()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(0L, state.assignment.intValue(3))
         assertTrue(state.assignment.intValue(2) > 0L)
@@ -470,8 +438,7 @@ class LiteralChannelRepairTest {
                 state.moveSink.addChannelingIntSet(state, 1, if (desired) 1L else 0L)
 
                 val move = state.moveSink.list.first()
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                val predicted = state.predictAndApply(move)
 
                 assertEquals(desired, state.assignment.boolValue(0), "$op $desired")
                 assertTrue(state.assignment.intValue(0) in domain, "$op $desired")
@@ -598,11 +565,7 @@ class LiteralChannelRepairTest {
         val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, hints))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = sweep.network(5, 4)
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 2)
-        state.assignment.setInt(2, 2)
-        state.assignment.setInt(3, 3)
-        state.assignment.setInt(4, 0)
+        state.assignInts(1, 2, 2, 3, 0)
         sweep.sweep(state.assignment, state.rootDomains)
         state.recompute()
         assertEquals(1L, state.cost)
@@ -611,8 +574,7 @@ class LiteralChannelRepairTest {
         val moves = state.moveSink.list
         assertTrue(moves.isNotEmpty())
         val move = moves.first()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(-1L, predicted)
         assertEquals(0L, state.cost)
@@ -676,18 +638,14 @@ class LiteralChannelRepairTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = sweep.network(4, 3)
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 2)
-        state.assignment.setInt(2, 2)
-        state.assignment.setInt(3, 3)
+        state.assignInts(1, 2, 2, 3)
         sweep.sweep(state.assignment, state.rootDomains)
         state.recompute()
         assertEquals(1L, state.cost)
 
         state.factors[2].proposeRepairMoves(state, 2, state.moveSink)
         val move = state.moveSink.list.first()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(-1L, predicted)
         assertEquals(0L, state.cost)
@@ -719,8 +677,7 @@ class LiteralChannelRepairTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
         state.invariants = sweep.network(2, 3)
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
+        state.assignInts(0, 0)
         sweep.sweep(state.assignment, state.rootDomains)
         state.recompute()
         assertEquals(1L, state.cost)

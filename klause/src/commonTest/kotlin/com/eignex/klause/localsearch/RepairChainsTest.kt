@@ -133,9 +133,7 @@ class RepairChainsTest {
             ),
         )
         val state = LocalSearchState(problem.bake(), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 6)
-        state.recompute()
+        state.assignAndRecompute(0, 6)
         state.apply(Move.IntSet(1, 5))
         val degrees = state.factorDegree.copyOf()
         val touched = state.tabu.lastTouched.copyOf()
@@ -170,8 +168,7 @@ class RepairChainsTest {
             ),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 4)
-        state.recompute()
+        state.assignAndRecompute(4)
         val sink = MoveSink()
 
         state.emitFactorPrimitives(seed = 0, nf = 1, seenFactors = IntHashSet(), sink = sink)

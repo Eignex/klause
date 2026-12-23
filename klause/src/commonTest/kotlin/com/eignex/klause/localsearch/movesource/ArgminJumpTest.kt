@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.Assumptions
 import kotlin.random.Random
 import kotlin.test.Test
@@ -125,8 +126,7 @@ class ArgminJumpTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(lowered), Random(3), Assumptions.None.withInt(1, 0))
         state.invariants = assertNotNull(DefinitionalSweep.infer(source, intArrayOf(1))).network(2, 1)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(bools = booleanArrayOf(true))
         state.weights.factorWeights[1] = 5.0
         val before = state.assignment.snapshot()
         val cost = state.cost
@@ -206,8 +206,7 @@ class ArgminJumpTest {
                 ),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(bools = booleanArrayOf(true))
             state.weights.factorWeights[1] = 100.0
             state.weights.factorWeights[2] = 2.0
 
@@ -238,11 +237,7 @@ class ArgminJumpTest {
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(3, 1)
             if (protection.endsWith("owner")) state.seedImplicitFeasible()
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.assignment.setInt(2, if (ownerVar == 0) 1L else 0L)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, if (ownerVar == 0) 1L else 0L, bools = booleanArrayOf(true))
             val before = state.assignment.snapshot()
 
             assertTrue(jumps(state, candidateVars = 1).isEmpty(), protection)
@@ -350,8 +345,7 @@ class ArgminJumpTest {
             factors = arrayOf<Factor>(Linear(longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 123_456_789L)),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
-        state.assignment.setInt(0, 0L)
-        state.recompute()
+        state.assignAndRecompute(0L)
 
         val move = jumps(state, candidateVars = 1).single()
 

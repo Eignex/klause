@@ -17,6 +17,8 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.acceptance.AcceptanceRule
+import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.localsearch.assignInts
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.MoveSource
 import com.eignex.klause.localsearch.movesource.MoveSourceId
@@ -105,9 +107,7 @@ class SourceDrivenStrategyTest {
                     arrayOf<Factor>(Element(0, 1, longArrayOf(0, 1, 1, 1), false, 0)),
                 )
                 LocalSearchState(LocalSearchModel.open(problem), Random(3)).also {
-                    it.assignment.setInt(0, 0)
-                    it.assignment.setInt(1, 1)
-                    it.recompute()
+                    it.assignAndRecompute(0, 1)
                 }
             }
             val strategies = states.map {
@@ -141,9 +141,7 @@ class SourceDrivenStrategyTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 9)
-        state.recompute()
+        state.assignAndRecompute(0, 9)
         val before = state.cost
         val strategy = SourceDrivenStrategy(
             sources = listOf(ConfiguredSource(ViolatedRepairs.SINGLE)),
@@ -169,9 +167,7 @@ class SourceDrivenStrategyTest {
             ),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 1)
-        state.recompute()
+        state.assignAndRecompute(0, 1)
         val strategy = SourceDrivenStrategy(
             sources = listOf(ConfiguredSource(ViolatedRepairs.SINGLE)),
             feasibleDescent = FeasibleDescent.RatchetAsConstraint,
@@ -276,8 +272,7 @@ class SourceDrivenStrategyTest {
         )
         val state = LocalSearchState(satisfiableProblem().bake(), Random(7))
         state.shaping.objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 1)
+        state.assignInts(1, 1)
         state.shaping.shapingLambda = 10.0 // a strong objective pull, as an aggressive linear shaping would supply
         state.recompute()
         assertEquals(0L, state.cost, "fixture must start feasible")
