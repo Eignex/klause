@@ -111,8 +111,7 @@ class LpDirectionalProbeFundingTest {
                     2L * rowScale * if (it == row) diagonal else 1L
                 }, Relation.GE, rhs * rowScale)
             }
-            val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-                .ownerWorkingModel())
+            val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
             val results = ArrayList<List<LpDirectionalValues>>()
             val work = ArrayList<Long>()
             val solveWork = ArrayList<Long>()
@@ -160,11 +159,7 @@ class LpDirectionalProbeFundingTest {
 
     @Test
     fun `an unfunded private basis solve retires without executing`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(pairCovers(3L, 2L, 4L).authorityState().ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             val point = assertNotNull(parent.solve())
             val entries = point.basis.basicVars.sumOf {
@@ -201,13 +196,7 @@ class LpDirectionalProbeFundingTest {
     @Test
     fun `private query work stays within each positive grant`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
-            val builder = LpBuilder()
-            repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-            repeat(3) {
-                builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(rowScale, rowScale), Relation.GE, rowScale)
-            }
-            val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-                .ownerWorkingModel())
+            val model = assertNotNull(pairCovers(3L, 2L, 4L, rowScale = rowScale).authorityState().ownerWorkingModel())
             RevisedSimplex(model).use { parent ->
                 val point = assertNotNull(parent.solve())
                 val source = LpProbeSource(model, point.basis)
@@ -250,10 +239,7 @@ class LpDirectionalProbeFundingTest {
 
     @Test
     fun `unfunded factor copies decline before allocating a private owner`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = pairCovers(3L, 2L, 4L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             val optimum = assertNotNull(parent.solve())
@@ -285,10 +271,7 @@ class LpDirectionalProbeFundingTest {
 
     @Test
     fun `a shared allowance admits a first child requiring a larger numerical grant`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = pairCovers(3L, 2L, 4L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             val point = assertNotNull(parent.solve())
@@ -344,10 +327,7 @@ class LpDirectionalProbeFundingTest {
                 "shape" to LpProbeDecline.SPLIT,
             )
             for ((decline, expected) in declines) {
-                val builder = LpBuilder()
-                repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-                repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-                val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+                val trail = LpBoundTrail(assertNotNull(pairCovers(3L, 2L, 4L).authoritativeModel()))
                 val model = assertNotNull(trail.state.ownerWorkingModel())
                 RevisedSimplex(model).use { solver ->
                     val pointResult = assertNotNull(solver.solve())
