@@ -21,7 +21,7 @@ class PolynomialLpRelaxationTest {
             (assert (and (>= x 2) (<= x 3) (>= y 2) (<= y 3) (<= (* x y) 3)))
         """.trimIndent())
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
         assertEquals(1L, result.stats.envelopeRefutations)
@@ -138,8 +138,7 @@ class PolynomialLpRelaxationTest {
         """.trimIndent())
         val fixed = mapOf(0 to BigFraction.ofLong(7))
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            condition = PolynomialCondition(lower = fixed, upper = fixed))
+        val result = source.solve(condition = PolynomialCondition(lower = fixed, upper = fixed))
 
         assertIs<QfNraResult.Satisfiable>(result)
         assertEquals(BigFraction.ofLong(7), result.assignment.realValue(0).rational)

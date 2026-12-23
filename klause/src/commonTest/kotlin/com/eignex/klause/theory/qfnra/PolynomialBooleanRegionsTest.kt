@@ -72,10 +72,7 @@ class PolynomialBooleanRegionsTest {
             val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
             var spent = 0L
             val meter = WorkMeter { spent += it }
-            val cancellation = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = false
-                override val accounting: WorkMeter get() = meter
-            }
+            val cancellation = ExecutionControl(accounting = meter)
 
             val first = formula.booleanRegions(PolynomialArithmetic(cancellation))
                 .asSequence().filterNotNull().first()
@@ -99,10 +96,7 @@ class PolynomialBooleanRegionsTest {
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         var spent = 0L
         val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 500_000L
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl({ spent >= 500_000L }, meter)
 
         val regions = formula.booleanRegions(PolynomialArithmetic(cancellation))
             .asSequence().filterNotNull().toList()
@@ -352,7 +346,7 @@ class PolynomialBooleanRegionsTest {
             "$declarations (declare-const gate Bool) " +
                 "(assert (or gate (and (> x0 0) (> x1 0) (< (* x0 x1) 0))))",
         )
-        val plain = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val plain = source.solve()
         val query = QfNraQuery(source.formula, source.boolCount, source.realCount,
             QfNraParams(), PolynomialCondition())
         val conflicts = ArrayList<List<PolynomialAtom>>()
@@ -379,9 +373,10 @@ class PolynomialBooleanRegionsTest {
                 "$declarations (declare-const b Bool) (assert (or (not ($operator x0 $rhs)) (and b (= x1 3))))",
             )
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount,
+            val result = source.solve(
                 QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)),
-                PolynomialCondition(lower = fixed, upper = fixed))
+                PolynomialCondition(lower = fixed, upper = fixed),
+            )
 
             val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
             assertEquals(truth, witness.boolValue(0), operator)
@@ -419,8 +414,7 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(witness.boolValue(0))
@@ -437,8 +431,7 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -454,8 +447,7 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         val stopped = assertIs<QfNraResult.Unknown>(result)
         assertEquals(QfNraReason.ResourceLimit, stopped.reason)
@@ -472,8 +464,7 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(witness.boolValue(0))
@@ -489,8 +480,7 @@ class PolynomialBooleanRegionsTest {
             "$declarations (assert (or (and (= x0 0) (= x0 1)) (= x0 3)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertEquals(BigFraction.ofLong(3), assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0).rational)
     }
@@ -505,8 +495,7 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -542,10 +531,9 @@ class PolynomialBooleanRegionsTest {
             (assert (or (and (not b) (= x0 0) (= x0 1)) (and b (= x0 3))))
             """.trimIndent(),
         )
-        val complete = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val complete = source.solve()
 
-        val stopped = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = complete.stats.workSpent - 1))
+        val stopped = source.solve(QfNraParams(maximumWork = complete.stats.workSpent - 1))
 
         assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(stopped).reason)
     }
@@ -573,8 +561,7 @@ class PolynomialBooleanRegionsTest {
                 "$declarations (assert (and $guard (or $guard (= (+ (* x0 x0) (* x1 x1)) 1))))",
             )
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-                QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+            val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
             val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
             assertEquals(33, witness.realCount)
@@ -594,8 +581,7 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(witness.boolValue(0))
@@ -609,8 +595,7 @@ class PolynomialBooleanRegionsTest {
             "$declarations (declare-const b Bool) (assert (or b (= (+ (* x0 x0) (* x1 x1)) 1)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertTrue(assertIs<QfNraResult.Satisfiable>(result).assignment.boolValue(0))
     }
@@ -625,8 +610,7 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertEquals(BigFraction.ofLong(3), assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0).rational)
     }
@@ -641,8 +625,7 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ofLong(3), witness.realValue(0).rational)
@@ -659,8 +642,7 @@ class PolynomialBooleanRegionsTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -689,9 +671,10 @@ class PolynomialBooleanRegionsTest {
         )
         val fixed = mapOf(1 to BigFraction.ofLong(7))
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
+        val result = source.solve(
             QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)),
-            PolynomialCondition(lower = fixed, upper = fixed))
+            PolynomialCondition(lower = fixed, upper = fixed),
+        )
 
         assertEquals(BigFraction.ofLong(7), assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(1).rational)
     }
@@ -713,12 +696,12 @@ class PolynomialBooleanRegionsTest {
         val source = SmtLibPolynomial.parse(
             "$declarations (declare-const b Bool) (assert (and b (or b (= (+ (* x0 x0) (* x1 x1)) 1))))",
         )
-        val complete = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val complete = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
-        val stopped = solveQfNra(source.formula, source.boolCount, source.realCount,
+        val stopped = source.solve(
             QfNraParams(maximumWork = complete.stats.workSpent - 1,
-                polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+                polynomialLimits = PolynomialLimits(maxMatrixCells = 0)),
+        )
 
         assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(stopped).reason)
     }
@@ -777,10 +760,7 @@ class PolynomialBooleanRegionsTest {
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         var spent = 0L
         val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 80_000L
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl({ spent >= 80_000L }, meter)
 
         val first = formula.booleanRegions(PolynomialArithmetic(cancellation))
             .asSequence().filterNotNull().first()

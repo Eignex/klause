@@ -73,7 +73,7 @@ class PolynomialFormulaTest {
                 "(assert (and (= x 0) (= b (<= x 0)) (= c (< x 0)) b (not c)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ZERO, point.realValue(0).rational)
@@ -88,7 +88,7 @@ class PolynomialFormulaTest {
                 "(assert (and (= x 0) (= y 1) (= b (= (* x y) 0)) (= c (= y 0)) b (not c)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ZERO, point.realValue(0).rational)
@@ -182,12 +182,7 @@ class PolynomialFormulaTest {
         )
         val fixed = mapOf(0 to BigFraction.ofLong(2), 1 to BigFraction.ofLong(4), 2 to BigFraction.ofLong(4))
 
-        val result = solveQfNra(
-            source.formula,
-            source.boolCount,
-            source.realCount,
-            condition = PolynomialCondition(lower = fixed, upper = fixed),
-        )
+        val result = source.solve(condition = PolynomialCondition(lower = fixed, upper = fixed))
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -252,10 +247,7 @@ class PolynomialFormulaTest {
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         var spent = 0L
         val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 100_000L
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl({ spent >= 100_000L }, meter)
         val algebraic = AlgebraicArithmetic()
 
         val witness = checkSample(

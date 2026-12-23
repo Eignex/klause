@@ -74,11 +74,10 @@ class PolynomialSignRefutationTest {
             "(declare-const x Real) (assert (and (> x 0) (= (* x x) 0)))",
         )
         val completed = assertIs<QfNraResult.Unsatisfiable>(
-            solveQfNra(source.formula, source.boolCount, source.realCount),
+            source.solve(),
         )
 
-        val stopped = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = completed.stats.workSpent - 1))
+        val stopped = source.solve(QfNraParams(maximumWork = completed.stats.workSpent - 1))
 
         assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(stopped).reason)
     }

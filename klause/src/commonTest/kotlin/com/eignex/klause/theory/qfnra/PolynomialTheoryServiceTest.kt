@@ -255,12 +255,7 @@ class PolynomialTheoryServiceTest {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= x 1))")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         var charged = 0L
-        val token = object : ExecutionControl() {
-            override fun isCancelled() = false
-            override val accounting = WorkMeter { units ->
-                charged += units
-            }
-        }
+        val token = ExecutionControl(accounting = WorkMeter { charged += it })
 
         service.invocation(QfNraParams(cancellation = token)).use { invocation ->
             invocation.check()
@@ -354,10 +349,7 @@ class PolynomialTheoryServiceTest {
         val source = SmtLibPolynomial.parse("(declare-const b Bool) (assert b)")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         var charges = 0L
-        val meter = object : ExecutionControl() {
-            override fun isCancelled() = false
-            override val accounting = WorkMeter { units -> charges += units }
-        }
+        val meter = ExecutionControl(accounting = WorkMeter { charges += it })
         val invocation = service.invocation(QfNraParams(cancellation = meter))
         assertIs<QfNraResult.Satisfiable>(invocation.check())
 

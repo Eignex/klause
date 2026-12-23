@@ -62,16 +62,10 @@ class PolynomialProjectionTest {
         val inputs = listOf(equation, arithmetic.subtract(y, x))
         var plainCharges = 0L
         val plainMeter = WorkMeter { plainCharges += it }
-        val plain = PolynomialArithmetic(object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = plainMeter
-        })
+        val plain = PolynomialArithmetic(ExecutionControl(accounting = plainMeter))
         var observedCharges = 0L
         val observedMeter = WorkMeter { observedCharges += it }
-        val observed = PolynomialArithmetic(object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = observedMeter
-        })
+        val observed = PolynomialArithmetic(ExecutionControl(accounting = observedMeter))
         val events = ArrayList<Pair<Int, List<Polynomial>>>()
         val equations = ArrayList<Polynomial?>()
         val pending = PolynomialProjection.prepare(inputs, 2, observed, listOf(equation),
@@ -244,20 +238,14 @@ class PolynomialProjectionTest {
         }
         var uncachedWork = 0L
         val uncachedMeter = WorkMeter { uncachedWork += it }
-        val uncachedArithmetic = PolynomialArithmetic(object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = uncachedMeter
-        })
+        val uncachedArithmetic = PolynomialArithmetic(ExecutionControl(accounting = uncachedMeter))
         val uncachedProjections = (1..polynomials.size).map { size ->
             PolynomialProjection.compute(polynomials.take(size), 2, uncachedArithmetic)
         }
 
         var cachedWork = 0L
         val cachedMeter = WorkMeter { cachedWork += it }
-        val cachedArithmetic = PolynomialArithmetic(object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = cachedMeter
-        })
+        val cachedArithmetic = PolynomialArithmetic(ExecutionControl(accounting = cachedMeter))
         val cache = ProjectionSubresultantCache()
         val cachedProjections = (1..polynomials.size).map { size ->
             val pending = PolynomialProjection.prepare(

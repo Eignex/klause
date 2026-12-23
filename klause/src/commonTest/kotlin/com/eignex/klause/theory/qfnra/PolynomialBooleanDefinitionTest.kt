@@ -46,8 +46,7 @@ class PolynomialBooleanDefinitionTest {
             val condition = PolynomialCondition(lower = mapOf(0 to BigFraction.ONE),
                 upper = mapOf(0 to BigFraction.ofLong(2)))
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-                QfNraParams(maximumWork = 500_000), condition)
+            val result = source.solve(QfNraParams(maximumWork = 500_000), condition)
 
             assertEquals(0, reduction.eliminatedCount)
             assertTrue(reduction.requiresOriginalCheck)
@@ -88,8 +87,7 @@ class PolynomialBooleanDefinitionTest {
                     "(assert (and (= b (not (> x 0))) (= x $numeral)))",
             )
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-                QfNraParams(maximumWork = 500_000))
+            val result = source.solve(QfNraParams(maximumWork = 500_000))
 
             val point = assertIs<QfNraResult.Satisfiable>(result).assignment
             assertEquals(BigFraction.ofLong(value), point.realValue(0).rational)
@@ -104,8 +102,7 @@ class PolynomialBooleanDefinitionTest {
                 "(assert (or (and c (= b (> x 0))) (and (not c) b (= x (- 1)))))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 500_000), PolynomialCondition(bools = mapOf(1 to false)))
+        val result = source.solve(QfNraParams(maximumWork = 500_000), PolynomialCondition(bools = mapOf(1 to false)))
 
         val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(point.boolValue(0))
@@ -120,8 +117,7 @@ class PolynomialBooleanDefinitionTest {
                 "(assert (and (= b (> x 0)) (= b (< y 0)) (= x 1) (= y 1)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 500_000))
+        val result = source.solve(QfNraParams(maximumWork = 500_000))
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -163,11 +159,9 @@ class PolynomialBooleanDefinitionTest {
             "(declare-const x Real) (declare-const b Bool) " +
                 "(assert (and (= b (> x 0)) (= x 1)))",
         )
-        val completed = assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, source.boolCount,
-            source.realCount, QfNraParams(maximumWork = 500_000)))
+        val completed = assertIs<QfNraResult.Satisfiable>(source.solve(QfNraParams(maximumWork = 500_000)))
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = completed.stats.workSpent - 1))
+        val result = source.solve(QfNraParams(maximumWork = completed.stats.workSpent - 1))
 
         assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
     }
