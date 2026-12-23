@@ -2641,11 +2641,19 @@ internal class RevisedSimplex(
         val parentObjective = probeObjective(token) ?: return decline(
             if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM,
         )
+        return directionalProbes(state, pointModel, basis, parentObjective, factorCopy, columns, token)
+            .run(columns, splits, allowance - scan, token, observe)
+    }
+
+    private fun directionalProbes(
+        state: LpExactState, point: LpModel, basis: Basis, parentObjective: Double?, factorCopy: BasisFactorCopy?,
+        columns: IntArray, token: ExecutionControl,
+    ): LpDirectionalProbes {
         val probeMatrix = matrixView()
         val copy = factorCopy?.takeIf { basis.basicVars.contentEquals(basicVar) }
         val orderWork = if (copy == null) probeOrderWork() else 0L
         val copyWork = copy?.let { it.additionalWork + 6L * m + 64L } ?: 0L
-        val valueWork = if (copy != null) probeValueWork(pointModel, basis, columns) else 0L
+        val valueWork = if (copy != null) probeValueWork(point, basis, columns) else 0L
         val sourceNumerical = numerical
         return LpDirectionalProbes(state, basis, parentObjective,
             sourceView = sourceNumerical, orderPreparation = orderWork, factorPreparation = copyWork,
@@ -2665,9 +2673,9 @@ internal class RevisedSimplex(
                 singletonStart, initialScaling = view, initialMatrix = probeMatrix.takeIf { view != null },
                 allowUnscaledFallback = view == null, initialOrder = order, initialFactorCopy = factors,
                 reuseProbeValues = reuseProbeValues).also {
-                if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, basis)
+                if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, point, sourceNumerical, basis)
             }
-        }.run(columns, splits, allowance - scan, token, observe)
+        }
     }
 
     internal fun boundProbeWork(allowance: Long) {
@@ -2707,33 +2715,8 @@ internal class RevisedSimplex(
         observe(LpProbeMetrics(scan, 0L, 0))
         if (token()) return decline(LpProbeDecline.CANCELLED)
         probeBasisDecline(source, token)?.let { return decline(it) }
-        val probeMatrix = matrixView()
-        val copy = factorCopy?.takeIf { pointBasis.basicVars.contentEquals(basicVar) }
-        val orderWork = if (copy == null) probeOrderWork() else 0L
-        val copyWork = copy?.let { it.additionalWork + 6L * m + 64L } ?: 0L
-        val valueWork = if (copy != null) probeValueWork(pointModel, pointBasis, columns) else 0L
-        val sourceNumerical = numerical
-        return LpDirectionalProbes(state, pointBasis, sourceView = sourceNumerical, orderPreparation = orderWork,
-            factorPreparation = copyWork, factorEntries = copy?.entries ?: 0L,
-            factorEntryLimit = pricing.basisEntryLimit,
-            parentValuePreparation = valueWork,
-            sharedBasisSource = copy?.sharesSource == true,
-            factory = { child, work, entries, view ->
-                val order = if (orderWork > 0L) basisLifecycle.current?.orderHint() else null
-                val factors = copy?.let {
-                    SimplexFactorCopy(probeMatrix.columns, it, pointBasis.basicVars,
-                        basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights())
-                }
-                RevisedSimplex(child, token, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
-                    basisSolverFactory, pricing.copy(basisEntryLimit = minOf(pricing.basisEntryLimit, entries),
-                        basisWorkLimit = minOf(pricing.basisWorkLimit, work)), reuseRationalOrder, scalingOptions,
-                    primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
-                    singletonStart, initialScaling = view, initialMatrix = probeMatrix.takeIf { view != null },
-                    allowUnscaledFallback = view == null, initialOrder = order, initialFactorCopy = factors,
-                    reuseProbeValues = reuseProbeValues).also {
-                    if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, pointBasis)
-                }
-            }).runValues(columns, splits, allowance - scan, token, observe)
+        return directionalProbes(state, pointModel, pointBasis, parentObjective = null, factorCopy, columns, token)
+            .runValues(columns, splits, allowance - scan, token, observe)
     }
 
     override fun directionalBounds(
