@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -245,11 +246,9 @@ class LocalSearchStateChannelingTest {
     @Test
     fun `Linear EQ channeling should skip partners whose targets are outside their domains`() {
         for ((domain, current) in listOf(IntDomain(0, 1) to 0L, IntDomain(0, 2).excludeValue(1) to 2L)) {
-            val problem = Problem(
-                0,
-                3,
-                arrayOf(IntDomain(0, 1), domain, IntDomain(0, 1)),
-                arrayOf<Factor>(Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, current + 1)),
+            val problem = intProblem(
+                Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, current + 1),
+                IntDomain(0, 1), domain, IntDomain(0, 1),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignAndRecompute(0, current, 1)
@@ -314,11 +313,9 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `Linear EQ channeling should prefer an admissible lower coefficient partner`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
-            arrayOf<Factor>(Linear(intArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 4)),
+        val problem = intProblem(
+            Linear(intArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 4),
+            IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(0, 1, 2)
@@ -338,11 +335,9 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `Linear EQ channeling should retain the driving move when no partner is admissible`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 0)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            IntDomain(0, 1), IntDomain(0, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(0, 0)
@@ -362,11 +357,9 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `Linear EQ channeling should never counter-shift a sibling into a hole`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5).excludeValue(3)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4),
+            IntDomain(0, 5), IntDomain(0, 5).excludeValue(3),
         )
         val state = LocalSearchState(problem.bake(), Random(1))
         state.assignAndRecompute(2, 2)

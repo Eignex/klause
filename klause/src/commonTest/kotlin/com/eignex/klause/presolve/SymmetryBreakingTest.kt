@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -10,6 +11,7 @@ import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -308,11 +310,9 @@ class SymmetryBreakingTest {
 
     @Test
     fun `newly exposed value orbits should retain an optimal objective assignment`() {
-        val problem = Problem(
-            0,
-            4,
-            arrayOf(IntDomain(1, 1), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            listOf(AllDifferent(intArrayOf(1, 2, 3))),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(1, 2, 3)),
+            IntDomain(1, 1), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
         ).bake()
         val optimal = longArrayOf(1, 0, 1, 2)
 
@@ -323,11 +323,9 @@ class SymmetryBreakingTest {
 
     @Test
     fun `unread domains should neither split value orbits nor enter precedence chains`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 2)),
-            listOf(AllDifferent(intArrayOf(0, 2))),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 2)),
+            IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 2),
         ).bake()
 
         val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecede>()
@@ -339,12 +337,7 @@ class SymmetryBreakingTest {
     @Test
     fun `domain holes should split value orbits where the containing columns change`() {
         val holed = IntDomain(0, 4).excludeValue(1).excludeValue(3)
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(holed, holed, IntDomain(0, 4)),
-            listOf(AllDifferent(intArrayOf(0, 1, 2))),
-        ).bake()
+        val problem = intProblem(AllDifferent(intArrayOf(0, 1, 2)), holed, holed, IntDomain(0, 4)).bake()
 
         val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecede>()
 
@@ -354,9 +347,7 @@ class SymmetryBreakingTest {
 
     @Test
     fun `a value symmetry pin should select a live column`() {
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 2) }, listOf(Table(intArrayOf(1), longArrayOf(0, 1, 2))),
-        ).bake()
+        val problem = intProblem(Table(intArrayOf(1), longArrayOf(0, 1, 2)), *Array(2) { IntDomain(0, 2) }).bake()
 
         val added = Presolver.run(problem, symConfig).problem.factors.drop(problem.factors.size)
 
@@ -465,14 +456,10 @@ class SymmetryBreakingTest {
 
     @Test
     fun `bool row symmetry should be broken by a propagator-only SymmetryHandling factor`() {
-        val problem = Problem(
+        val problem = boolProblem(
             6,
-            0,
-            emptyArray(),
-            listOf(
-                PseudoBoolean(longArrayOf(1, 2, 4), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 5L),
-                PseudoBoolean(longArrayOf(1, 2, 4), intArrayOf(pos(3), pos(4), pos(5)), PbOp.LE, 5L),
-            ),
+            PseudoBoolean(longArrayOf(1, 2, 4), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 5L),
+            PseudoBoolean(longArrayOf(1, 2, 4), intArrayOf(pos(3), pos(4), pos(5)), PbOp.LE, 5L),
         )
         val broken = broken(problem)
         assertEquals(problem.numIntVars, broken.numIntVars)
@@ -482,31 +469,22 @@ class SymmetryBreakingTest {
 
     @Test
     fun `a non-relabelable table should block symmetry breaking`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            listOf(Table(intArrayOf(0, 1), longArrayOf(0, 1))),
-        )
+        val problem = intProblem(Table(intArrayOf(0, 1), longArrayOf(0, 1)), IntDomain(0, 1), IntDomain(0, 1))
         checkSound("table-asymmetric", problem, expectReduced = false)
     }
 
     @Test
     fun `an asymmetric regular should have no value symmetry`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 2)),
-            listOf(
-                Regular(
-                    intArrayOf(0),
-                    numStates = 1,
-                    alphabetSize = 2,
-                    transitions = longArrayOf(1, 0),
-                    q0 = 1,
-                    accepting = intArrayOf(1),
-                ),
+        val problem = intProblem(
+            Regular(
+                intArrayOf(0),
+                numStates = 1,
+                alphabetSize = 2,
+                transitions = longArrayOf(1, 0),
+                q0 = 1,
+                accepting = intArrayOf(1),
             ),
+            IntDomain(1, 2),
         )
         checkSound("regular-asymmetric", problem, expectReduced = false)
     }

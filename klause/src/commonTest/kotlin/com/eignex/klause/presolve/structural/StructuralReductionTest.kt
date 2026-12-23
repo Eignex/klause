@@ -9,6 +9,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntBounds
@@ -191,11 +192,9 @@ class StructuralReductionTest {
 
     @Test
     fun `a constant array of one value should fix the result and tighten the index range`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 5), IntDomain(0, 10)),
-            listOf(Element(idx = 0, result = 1, arr = longArrayOf(7, 7, 7), arrIsVars = false)),
+        val problem = intProblem(
+            Element(idx = 0, result = 1, arr = longArrayOf(7, 7, 7), arrIsVars = false),
+            IntDomain(0, 5), IntDomain(0, 10),
         )
         val out = reduced(problem)
         assertTrue(out.factors.none { it is Element })
@@ -206,11 +205,9 @@ class StructuralReductionTest {
 
     @Test
     fun `a two-variable all-different should become a binary disequality`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            listOf(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4),
+            IntDomain(0, 3), IntDomain(0, 3),
         )
         val out = reduced(problem)
         assertTrue(out.factors.none { it is AllDifferent })
@@ -222,18 +219,14 @@ class StructuralReductionTest {
 
     @Test
     fun `an all-different over value-disjoint groups should split into independent all-differents`() {
-        val problem = Problem(
-            0,
-            6,
-            arrayOf(
-                IntDomain(0, 5),
-                IntDomain(0, 5),
-                IntDomain(0, 5),
-                IntDomain(10, 15),
-                IntDomain(10, 15),
-                IntDomain(10, 15),
-            ),
-            listOf(AllDifferent(intArrayOf(0, 1, 2, 3, 4, 5), domainMin = 0, domainSize = 16)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2, 3, 4, 5), domainMin = 0, domainSize = 16),
+            IntDomain(0, 5),
+            IntDomain(0, 5),
+            IntDomain(0, 5),
+            IntDomain(10, 15),
+            IntDomain(10, 15),
+            IntDomain(10, 15),
         )
         val out = reduced(problem)
         val groups = out.factors.filterIsInstance<AllDifferent>().map { it.vars.toSet() }
@@ -242,18 +235,14 @@ class StructuralReductionTest {
 
     @Test
     fun `a cumulative whose tasks cannot share the resource should become a disjunctive`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-            listOf(
-                Cumulative(
-                    starts = intArrayOf(0, 1, 2),
-                    durations = longArrayOf(2, 2, 2),
-                    resources = longArrayOf(3, 3, 3),
-                    capacity = 4L,
-                ),
+        val problem = intProblem(
+            Cumulative(
+                starts = intArrayOf(0, 1, 2),
+                durations = longArrayOf(2, 2, 2),
+                resources = longArrayOf(3, 3, 3),
+                capacity = 4L,
             ),
+            IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10),
         )
         val out = reduced(problem)
         assertTrue(out.factors.none { it is Cumulative && !it.unary })
@@ -267,11 +256,9 @@ class StructuralReductionTest {
 
     @Test
     fun `a fixed operand should turn a product into a linear equality`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(3, 3), IntDomain(0, 10), IntDomain(0, 100)),
-            listOf(Product(a = 0, b = 1, result = 2)),
+        val problem = intProblem(
+            Product(a = 0, b = 1, result = 2),
+            IntDomain(3, 3), IntDomain(0, 10), IntDomain(0, 100),
         )
         val out = reduced(problem)
         assertTrue(out.factors.none { it is Product })
@@ -284,11 +271,9 @@ class StructuralReductionTest {
 
     @Test
     fun `an nvalue with target equal to arity should become all-different`() {
-        val problem = Problem(
-            0,
-            4,
-            arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5), IntDomain(3, 3)),
-            listOf(NValue(n = 3, xs = intArrayOf(0, 1, 2))),
+        val problem = intProblem(
+            NValue(n = 3, xs = intArrayOf(0, 1, 2)),
+            IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5), IntDomain(3, 3),
         )
         val out = reduced(problem)
         assertTrue(out.factors.none { it is NValue })
@@ -298,11 +283,9 @@ class StructuralReductionTest {
 
     @Test
     fun `an nvalue with target one should force all values equal`() {
-        val problem = Problem(
-            0,
-            4,
-            arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 1)),
-            listOf(NValue(n = 3, xs = intArrayOf(0, 1, 2))),
+        val problem = intProblem(
+            NValue(n = 3, xs = intArrayOf(0, 1, 2)),
+            IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 1),
         )
         val out = reduced(problem)
         assertTrue(out.factors.none { it is NValue })

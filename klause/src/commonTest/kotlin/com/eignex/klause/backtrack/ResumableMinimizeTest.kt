@@ -6,12 +6,14 @@ import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -155,11 +157,9 @@ internal class UnresolvedRealLeafFixture(val withIncumbent: Boolean) {
 internal object FiniteCutoffKnapsackFixture {
     val weights = intArrayOf(6, 3)
     val profits = longArrayOf(7, 8)
-    val problem = Problem(
-        0,
-        weights.size,
-        Array(weights.size) { IntDomain(0, 1) },
-        arrayOf(Linear(weights.copyOf(), IntArray(weights.size) { it }, LinearOp.LE, 25)),
+    val problem = intProblem(
+        Linear(weights.copyOf(), IntArray(weights.size) { it }, LinearOp.LE, 25),
+        *Array(weights.size) { IntDomain(0, 1) },
     ).bake()
     val objective = LinearObjective(intCoefficients = LongArray(profits.size) { -profits[it] }, constant = 11L)
     val params = BacktrackParams(
@@ -492,12 +492,7 @@ class ResumableMinimizeTest {
                 deductions += implied
             }
         }
-        val problem = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-        )
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
 
         val result = BacktrackSolver(problem.bake()).minimize(
             LinearObjective(boolWeights = longArrayOf(-1, 0)),
@@ -530,11 +525,9 @@ class ResumableMinimizeTest {
     fun `rebind should preserve a restricted optimum after LP bounding`() {
         val weights = intArrayOf(6, 7, 2, 3, 5, 9, 4, 3, 4)
         val profits = longArrayOf(7, 5, 4, 3, 8, 6, 5, 8, 6)
-        val problem = Problem(
-            0,
-            weights.size,
-            Array(weights.size) { IntDomain(0, 1) },
-            arrayOf(Linear(weights.copyOf(), IntArray(weights.size) { it }, LinearOp.LE, 25)),
+        val problem = intProblem(
+            Linear(weights.copyOf(), IntArray(weights.size) { it }, LinearOp.LE, 25),
+            *Array(weights.size) { IntDomain(0, 1) },
         ).bake()
         val objective = LinearObjective(intCoefficients = LongArray(profits.size) { -profits[it] })
         val params = BacktrackParams(

@@ -1,8 +1,10 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -160,14 +162,10 @@ class XorUnitsTest {
 
     @Test
     fun `elimination across rows should derive a unit no single xor shows`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true)), targetParity = 0),
-                Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), targetParity = 1),
-            ),
+        val problem = boolProblem(
+            3,
+            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true)), targetParity = 0),
+            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), targetParity = 1),
         )
         val out = derived(problem)
         assertEquals(listOf(Lit.make(2, true)), unitLiterals(out))
@@ -175,14 +173,10 @@ class XorUnitsTest {
 
     @Test
     fun `a contradictory xor system should refute the model`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Xor(intArrayOf(Lit.make(0, true)), targetParity = 1),
-                Xor(intArrayOf(Lit.make(0, true)), targetParity = 0),
-            ),
+        val problem = boolProblem(
+            1,
+            Xor(intArrayOf(Lit.make(0, true)), targetParity = 1),
+            Xor(intArrayOf(Lit.make(0, true)), targetParity = 0),
         )
 
         assertTrue(Presolver.run(problem.bake(), xorConfig).infeasible)
@@ -246,11 +240,9 @@ class XorUnitsTest {
 
     @Test
     fun `an odd coefficient on a column wider than 0-1 should contribute no parity`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 10)),
-            factors = listOf(Linear(longArrayOf(1L, 2L), intArrayOf(0, 1), LinearOp.EQ, 1L)),
+        val problem = intProblem(
+            Linear(longArrayOf(1L, 2L), intArrayOf(0, 1), LinearOp.EQ, 1L),
+            IntDomain(0, 3), IntDomain(0, 10),
         )
 
         assertTrue(Presolver.runSource(problem, xorConfig).passesFired.isEmpty())

@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -27,14 +28,7 @@ class PhaseSavingTest {
     @Test
     fun `a propagated phase should survive backtracking`() {
         for (nativeSat in listOf(false, true)) {
-            val problem = Problem(
-                2,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                ),
-            )
+            val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
             val native = PropagationSession(problem, nativeSat = nativeSat)
             val cp = CpSearchComponent(native, branching = CpBranching.None)
             val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(2))
@@ -106,12 +100,7 @@ class PhaseSavingTest {
 
     @Test
     fun `phase saving should keep saved values across a backtrack`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = emptyArray(),
-        )
+        val problem = boolProblem(3)
         val params = BacktrackParams(
             randomSeed = 0L,
             phaseSaving = true,

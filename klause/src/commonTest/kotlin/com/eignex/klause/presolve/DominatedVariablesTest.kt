@@ -1,9 +1,11 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -88,11 +90,9 @@ class DominatedVariablesTest {
 
     @Test
     fun `variables in a global constraint should not be fixed`() {
-        val problem = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 2) },
-            listOf(AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+            *Array(3) { IntDomain(0, 2) },
         )
         checkDualFix("global-excluded", problem, emptyMap(), emptySet())
     }
@@ -114,12 +114,7 @@ class DominatedVariablesTest {
 
     @Test
     fun `booleans in a two-sided cardinality should not be fixed`() {
-        val problem = Problem(
-            3,
-            0,
-            emptyArray(),
-            listOf(Cardinality(intArrayOf(pos(0), pos(1), pos(2)), min = 1, max = 1)),
-        )
+        val problem = boolProblem(3, Cardinality(intArrayOf(pos(0), pos(1), pos(2)), min = 1, max = 1))
         assertTrue(
             Presolver.run(problem.bake(), PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1))
                 .passesFired.isEmpty(),
@@ -128,12 +123,7 @@ class DominatedVariablesTest {
 
     @Test
     fun `a negative-weight pseudo-boolean LE should flip the safe direction`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            listOf(PseudoBoolean(longArrayOf(-1), intArrayOf(pos(0)), PbOp.LE, 0L)),
-        )
+        val problem = boolProblem(1, PseudoBoolean(longArrayOf(-1), intArrayOf(pos(0)), PbOp.LE, 0L))
         val out = fixed(problem, emptyMap(), emptyMap())
         assertEquals(minObjectiveBools(problem, emptyMap()), minObjectiveBools(out, emptyMap()))
         assertTrue(hasUnit(out, Lit.make(0, true)))

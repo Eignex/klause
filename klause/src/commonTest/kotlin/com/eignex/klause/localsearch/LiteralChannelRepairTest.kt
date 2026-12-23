@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -547,12 +548,7 @@ class LiteralChannelRepairTest {
     @Test
     fun `multi-input Boolean fold single-witness direction should repair a single input`() {
         // b2 <=> (b0 \/ b1); clause demands b2.
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(2, true)))),
-        )
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(2, true))))
         val sweep = assertNotNull(
             DefinitionalSweep.infer(
                 problem,
@@ -668,12 +664,7 @@ class LiteralChannelRepairTest {
         val topBase = (layers - 1) * width
         val rootOut = layers * width
         folds.add(BoolFoldDefinition(rootOut, IntArray(width) { Lit.make(topBase + it, true) }, isAnd = false))
-        val problem = Problem(
-            numBoolVars = totalBools,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(rootOut, true)))),
-        )
+        val problem = boolProblem(totalBools, Clause(intArrayOf(Lit.make(rootOut, true))))
         val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = folds))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
         state.invariants = sweep.network(0, totalBools)

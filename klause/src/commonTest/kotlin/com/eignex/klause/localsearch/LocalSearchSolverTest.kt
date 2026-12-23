@@ -1,9 +1,11 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -158,12 +160,7 @@ class LocalSearchSolverTest {
     @Test
     fun `minimize should report an objective past the 64-bit range without wrapping`() {
         val wide = 1L shl 62
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-wide, wide)),
-            arrayOf<Factor>(Linear(longArrayOf(1), intArrayOf(0), LinearOp.EQ, 1L shl 61)),
-        )
+        val problem = intProblem(Linear(longArrayOf(1), intArrayOf(0), LinearOp.EQ, 1L shl 61), IntDomain(-wide, wide))
         val objective = LinearObjective(intCoefficients = longArrayOf(8L))
         val params = LocalSearchParams(maxFlips = 1_000, randomSeed = 1)
 
@@ -175,11 +172,9 @@ class LocalSearchSolverTest {
     @Test
     fun `a gradient view that disagrees with the linear objective should only guide moves`() {
         // The view reads p = x0·x1 alone; the linear objective p + x0 is the rewrite presolve left behind.
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(1, 3), IntDomain(1, 3), IntDomain(0, 20)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 1)),
+        val problem = intProblem(
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
+            IntDomain(1, 3), IntDomain(1, 3), IntDomain(0, 20),
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(arrayOf(Product(a = 0, b = 1, result = 2)), numIntVars = 3))
         val gradient = sweep.functionalObjective(intArrayOf(2), longArrayOf(1L), constant = 0L, minimize = true)
@@ -214,12 +209,7 @@ class LocalSearchSolverTest {
     }
 
     // Choose ≥ 4 of 12 booleans to minimise their weights: the optimum picks the four cheapest.
-    private fun problem() = Problem(
-        numBoolVars = 12,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(Cardinality(IntArray(12) { Lit.make(it, true) }, min = 4, max = 12)),
-    )
+    private fun problem() = boolProblem(12, Cardinality(IntArray(12) { Lit.make(it, true) }, min = 4, max = 12))
 
     private val weights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L, 12L, 4L, 11L, 10L)
     private val optimum = 10.0 // 1 (var4) + 2 (var6) + 3 (var1) + 4 (var9)
@@ -399,12 +389,7 @@ class LocalSearchSolverTest {
     @Test
     fun `minimize should honor cancellation during a descent scan`() {
         val n = 4000
-        val problem = Problem(
-            numBoolVars = n,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = emptyArray(),
-        )
+        val problem = boolProblem(n)
         val solver = LocalSearchSolver(problem.bake(), greedyRepairOnRestart = false)
         var polls = 0
         val cancellation = ExecutionControl { ++polls > 100 }

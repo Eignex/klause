@@ -5,11 +5,13 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.opb.Opb
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -444,15 +446,11 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `native decision allowance exhaustion should not reopen a core query`() {
-        val problem = Problem(
+        val problem = boolProblem(
             5,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true))),
         ).bake()
         val objective = LinearObjective(longArrayOf(1))
         for (params in listOf(
@@ -511,15 +509,11 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `private assumption traversal should resume across decision work pauses`() {
-        val problem = Problem(
+        val problem = boolProblem(
             5,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true))),
         ).bake()
         val objective = LinearObjective(longArrayOf(1))
         val search = CoreGuidedSearch(problem, objective, BacktrackParams(
@@ -734,14 +728,7 @@ class CoreGuidedSearchTest {
     fun `rebuilt core queries should retain captured propagation in engine views`() {
         val hard = Clause(intArrayOf(Lit.make(3, false), Lit.make(5, false)))
         val source = Problem(6, 0, emptyArray(), arrayOf(hard))
-        val engineView = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            ),
-        )
+        val engineView = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))))
         var augmentedChecks = 0
         val providers = observingHard(hard) { state ->
             if (state.problem.numBoolVars > engineView.numBoolVars) augmentedChecks++
@@ -770,14 +757,10 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `propagated core premises should preserve the cheaper original violation`() {
-        val problem = Problem(
+        val problem = boolProblem(
             4,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
         ).bake()
         val objective = LinearObjective(longArrayOf(-1, -10, 0, -10), constant = 21)
 
@@ -844,14 +827,10 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `weighted overlapping cores should preserve the original objective`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
         ).bake()
         val objective = LinearObjective(longArrayOf(-6, -1, -1), constant = 8)
 
@@ -919,14 +898,10 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `wide objective equality should retain exact weights`() {
-        val problem = Problem(
+        val problem = boolProblem(
             2,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(1, true))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true))),
         ).bake()
         val objective = LinearObjective(longArrayOf(Long.MAX_VALUE, Long.MAX_VALUE))
         val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
@@ -955,14 +930,10 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `cancellation after a core bound should retain the checked incumbent and residual weights`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
         ).bake()
         val objective = LinearObjective(longArrayOf(-6, -1, -1), constant = 8)
         var cancelled = false
@@ -996,14 +967,10 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `hard infeasibility should not be relaxed as an objective core`() {
-        val problem = Problem(
+        val problem = boolProblem(
             1,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(0, false))),
         ).bake()
 
         val result = CoreGuidedSolver(problem, LpSolveContext.Production)
@@ -1054,11 +1021,9 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `negative integer costs should charge signed value gaps from the root maximum`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(intDomainFromSurvivors(longArrayOf(0, 3, 8)), IntDomain(0, 1)),
-            listOf(Linear(longArrayOf(1, 6), intArrayOf(0, 1), LinearOp.LE, 9)),
+        val problem = intProblem(
+            Linear(longArrayOf(1, 6), intArrayOf(0, 1), LinearOp.LE, 9),
+            intDomainFromSurvivors(longArrayOf(0, 3, 8)), IntDomain(0, 1),
         ).bake()
         val floors = mutableListOf<Double>()
         val objective = LinearObjective(intCoefficients = longArrayOf(-2, -7), constant = 4)

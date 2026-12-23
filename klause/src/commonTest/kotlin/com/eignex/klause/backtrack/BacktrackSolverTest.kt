@@ -12,6 +12,7 @@ import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.boolProblem
 import com.eignex.klause.brute.BruteForceParams
 import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.arithmetic.Linear
@@ -19,6 +20,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -203,12 +205,7 @@ class BacktrackSolverTest {
                     deductions += implied
                 }
             }
-            val problem = Problem(
-                2,
-                0,
-                emptyArray(),
-                arrayOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-            )
+            val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
 
             val result = BacktrackSolver(problem.bake()).solve(
                 BacktrackParams(
@@ -290,16 +287,12 @@ class BacktrackSolverTest {
 
     @Test
     fun `unsat core should capture chained propagation through intermediate factors`() {
-        val p = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(2, false))),
-            ),
+        val p = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(2, false))),
         )
         val verdict = assertIs<SolveResult.Unsat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
         val core = verdict.core ?: error("expected propagation-derived unsat core, got null")
@@ -312,12 +305,7 @@ class BacktrackSolverTest {
 
     @Test
     fun `maxInstructions should cap the search when smaller than maxDecisions`() {
-        val p = Problem(
-            numBoolVars = 10,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Cardinality(IntArray(10) { Lit.make(it, true) }, min = 0, max = 10)),
-        )
+        val p = boolProblem(10, Cardinality(IntArray(10) { Lit.make(it, true) }, min = 0, max = 10))
         val tight = BacktrackSolver(p.bake()).solve(
             BacktrackParams(
                 maxDecisions = Long.MAX_VALUE,
@@ -338,14 +326,10 @@ class BacktrackSolverTest {
 
     @Test
     fun `returned assumption core should retain transitive propagated premises`() {
-        val problem = Problem(
+        val problem = boolProblem(
             4,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
         ).bake()
         val params = BacktrackParams(
             randomSeed = 0L,
@@ -361,18 +345,14 @@ class BacktrackSolverTest {
 
     @Test
     fun `enumerate should yield every distinct model of exactly-one`() {
-        val p = Problem(
-            numBoolVars = 4,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Cardinality.exactlyOne(
-                    intArrayOf(
-                        Lit.make(0, true),
-                        Lit.make(1, true),
-                        Lit.make(2, true),
-                        Lit.make(3, true),
-                    ),
+        val p = boolProblem(
+            4,
+            Cardinality.exactlyOne(
+                intArrayOf(
+                    Lit.make(0, true),
+                    Lit.make(1, true),
+                    Lit.make(2, true),
+                    Lit.make(3, true),
                 ),
             ),
         )
@@ -390,12 +370,7 @@ class BacktrackSolverTest {
     @Test
     fun `a deadline firing inside propagation should yield Unknown rather than a solution`() {
         // cancelFloor 0 lets the deadline cut the very first fixpoint short.
-        val p = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        )
+        val p = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
         val fired = BacktrackSolver(p.bake()).solve(
             BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { true }, propagationCancelFloor = 0),
         )
@@ -417,11 +392,9 @@ class BacktrackSolverTest {
             "LastConflict" to LastConflict(DomWdeg()),
         )
         for ((name, selector) in selectors) {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 1,
-                intDomains = arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)),
-                factors = arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, -5)),
+            val problem = intProblem(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, -5),
+                IntDomain(Long.MIN_VALUE, Long.MAX_VALUE),
             )
 
             val result = BacktrackSolver(problem.bake()).solve(
@@ -438,11 +411,9 @@ class BacktrackSolverTest {
 
     @Test
     fun `an equality on an unbounded column should propagate to its single value`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 7)),
+        val problem = intProblem(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 7),
+            IntDomain(Long.MIN_VALUE, Long.MAX_VALUE),
         )
 
         val result = BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L))
@@ -488,15 +459,11 @@ class BacktrackSolverTest {
 
     @Test
     fun `branch and bound should not over-prune with negative coefficients and holes`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(
-                IntDomain(0, 4),
-                IntDomain(0, 4).excludeValue(2),
-                IntDomain(0, 4).excludeValue(0).excludeValue(4),
-            ),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+            IntDomain(0, 4),
+            IntDomain(0, 4).excludeValue(2),
+            IntDomain(0, 4).excludeValue(0).excludeValue(4),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(-1L, 2L, -1L))
 
@@ -526,12 +493,7 @@ class BacktrackSolverTest {
 
     @Test
     fun `improvements should yield a single infeasible on an infeasible problem`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(3, 5)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1), IntDomain(3, 5))
         val obj = LinearObjective(intCoefficients = longArrayOf(1L))
         val seq = BacktrackSolver(problem.bake()).improvements(obj, BacktrackParams(randomSeed = 0L)).toList()
         assertEquals(1, seq.size)

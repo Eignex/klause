@@ -1,9 +1,8 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
@@ -14,12 +13,7 @@ class LastConflictTest {
 
     @Test
     fun `last-conflict should prioritise the failing variable on the next pick`() {
-        val problem = Problem(
-            numBoolVars = 5,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
-        )
+        val problem = boolProblem(5, Clause(intArrayOf(Lit.make(0, true))))
         val base = RandomVariable
         val lc = LastConflict(base)
         lc.onConflict(VarRef.Bool(3))
@@ -34,12 +28,7 @@ class LastConflictTest {
 
     @Test
     fun `last-conflict should clear its pending var on a successful commit`() {
-        val problem = Problem(
-            numBoolVars = 5,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = emptyArray(),
-        )
+        val problem = boolProblem(5)
         val lc = LastConflict(SmallestDomain)
         lc.onConflict(VarRef.Bool(2))
         lc.onCommit(VarRef.Bool(2))
