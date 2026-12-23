@@ -16,6 +16,16 @@ import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
 
+// A wide row is sampled afresh each pick: enumerating it floods one pick with more candidates than the
+// deadline can score, while successive samples still cover different slices of the row.
+internal inline fun forEachRepairIndex(state: LocalSearchState, size: Int, action: (Int) -> Unit) {
+    if (size <= LINEAR_REPAIR_SAMPLE_CAP) {
+        for (i in 0 until size) action(i)
+    } else {
+        repeat(LINEAR_REPAIR_SAMPLE_CAP) { action(state.rng.nextInt(size)) }
+    }
+}
+
 // Compact 64-bit integer linear invariant covering unconditional, implied, and equivalent rows.
 internal class LinearInvariant(
     private val coeffs: LongArray,
@@ -231,17 +241,8 @@ internal class LinearInvariant(
         if (target != cur) sink.addChannelingIntSet(state, intVar, target)
     }
 
-    // A wide row is sampled afresh each pick: enumerating it floods one pick with more candidates than the
-    // deadline can score, while successive samples still cover different slices of the row.
-    private inline fun forEachRepairTerm(state: LocalSearchState, action: (Int) -> Unit) {
-        val n = vars.size
-        if (n <= LINEAR_REPAIR_SAMPLE_CAP) {
-            for (i in 0 until n) action(i)
-        } else {
-            val rng = state.rng
-            repeat(LINEAR_REPAIR_SAMPLE_CAP) { action(rng.nextInt(n)) }
-        }
-    }
+    private inline fun forEachRepairTerm(state: LocalSearchState, action: (Int) -> Unit) =
+        forEachRepairIndex(state, vars.size, action)
 
     override fun contributeChanneling(
         state: LocalSearchState,

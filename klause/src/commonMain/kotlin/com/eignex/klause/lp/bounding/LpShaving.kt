@@ -102,6 +102,18 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
     val replacements = ArrayList<Factor>()
     var removedCount = 0
     var probes = 0
+
+    // The source rewrite keeps the real columns, declared value sets and open-side marks that a kept row may
+    // address; restating the integer boxes alone would drop them.
+    fun othersThan(row: Int): Problem {
+        val kept = ArrayList<Factor>(problem.factors.size + replacements.size)
+        for (idx in problem.factors.indices) {
+            if (idx != row && !removed.contains(idx)) kept.add(problem.factors[idx])
+        }
+        kept.addAll(replacements)
+        return problem.withFactors(kept.toTypedArray())
+    }
+
     for (i in problem.factors.indices) {
         if (probes >= SHAVE_MAX_ITERS || token()) break
         val f = problem.factors[i]
@@ -112,14 +124,7 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
                     if (relation == LinearOp.NE) continue
                     val row = f.integerConstants ?: continue
                     probes++
-                    val kept = ArrayList<Factor>(problem.factors.size + replacements.size)
-                    for (idx in problem.factors.indices) {
-                        if (idx != i && !removed.contains(idx)) kept.add(problem.factors[idx])
-                    }
-                    kept.addAll(replacements)
-                    // The source rewrite keeps the real columns, declared value sets and open-side marks that a kept
-                    // row may address; restating the integer boxes alone would drop them.
-                    val others = problem.withFactors(kept.toTypedArray())
+                    val others = othersThan(i)
                     val a = LongArray(problem.numIntVars)
                     for (k in f.vars.indices) a[f.vars[k]] += row.coeff(k)
                     val b = row.bound.toDouble()
@@ -142,12 +147,7 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
                     val hi = interval.upper
                     if (lo == null && hi == null) continue
                     probes++
-                    val kept = ArrayList<Factor>(problem.factors.size + replacements.size)
-                    for (idx in problem.factors.indices) {
-                        if (idx != i && !removed.contains(idx)) kept.add(problem.factors[idx])
-                    }
-                    kept.addAll(replacements)
-                    val others = problem.withFactors(kept.toTypedArray())
+                    val others = othersThan(i)
                     val a = LongArray(problem.numIntVars)
                     val coeffs = storage.coefficients.toLongArray()
                     for (k in f.vars.indices) a[f.vars[k]] += coeffs[k]

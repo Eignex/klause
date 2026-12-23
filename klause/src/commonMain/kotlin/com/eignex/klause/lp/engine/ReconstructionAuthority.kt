@@ -34,7 +34,7 @@ internal data class ReconstructionLimits(
         allocation: Long? = null,
     ): ReconstructionLimits {
         val workLimit = work?.coerceAtLeast(0L) ?: Long.MAX_VALUE
-        val allocationLimit = allocation?.coerceAtLeast(0L) ?: fundedAllocation(workLimit)
+        val allocationLimit = allocation?.coerceAtLeast(0L) ?: maxOf(maxAllocation, fundedAllocation(workLimit))
         return copy(
             maxCoordinates = model.numVars,
             maxEntries = model.reconstructionEntries(),
@@ -42,16 +42,12 @@ internal data class ReconstructionLimits(
             maxAllocation = allocationLimit,
         )
     }
-
-    private fun fundedAllocation(workLimit: Long): Long {
-        val scaled = if (workLimit >= Long.MAX_VALUE / RECONSTRUCTION_BYTES_PER_WORK) {
-            Long.MAX_VALUE
-        } else {
-            workLimit * RECONSTRUCTION_BYTES_PER_WORK
-        }
-        return maxOf(maxAllocation, scaled)
-    }
 }
+
+// Allocation that a work limit pays for, saturated for an unlimited one.
+internal fun fundedAllocation(workLimit: Long): Long =
+    if (workLimit >= Long.MAX_VALUE / RECONSTRUCTION_BYTES_PER_WORK) Long.MAX_VALUE
+    else workLimit * RECONSTRUCTION_BYTES_PER_WORK
 
 internal fun LpModel.reconstructionEntries(): Int {
     val nonzeros = exactState?.model?.layoutStorage?.totalNonzeros

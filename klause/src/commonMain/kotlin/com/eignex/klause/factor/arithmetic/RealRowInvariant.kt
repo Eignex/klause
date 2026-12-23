@@ -431,35 +431,22 @@ internal class FloatLinearInvariant private constructor(
         if (!sum.isFinite()) return
         val goal = goalSum(want, acc.sum.hi, acc.sum.lo) ?: return
         val needIncrease = goal > sum
-        if (boolLits.isNotEmpty()) {
-            val m = boolLits.size
-            val sampled = m > LINEAR_REPAIR_SAMPLE_CAP
-            repeat(if (sampled) LINEAR_REPAIR_SAMPLE_CAP else m) { k ->
-                val idx = if (sampled) state.rng.nextInt(m) else k
-                val lit = boolLits[idx]
-                val v = Lit.variable(lit)
-                val c = boolCoeffs[idx]
-                if (c == 0.0) return@repeat
-                val holds = Lit.evaluate(lit, state.assignment.boolValue(v))
-                val step = if (holds) -c else c
-                if ((step > 0.0) == needIncrease || (op == LinearOp.NE && want)) sink.addBoolFlip(v)
-            }
+        forEachRepairIndex(state, boolLits.size) { index ->
+            val lit = boolLits[index]
+            val v = Lit.variable(lit)
+            val c = boolCoeffs[index]
+            if (c == 0.0) return@forEachRepairIndex
+            val holds = Lit.evaluate(lit, state.assignment.boolValue(v))
+            val step = if (holds) -c else c
+            if ((step > 0.0) == needIncrease || (op == LinearOp.NE && want)) sink.addBoolFlip(v)
         }
-        val rn = realVars.size
-        val sampledReals = rn > LINEAR_REPAIR_SAMPLE_CAP
-        repeat(if (sampledReals) LINEAR_REPAIR_SAMPLE_CAP else rn) { k ->
-            val i = if (sampledReals) state.rng.nextInt(rn) else k
+        forEachRepairIndex(state, realVars.size) { i ->
             val c = realCoeffs[i]
-            if (c == 0.0) return@repeat
-            proposeRealStep(state, realVars[i], c, goal - sum, sink)
+            if (c != 0.0) proposeRealStep(state, realVars[i], c, goal - sum, sink)
         }
-        val inN = intVars.size
-        val sampledInts = inN > LINEAR_REPAIR_SAMPLE_CAP
-        repeat(if (sampledInts) LINEAR_REPAIR_SAMPLE_CAP else inN) { k ->
-            val i = if (sampledInts) state.rng.nextInt(inN) else k
+        forEachRepairIndex(state, intVars.size) { i ->
             val c = intCoeffs[i]
-            if (c == 0.0) return@repeat
-            proposeIntStep(state, intVars[i], c, goal - sum, sink)
+            if (c != 0.0) proposeIntStep(state, intVars[i], c, goal - sum, sink)
         }
     }
 
@@ -532,7 +519,6 @@ internal class FloatLinearInvariant private constructor(
         val acc = sumOf(state, factorId)
         val sum = acc.sum.value()
         if (!sum.isFinite() || shortfall(acc.sum.hi, acc.sum.lo) != 0.0) return
-        val realLimit = minOf(realVars.size, REAL_ROW_COUPLED_REAL_CAP)
         val discreteLimit = minOf(intVars.size, REAL_ROW_COUPLED_DISCRETE_CAP)
         for (di in 0 until discreteLimit) {
             val v = intVars[di]
@@ -547,18 +533,7 @@ internal class FloatLinearInvariant private constructor(
                     if (cur <= dom.min) continue else dom.lower(cur)
                 }
                 val drift = cv * (next - cur).toDouble()
-                for (ri in 0 until realLimit) {
-                    val r = realVars[ri]
-                    val cr = realCoeffs[ri]
-                    if (cr == 0.0) continue
-                    val curR = state.assignment.realValue(r)
-                    val targetR = (curR - drift / cr).coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
-                    if (!targetR.isFinite() || targetR == curR) continue
-                    val newSum = sum + drift + cr * (targetR - curR)
-                    if (shortfall(newSum, 0.0) == 0.0) {
-                        sink.addCompound(listOf(Move.IntSet(v, next), Move.RealSet(r, targetR)))
-                    }
-                }
+                proposeCompensated(state, sink, sum, drift) { Move.IntSet(v, next) }
             }
         }
         val boolLimit = minOf(boolLits.size, REAL_ROW_COUPLED_DISCRETE_CAP)
@@ -569,18 +544,27 @@ internal class FloatLinearInvariant private constructor(
             val bv = Lit.variable(lit)
             val holds = Lit.evaluate(lit, state.assignment.boolValue(bv))
             val drift = if (holds) -cb else cb
-            for (ri in 0 until realLimit) {
-                val r = realVars[ri]
-                val cr = realCoeffs[ri]
-                if (cr == 0.0) continue
-                val curR = state.assignment.realValue(r)
-                val targetR = (curR - drift / cr).coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
-                if (!targetR.isFinite() || targetR == curR) continue
-                val newSum = sum + drift + cr * (targetR - curR)
-                if (shortfall(newSum, 0.0) == 0.0) {
-                    sink.addCompound(listOf(Move.BoolFlip(bv), Move.RealSet(r, targetR)))
-                }
-            }
+            proposeCompensated(state, sink, sum, drift) { Move.BoolFlip(bv) }
+        }
+    }
+
+    // Pairs a discrete move that shifts the sum by `drift` with each real column that can absorb it.
+    private inline fun proposeCompensated(
+        state: LocalSearchState,
+        sink: MoveSink,
+        sum: Double,
+        drift: Double,
+        discrete: () -> Move,
+    ) {
+        for (ri in 0 until minOf(realVars.size, REAL_ROW_COUPLED_REAL_CAP)) {
+            val r = realVars[ri]
+            val cr = realCoeffs[ri]
+            if (cr == 0.0) continue
+            val curR = state.assignment.realValue(r)
+            val targetR = (curR - drift / cr).coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
+            if (!targetR.isFinite() || targetR == curR) continue
+            val newSum = sum + drift + cr * (targetR - curR)
+            if (shortfall(newSum, 0.0) == 0.0) sink.addCompound(listOf(discrete(), Move.RealSet(r, targetR)))
         }
     }
 

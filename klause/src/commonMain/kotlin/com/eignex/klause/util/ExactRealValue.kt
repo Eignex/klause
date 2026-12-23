@@ -60,23 +60,7 @@ sealed interface ExactRealExpression {
         val definingCoefficients: List<BigFraction> get() = definingPolynomial.coefficients
 
         /** Render this root selection with its defining coefficients and one-based index. */
-        fun toExactString(): String {
-            if (definingPolynomial.degree < DENSE_COEFFICIENT_SLOTS) {
-                return "root($rootIndex;[${definingCoefficients.joinToString(",")}])"
-            }
-            return buildString {
-                append("root(").append(rootIndex).append(";{")
-                var first = true
-                definingPolynomial.forEachCoefficient { exponent, coefficient ->
-                    if (!coefficient.isZero) {
-                        if (!first) append(',')
-                        first = false
-                        append(exponent).append(':').append(coefficient)
-                    }
-                }
-                append("})")
-            }
-        }
+        fun toExactString(): String = definingPolynomial.rootString(rootIndex)
     }
 
     /** The positive circle constant. */

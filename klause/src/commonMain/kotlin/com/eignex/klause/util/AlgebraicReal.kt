@@ -18,24 +18,7 @@ class AlgebraicReal internal constructor(
     val definingCoefficients: List<BigFraction> get() = definingPolynomial.coefficients
 
     /** Render the exact rational or the selected root with its defining coefficients and one-based index. */
-    fun toExactString(): String {
-        rational?.let { return it.toString() }
-        if (definingPolynomial.degree < DENSE_COEFFICIENT_SLOTS) {
-            return "root($rootIndex;[${definingCoefficients.joinToString(",")}])"
-        }
-        return buildString {
-            append("root(").append(rootIndex).append(";{")
-            var first = true
-            definingPolynomial.forEachCoefficient { exponent, coefficient ->
-                if (!coefficient.isZero) {
-                    if (!first) append(',')
-                    first = false
-                    append(exponent).append(':').append(coefficient)
-                }
-            }
-            append("})")
-        }
-    }
+    fun toExactString(): String = rational?.toString() ?: definingPolynomial.rootString(rootIndex)
 
     /** Exact lower isolating bound, excluded for a nonpoint interval. */
     val lowerBound: BigFraction get() = interval.lower

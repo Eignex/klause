@@ -48,6 +48,14 @@ internal class RationalPolynomial(coefficients: List<BigFraction>) {
     }
 }
 
+// The `index`th real root with every nonzero coefficient, by exponent once a dense list would be too long.
+internal fun RationalPolynomial.rootString(index: Int): String {
+    if (degree < DENSE_COEFFICIENT_SLOTS) return "root($index;[${coefficients.joinToString(",")}])"
+    val terms = ArrayList<String>()
+    forEachCoefficient { exponent, coefficient -> if (!coefficient.isZero) terms.add("$exponent:$coefficient") }
+    return "root($index;{${terms.joinToString(",")}})"
+}
+
 internal data class RationalInterval(val lower: BigFraction, val upper: BigFraction) {
     init {
         require(lower <= upper)

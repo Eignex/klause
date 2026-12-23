@@ -767,64 +767,43 @@ class CpSearchComponent(
             this@CpSearchComponent.session.explanationState.arithmeticLearningTrace?.record(
                 "analysis.mapped-target", learned.backjumpLevel.toLong(), decisionLevel.toLong(),
                 this@CpSearchComponent.session.decisionLevel.toLong())
-            val result = when (learned) {
-                is ConflictAnalyzer.AnalysisResult.Learned -> this@CpSearchComponent.session.addLearnedClause(
-                    Clause(learned.literals),
-                    learned.lbd,
-                )
-
-                is ConflictAnalyzer.AnalysisResult.LearnedPb -> {
-                    val compact = learned.compactWeights
-                    if (compact != null) {
-                        this@CpSearchComponent.session.addLearnedPb(
-                            compact,
-                            learned.literals,
-                            learned.compactDegree,
-                            learned.lbd,
-                        )
-                    } else {
-                        this@CpSearchComponent.session.addLearnedPb(
-                            learned.weights,
-                            learned.literals,
-                            learned.degree,
-                            learned.lbd,
-                        )
-                    }
-                }
-
-                is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ->
-                    this@CpSearchComponent.session.addLearnedIntegerRow(learned)
-            }
+            val result = this@CpSearchComponent.session.addLearned(learned)
             lastResult = result
-            return when (result) {
-                is PropagationResult.Implied -> {
-                    // The clause stays in this component's own database. Copying it into the shared one
-                    // would give the same clause two watch indexes and two reduction policies, and the
-                    // shared analyzer reaches this component's reasoning through `reasonFor` instead.
-                    when (import(result, session)) {
-                        ComponentResult.Consistent -> when (session.propagate()) {
-                            ComponentResult.Consistent -> SearchLearnedConflictResult.Resume
-                            is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
-                            ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
-                        }
+            if (result is PropagationResult.Unsat) {
+                cascadeConflictObserver?.invoke(result)
+                if (this@CpSearchComponent.session.fixpointCancelled) session.requestCancellationPoll()
+            }
+            return afterLearned(result, session, { it.propagate() }) { CpLearnedConflict(it) }
+        }
+    }
 
-                        is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
+    // Carries an implied consequence into the shared search, or maps a further conflict to the next consequence.
+    internal inline fun afterLearned(
+        result: PropagationResult,
+        session: SearchSession,
+        propagate: (SearchSession) -> ComponentResult,
+        next: (ConflictAnalyzer.AnalysisResult.LearnedConstraint) -> SearchLearnedConflict,
+    ): SearchLearnedConflictResult = when (result) {
+        // The clause stays in this component's own database. Copying it into the shared one would give the same
+        // clause two watch indexes and two reduction policies, and the shared analyzer reaches this component's
+        // reasoning through `reasonFor` instead.
+        is PropagationResult.Implied -> {
+            val imported = import(result, session)
+            when (if (imported == ComponentResult.Consistent) propagate(session) else imported) {
+                ComponentResult.Consistent -> SearchLearnedConflictResult.Resume
+                is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
+                ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
+            }
+        }
 
-                        ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
-                    }
-                }
-
-                is PropagationResult.Unsat -> {
-                    cascadeConflictObserver?.invoke(result)
-                    if (this@CpSearchComponent.session.fixpointCancelled) session.requestCancellationPoll()
-                    val next = mappedLearnedConstraint(
-                        result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint)
-                    when {
-                        next == null -> SearchLearnedConflictResult.Chronological
-                        next.backjumpLevel == 0 && next.isContradiction -> SearchLearnedConflictResult.Exhausted
-                        else -> SearchLearnedConflictResult.Backjump(CpLearnedConflict(next))
-                    }
-                }
+        is PropagationResult.Unsat -> {
+            val learned = mappedLearnedConstraint(
+                result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint,
+            )
+            when {
+                learned == null -> SearchLearnedConflictResult.Chronological
+                learned.backjumpLevel == 0 && learned.isContradiction -> SearchLearnedConflictResult.Exhausted
+                else -> SearchLearnedConflictResult.Backjump(next(learned))
             }
         }
     }
