@@ -6,8 +6,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
 // Every structure is empty when no factor opts in. Incremental states reserve
-// slots for mid-life integer consumers. Clausal presolve has no integer events
-// to deliver.
+// slots for mid-life integer consumers.
 internal class IntEventMachinery private constructor(
     projection: PropagationProblem,
     incremental: Boolean,
@@ -22,7 +21,7 @@ internal class IntEventMachinery private constructor(
     ) : this(projection, incremental, null, null, null, null)
     private val problem: Problem = projection.problem
 
-    private val mutableIntEvents = incremental && !projection.clausalPresolve
+    private val mutableIntEvents = incremental
     var on: Boolean = projection.usesIntEventWatchers || mutableIntEvents
         private set
 

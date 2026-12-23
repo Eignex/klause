@@ -133,14 +133,13 @@ internal class PropagationQueue private constructor(
             checkpoint: () -> Unit,
         ): PropagationQueue {
             val problem = projection.problem
-            val compact = compactRoot || projection.clausalPresolve
-            val small = !staged && (native || compact)
+            val small = !staged && (native || compactRoot)
             // Mixed base clauses run on the native trail, but stamps still address every source ID.
             val queue = propagationDeque(problem.numFactors, small || (staged && projection.mixedClauseWatches))
             checkpoint()
             val stamps = IntArray(if (small) 8 else problem.numFactors.coerceAtLeast(8))
             return PropagationQueue(
-                queue, stamps, if (compact) DynamicBits(problem.numFactors) else null,
+                queue, stamps, if (compactRoot) DynamicBits(problem.numFactors) else null,
                 splitStamps = staged && !native && problem.numIntVars == 0 && problem.numRealVars == 0,
             )
         }
