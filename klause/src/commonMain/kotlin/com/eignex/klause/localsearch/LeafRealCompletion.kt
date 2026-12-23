@@ -14,9 +14,6 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.LpStats
-import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
@@ -25,6 +22,9 @@ import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.solver.validation.exactRealCosts
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.verifyRealCoordinates
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.LpStats
+import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl

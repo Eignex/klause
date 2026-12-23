@@ -18,8 +18,8 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.LpStatsSink
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet

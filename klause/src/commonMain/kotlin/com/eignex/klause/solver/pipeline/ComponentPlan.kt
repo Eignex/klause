@@ -17,8 +17,8 @@ import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.encodingPreparationScope
-import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolvePreparationStage
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.theory.EncoderDecline

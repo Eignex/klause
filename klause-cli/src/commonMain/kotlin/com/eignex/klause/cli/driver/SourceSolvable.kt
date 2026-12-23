@@ -18,7 +18,7 @@ import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.solver.pipeline.sourceObjective
-import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

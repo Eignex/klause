@@ -16,7 +16,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE

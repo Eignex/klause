@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 import com.eignex.klause.lp.engine.CutFamily
 import kotlin.time.TimeSource

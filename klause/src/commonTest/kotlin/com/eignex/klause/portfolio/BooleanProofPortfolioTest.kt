@@ -14,7 +14,6 @@ import com.eignex.klause.lp.cut.CutSharing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceObjective
@@ -23,6 +22,7 @@ import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.BooleanProofContext
 import com.eignex.klause.util.ExecutionControl
@@ -58,7 +58,7 @@ class BooleanProofPortfolioTest {
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK,
             btPool = listOf { BacktrackCatalog.byLabel("first-fail") })
         val factories = PortfolioBuilder.factories(problem, scenario, null, null, null, null,
-            ProblemProfile.of(problem, false))
+            problemProfileOf(problem, false))
         val workers = List(2) { slot ->
             factories[slot % factories.size].materialize(slot, 1L, null)
                 .bindSource(SourceWorkerBinding(invocation))
@@ -148,7 +148,7 @@ class BooleanProofPortfolioTest {
         val invocation = EngineInvocation(problem.prepareExecutionPlan(), ModelIdentity.of(problem),
             sourceAssumptions = pins)
         val factories = PortfolioBuilder.factories(problem, scenario, null, null, null, null,
-            ProblemProfile.of(problem, false))
+            problemProfileOf(problem, false))
         val workers = List(2) { slot ->
             factories[slot % factories.size].materialize(slot, 1L, null)
                 .bindSource(SourceWorkerBinding(invocation))

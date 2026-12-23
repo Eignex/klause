@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 /** Shared learned-clause telemetry collected during one complete open-theory solve. */
 data class OpenTheoryClauseStats(

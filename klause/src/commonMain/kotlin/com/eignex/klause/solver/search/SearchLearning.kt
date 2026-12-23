@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.solver.result.GLUE_LBD
-import com.eignex.klause.solver.result.OpenTheoryClauseStats
+import com.eignex.klause.stats.GLUE_LBD
+import com.eignex.klause.stats.OpenTheoryClauseStats
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet

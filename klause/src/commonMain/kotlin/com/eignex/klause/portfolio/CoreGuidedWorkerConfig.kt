@@ -15,7 +15,7 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.SharingChannel
+import com.eignex.klause.stats.SharingChannel
 
 internal class CoreGuidedWorkerConfig(
     private val nodeBudget: NodeBudget? = null,

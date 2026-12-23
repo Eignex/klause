@@ -7,6 +7,7 @@ import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceResultEvidence
 import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 
 /** Exact source linear authority, with incumbent and bound retained independently of completion. */

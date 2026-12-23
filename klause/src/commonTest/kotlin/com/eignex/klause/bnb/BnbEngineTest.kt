@@ -43,10 +43,10 @@ import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs

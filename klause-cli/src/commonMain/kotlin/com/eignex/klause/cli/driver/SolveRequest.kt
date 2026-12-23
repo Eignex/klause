@@ -11,8 +11,8 @@ import com.eignex.klause.solver.pipeline.FiniteSolveShape
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.maximizeSourceObjective
-import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
 
 // A parsed instance lowered to what the solve driver needs, independent of the mode.

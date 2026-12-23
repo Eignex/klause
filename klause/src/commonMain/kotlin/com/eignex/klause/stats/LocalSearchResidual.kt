@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 /** Graded violations of one committed local-search assignment; this observation is not a feasible witness. */
 data class LocalSearchResidual(

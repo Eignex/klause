@@ -50,11 +50,8 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SingleIntObjective
-import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.SolveStats
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsatCore
 import com.eignex.klause.solver.result.terminationReason
@@ -92,6 +89,9 @@ import com.eignex.klause.solver.validation.exactRealCosts
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.solver.withSourceSemantics
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices

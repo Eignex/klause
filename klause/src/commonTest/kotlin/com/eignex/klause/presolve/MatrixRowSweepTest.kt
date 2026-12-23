@@ -12,8 +12,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolveSizeStats
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction

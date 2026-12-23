@@ -9,7 +9,7 @@ import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
-import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
 
 internal fun reportOpenTheoryOptimum(

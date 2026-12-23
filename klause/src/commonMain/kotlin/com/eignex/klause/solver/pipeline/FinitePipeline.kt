@@ -26,10 +26,10 @@ import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.PresolveInvocationOutcome
-import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolvePreparationStage
-import com.eignex.klause.solver.result.PresolveStats
+import com.eignex.klause.stats.PresolveInvocationOutcome
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolvePreparationStage
+import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.time.Duration

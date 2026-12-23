@@ -18,13 +18,13 @@ import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.theory.finiteLinearModel
 import com.eignex.klause.theory.unconditionalFiniteLinearModel
 import com.eignex.klause.util.ExecutionControl

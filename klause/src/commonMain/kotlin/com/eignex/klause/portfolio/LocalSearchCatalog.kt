@@ -12,8 +12,8 @@ import com.eignex.klause.localsearch.strategy.FeasibilityJump
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.localsearch.strategy.ProbSat
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.solver.ProblemClass
-import com.eignex.klause.solver.ProblemProfile
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ArmCatalog
 
 /**

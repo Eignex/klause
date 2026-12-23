@@ -1,6 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.ProblemClass
+import com.eignex.klause.stats.ProblemClass
 
 // What an arm covers in a roster. PortfolioRoster seats the best eligible arm of each needed role before it
 // fills by rank. Roles decide who is in the roster; ArmFamily decides who runs next.

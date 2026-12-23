@@ -1,11 +1,11 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.result.PresolveStats
-import com.eignex.klause.solver.result.SearchStats
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
+import com.eignex.klause.stats.PresolveStats
+import com.eignex.klause.stats.SearchStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.followStopControl

@@ -33,8 +33,6 @@ import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.SolveStats
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
@@ -44,6 +42,8 @@ import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
+import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.qfnia.QuadraticIntegerComponent
 import com.eignex.klause.theory.qfnia.QuadraticIntegerNode
 import com.eignex.klause.theory.qfnia.checkNonlinearSource

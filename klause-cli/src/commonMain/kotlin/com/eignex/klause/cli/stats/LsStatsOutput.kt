@@ -1,6 +1,6 @@
 package com.eignex.klause.cli.stats
 
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.SolveStats
 
 internal fun lsStatPairs(stats: SolveStats, solveTimeMs: Long): List<Pair<String, String>> {
     val moves = stats.ls.moves.sum

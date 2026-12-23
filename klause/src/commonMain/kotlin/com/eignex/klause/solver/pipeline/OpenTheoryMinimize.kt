@@ -21,12 +21,10 @@ import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.pipeline.ProblemPipeline
-import com.eignex.klause.solver.pipeline.componentPlan
 import com.eignex.klause.solver.result.LinearOptimizationResult
-import com.eignex.klause.solver.result.SolveStats
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

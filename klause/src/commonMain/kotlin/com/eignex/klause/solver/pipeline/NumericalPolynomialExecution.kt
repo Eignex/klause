@@ -23,8 +23,6 @@ import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.CheckedLogisticSourceRay
 import com.eignex.klause.solver.validation.LinearSourceCheck
@@ -32,6 +30,8 @@ import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.NumericalLogisticRecession
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs

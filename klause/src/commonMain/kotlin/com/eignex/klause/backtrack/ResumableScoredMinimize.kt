@@ -8,11 +8,11 @@ import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.SolveStats
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.terminationReason
 import com.eignex.klause.solver.withSourceSemantics
+import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl

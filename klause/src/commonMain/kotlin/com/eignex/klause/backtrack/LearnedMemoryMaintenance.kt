@@ -1,7 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.result.SearchStatsSink
+import com.eignex.klause.stats.SearchStatsSink
 
 internal class LearnedMemoryMaintenance {
     private data class Position(

@@ -10,7 +10,7 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.solver.result.SourceLpWorkStats
+import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength

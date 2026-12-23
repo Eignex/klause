@@ -1,6 +1,4 @@
-package com.eignex.klause.solver.result
-
-import com.eignex.klause.solver.ProblemProfile
+package com.eignex.klause.stats
 
 /**
  * What a sequential portfolio scheduled, one [ArmSchedule] per arm: how often it ran, what that cost, and what

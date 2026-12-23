@@ -6,7 +6,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.solver.ProblemClass
+import com.eignex.klause.stats.ProblemClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

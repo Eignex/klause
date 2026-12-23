@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo

@@ -4,8 +4,8 @@ import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
-import com.eignex.klause.solver.result.SolveStats
-import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.bindStopControl

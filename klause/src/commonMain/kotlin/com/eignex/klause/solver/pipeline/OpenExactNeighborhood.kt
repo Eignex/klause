@@ -15,11 +15,11 @@ import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.solver.validation.verifyRealCoordinates
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

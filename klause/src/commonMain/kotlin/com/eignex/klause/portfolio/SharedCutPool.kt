@@ -4,7 +4,7 @@ import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.cut.CutSharing
 import com.eignex.klause.lp.cut.SharedCut
 import com.eignex.klause.lp.cut.SourceCutKey
-import com.eignex.klause.solver.result.SharingChannel
+import com.eignex.klause.stats.SharingChannel
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.concurrent.Mutex

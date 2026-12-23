@@ -1,6 +1,6 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.solver.result.PresolveEffortStats
+import com.eignex.klause.stats.PresolveEffortStats
 import kotlin.time.Duration
 
 /** Capture preparation effort without resetting the shared phase allowance. */

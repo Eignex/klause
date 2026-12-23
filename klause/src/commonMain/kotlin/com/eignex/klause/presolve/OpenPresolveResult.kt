@@ -16,10 +16,10 @@ import com.eignex.klause.lp.openLpInfeasible
 import com.eignex.klause.lp.structuralIntBounds
 import com.eignex.klause.lp.tightenOpenIntBounds
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.LpStatsSink
-import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolvePreparationStage
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.LpStatsSink
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.collections.Bits

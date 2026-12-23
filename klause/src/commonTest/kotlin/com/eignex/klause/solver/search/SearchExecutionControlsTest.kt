@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.solver.pipeline.OpenTheoryExecutionAccounting
-import com.eignex.klause.solver.result.OpenTheoryWorkSink
+import com.eignex.klause.stats.OpenTheoryWorkSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test

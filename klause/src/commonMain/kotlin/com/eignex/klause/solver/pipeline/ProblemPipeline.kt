@@ -16,12 +16,11 @@ import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.hasFiniteIntegerRanges
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.componentPlan
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.LpStats
-import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.validation.readsToleranceSlack
 import com.eignex.klause.solver.withPreparationStop
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.LpStats
+import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 

@@ -6,8 +6,8 @@ import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.SolveStats
 
 internal class NonlinearIntegerPortfolio(
     private val request: NonlinearIntegerTheoryRequest,

@@ -1,9 +1,9 @@
 package com.eignex.klause.cli.stats
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.solver.result.AlnsStats
-import com.eignex.klause.solver.result.LpContinuationStats
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.AlnsStats
+import com.eignex.klause.stats.LpContinuationStats
+import com.eignex.klause.stats.SolveStats
 import kotlin.math.round
 
 internal fun solveStatPairs(

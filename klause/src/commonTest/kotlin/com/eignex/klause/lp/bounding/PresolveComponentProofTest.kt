@@ -20,8 +20,8 @@ import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.LpStatsSink
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

@@ -50,8 +50,8 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.floorDouble
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.UNIT_ROUNDOFF

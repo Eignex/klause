@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 /**
  * Run-level envelope: which backend ran, how long it took, and whether it hit its budget. A coordinator

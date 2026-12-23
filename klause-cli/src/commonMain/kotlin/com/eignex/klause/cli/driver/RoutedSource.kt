@@ -8,7 +8,7 @@ import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
-import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource

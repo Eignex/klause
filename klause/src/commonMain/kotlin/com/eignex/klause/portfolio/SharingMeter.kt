@@ -1,9 +1,9 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.solver.incumbent.IncumbentSource
-import com.eignex.klause.solver.result.ChannelTraffic
-import com.eignex.klause.solver.result.SharingChannel
-import com.eignex.klause.solver.result.SharingStats
+import com.eignex.klause.stats.ChannelTraffic
+import com.eignex.klause.stats.SharingChannel
+import com.eignex.klause.stats.SharingStats
 import kotlin.time.TimeSource
 
 // A worker runs on one lane at a time, so its meter needs no lock.

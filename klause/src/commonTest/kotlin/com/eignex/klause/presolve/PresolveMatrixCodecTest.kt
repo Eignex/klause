@@ -29,8 +29,8 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.executionCapabilities
-import com.eignex.klause.solver.result.PresolveLane
-import com.eignex.klause.solver.result.PresolveSizeStats
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction

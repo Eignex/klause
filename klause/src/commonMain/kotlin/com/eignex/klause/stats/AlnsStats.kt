@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 /** ALNS inner-engine observations, separate from the declared outer repair allowance. */
 data class AlnsStats(

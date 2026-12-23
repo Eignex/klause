@@ -4,7 +4,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.result.ConflictAnalysisStatsSink
 import com.eignex.klause.solver.search.AtomPremiseVisit
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -27,6 +26,7 @@ import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.atomPremiseVisit
 import com.eignex.klause.solver.search.canExplainAtoms
 import com.eignex.klause.solver.search.explainAtoms
+import com.eignex.klause.stats.ConflictAnalysisStatsSink
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.CheckedLongOverflowException

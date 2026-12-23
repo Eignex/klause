@@ -18,10 +18,10 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.LpHarvestReport
-import com.eignex.klause.solver.result.LpRoute
-import com.eignex.klause.solver.result.LpStats
-import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.stats.LpHarvestReport
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.LpStats
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 
 /**

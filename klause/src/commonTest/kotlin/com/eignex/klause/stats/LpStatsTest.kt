@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.stats
 
 import com.eignex.klause.lp.engine.ExactBasisDecline
 import com.eignex.klause.lp.engine.ExactBasisMetrics

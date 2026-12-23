@@ -35,8 +35,6 @@ import com.eignex.klause.portfolio.editing
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.ProblemClass
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
@@ -47,12 +45,15 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.WeightedClauseObjective
+import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.terminationReason
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
@@ -801,7 +802,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
     if (!request.optimize && (request.allSolutions || (request.solutionCap ?: 1L) > 1L)) {
         return PreparedPortfolioExecution.Enumerate(plan.scenario)
     }
-    val profile = ProblemProfile.of(request.problem, request.optimize)
+    val profile = problemProfileOf(request.problem, request.optimize)
     val baseScenario = clausalDefaultScenario(
         plan.scenario.copy(numericalLp = request.lpSolveContext.numericalDeductions,
             optimalityGap = request.optimalityGap),

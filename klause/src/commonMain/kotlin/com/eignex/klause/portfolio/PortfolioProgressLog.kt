@@ -1,7 +1,8 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.result.PortfolioLifecycleStats
-import com.eignex.klause.solver.result.PortfolioPhaseStats
+import com.eignex.klause.stats.PortfolioLifecycleStats
+import com.eignex.klause.stats.PortfolioPhase
+import com.eignex.klause.stats.PortfolioPhaseStats
 
 internal class PortfolioProgressLog(workers: List<PortfolioWorker>) {
     private val phases = Array(workers.size) {

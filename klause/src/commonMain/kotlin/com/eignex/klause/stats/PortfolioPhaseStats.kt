@@ -1,6 +1,4 @@
-package com.eignex.klause.solver.result
-
-import com.eignex.klause.portfolio.PortfolioPhase
+package com.eignex.klause.stats
 
 /** Bounded per-phase portfolio accounting. Nested times are included in [nanos], not additive to it. */
 data class PortfolioPhaseStats(

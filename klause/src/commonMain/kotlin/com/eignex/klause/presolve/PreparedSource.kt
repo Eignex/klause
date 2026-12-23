@@ -3,8 +3,8 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RetainedFactors
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.IndependentComponentStats
-import com.eignex.klause.solver.result.PresolveStats
+import com.eignex.klause.stats.IndependentComponentStats
+import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.Duration
 

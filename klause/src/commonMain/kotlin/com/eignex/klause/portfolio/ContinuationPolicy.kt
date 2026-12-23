@@ -1,7 +1,7 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.result.LpPhaseStats
-import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.stats.LpPhaseStats
+import com.eignex.klause.stats.LpStats
 import kotlin.math.ceil
 
 internal class ContinuationPolicy(

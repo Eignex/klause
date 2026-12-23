@@ -1,11 +1,11 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.result.CoreGuidedStats
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchStats
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.stats.CoreGuidedStats
+import com.eignex.klause.stats.SearchStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.test.Test

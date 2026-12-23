@@ -3,7 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.SingleIntObjective
-import com.eignex.klause.solver.result.SharingChannel
+import com.eignex.klause.stats.SharingChannel
 import kotlin.math.ceil
 import kotlin.time.TimeSource
 

@@ -7,8 +7,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.result.ValueOrderingStatsSink
 import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES

@@ -40,7 +40,7 @@ import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.stats.SolveStats
 import com.eignex.util.io.useSource
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.process.flushStandardOutput

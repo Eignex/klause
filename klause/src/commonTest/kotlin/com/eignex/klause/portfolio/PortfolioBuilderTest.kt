@@ -25,7 +25,6 @@ import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -38,6 +37,7 @@ import com.eignex.klause.solver.pipeline.PortfolioPlan
 import com.eignex.klause.solver.pipeline.PortfolioPlanRequest
 import com.eignex.klause.solver.pipeline.planPortfolio
 import com.eignex.klause.solver.pipeline.portfolioExecutor
+import com.eignex.klause.solver.problemProfileOf
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -84,7 +84,7 @@ class PortfolioBuilderTest {
         val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.COP, engine = EngineMix.BACKTRACK,
             btPool = listOf({ recipe }))
         val factory = PortfolioBuilder.factories(problem, scenario, objective, null, null, null,
-            ProblemProfile.of(problem, true), numericalCompletion = false,
+            problemProfileOf(problem, true), numericalCompletion = false,
             acceptedIncumbents = IncumbentSource {
                 reads++
                 canonical.current()
@@ -178,7 +178,7 @@ class PortfolioBuilderTest {
 
             val factories = PortfolioBuilder.factories(
                 problem, plan.scenario, null, null, null, null,
-                ProblemProfile.of(problem, false), false, sourceHints = {
+                problemProfileOf(problem, false), false, sourceHints = {
                     views++
                     null
                 },
@@ -203,7 +203,7 @@ class PortfolioBuilderTest {
 
             val factories = PortfolioBuilder.factories(
                 problem, scenario, null, null, null, null,
-                ProblemProfile.of(problem, false), false, sourceHints = { strategies ->
+                problemProfileOf(problem, false), false, sourceHints = { strategies ->
                     views++
                     selected = strategies
                     null
@@ -270,7 +270,7 @@ class PortfolioBuilderTest {
                 null,
                 null,
                 null,
-                ProblemProfile.of(problem, false),
+                problemProfileOf(problem, false),
                 numericalCompletion = true,
             ).single()
             val worker = factory.materialize(0, 3L, null)
@@ -312,7 +312,7 @@ class PortfolioBuilderTest {
                 null,
                 null,
                 null,
-                ProblemProfile.of(problem, false),
+                problemProfileOf(problem, false),
                 numericalCompletion = true,
             ).single()
             val worker = factory.materialize(0, 3L, NodeBudget(10_000))
@@ -356,7 +356,7 @@ class PortfolioBuilderTest {
             null,
             null,
             null,
-            ProblemProfile.of(problem, false),
+            problemProfileOf(problem, false),
             numericalCompletion = true,
         ).single()
         val worker = factory.materialize(0, 3L, NodeBudget(0))

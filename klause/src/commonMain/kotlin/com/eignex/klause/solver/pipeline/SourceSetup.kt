@@ -11,11 +11,11 @@ import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.withPreparationStop
+import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 
 /** One operation binding over an attached source and its containing preparation allowance. */

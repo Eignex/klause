@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.result.OpenHintUsageSink
 import com.eignex.klause.solver.search.SearchCandidateHints
+import com.eignex.klause.stats.OpenHintUsageSink
 
 internal fun observedCandidateHints(
     caller: SearchCandidateHints,

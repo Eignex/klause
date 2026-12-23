@@ -1,6 +1,5 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.solver.result.SmtStatsSink
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
@@ -8,6 +7,7 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.TypedSearchValueKey
+import com.eignex.klause.stats.SmtStatsSink
 
 /**
  * Bridges a batch fragment-checking [Theory] into the incremental shared search lifecycle.
@@ -94,7 +94,7 @@ class TheorySearchComponent<A : Any>(
 
             is TheoryCheck.Infeasible -> ComponentCheck.Infeasible(result.explanation).also {
                 outcome = it
-                smtStats?.observeConflict(result.explanation)
+                smtStats?.observeConflict(result.explanation?.literals?.size)
             }
 
             TheoryCheck.Cancelled -> ComponentCheck.Indeterminate

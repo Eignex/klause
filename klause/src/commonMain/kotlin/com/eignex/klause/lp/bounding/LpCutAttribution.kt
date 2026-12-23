@@ -10,9 +10,9 @@ import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.relaxation.LpRelaxation
-import com.eignex.klause.solver.result.LpCutRecipe
-import com.eignex.klause.solver.result.LpPhaseStats
-import com.eignex.klause.solver.result.LpRoute
+import com.eignex.klause.stats.LpCutRecipe
+import com.eignex.klause.stats.LpPhaseStats
+import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource

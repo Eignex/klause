@@ -8,9 +8,9 @@ import com.eignex.klause.propagation.RetainedBooleanClause
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.lifetimeCancellation
-import com.eignex.klause.solver.result.SolveStats
-import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.withLifetime
+import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.workScheduled
