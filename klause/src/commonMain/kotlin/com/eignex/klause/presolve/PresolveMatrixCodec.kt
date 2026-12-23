@@ -1131,14 +1131,6 @@ internal object PresolveMatrixCodec {
         }
     }
 
-    // Materializes a single live slot back into one or more immutable IR Factors.
-    internal fun materializeSlot(matrix: PresolveMatrix, slot: Int): List<Factor> {
-        matrix.factorOrNull(slot)?.let { return listOf(it) }
-        matrix.originOrNull(slot)?.let { return listOf(it) }
-        val row = matrix.rowOrNull(slot) ?: return emptyList()
-        return materializeRow(row)
-    }
-
     private fun singleOpLong(row: MatrixRow.LongRow): Pair<LinearOp, Long> = when {
         row.excluded -> LinearOp.NE to row.lower
         row.hasLower && row.hasUpper && row.lower == row.upper -> LinearOp.EQ to row.lower
