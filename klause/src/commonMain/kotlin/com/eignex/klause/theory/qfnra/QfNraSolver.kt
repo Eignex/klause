@@ -19,6 +19,7 @@ import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.saturatedAdd
 
 internal data class QfNraParams(
     val cancellation: ExecutionControl = ExecutionControl.Never,
@@ -49,6 +50,32 @@ internal data class QfNraStats(
     val envelopeRefutations: Long = 0,
     val envelopeRefinements: Long = 0,
 )
+
+internal fun QfNraStats.followedBy(next: QfNraStats): QfNraStats = QfNraStats(
+    projectedPolynomials = saturatedAdd(projectedPolynomials, next.projectedPolynomials),
+    liftedCells = saturatedAdd(liftedCells, next.liftedCells),
+    workSpent = saturatedAdd(workSpent, next.workSpent),
+    dyadicAttempts = addMeasured(dyadicAttempts, next.dyadicAttempts),
+    dyadicBases = addMeasured(dyadicBases, next.dyadicBases),
+    coupledWorkDeclines = addMeasured(coupledWorkDeclines, next.coupledWorkDeclines),
+    dyadicPreExtractionDeclines = addMeasured(dyadicPreExtractionDeclines, next.dyadicPreExtractionDeclines),
+    booleanTheoryRegions = addMeasured(booleanTheoryRegions, next.booleanTheoryRegions),
+    booleanTheoryAtoms = addMeasured(booleanTheoryAtoms, next.booleanTheoryAtoms),
+    booleanTheoryConstantRefutations = addMeasured(
+        booleanTheoryConstantRefutations, next.booleanTheoryConstantRefutations,
+    ),
+    booleanTheoryResourceRefusals = addMeasured(booleanTheoryResourceRefusals, next.booleanTheoryResourceRefusals),
+    lastBooleanTheoryResource = next.lastBooleanTheoryResource ?: lastBooleanTheoryResource,
+    equationalSections = addMeasured(equationalSections, next.equationalSections),
+    equationalRootLevels = addMeasured(equationalRootLevels, next.equationalRootLevels),
+    envelopeQueries = saturatedAdd(envelopeQueries, next.envelopeQueries),
+    envelopeRefutations = saturatedAdd(envelopeRefutations, next.envelopeRefutations),
+    envelopeRefinements = saturatedAdd(envelopeRefinements, next.envelopeRefinements),
+)
+
+// Null while neither side measured the quantity.
+private fun addMeasured(left: Long?, right: Long?): Long? =
+    if (left == null && right == null) null else saturatedAdd(left ?: 0, right ?: 0)
 
 internal enum class QfNraReason { Interrupted, WorkLimit, ResourceLimit }
 

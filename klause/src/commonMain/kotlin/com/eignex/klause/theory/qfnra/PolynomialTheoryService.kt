@@ -94,7 +94,7 @@ internal class PolynomialTheoryInvocation(
     private var completedStats = QfNraStats(0, 0, 0)
     private var pending: PolynomialRetainedQuery? = null
     private var witness: QfNraAssignment? = null
-    val stats: QfNraStats get() = pending?.stats?.let { combine(completedStats, it) } ?: completedStats
+    val stats: QfNraStats get() = pending?.stats?.let { completedStats.followedBy(it) } ?: completedStats
     var lastUnknown: QfNraResult.Unknown? = null
         private set
     var queries: Long = 0
@@ -127,7 +127,7 @@ internal class PolynomialTheoryInvocation(
             return PolynomialLpBounds()
         } finally {
             arithmetic.execution.flush()
-            completedStats = combine(completedStats, work.snapshot())
+            completedStats = completedStats.followedBy(work.snapshot())
         }
     }
 
@@ -173,7 +173,7 @@ internal class PolynomialTheoryInvocation(
                 try {
                     val result = query.next()
                     if (result != null) {
-                        completedStats = combine(completedStats, result.stats)
+                        completedStats = completedStats.followedBy(result.stats)
                         if (result is QfNraResult.Satisfiable) witness = result.assignment
                         lastUnknown = result as? QfNraResult.Unknown
                         finished = true
@@ -182,7 +182,7 @@ internal class PolynomialTheoryInvocation(
                     }
                     return result
                 } catch (failure: Throwable) {
-                    completedStats = combine(completedStats, query.stats)
+                    completedStats = completedStats.followedBy(query.stats)
                     query.close()
                     pending = null
                     active = false
@@ -204,7 +204,7 @@ internal class PolynomialTheoryInvocation(
         } catch (_: PolynomialInterrupted) {
             null
         } finally {
-            completedStats = combine(completedStats, work.snapshot())
+            completedStats = completedStats.followedBy(work.snapshot())
         }
     }
 
@@ -215,7 +215,7 @@ internal class PolynomialTheoryInvocation(
 
     override fun close() {
         pending?.let {
-            completedStats = combine(completedStats, it.stats)
+            completedStats = completedStats.followedBy(it.stats)
             it.close()
         }
         pending = null
@@ -224,29 +224,6 @@ internal class PolynomialTheoryInvocation(
         closed = true
     }
 }
-
-// Null while neither side measured the quantity.
-private fun addMeasured(left: Long?, right: Long?): Long? =
-    if (left == null && right == null) null else saturatedAdd(left ?: 0, right ?: 0)
-
-private fun combine(left: QfNraStats, right: QfNraStats): QfNraStats = QfNraStats(
-    saturatedAdd(left.projectedPolynomials, right.projectedPolynomials),
-    saturatedAdd(left.liftedCells, right.liftedCells), saturatedAdd(left.workSpent, right.workSpent),
-    addMeasured(left.dyadicAttempts, right.dyadicAttempts),
-    addMeasured(left.dyadicBases, right.dyadicBases),
-    addMeasured(left.coupledWorkDeclines, right.coupledWorkDeclines),
-    addMeasured(left.dyadicPreExtractionDeclines, right.dyadicPreExtractionDeclines),
-    addMeasured(left.booleanTheoryRegions, right.booleanTheoryRegions),
-    addMeasured(left.booleanTheoryAtoms, right.booleanTheoryAtoms),
-    addMeasured(left.booleanTheoryConstantRefutations, right.booleanTheoryConstantRefutations),
-    addMeasured(left.booleanTheoryResourceRefusals, right.booleanTheoryResourceRefusals),
-    right.lastBooleanTheoryResource ?: left.lastBooleanTheoryResource,
-    addMeasured(left.equationalSections, right.equationalSections),
-    addMeasured(left.equationalRootLevels, right.equationalRootLevels),
-    saturatedAdd(left.envelopeQueries, right.envelopeQueries),
-    saturatedAdd(left.envelopeRefutations, right.envelopeRefutations),
-    saturatedAdd(left.envelopeRefinements, right.envelopeRefinements),
-)
 
 internal class PolynomialLpBounds(
     val lower: Map<Int, BigFraction> = emptyMap(),
@@ -265,7 +242,7 @@ private class PolynomialRetainedQuery(
 ) {
     private val work = QfNraWork(params)
     private var query: QfNraQuery? = null
-    val stats: QfNraStats get() = query?.stats?.let { combine(work.snapshot(), it) } ?: work.snapshot()
+    val stats: QfNraStats get() = query?.stats?.let { work.snapshot().followedBy(it) } ?: work.snapshot()
     private val preparation = sequence<QfNraResult?> {
         if (witness != null) {
             val arithmetic = PolynomialArithmetic(work, params.polynomialLimits)
