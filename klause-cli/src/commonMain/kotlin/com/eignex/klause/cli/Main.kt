@@ -134,6 +134,7 @@ private fun executeSolve(options: CliOptions) {
         enumerate = options.enumerate,
         expectStatistics = context.statistics,
         numerical = context.numerical,
+        sourceSemantics = context.sourceSemantics,
     )
     val output = structured ?: session.output(context).sourceQualified(context.sourceSemantics, mode.commentPrefix)
     SolveCore.solve(solvable, context, output)
