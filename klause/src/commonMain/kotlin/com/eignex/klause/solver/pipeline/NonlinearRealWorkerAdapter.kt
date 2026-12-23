@@ -81,6 +81,7 @@ import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.theory.transcendental.TranscendentalCheckResult
 import com.eignex.klause.theory.transcendental.TranscendentalCondition
 import com.eignex.klause.theory.transcendental.TranscendentalSearchComponent
+import com.eignex.klause.theory.transcendental.TranscendentalSplitDepth
 import com.eignex.klause.theory.transcendental.TranscendentalTheoryService
 import com.eignex.klause.theory.transcendental.TranscendentalWitness
 import com.eignex.klause.util.ExecutionControl
@@ -849,6 +850,19 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         ): ResumableSolve {
             check(!closed) { "transcendental worker is closed" }
             finiteCompletion?.let { return it.completeHandle(condition, controls, capture) }
+            val depth = TranscendentalSplitDepth(params.maximumDepth)
+            return DeepeningSolve(minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE),
+                stopped = { stop() || controls.cancellation() }, deepen = depth::deepen) { decisions ->
+                traversal(condition, controls.copy(maxDecisions = decisions), capture, depth)
+            }
+        }
+
+        private fun traversal(
+            condition: TranscendentalCondition,
+            controls: BacktrackParams,
+            capture: (TranscendentalWitness) -> Sample,
+            depth: TranscendentalSplitDepth,
+        ): ResumableSolve {
             val startingDecisions = decisions
             val startingWork = nativeWork
             val branchObserver = controls.branchObserver.takeIf { condition.objective != null }
@@ -866,7 +880,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
 
                 private fun openTraversal(rootUnknown: Boolean = false) {
                     component =
-                        TranscendentalSearchComponent(source, service, condition, params.maximumDepth, rootUnknown)
+                        TranscendentalSearchComponent(source, service, condition, depth, rootUnknown)
                     session = SearchSession(listOf(requireNotNull(component)),
                         cancellation = lifetime, branchers = listOf(requireNotNull(component)))
                     run = requireNotNull(session).openRun(
@@ -914,7 +928,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                     end = if (sliceNodes < 0) Long.MAX_VALUE else work + minOf(sliceNodes, Long.MAX_VALUE - work)
                     return try {
                         if (run == null) {
-                            if (source.boolCount == 0) {
+                            if (depth.deepened) openTraversal(rootUnknown = source.boolCount == 0)
+                            else if (source.boolCount == 0) {
                                 val checked = service.check(condition, lifetime)
                                 when (checked) {
                                     is TranscendentalCheckResult.Witness -> return finish(SolveResult.Sat(

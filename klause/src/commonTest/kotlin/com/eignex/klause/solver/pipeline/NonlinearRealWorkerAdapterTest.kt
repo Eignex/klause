@@ -39,7 +39,7 @@ class NonlinearRealWorkerAdapterTest {
             mapOf("x" to 0),
             emptyMap(),
         )
-        val params = TranscendentalTheoryParams(maximumDepth = 1)
+        val params = TranscendentalTheoryParams(maximumWork = 100_000L, maximumDepth = 1)
         val adapter = NonlinearRealWorkerAdapter.Transcendental(source, params, FiniteEngine.BACKTRACK)
 
         val sliced = adapter.completeHandle().use { handle ->

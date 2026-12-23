@@ -3,12 +3,15 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
-/** Solve recursive equations by necessary instances and independently checked total interpretations. */
+/**
+ * Solve recursive equations by necessary instances and independently checked total interpretations.
+ * [candidateLimit] caps the tried interpretations; null tries every one until [cancellation] fires.
+ */
 fun solveSmtRecursiveSession(
     text: String,
     solve: (String) -> SmtSessionResult,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    candidateLimit: Int = 256,
+    candidateLimit: Int? = null,
 ): SmtSessionResult {
     val commands = SExprReader(text).readAll().map {
         it as? SExpr.SList
@@ -23,7 +26,7 @@ internal fun solveSmtRecursiveCommands(
     commands: List<SExpr.SList>,
     solve: (List<SExpr>) -> SmtSessionResult,
     cancellation: ExecutionControl,
-    candidateLimit: Int = 256,
+    candidateLimit: Int? = null,
 ): SmtSessionResult {
     if (commands.none {
             cancellation.polynomialSourceCheckpoint(1)
@@ -219,7 +222,7 @@ internal fun solveSmtRecursiveCommands(
     }
     val positions = IntArray(definitions.size)
     var attempted = 0
-    while (attempted++ < candidateLimit) {
+    while (candidateLimit == null || attempted++ < candidateLimit) {
         if (cancellation()) return SmtSessionResult("unknown", reasonUnknown = "cancelled")
         val interpretations = definitions.indices.map { index ->
             definitions[index].define(candidates[index][positions[index]])

@@ -10,7 +10,7 @@ internal enum class NonlinearIntegerStrategy { SEARCH, LOCAL_SEARCH, ALNS, MIXED
 
 internal data class NonlinearIntegerParams(
     val arithmetic: QfNraParams = QfNraParams(),
-    val maximumCandidates: Long = 1024,
+    val maximumCandidates: Long = Long.MAX_VALUE,
     val strategy: NonlinearIntegerStrategy = NonlinearIntegerStrategy.MIXED,
     val seed: Long = 1,
 ) {

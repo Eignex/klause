@@ -71,7 +71,7 @@ internal sealed interface TranscendentalCheckResult {
 internal class TranscendentalTheoryService(
     private val source: TranscendentalProblem,
     private val cancellation: ExecutionControl = ExecutionControl.Never,
-    private val maximumWork: Long? = 100000,
+    private val maximumWork: Long? = null,
     maximumBits: Int = 65536,
     private val polynomialLimits: PolynomialLimits = PolynomialLimits(),
 ) {

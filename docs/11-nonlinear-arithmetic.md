@@ -9,7 +9,7 @@ variables range over.
 |---|---|---|
 | Polynomials over the reals | Decidable, at a cost that explodes with the number of variables | A complete procedure, with cheaper methods tried first |
 | Polynomials over the integers | Undecidable in general (Matiyasevich, 1970) | A sound search that may not finish |
-| `exp`, `sin` and similar | Undecidable with `sin`, an open question for `exp` | Certified enclosures, refined until they decide or a work limit is reached |
+| `exp`, `sin` and similar | Undecidable with `sin`, an open question for `exp` | Certified enclosures, refined until they decide or the budget ends |
 | Any of these with a tolerance | A question about approximate solutions | Branch-and-bound over boxes in floating point |
 
 It may look odd that the reals are easier than the integers. A polynomial has finitely
@@ -97,9 +97,9 @@ fails. That is a complete proof.
 
 When nothing limits the variables, the same process may go on forever, and no method can
 remove that risk in general. Klause does not hide the problem behind an artificial range.
-It searches until a limit is reached and then answers `UNKNOWN`. By default there is a
-limit on the number of attempts besides the deadline. Constraints often bound a variable
-indirectly, so the solver looks for such bounds before it starts to split.
+It searches until the caller's [budget](12-budgets-and-sessions.md) ends and then answers
+`UNKNOWN`. Constraints often bound a variable indirectly, so the solver looks for such
+bounds before it starts to split.
 
 Satisfiable instances are often easier to guess than to derive. Alongside the systematic
 search, rounding a real solution or trying integers near a promising point can find a
@@ -172,8 +172,8 @@ the value decides them.
 
 A gap remains. Two symbolic expressions may be equal in a way the solver does not
 recognize, and then neither equality nor inequality can be shown. Being close never counts
-as being equal. The refinement also has a work limit of its own by default, so a hard case
-can end in `UNKNOWN` before the deadline.
+as being equal. Regions are split to a fixed depth first and then deeper in each new pass,
+so a hard region does not keep the search from the others.
 
 ## Quadratic objectives
 

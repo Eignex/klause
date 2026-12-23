@@ -31,6 +31,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.toLongExact
 
 internal fun executeFiniteNonlinearInteger(
@@ -70,7 +71,7 @@ internal fun executeFiniteNonlinearInteger(
         }
     }
     val work = FiniteNonlinearIntegerWork(candidateLimit, budget)
-    val solved = BacktrackSolver(cp.problem, LpSolveContext.Production).solve(backtrack.copy(
+    val controls = backtrack.copy(
         assumptions = finiteAssumptions,
         cancellation = traversalStop,
         nodeBudget = budget,
@@ -87,7 +88,12 @@ internal fun executeFiniteNonlinearInteger(
                 projection, cp, fixed, params, scope, stop, work,
             ))
         },
-    ))
+    )
+    val solver = BacktrackSolver(cp.problem, LpSolveContext.Production)
+    val solved = solveDeepening(minOf(backtrack.maxDecisions, backtrack.maxInstructions ?: Long.MAX_VALUE),
+        stopped = { traversalStop() }, deepen = work::deepen) { decisions ->
+        solver.solve(controls.copy(maxDecisions = decisions))
+    }
     val verdict = when {
         stop() -> OpenTheoryResult.Unknown(stopReason(), solved.stats)
         solved is SolveResult.Sat -> OpenTheoryResult.Sat(nonlinearIntegerAssignment(solved.assignment), solved.stats)
@@ -108,10 +114,27 @@ internal class FiniteNonlinearIntegerWork(
     private var candidatesLeft: Long,
     private val nodeBudget: NodeBudget?,
 ) {
-    val remaining: Long get() = minOf(candidatesLeft, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
+    private var leafLimit = INITIAL_LEAF_CANDIDATES
+    private var truncated = false
+    private val remaining: Long get() = minOf(candidatesLeft, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
+
+    // An open completion may never end, so each finite leaf gets a share that grows between complete passes.
+    val leafCandidates: Long get() = minOf(remaining, leafLimit)
     val nodesExhausted: Boolean get() = nodeBudget?.exhausted() == true
     var incomplete = false
     var resource: PolynomialResource? = null
+
+    fun truncate(candidates: Long) {
+        if (candidates >= leafLimit) truncated = true
+    }
+
+    fun deepen(): Boolean {
+        if (!truncated || remaining <= 0L) return false
+        truncated = false
+        incomplete = false
+        leafLimit = saturatedMul(leafLimit, LEAF_CANDIDATE_GROWTH)
+        return true
+    }
 
     fun spend(candidates: Long) {
         candidatesLeft -= candidates
@@ -121,6 +144,11 @@ internal class FiniteNonlinearIntegerWork(
             budget.spend()
             remaining--
         }
+    }
+
+    private companion object {
+        const val INITIAL_LEAF_CANDIDATES = 64L
+        const val LEAF_CANDIDATE_GROWTH = 4L
     }
 }
 
@@ -178,7 +206,7 @@ private class FiniteNonlinearIntegerComponent(
         val queryStop = stop or ExecutionControl { context.cancelled() }
         val cursorParams = NonlinearIntegerParams(
             arithmetic.copy(cancellation = queryStop, maximumWork = remainingNativeWork()),
-            work.remaining,
+            work.leafCandidates,
             NonlinearIntegerStrategy.SEARCH,
             params.polynomial.strategy.backtrack.randomSeed ?: 1L,
         )
@@ -196,7 +224,8 @@ private class FiniteNonlinearIntegerComponent(
             is QfNraResult.Unsatisfiable -> ComponentCheck.Infeasible()
             is QfNraResult.Unknown -> {
                 work.incomplete = true
-                if (work.resource == null) work.resource = result.resource
+                if (result.resource == null) work.truncate(completed.stats.candidates)
+                else if (work.resource == null) work.resource = result.resource
                 ComponentCheck.Indeterminate
             }
         }
