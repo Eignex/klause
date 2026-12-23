@@ -37,6 +37,7 @@ import com.eignex.klause.lp.relaxation.RelaxationDomains
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
@@ -616,14 +617,9 @@ class LpPropagatorTest {
 
     @Test
     fun `continuous CP rows should reuse the fixed bound adapter without changing domains`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 4)),
-            arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(0.5), LinearOp.GE, 1.0),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(0.5), LinearOp.GE, 1.0),
+            intDomains = arrayOf(IntDomain(0, 4)),
             realLower = doubleArrayOf(-2.0),
             realUpper = doubleArrayOf(2.0),
         )

@@ -26,6 +26,7 @@ import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedCons
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.search.SearchDecision
@@ -575,17 +576,12 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical relaxation bound prune should not round a non-integral objective`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, 1, -3), intArrayOf(0, 1, 2), LinearOp.GE, 0),
-                Linear(
-                    intArrayOf(0, 1), doubleArrayOf(-0.5, -0.5), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0,
-                ),
+        val problem = realProblem(
+            Linear(intArrayOf(1, 1, -3), intArrayOf(0, 1, 2), LinearOp.GE, 0),
+            Linear(
+                intArrayOf(0, 1), doubleArrayOf(-0.5, -0.5), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(1, 5)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         )

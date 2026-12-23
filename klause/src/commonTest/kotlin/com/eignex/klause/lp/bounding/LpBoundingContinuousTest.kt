@@ -2,12 +2,10 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.Basis
@@ -22,6 +20,8 @@ import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.stats.SolveStatsSink
@@ -206,14 +206,8 @@ class LpBoundingContinuousTest {
     @Test
     fun `nonfinite dual candidates should not publish a continuous root bound`() {
         for (dual in listOf(Double.NaN, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)) {
-            val problem = Problem(
-                0,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.25),
-                ),
-                numRealVars = 1,
+            val problem = realProblem(
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.25),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.25),
             )
@@ -293,15 +287,7 @@ class LpBoundingContinuousTest {
 
     @Test
     fun `a continuous root solver error should close its owner and remain an error`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.25),
-            realUpper = doubleArrayOf(1.25),
-        )
+        val problem = realProblem(realLower = doubleArrayOf(0.25), realUpper = doubleArrayOf(1.25))
         val failure = IllegalStateException("root solve")
         var closes = 0
         val factory = object : LpEngineFactory by ProductionLpEngineFactory {
@@ -343,12 +329,8 @@ class LpBoundingContinuousTest {
         }
     }
 
-    private fun mixedBox() = Problem(
-        0,
-        1,
-        arrayOf(IntDomain(0, 1)),
-        emptyArray(),
-        numRealVars = 1,
+    private fun mixedBox() = realProblem(
+        intDomains = arrayOf(IntDomain(0, 1)),
         realLower = doubleArrayOf(0.25),
         realUpper = doubleArrayOf(1.25),
     )

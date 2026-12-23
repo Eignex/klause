@@ -16,6 +16,8 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.stats.SolveStatsSink
@@ -33,37 +35,25 @@ class LpBoundingMixedRowTest {
     @Test
     fun `dense mixed row deductions should retract with a defining integer branch`() {
         for (learn in listOf(false, true)) {
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-                arrayOf(
-                    Linear(
-                        intArrayOf(0),
-                        doubleArrayOf(-1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.EQ,
-                        0.0,
-                    ),
-                    Linear(
-                        intArrayOf(1),
-                        doubleArrayOf(-1.0),
-                        intArrayOf(1),
-                        doubleArrayOf(1.0),
-                        LinearOp.EQ,
-                        0.0,
-                    ),
-                    Linear(
-                        intArrayOf(),
-                        doubleArrayOf(),
-                        intArrayOf(0, 1),
-                        doubleArrayOf(1.0, 1.0),
-                        LinearOp.GE,
-                        0.75,
-                    ),
+            val problem = realProblem(
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(-1.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.EQ,
+                    0.0,
                 ),
-                numRealVars = 2,
+                Linear(
+                    intArrayOf(1),
+                    doubleArrayOf(-1.0),
+                    intArrayOf(1),
+                    doubleArrayOf(1.0),
+                    LinearOp.EQ,
+                    0.0,
+                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 0.75),
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0, 0.0),
                 realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
             )
@@ -87,31 +77,25 @@ class LpBoundingMixedRowTest {
     @Test
     fun `learned mixed row implications should propagate when a supporting branch is revisited`() {
         for (learn in listOf(false, true)) {
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-                arrayOf(
-                    Linear(
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        1.25,
-                    ),
-                    Linear(
-                        intArrayOf(1),
-                        doubleArrayOf(-1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.LE,
-                        0.25,
-                    ),
+            val problem = realProblem(
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    1.25,
                 ),
-                numRealVars = 1,
+                Linear(
+                    intArrayOf(1),
+                    doubleArrayOf(-1.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.LE,
+                    0.25,
+                ),
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             )
             val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
             val session = PropagationSession(problem)
@@ -136,29 +120,24 @@ class LpBoundingMixedRowTest {
     @Test
     fun `mixed row deductions should consume newly tightened integer endpoints in one node pass`() {
         for (learn in listOf(false, true)) {
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-                arrayOf(
-                    Linear(
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        0.75,
-                    ),
-                    Linear(
-                        intArrayOf(1, 0),
-                        doubleArrayOf(1.0, -1.0),
-                        intArrayOf(1),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        -0.25,
-                    ),
+            val problem = realProblem(
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    0.75,
                 ),
-                numRealVars = 2,
+                Linear(
+                    intArrayOf(1, 0),
+                    doubleArrayOf(1.0, -1.0),
+                    intArrayOf(1),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    -0.25,
+                ),
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0, 0.0),
                 realUpper = doubleArrayOf(0.25, 0.25),
             )
@@ -178,29 +157,24 @@ class LpBoundingMixedRowTest {
     @Test
     fun `follow-up mixed row deductions should retract with their supporting branch`() {
         for (learn in listOf(false, true)) {
-            val problem = Problem(
-                0,
-                3,
-                arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
-                arrayOf(
-                    Linear(
-                        intArrayOf(0, 2),
-                        doubleArrayOf(1.0, 1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        0.75,
-                    ),
-                    Linear(
-                        intArrayOf(1, 0),
-                        doubleArrayOf(1.0, -1.0),
-                        intArrayOf(1),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        -0.25,
-                    ),
+            val problem = realProblem(
+                Linear(
+                    intArrayOf(0, 2),
+                    doubleArrayOf(1.0, 1.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    0.75,
                 ),
-                numRealVars = 2,
+                Linear(
+                    intArrayOf(1, 0),
+                    doubleArrayOf(1.0, -1.0),
+                    intArrayOf(1),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    -0.25,
+                ),
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0, 0.0),
                 realUpper = doubleArrayOf(0.25, 0.25),
             )
@@ -224,21 +198,16 @@ class LpBoundingMixedRowTest {
     @Test
     fun `mixed row feasibility should fix an integer root domain before an incumbent`() {
         for (sign in listOf(-1.0, 1.0)) {
-            val problem = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                arrayOf(
-                    Linear(
-                        intArrayOf(0),
-                        doubleArrayOf(sign),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        if (sign > 0.0) 0.75 else -0.25,
-                    ),
+            val problem = realProblem(
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(sign),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    if (sign > 0.0) 0.75 else -0.25,
                 ),
-                numRealVars = 1,
+                intDomains = arrayOf(IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(0.25),
             )
@@ -260,21 +229,16 @@ class LpBoundingMixedRowTest {
 
     @Test
     fun `mixed row feasibility should fix an integer domain under a supporting branch`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0, 1),
-                    doubleArrayOf(1.0, 1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    1.5,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0, 1),
+                doubleArrayOf(1.0, 1.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.LE,
+                1.5,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.25),
         )
@@ -292,21 +256,16 @@ class LpBoundingMixedRowTest {
 
     @Test
     fun `mixed row deductions should retract when their supporting branch is undone`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0, 1),
-                    doubleArrayOf(1.0, 1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    1.5,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0, 1),
+                doubleArrayOf(1.0, 1.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.LE,
+                1.5,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.25),
         )
@@ -328,21 +287,16 @@ class LpBoundingMixedRowTest {
 
     @Test
     fun `integral mixed fixing should exclude equal incumbents when the objective range exceeds Long`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, Long.MAX_VALUE / 2L + 1L)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                intArrayOf(0),
+                doubleArrayOf(-1.0),
+                LinearOp.GE,
+                0.0,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, Long.MAX_VALUE / 2L + 1L)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -359,21 +313,16 @@ class LpBoundingMixedRowTest {
 
     @Test
     fun `integral mixed bounds should prune equal incumbents when the objective range exceeds Long`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, Long.MAX_VALUE / 2L + 1L)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                intArrayOf(0),
+                doubleArrayOf(-1.0),
+                LinearOp.GE,
+                0.0,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(1, Long.MAX_VALUE / 2L + 1L)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -393,12 +342,8 @@ class LpBoundingMixedRowTest {
             for (realCost in listOf(0.0, 0.5)) {
                 val maximum = if (sign > 0L) 6.0 else 0.0
                 val cutoff = maximum + realCost * 0.25 + if (realCost == 0.0) 1.0 else 0.0
-                val problem = Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(0, 3)),
-                    emptyArray(),
-                    numRealVars = 1,
+                val problem = realProblem(
+                    intDomains = arrayOf(IntDomain(0, 3)),
                     realLower = doubleArrayOf(0.25),
                     realUpper = doubleArrayOf(1.25),
                 )
@@ -423,12 +368,8 @@ class LpBoundingMixedRowTest {
         for (sign in listOf(-1L, 1L)) {
             for (realCost in listOf(0.0, 0.5)) {
                 val cutoff = if (sign > 0L) 6.0 else 0.0
-                val problem = Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(0, 3)),
-                    emptyArray(),
-                    numRealVars = 1,
+                val problem = realProblem(
+                    intDomains = arrayOf(IntDomain(0, 3)),
                     realLower = doubleArrayOf(0.25),
                     realUpper = doubleArrayOf(1.25),
                 )
@@ -451,21 +392,16 @@ class LpBoundingMixedRowTest {
     @Test
     fun `objective equality fixing should bound an integral coordinate inside the LP face`() {
         for (sign in listOf(-1.0, 1.0)) {
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-                arrayOf(
-                    Linear(
-                        intArrayOf(0, 1),
-                        doubleArrayOf(-4.0 * sign, -sign),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.EQ,
-                        0.0,
-                    ),
+            val problem = realProblem(
+                Linear(
+                    intArrayOf(0, 1),
+                    doubleArrayOf(-4.0 * sign, -sign),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.EQ,
+                    0.0,
                 ),
-                numRealVars = 1,
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
                 realLower = doubleArrayOf(if (sign > 0.0) 1.0 else -100.0),
                 realUpper = doubleArrayOf(if (sign > 0.0) 100.0 else -1.0),
             )
@@ -488,21 +424,16 @@ class LpBoundingMixedRowTest {
             for (coefficient in listOf(3.0, 4.0)) {
                 val lower = if (sign > 0.0) 0.0 else -3.0
                 val upper = if (sign > 0.0) 3.0 else 0.0
-                val problem = Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(0, 10)),
-                    arrayOf(
-                        Linear(
-                            intArrayOf(0),
-                            doubleArrayOf(-sign * coefficient),
-                            intArrayOf(0),
-                            doubleArrayOf(1.0),
-                            LinearOp.EQ,
-                            0.0,
-                        ),
+                val problem = realProblem(
+                    Linear(
+                        intArrayOf(0),
+                        doubleArrayOf(-sign * coefficient),
+                        intArrayOf(0),
+                        doubleArrayOf(1.0),
+                        LinearOp.EQ,
+                        0.0,
                     ),
-                    numRealVars = 1,
+                    intDomains = arrayOf(IntDomain(0, 10)),
                     realLower = doubleArrayOf(lower),
                     realUpper = doubleArrayOf(upper),
                 )
@@ -521,21 +452,16 @@ class LpBoundingMixedRowTest {
 
     @Test
     fun `an absent continuous objective ceiling should not use a probe box for fixing`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(-4.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.EQ,
-                    0.0,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(-4.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.EQ,
+                0.0,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -553,21 +479,16 @@ class LpBoundingMixedRowTest {
     fun `integral continuous objective definitions should prune equal incumbent nodes`() {
         for ((coefficient, minimum) in listOf(1.0 to 1.0, -1.0 to -2.0)) {
             for (cutoff in listOf(minimum - 0.5, minimum, minimum + 0.5)) {
-                val problem = Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(1, 2)),
-                    arrayOf(
-                        Linear(
-                            intArrayOf(0),
-                            doubleArrayOf(-1.0),
-                            intArrayOf(0),
-                            doubleArrayOf(1.0),
-                            LinearOp.EQ,
-                            0.0,
-                        ),
+                val problem = realProblem(
+                    Linear(
+                        intArrayOf(0),
+                        doubleArrayOf(-1.0),
+                        intArrayOf(0),
+                        doubleArrayOf(1.0),
+                        LinearOp.EQ,
+                        0.0,
                     ),
-                    numRealVars = 1,
+                    intDomains = arrayOf(IntDomain(1, 2)),
                     realLower = doubleArrayOf(0.0),
                     realUpper = doubleArrayOf(10.0),
                 )
@@ -587,12 +508,8 @@ class LpBoundingMixedRowTest {
     fun `mixed node pruning should require an exact bound beyond the rational cutoff`() {
         for ((coefficient, minimum) in listOf(0.5 to 3.125, -0.5 to 2.375)) {
             for (cutoff in listOf(minimum - 0.125, minimum, minimum + 0.125)) {
-                val problem = Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(0, 1)),
-                    emptyArray(),
-                    numRealVars = 1,
+                val problem = realProblem(
+                    intDomains = arrayOf(IntDomain(0, 1)),
                     realLower = doubleArrayOf(0.25),
                     realUpper = doubleArrayOf(1.25),
                 )
@@ -741,14 +658,9 @@ class LpBoundingMixedRowTest {
     }
 }
 
-private fun strictMixedProblem() = Problem(
-    0,
-    1,
-    arrayOf(IntDomain(0, 5)),
-    arrayOf(
-        Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5, strict = true),
-    ),
-    numRealVars = 1,
+private fun strictMixedProblem() = realProblem(
+    Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5, strict = true),
+    intDomains = arrayOf(IntDomain(0, 5)),
     realLower = doubleArrayOf(0.0),
     realUpper = doubleArrayOf(1.0),
 )

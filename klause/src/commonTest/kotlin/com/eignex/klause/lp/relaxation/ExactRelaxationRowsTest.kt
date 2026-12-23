@@ -13,6 +13,7 @@ import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.realProblem
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -35,12 +36,9 @@ class ExactRelaxationRowsTest {
             LinearOp.EQ,
             BigFraction.ONE + tiny,
         )
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 1)),
-            arrayOf<Factor>(row),
-            numRealVars = 1,
+        val problem = realProblem(
+            row,
+            intDomains = arrayOf(IntDomain(1, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -60,10 +58,7 @@ class ExactRelaxationRowsTest {
         val row = Linear.exactInterval(
             intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), BigFraction.ONE, BigFraction.ONE + tiny,
         )
-        val problem = Problem(
-            0, 0, emptyArray(), arrayOf<Factor>(row),
-            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0),
-        )
+        val problem = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
 
         val exact =
             assertNotNull(CpToLpRelaxation(problem, null).build(RootDomains(problem)).model.authoritativeModel())
@@ -87,12 +82,10 @@ class ExactRelaxationRowsTest {
             reification = Linear.Reification.IMPLIED,
             activatorLit = guard,
         )
-        val problem = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(factor),
-            numRealVars = 1,
+        val problem = realProblem(
+            factor,
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -122,15 +115,7 @@ class ExactRelaxationRowsTest {
             LinearOp.LE,
             BigFraction.ONE,
         )
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-2, 2)),
-            arrayOf<Factor>(row),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val problem = realProblem(row, intDomains = arrayOf(IntDomain(-2, 2)))
 
         val relaxation = CpToLpRelaxation(problem, null).build(RootDomains(problem))
 

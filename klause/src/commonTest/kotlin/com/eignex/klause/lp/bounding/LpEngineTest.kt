@@ -29,6 +29,8 @@ import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
@@ -949,21 +951,8 @@ class LpEngineTest {
 
     @Test
     fun `fixed fractional real leaf should retain its exact contradiction`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(0.1),
-                    LinearOp.EQ,
-                    0.010000000000000002,
-                ),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(0.1), LinearOp.EQ, 0.010000000000000002),
             realLower = doubleArrayOf(0.1),
             realUpper = doubleArrayOf(0.1),
         )
@@ -986,9 +975,11 @@ class LpEngineTest {
 
     @Test
     fun `a leaf whose relaxation assembly is cancelled should be indeterminate`() {
-        val problem = Problem(0, 0, emptyArray(), arrayOf<Factor>(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
-        ), numRealVars = 2, realLower = DoubleArray(2), realUpper = DoubleArray(2) { 1.0 })
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
+            realLower = DoubleArray(2),
+            realUpper = DoubleArray(2) { 1.0 },
+        )
         val params = LpParams(lpPlan = LpPlan(bounding = true, realResidual = true),
             cancellation = ExecutionControl { true })
 

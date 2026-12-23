@@ -15,6 +15,8 @@ import com.eignex.klause.portfolio.SharedPools
 import com.eignex.klause.portfolio.SharedVarBounds
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
@@ -32,23 +34,11 @@ class LpShavingTest {
     @Test
     fun `the redundancy probe should reach a verdict on a model with continuous columns`() {
         // The probe rebuilds the model over the kept rows; dropping the real columns would orphan a real row.
-        val p = Problem(
+        val p = realProblem(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
             numBoolVars = 1,
-            numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 4)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    intVars = IntArray(0),
-                    intCoeffs = DoubleArray(0),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.GE,
-                    bound = 0.0,
-                ),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )

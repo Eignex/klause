@@ -14,6 +14,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -312,12 +313,10 @@ class LpAutoConfigTest {
         val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2)
         val tbl = Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1))
         val discrete = problem(row, tbl)
-        val mixed = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 5) },
-            arrayOf<Factor>(row, tbl),
-            numRealVars = 100,
+        val mixed = realProblem(
+            row,
+            tbl,
+            intDomains = Array(3) { IntDomain(0, 5) },
             realLower = DoubleArray(100),
             realUpper = DoubleArray(100) { 1.0 },
         )

@@ -32,6 +32,7 @@ import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.mixedRowBounds
 import com.eignex.klause.lp.engine.nodeDualCertificate
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -46,12 +47,9 @@ class LpExplanationTest {
     @Test
     fun `expanded row reasons should require every defining row premise`() {
         for (unbacked in listOf(-1, 0, 1, 2)) {
-            val problem = Problem(
-                3,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                emptyArray(),
-                numRealVars = 2,
+            val problem = realProblem(
+                numBoolVars = 3,
+                intDomains = arrayOf(IntDomain(0, 1)),
                 realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
                 realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
             )
@@ -101,14 +99,10 @@ class LpExplanationTest {
     @Test
     fun `paired row reasons should require both scoped row premises`() {
         for (unbacked in listOf(-1, 0, 1)) {
-            val problem = Problem(
-                2,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                emptyArray(),
-                numRealVars = 1,
+            val problem = realProblem(
+                numBoolVars = 2,
+                intDomains = arrayOf(IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             )
             val session = PropagationSession(problem)
             session.pinBool(0, true)
@@ -154,21 +148,16 @@ class LpExplanationTest {
 
     @Test
     fun `objective reasons should withhold separately scoped logical endpoint support`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(-2.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(-2.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.GE,
+                0.0,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -210,21 +199,17 @@ class LpExplanationTest {
     @Test
     fun `finite endpoint cancellation reasons should require scoped row premises`() {
         for (backed in listOf(false, true)) {
-            val problem = Problem(
-                1,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                arrayOf(
-                    Linear(
-                        intArrayOf(0),
-                        doubleArrayOf(-2.0),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        0.0,
-                    ),
+            val problem = realProblem(
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(-2.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    0.0,
                 ),
-                numRealVars = 1,
+                numBoolVars = 1,
+                intDomains = arrayOf(IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(2.0),
             )
@@ -272,21 +257,16 @@ class LpExplanationTest {
 
     @Test
     fun `row residue reasons should cite the prior target endpoint`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0, 1),
-                    doubleArrayOf(3.0, 4.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.EQ,
-                    5.0,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0, 1),
+                doubleArrayOf(3.0, 4.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.EQ,
+                5.0,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -310,21 +290,16 @@ class LpExplanationTest {
     @Test
     fun `row projection reasons should withhold a separately scoped continuous endpoint`() {
         for (endpoint in listOf(0.0, 0.25)) {
-            val problem = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                arrayOf(
-                    Linear(
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        1.0,
-                    ),
+            val problem = realProblem(
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    1.0,
                 ),
-                numRealVars = 1,
+                intDomains = arrayOf(IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.0),
             )
@@ -353,12 +328,9 @@ class LpExplanationTest {
     @Test
     fun `integral objective support should cite scoped equality premises without dual weight`() {
         for (backed in listOf(false, true)) {
-            val problem = Problem(
-                1,
-                1,
-                arrayOf(IntDomain(0, 10)),
-                emptyArray(),
-                numRealVars = 1,
+            val problem = realProblem(
+                numBoolVars = 1,
+                intDomains = arrayOf(IntDomain(0, 10)),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(10.0),
             )

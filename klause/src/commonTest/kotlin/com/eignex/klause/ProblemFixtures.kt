@@ -1,13 +1,11 @@
 package com.eignex.klause
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.util.collections.Bits
 
 // A problem with one real column per bound, unbounded on a side left out. Integer columns come from
@@ -19,7 +17,6 @@ internal fun realProblem(
     intBounds: IntBounds? = null,
     realLower: DoubleArray = doubleArrayOf(Double.NEGATIVE_INFINITY),
     realUpper: DoubleArray = doubleArrayOf(Double.POSITIVE_INFINITY),
-    semantics: EffectiveSourceSemantics = defaultIrSemantics,
 ): Problem = if (intBounds != null) {
     Problem(
         numBoolVars = numBoolVars,
@@ -28,7 +25,6 @@ internal fun realProblem(
         numRealVars = realLower.size,
         realLower = realLower,
         realUpper = realUpper,
-        semantics = semantics,
     )
 } else {
     Problem(
@@ -39,7 +35,6 @@ internal fun realProblem(
         numRealVars = realLower.size,
         realLower = realLower,
         realUpper = realUpper,
-        semantics = semantics,
     )
 }
 
