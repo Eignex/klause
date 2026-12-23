@@ -6,12 +6,11 @@ import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.evidence.premise
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -28,11 +27,7 @@ class LinearTerminalAcceptanceTest {
     private val source = SourceProofContext(
         scope,
         setOf(real),
-        mapOf(
-            "positive" to SourcePremise(
-                SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-            ),
-        ),
+        mapOf("positive" to premise(0L, real to -1L, strict = true)),
         mapOf(real to BigFraction.ONE),
     )
 

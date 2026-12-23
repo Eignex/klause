@@ -4,10 +4,11 @@ import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.SourceMapping
@@ -37,10 +38,9 @@ class LinearSourceBoundTest {
         for (sense in ObjectiveSense.entries) {
             val third = SemanticRational.of(BIG_ONE, bigIntOf(3))
             val source = LinearSourceProblem(
-                listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
-                    LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE)),
-                listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ONE),
-                    LinearSourceTerm(1, SemanticRational.ONE)),
+                listOf(sourceVariable("x", true, 0L, 1L),
+                    sourceVariable("r", false, 0L, 1L)),
+                listOf(LinearSourceRow(sourceTerms(0 to 1L, 1 to 1L),
                     lower = SemanticRational.of(BIG_ONE, bigIntOf(2)))),
                 LinearSourceObjective(listOf(LinearSourceTerm(0, third), LinearSourceTerm(1, third)),
                     SemanticRational.of(BIG_ONE, bigIntOf(10)), sense),
@@ -95,8 +95,7 @@ class LinearSourceBoundTest {
     @Test
     fun `restricted source claims should withhold a nominal global bound`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE)),
-            emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
+            listOf(sourceVariable("r", false, 0L, 1L)), emptyList(), LinearSourceObjective(sourceTerms(0 to 1L)),
         )
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val prepared = assertNotNull(invocation.linearSource)

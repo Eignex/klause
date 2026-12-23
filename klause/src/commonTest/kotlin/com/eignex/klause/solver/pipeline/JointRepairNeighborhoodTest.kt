@@ -5,11 +5,10 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.evidence.premise
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -95,8 +94,7 @@ class JointRepairNeighborhoodTest {
     fun `a cited eligible pin should persist until its advice is cleared`() {
         val columns = (0..3).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
         val source = SourceProofContext(SourceScope(SourceRevision("refuted-pins", "exact")), columns.toSet(),
-            mapOf("edge" to SourcePremise(SourceInequality(mapOf(columns[2] to BigFraction.ONE,
-                columns[3] to BigFraction.ONE), BigFraction.ONE))))
+            mapOf("edge" to premise(1L, columns[2] to 1L, columns[3] to 1L)))
         val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 4, 0, ExecutionControl.Never,
             sourceIntegers = intArrayOf(0, 2, 3)))
         val centers = List(4) { BigFraction.ZERO }
@@ -168,8 +166,7 @@ class JointRepairNeighborhoodTest {
     fun `retained guidance should spend containing funding without renewing a numerical grant`() {
         val columns = (0..2).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
         val source = SourceProofContext(SourceScope(SourceRevision("retained-funding", "exact")), columns.toSet(),
-            mapOf("edge" to SourcePremise(SourceInequality(mapOf(columns[1] to BigFraction.ONE,
-                columns[2] to BigFraction.ONE), BigFraction.ONE))))
+            mapOf("edge" to premise(1L, columns[1] to 1L, columns[2] to 1L)))
         val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 3, 0, ExecutionControl.Never))
         val centers = List(3) { BigFraction.ZERO }
         val funding = SourceLpFunding(10_000, 10_000).also { it.grant(1_000) }
@@ -190,8 +187,7 @@ class JointRepairNeighborhoodTest {
     fun `exhausted or cancelled retained guidance should restore ordinary selection`() {
         val columns = (0..2).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
         val source = SourceProofContext(SourceScope(SourceRevision("retained-stop", "exact")), columns.toSet(),
-            mapOf("edge" to SourcePremise(SourceInequality(mapOf(columns[1] to BigFraction.ONE,
-                columns[2] to BigFraction.ONE), BigFraction.ONE))))
+            mapOf("edge" to premise(1L, columns[1] to 1L, columns[2] to 1L)))
         for (variant in listOf("work", "allocation", "cancellation")) {
             val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 3, 0, ExecutionControl.Never))
             val centers = List(3) { BigFraction.ZERO }
@@ -217,10 +213,8 @@ class JointRepairNeighborhoodTest {
     fun `paid guidance should select a connected pair while retaining unrelated pins and cutoff`() {
         val columns = (0..4).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
         val source = SourceProofContext(SourceScope(SourceRevision("shared-connected", "exact")), columns.toSet(),
-            mapOf("left" to SourcePremise(SourceInequality(mapOf(columns[0] to BigFraction.ONE,
-                columns[2] to BigFraction.ONE), BigFraction.ONE)),
-                "right" to SourcePremise(SourceInequality(mapOf(columns[3] to BigFraction.ONE,
-                    columns[4] to BigFraction.ONE), BigFraction.ONE))))
+            mapOf("left" to premise(1L, columns[0] to 1L, columns[2] to 1L),
+                "right" to premise(1L, columns[3] to 1L, columns[4] to 1L)))
         val funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) }
         val budget = SourceLpBudget(funding = funding)
         val guidance = LinearRepairGuidance()
@@ -245,8 +239,7 @@ class JointRepairNeighborhoodTest {
     fun `declined guidance should restore the ordinary proposal after a ranked proposal`() {
         val columns = (0..2).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
         val source = SourceProofContext(SourceScope(SourceRevision("shared-fallback", "exact")), columns.toSet(),
-            mapOf("edge" to SourcePremise(SourceInequality(mapOf(columns[0] to BigFraction.ONE,
-                columns[1] to BigFraction.ONE), BigFraction.ONE))))
+            mapOf("edge" to premise(1L, columns[0] to 1L, columns[1] to 1L)))
         val retained = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) }
         val guidance = LinearRepairGuidance()
         guidance.remember(source, mapOf(columns[2] to 2.0), SourceLpBudget(funding = retained), ExecutionControl.Never)
@@ -308,10 +301,8 @@ class JointRepairNeighborhoodTest {
     fun `integer backed real bridges should connect source inputs without consuming their quota`() {
         val columns = (0..2).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
         val source = SourceProofContext(SourceScope(SourceRevision("backing-bridge", "exact")), columns.toSet(),
-            mapOf("left" to SourcePremise(SourceInequality(mapOf(columns[0] to BigFraction.ONE,
-                columns[1] to BigFraction.ONE), BigFraction.ONE)),
-                "right" to SourcePremise(SourceInequality(mapOf(columns[1] to BigFraction.ONE,
-                    columns[2] to BigFraction.ONE), BigFraction.ONE))))
+            mapOf("left" to premise(1L, columns[0] to 1L, columns[1] to 1L),
+                "right" to premise(1L, columns[1] to 1L, columns[2] to 1L)))
         val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 3, 0, ExecutionControl.Never,
             sourceIntegers = intArrayOf(0, 2)))
 
@@ -343,8 +334,7 @@ class JointRepairNeighborhoodTest {
         val x = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
         val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         val source = SourceProofContext(SourceScope(SourceRevision("indicator", "exact")), setOf(trigger, x, real),
-            mapOf("guarded" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE, real to BigFraction.ONE),
-                BigFraction.ONE), emptyMap(), mapOf(trigger to BigFraction.ZERO))))
+            mapOf("guarded" to premise(1L, x to 1L, real to 1L, pins = mapOf(trigger to BigFraction.ZERO))))
         val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 2, 1, ExecutionControl.Never))
 
         val condition = repair.propose(List(3) { BigFraction.ZERO }, booleanArrayOf(), 2, 1,
@@ -361,10 +351,8 @@ class JointRepairNeighborhoodTest {
         val z = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         val source = SourceProofContext(SourceScope(SourceRevision("bridge", "exact")), setOf(x, y, z, real),
-            mapOf("x-real" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE, real to BigFraction.ONE),
-                BigFraction.ONE)),
-                "real-y" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE, y to BigFraction.ONE),
-                    BigFraction.ONE))))
+            mapOf("x-real" to premise(1L, x to 1L, real to 1L),
+                "real-y" to premise(1L, real to 1L, y to 1L)))
         val repair = assertNotNull(JointRepairNeighborhood.prepare(source, 3, 1, ExecutionControl.Never))
         repair.guide(mapOf(y to 0.5, x to 1.0, z to 2.0, real to 0.5))
 
@@ -395,7 +383,7 @@ class JointRepairNeighborhoodTest {
     @Test
     fun `cancelled connectivity preparation should withhold a partial index`() {
         val source = SourceProofContext(SourceScope(SourceRevision("cancelled", "exact")), emptySet(),
-            mapOf("empty" to SourcePremise(SourceInequality(emptyMap(), BigFraction.ZERO))))
+            mapOf("empty" to premise(0L)))
 
         assertNull(JointRepairNeighborhood.prepare(source, 0, 0, ExecutionControl { true }))
     }

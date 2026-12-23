@@ -18,6 +18,8 @@ import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.evidence.inequality
+import com.eignex.klause.solver.evidence.premise
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -40,7 +42,7 @@ class LinearAggregateBranchesTest {
         "upper" to SourcePremise(SourceInequality(weights, BigFraction.ofLong(151))),
     ) + integers.associate { id ->
         "lower/${id.id}" to
-            SourcePremise(SourceInequality(mapOf(id to BigFraction.MINUS_ONE), BigFraction.ZERO))
+            premise(0L, id to -1L)
     }
     private val source = SourceProofContext(scope, integers.toSet(), rows, emptyMap())
 
@@ -70,7 +72,7 @@ class LinearAggregateBranchesTest {
             "upper" to SourcePremise(SourceInequality(coefficients, BigFraction.ofLong(451))),
         ) + ids.associate { id ->
             "lower/${id.id}" to
-                SourcePremise(SourceInequality(mapOf(id to BigFraction.MINUS_ONE), BigFraction.ZERO))
+                premise(0L, id to -1L)
         }
         val context = SourceProofContext(scope, ids.toSet(), premises)
 

@@ -12,6 +12,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -40,8 +41,7 @@ class LinearSourceRecessionTest {
     @Test
     fun `a decimal ray keeping every enforced row should prove recession`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, lower = SemanticRational.ZERO),
-                LinearSourceVariable("y", false, lower = SemanticRational.ZERO)),
+            listOf(sourceVariable("x", false, 0L), sourceVariable("y", false, 0L)),
             listOf(LinearSourceRow(listOf(term(0, 1, 10), term(1, 1, 1)), lower = decimal(3, 10))),
             LinearSourceObjective(listOf(term(0, -1, 1))),
         )
@@ -53,7 +53,7 @@ class LinearSourceRecessionTest {
     @Test
     fun `a ray against a row that is slack at the base should prove no recession`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, lower = SemanticRational.ZERO)),
+            listOf(sourceVariable("x", false, 0L)),
             listOf(LinearSourceRow(listOf(term(0, 1, 1)), upper = SemanticRational.ofLong(10))),
             LinearSourceObjective(listOf(term(0, -1, 1))),
         )
@@ -65,7 +65,7 @@ class LinearSourceRecessionTest {
     @Test
     fun `a ranged row should admit only a ray that keeps it level`() {
         val source = LinearSourceProblem(
-            listOf("x", "y").map { LinearSourceVariable(it, false, lower = SemanticRational.ZERO) },
+            listOf("x", "y").map { sourceVariable(it, false, 0L) },
             listOf(LinearSourceRow(listOf(term(0, 1, 1), term(1, -1, 1)),
                 SemanticRational.ZERO, SemanticRational.ofLong(5))),
             LinearSourceObjective(listOf(term(0, -1, 1))),
@@ -82,9 +82,7 @@ class LinearSourceRecessionTest {
     @Test
     fun `an integer column should move only by a whole step`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("n", true, lower = SemanticRational.ZERO)),
-            emptyList(),
-            LinearSourceObjective(listOf(term(0, -1, 1))),
+            listOf(sourceVariable("n", true, 0L)), emptyList(), LinearSourceObjective(listOf(term(0, -1, 1))),
         )
         val base = witness(source, BigFraction.ZERO)
 
@@ -98,7 +96,7 @@ class LinearSourceRecessionTest {
     @Test
     fun `a ray moving an indicator guard should prove no recession`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, lower = SemanticRational.ZERO), LinearSourceVariable("b", true)),
+            listOf(sourceVariable("x", false, 0L), LinearSourceVariable("b", true)),
             listOf(LinearSourceRow(listOf(term(0, 1, 1)), upper = SemanticRational.ofLong(10),
                 indicator = LinearSourceIndicator(1, whenOne = true))),
             LinearSourceObjective(listOf(term(0, -1, 1))),
@@ -111,9 +109,7 @@ class LinearSourceRecessionTest {
     @Test
     fun `a ray moving a column towards its declared bound should prove no recession`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ofLong(5))),
-            emptyList(),
-            LinearSourceObjective(listOf(term(0, -1, 1))),
+            listOf(sourceVariable("x", false, 0L, 5L)), emptyList(), LinearSourceObjective(listOf(term(0, -1, 1))),
         )
         val base = witness(source, BigFraction.ZERO)
 
@@ -124,8 +120,8 @@ class LinearSourceRecessionTest {
     fun `an indicator row should bind the ray only while its guard holds at the base`() {
         val source = LinearSourceProblem(
             listOf(
-                LinearSourceVariable("x", false, lower = SemanticRational.ZERO),
-                LinearSourceVariable("b", true, SemanticRational.ZERO, SemanticRational.ONE),
+                sourceVariable("x", false, 0L),
+                sourceVariable("b", true, 0L, 1L),
             ),
             listOf(LinearSourceRow(listOf(term(0, 1, 1)), upper = SemanticRational.ofLong(10),
                 indicator = LinearSourceIndicator(1, whenOne = true))),
@@ -209,7 +205,7 @@ class LinearSourceRecessionTest {
     @Test
     fun `a row slope beyond binary64 rounding should prove no recession within rounding`() {
         val source = LinearSourceProblem(
-            listOf("x", "z").map { LinearSourceVariable(it, false, lower = SemanticRational.ZERO) },
+            listOf("x", "z").map { sourceVariable(it, false, 0L) },
             listOf(LinearSourceRow(listOf(term(0, 3, 10), term(1, -31, 100)), lower = SemanticRational.ZERO)),
             LinearSourceObjective(listOf(term(1, -1, 1))),
         )
@@ -223,7 +219,7 @@ class LinearSourceRecessionTest {
 
     private fun binary64LevelRay(): Pair<LinearSourceWitness, List<BigFraction>> {
         val source = LinearSourceProblem(
-            listOf("x", "y", "z").map { LinearSourceVariable(it, false, lower = SemanticRational.ZERO) },
+            listOf("x", "y", "z").map { sourceVariable(it, false, 0L) },
             listOf(LinearSourceRow(listOf(term(0, 1, 10), term(1, 2, 10), term(2, -3, 10)),
                 SemanticRational.ZERO, SemanticRational.ZERO)),
             LinearSourceObjective(listOf(term(2, -1, 1))),

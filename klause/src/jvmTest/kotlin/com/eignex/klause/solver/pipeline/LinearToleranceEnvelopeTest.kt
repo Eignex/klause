@@ -3,12 +3,14 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
-import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.sourceRow
+import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
@@ -37,9 +39,9 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
     @Test
     fun `an absolute envelope should accept exactly the source row boundary and its indicator`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("b", true, SemanticRational.ZERO, SemanticRational.ONE),
+            listOf(sourceVariable("b", true, 0L, 1L),
                 LinearSourceVariable("r", false)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ONE)),
+            listOf(LinearSourceRow(sourceTerms(1 to 1L),
                 lower = SemanticRational.ONE.takeUnless { upper },
                 upper = SemanticRational.ONE.takeIf { upper }, indicator = LinearSourceIndicator(0, true))),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
@@ -79,8 +81,7 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
     @Test
     fun `an equality should retain both edges of its accepted band`() {
         val source = LinearSourceProblem(listOf(LinearSourceVariable("r", false)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ONE)),
-                lower = SemanticRational.ONE, upper = SemanticRational.ONE)),
+            listOf(sourceRow(0 to 1L, lower = 1L, upper = 1L)),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve())
         val envelope = assertNotNull(source.absoluteToleranceEnvelope(ExecutionControl.Never))
         val edge = BigFraction.ONE + if (upper) slack else slack.negated()
@@ -97,7 +98,7 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
     private fun largeRow(): LinearSourceProblem {
         val side = SemanticRational.ofLong(10_000_000_000L)
         return LinearSourceProblem(listOf(LinearSourceVariable("x", false)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ofLong(30_000_000_000L))),
+            listOf(LinearSourceRow(sourceTerms(0 to 30_000_000_000L),
                 lower = side.takeUnless { upper }, upper = side.takeIf { upper })),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve())
     }

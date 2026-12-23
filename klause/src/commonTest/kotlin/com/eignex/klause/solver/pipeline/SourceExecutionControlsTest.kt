@@ -4,13 +4,14 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.solver.result.TerminationReason
@@ -94,14 +95,10 @@ class SourceExecutionControlsTest {
             true to SourceFormat.LP)) {
             val tolerance = if (numerical) SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)) else SemanticRational.ZERO
             val source = LinearSourceProblem(
-                listOf(
-                    LinearSourceVariable("i", true, SemanticRational.ZERO, SemanticRational.ONE),
-                    LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
-                ),
+                listOf(sourceVariable("i", true, 0L, 1L), sourceVariable("r", false, 0L, 1L)),
                 emptyList(),
-                LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))),
-                SourceSemantics(format,
-                    feasibilityTolerance = SourceTolerance(absolute = tolerance)).resolve(),
+                LinearSourceObjective(sourceTerms(1 to 1L)),
+                SourceSemantics(format, feasibilityTolerance = SourceTolerance(absolute = tolerance)).resolve(),
             )
             val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
             assertEquals(numerical, invocation.requestsNumericalJointRepair)
@@ -154,9 +151,9 @@ class SourceExecutionControlsTest {
     @Test
     fun `ordinary source cut controls should configure companions without changing the finite recipe`() {
         val source = LinearSourceProblem(listOf(
-            LinearSourceVariable("i", true, SemanticRational.ZERO, SemanticRational.ONE),
-            LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
-        ), emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))))
+            sourceVariable("i", true, 0L, 1L),
+            sourceVariable("r", false, 0L, 1L),
+        ), emptyList(), LinearSourceObjective(sourceTerms(1 to 1L)))
         for ((supplied, options, expected) in listOf(
             Triple(false, emptyList<String>(), true),
             Triple(true, emptyList<String>(), true),
