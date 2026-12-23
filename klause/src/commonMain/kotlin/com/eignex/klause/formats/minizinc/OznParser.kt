@@ -153,60 +153,33 @@ internal class OznParser(private val tokens: List<OznToken>) {
         return left
     }
 
-    private fun parseDisjunction(): OznExpr {
-        var left = parseConjunction()
-        while (peek().kind == OznTokenKind.PUNCT && peek().text == "\\/") {
+    private inline fun parseLeftAssociative(operand: () -> OznExpr, isOperator: (OznToken) -> Boolean): OznExpr {
+        var left = operand()
+        while (isOperator(peek())) {
             val op = advance().text
-            left = OznExpr.Binary(op, left, parseConjunction())
+            left = OznExpr.Binary(if (op == "==") "=" else op, left, operand())
         }
         return left
     }
 
-    private fun parseConjunction(): OznExpr {
-        var left = parseComparison()
-        while (peek().kind == OznTokenKind.PUNCT && peek().text == "/\\") {
-            val op = advance().text
-            left = OznExpr.Binary(op, left, parseComparison())
-        }
-        return left
+    private fun parseDisjunction(): OznExpr =
+        parseLeftAssociative({ parseConjunction() }) { it.kind == OznTokenKind.PUNCT && it.text == "\\/" }
+
+    private fun parseConjunction(): OznExpr =
+        parseLeftAssociative({ parseComparison() }) { it.kind == OznTokenKind.PUNCT && it.text == "/\\" }
+
+    private fun parseComparison(): OznExpr = parseLeftAssociative({ parseRange() }) {
+        val isCmp = it.kind == OznTokenKind.PUNCT && it.text in setOf("<", "<=", ">", ">=", "=", "==", "!=")
+        isCmp || it.kind == OznTokenKind.KEYWORD && it.text == "in"
     }
 
-    private fun parseComparison(): OznExpr {
-        var left = parseRange()
-        while (true) {
-            val t = peek()
-            val isCmp = t.kind == OznTokenKind.PUNCT && t.text in setOf("<", "<=", ">", ">=", "=", "==", "!=")
-            val isIn = t.kind == OznTokenKind.KEYWORD && t.text == "in"
-            if (!isCmp && !isIn) break
-            val op = advance().text
-            val right = parseRange()
-            left = OznExpr.Binary(if (op == "==") "=" else op, left, right)
-        }
-        return left
+    private fun parseAdditive(): OznExpr = parseLeftAssociative({ parseMultiplicative() }) {
+        it.kind == OznTokenKind.PUNCT && it.text in setOf("+", "-", "++")
     }
 
-    private fun parseAdditive(): OznExpr {
-        var left = parseMultiplicative()
-        while (peek().kind == OznTokenKind.PUNCT && peek().text in setOf("+", "-", "++")) {
-            val op = advance().text
-            val right = parseMultiplicative()
-            left = OznExpr.Binary(op, left, right)
-        }
-        return left
-    }
-
-    private fun parseMultiplicative(): OznExpr {
-        var left = parseUnary()
-        while (true) {
-            val t = peek()
-            val isPunct = t.kind == OznTokenKind.PUNCT && t.text in setOf("*", "/")
-            val isKw = t.kind == OznTokenKind.KEYWORD && t.text in setOf("div", "mod")
-            if (!isPunct && !isKw) break
-            val op = advance().text
-            val right = parseUnary()
-            left = OznExpr.Binary(op, left, right)
-        }
-        return left
+    private fun parseMultiplicative(): OznExpr = parseLeftAssociative({ parseUnary() }) {
+        val isPunct = it.kind == OznTokenKind.PUNCT && it.text in setOf("*", "/")
+        isPunct || it.kind == OznTokenKind.KEYWORD && it.text in setOf("div", "mod")
     }
 
     // `..` binds looser than the arithmetic operators but tighter than comparison, so `1..n-1` is
