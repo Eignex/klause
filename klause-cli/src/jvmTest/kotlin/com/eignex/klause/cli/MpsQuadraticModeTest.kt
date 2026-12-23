@@ -330,7 +330,7 @@ class MpsQuadraticModeTest {
         )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        val objective = reportedObjective(output)
         assertTrue(kotlin.math.abs(objective - (-3.0)) < 1e-4, output)
     }
 
