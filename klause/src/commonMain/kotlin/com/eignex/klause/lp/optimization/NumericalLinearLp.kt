@@ -2,6 +2,7 @@ package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.lp.SOURCE_LP_ADMISSION_WORK
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SourceLpSparseAdmission
 import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpDecline
@@ -56,6 +57,9 @@ internal class NumericalLinearLp(
     private val policy = SparseSourceLpPolicy(rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES)
     private var region: Region? = null
     private var pendingQuery: Query? = null
+    private var failedPrepareRows: List<ExactRationalInequality>? = null
+    private var failedPrepareWork: Long = -1L
+    private var stalledPrepareRetries: Int = 0
     private var callerPreparationDeclined = false
     private var preparationNeedsWork = false
     var preparations = 0L
@@ -82,6 +86,8 @@ internal class NumericalLinearLp(
 
     private class Query(val bounds: List<LpBoundAssertion>) {
         var boundsInstalled = false
+        var failedBoundsWork = -1L
+        var stalledBoundsRetries = 0
     }
 
     fun solve(
@@ -217,10 +223,8 @@ internal class NumericalLinearLp(
         var retained = region
         if (retained == null || retained.rows !== rows) {
             close()
-            retained = prepare(rows, costs, margin = false, cancellation) ?: return if (quantum != null &&
-                preparationNeedsWork && largerAdmissionPossible && !cancellation()
-            ) NumericalLinearLpResult.Paused else declinedPreparation()
-            region = retained
+            prepareRegion(rows, cancellation, quantum, funding, largerAdmissionPossible)?.let { return it }
+            retained = requireNotNull(region)
         } else if (pendingQuery?.bounds !== bounds || quantum == null) {
             // Reserve a query even when the matrix and factors survive the branch.
             val reservation = budget.admitSparse(retained.admission.prepared, cancellation)
@@ -271,9 +275,72 @@ internal class NumericalLinearLp(
             context = budget.context, iterationLimit = policy.floating.iterations, workLimit = policy.floating.work))
     }
 
+    private fun prepareRegion(
+        rows: List<ExactRationalInequality>,
+        cancellation: ExecutionControl,
+        quantum: Long?,
+        funding: SourceLpFunding?,
+        largerAdmissionPossible: Boolean,
+    ): NumericalLinearLpResult? {
+        if (failedPrepareRows !== rows) {
+            failedPrepareRows = rows
+            failedPrepareWork = -1L
+            stalledPrepareRetries = 0
+        }
+        val availableBefore = funding?.availableWork ?: Long.MAX_VALUE
+        if (quantum != null && funding != null && failedPrepareWork >= 0L &&
+            availableBefore <= failedPrepareWork && !cancellation()
+        ) {
+            stalledPrepareRetries++
+            return if (largerAdmissionPossible && stalledPrepareRetries == 1) {
+                NumericalLinearLpResult.Paused
+            } else {
+                declinedPreparation()
+            }
+        }
+        val prepared = prepare(rows, costs, margin = false, cancellation)
+        if (prepared != null) {
+            failedPrepareRows = null
+            failedPrepareWork = -1L
+            stalledPrepareRetries = 0
+            region = prepared
+            return null
+        }
+        if (quantum != null && funding != null && preparationNeedsWork && !cancellation()) {
+            failedPrepareWork = maxOf(failedPrepareWork, availableBefore)
+            stalledPrepareRetries = 0
+        }
+        return if (quantum != null && preparationNeedsWork && largerAdmissionPossible && !cancellation()) {
+            NumericalLinearLpResult.Paused
+        } else {
+            declinedPreparation()
+        }
+    }
+
     private fun declinedPreparation() = NumericalLinearLpResult.Stopped(
         LpFloatTermination.WORK.takeIf { callerPreparationDeclined },
     )
+
+    private fun stalledBoundsResult(
+        query: Query,
+        funding: SourceLpFunding?,
+        quantum: Long?,
+        canPause: Boolean,
+        largerPreparationOfferPossible: Boolean,
+        cancellation: ExecutionControl,
+    ): NumericalLinearLpResult? {
+        if (quantum == null || funding == null || query.boundsInstalled || query.failedBoundsWork < 0L ||
+            funding.availableWork - SOURCE_LP_ADMISSION_WORK > query.failedBoundsWork || cancellation()
+        ) {
+            return null
+        }
+        query.stalledBoundsRetries++
+        return if (canPause && largerPreparationOfferPossible && query.stalledBoundsRetries == 1) {
+            NumericalLinearLpResult.Paused
+        } else {
+            NumericalLinearLpResult.Stopped(null)
+        }
+    }
 
     private fun solve(
         region: Region,
@@ -285,6 +352,9 @@ internal class NumericalLinearLp(
     ): NumericalLinearLpResult {
         val funding = budget.funding
         val canPause = quantum != null && funding?.canOfferMoreWork == true
+        stalledBoundsResult(query, funding, quantum, canPause, largerPreparationOfferPossible, cancellation)?.let {
+            return it
+        }
         if (quantum != null && funding != null &&
             funding.availableWork <= SOURCE_LP_ADMISSION_WORK && !cancellation()
         ) {
@@ -312,6 +382,10 @@ internal class NumericalLinearLp(
                 if (!ready) {
                     val largerBoundsOfferPossible = largerPreparationOfferPossible ||
                         (quantum != null && grant != null && grant.work < quantum - SOURCE_LP_ADMISSION_WORK)
+                    if (quantum != null && grant != null && !active()) {
+                        query.failedBoundsWork = maxOf(query.failedBoundsWork, grant.work)
+                        query.stalledBoundsRetries = 0
+                    }
                     return@resumeSparse if (canPause && largerBoundsOfferPossible && !active()) {
                         NumericalLinearLpResult.Paused
                     } else NumericalLinearLpResult.Stopped(null)
