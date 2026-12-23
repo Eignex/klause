@@ -6,7 +6,6 @@ import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 
 // Retained preparation avoids buying the same occurrence index on each short slice.
 internal class Subsumption : InprocessingPass {
@@ -85,20 +84,19 @@ private class SubsumptionSlice(session: PropagationSession, start: Int, batch: I
     }
 
     fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(ids, ids.size.toLong() * Int.SIZE_BYTES, protected)
+        sample.ownedArray(ids, protected)
         sample.ownedReferences(literals, literals.size.toLong(), protected)
-        sample.owned(signatures, signatures.size.toLong() * Long.SIZE_BYTES, protected)
+        sample.ownedArray(signatures, protected)
         for (row in literals) {
             sample.step()
-            if (row != null) sample.owned(row, row.size.toLong() * Int.SIZE_BYTES, protected)
+            if (row != null) sample.ownedArray(row, protected)
         }
         sample.ownedReferences(occurrences, 2L * occurrences.size, protected)
         for (list in occurrences.values) {
             sample.step()
-            val data = list.borrowBackingArray()
-            sample.owned(data, data.size.toLong() * Int.SIZE_BYTES, protected)
+            sample.ownedArray(list, protected)
         }
-        strengthened?.let { sample.owned(it, it.size.toLong() * Int.SIZE_BYTES, protected) }
+        strengthened?.let { sample.ownedArray(it, protected) }
         derived.retainedMemory(sample, protected)
     }
 
