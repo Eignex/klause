@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactComparison
+import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.add
 import com.eignex.klause.lp.exactForm
@@ -166,7 +167,8 @@ internal class BooleanColumnModel private constructor(
 
         private fun emit(comparison: ExactComparison, guards: List<Guard>, margin: BigFraction, side: LinearOp?) {
             val stated = ArrayList<ExactRationalInequality>(2)
-            comparison.statedWith(BigFraction.ZERO).rowsInto(stated, side, retainConstant = true)
+            if (comparison.hasReals) comparison.rowsInto(stated, side, retainConstant = true)
+            else IntegerRowRounding(comparison.ordered).rowsInto(stated, comparison, side)
             for (row in stated) emit(row.closedBy(margin), guards)
         }
 
