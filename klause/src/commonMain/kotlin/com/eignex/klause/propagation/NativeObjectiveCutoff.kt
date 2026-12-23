@@ -180,12 +180,11 @@ internal class NativeObjectiveCutoff(
 
     private fun stopRequested(cancellation: ExecutionControl, count: Int): Boolean {
         if (cancellation === ExecutionControl.Never) return false
-        val due = cancellation.stopPolling?.due(1) ?: ((count and CANCEL_POLL_MASK) == 0)
+        val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CUTOFF_CANCEL_POLL_MASK) == 0)
         return due && cancellation()
     }
 
     private companion object {
-        const val CANCEL_POLL_MASK = 0xFFF
         const val OBJECT_BYTES = 96L
     }
 }

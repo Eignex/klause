@@ -536,14 +536,14 @@ internal class Alns(
             val slice = minOf((connectedInstructions(params) / instructionsPerWork).toLong(),
                 if (sliceWork < 0L) Long.MAX_VALUE else sliceWork)
             if (slice == 0L || params.cancellation() || params.nodeBudget?.allowance?.movesLeft() == 0L) return 0L
-            val fractional = slice % CONNECTED_SHARE + connectedWorkRemainder
-            val work = slice / CONNECTED_SHARE + fractional / CONNECTED_SHARE
-            connectedWorkRemainder = fractional % CONNECTED_SHARE
+            val fractional = slice % CONNECTED_REPAIR_SHARE + connectedWorkRemainder
+            val work = slice / CONNECTED_REPAIR_SHARE + fractional / CONNECTED_REPAIR_SHARE
+            connectedWorkRemainder = fractional % CONNECTED_REPAIR_SHARE
             return work
         }
 
         private fun connectedInstructions(params: LocalSearchParams): Long =
-            params.maxInstructions?.takeUnless { it == Long.MAX_VALUE } ?: CONNECTED_INSTRUCTIONS
+            params.maxInstructions?.takeUnless { it == Long.MAX_VALUE } ?: CONNECTED_REPAIR_INSTRUCTIONS
 
         private fun connectedCharge(work: Long, params: LocalSearchParams, instructionsPerWork: Double): Long =
             ceil(work * instructionsPerWork).toLong().coerceAtMost(connectedInstructions(params))
@@ -557,7 +557,8 @@ internal class Alns(
             if (work == 0L) return 0L
             val repair = checkNotNull(connected)
             val started = TimeSource.Monotonic.markNow()
-            val step = repair.advance(params.assumptions, params.cancellation.shorten(1.0 / CONNECTED_SHARE), work) {
+            val step = repair.advance(params.assumptions,
+                params.cancellation.shorten(1.0 / CONNECTED_REPAIR_SHARE), work) {
                 pooled.acquire(bestSample, params.cancellation)?.let { sample ->
                     if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
                 }
@@ -594,7 +595,7 @@ internal class Alns(
 
     // A hybrid ALNS seeds with a budget-bounded complete solve, which reaches a first feasible fast on
     // feasibility-tight problems where local search may leave no incumbent at all. It takes a fraction of the run's
-    // budget, with BOOTSTRAP_DECISIONS as the safeguard for a deadline-free run; otherwise local search seeds.
+    // budget, with ALNS_BOOTSTRAP_DECISIONS as the safeguard for a deadline-free run; otherwise local search seeds.
     private fun bootstrapIncumbent(
         objective: Objective,
         params: LocalSearchParams,
@@ -606,8 +607,8 @@ internal class Alns(
             val started = TimeSource.Monotonic.markNow()
             val cpResult = engine.minimize(
                 objective,
-                base.withAssumptions(params.assumptions).copy(maxDecisions = BOOTSTRAP_DECISIONS)
-                    .withCancellation(params.cancellation.shorten(BT_BOOTSTRAP_FRACTION)),
+                base.withAssumptions(params.assumptions).copy(maxDecisions = ALNS_BOOTSTRAP_DECISIONS)
+                    .withCancellation(params.cancellation.shorten(ALNS_BT_BOOTSTRAP_FRACTION)),
             )
             scored?.hold(cpResult)
             telemetry.bootstrapCpMillis += started.elapsedNow().inWholeMilliseconds
@@ -755,14 +756,14 @@ internal class Alns(
         ): Long {
             seeds.acquire(null, token)?.let { acceptBootstrap(it, token, onIncumbent) }
             if (neighborhood != null || cpFinished) return 0L
-            val cpToken = token.shorten(BT_BOOTSTRAP_FRACTION) or ExecutionControl { neighborhood != null }
+            val cpToken = token.shorten(ALNS_BT_BOOTSTRAP_FRACTION) or ExecutionControl { neighborhood != null }
             val started = TimeSource.Monotonic.markNow()
             val bounded = sliceWork >= 0L && token.workScheduled()
             val workBefore = if (bounded) cpBootstrap?.work ?: 0L else 0L
             try {
                 val engine = checkNotNull(backtrack)
                 val bp = (backtrackParams ?: BacktrackParams()).withAssumptions(params.assumptions)
-                    .copy(maxDecisions = BOOTSTRAP_DECISIONS).withCancellation(cpToken)
+                    .copy(maxDecisions = ALNS_BOOTSTRAP_DECISIONS).withCancellation(cpToken)
                 if (!cpAttempted) {
                     cpAttempted = true
                     cpBootstrap = try {
@@ -961,14 +962,5 @@ internal class Alns(
             bootstrapCpNodes, bootstrapLsMoves, repairCpNodes, repairLsMoves, outerAllowance,
             bootstrapCpMillis, bootstrapLsMillis, repairNanos / 1_000_000,
         )
-    }
-
-    private companion object {
-        const val BT_BOOTSTRAP_FRACTION = 0.5
-
-        // Bounds the bootstrap on a deadline-free run, where `shorten` cannot bound by time.
-        const val BOOTSTRAP_DECISIONS = 50_000L
-        const val CONNECTED_INSTRUCTIONS = 120_000L
-        const val CONNECTED_SHARE = 4L
     }
 }

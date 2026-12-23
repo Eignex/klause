@@ -40,15 +40,6 @@ internal const val NO_CARVE: Long = Long.MIN_VALUE
 // Lit ids are non-negative, so -1 is a safe sentinel; the watcher always fires.
 internal const val NO_BLOCKER: Int = -1
 
-// Power of two minus one so the poll gate is a single `and`.
-private const val CANCEL_POLL_MASK: Int = 1023
-
-// Fires a runToFixpoint must exceed before its cancellation poll engages, so only a runaway fixpoint (an O(span)
-// bound crawl) pays for it. A multiple of CANCEL_POLL_MASK + 1 so the aligned poll lands on it. A floor counts
-// fires while a deadline is spent in work, so atom-allocating fires can overrun it; BacktrackParams has a per-run
-// override.
-internal const val PROPAGATION_CANCEL_FLOOR: Int = 1 shl 20
-
 /**
  * Mutable working state passed to [Propagator.propagate]: pinned bools, tightened int domains and a decision level
  * per pinned variable. Decisions bump the level; implied pins inherit the deepest level among the variables the
@@ -1421,7 +1412,7 @@ class PropagationState private constructor(
             // Only a runaway fixpoint (an O(span) bound crawl, millions of fires) needs the deadline inside
             // propagation; normal per-node fixpoints and resumable slicing stay below the fire floor.
             if (pollable) {
-                if (fireCount >= floor && (fireCount and CANCEL_POLL_MASK) == 0 && cancellation()) {
+                if (fireCount >= floor && (fireCount and PROPAGATION_CANCEL_POLL_MASK) == 0 && cancellation()) {
                     if (!cancelIsPause) runCancelled = true
                     return null
                 }

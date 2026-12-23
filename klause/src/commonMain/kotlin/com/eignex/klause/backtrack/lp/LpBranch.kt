@@ -44,6 +44,3 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
         },
         cancelled = { params.cancellation() })
 }
-
-// The per-decision scan is O(vars).
-private const val LP_BRANCH_SCAN_CAP = 8192

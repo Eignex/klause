@@ -1044,12 +1044,3 @@ private fun LpEngine.distanceObjective(
     }
     return if (any) LinearObjective(boolWeights = boolCoef, intCoefficients = intCoef) else null
 }
-
-private const val PUMP_ROUNDS = 20
-
-private const val PUMP_MAX_RESTARTS = 8
-
-// Flips per perturbation are this plus a random amount up to it.
-private const val PUMP_MIN_FLIP = 3
-
-private const val PUMP_ASSEMBLY_MAX_STORAGE_UNITS = 262_144L

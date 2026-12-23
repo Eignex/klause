@@ -20,7 +20,7 @@ internal class LearnedStoreSchedule {
     private var passAdmissions = 0L
     private var resumeAt = 0L
     private var sweepPending = false
-    private var interval = FIRST_REDUCTION_CONFLICTS
+    private var interval = LEARNED_FIRST_REDUCTION_CONFLICTS
     private var nextReduction = -1L
 
     // Native cap windows also start at restarts, with their own retention rule, and continue there; the schedule
@@ -32,7 +32,7 @@ internal class LearnedStoreSchedule {
         passAdmissions = 0L
         resumeAt = 0L
         sweepPending = false
-        interval = FIRST_REDUCTION_CONFLICTS
+        interval = LEARNED_FIRST_REDUCTION_CONFLICTS
         nextReduction = -1L
         ownsNativeWindow = false
     }
@@ -52,9 +52,9 @@ internal class LearnedStoreSchedule {
 
                 conflicts >= nextReduction -> {
                     started = true
-                    interval += REDUCTION_INTERVAL_INCREMENT
+                    interval += LEARNED_REDUCTION_INTERVAL_INCREMENT
                     nextReduction = conflicts + interval
-                    reduce(session, params, cap, IDLE_RETIRED_PER_MILLE)
+                    reduce(session, params, cap, LEARNED_IDLE_RETIRED_PER_MILLE)
                 }
 
                 !native && session.reducibleLearnedClauseCount > cap &&
@@ -114,12 +114,5 @@ internal class LearnedStoreSchedule {
         sweepPending = false
     }
 
-    private fun capInterval(cap: Int): Long = (cap / CAP_ADMISSION_DIVISOR).coerceAtLeast(1).toLong()
-
-    private companion object {
-        const val CAP_ADMISSION_DIVISOR = 10
-        const val FIRST_REDUCTION_CONFLICTS = 300L
-        const val REDUCTION_INTERVAL_INCREMENT = 300L
-        const val IDLE_RETIRED_PER_MILLE = 750
-    }
+    private fun capInterval(cap: Int): Long = (cap / LEARNED_CAP_ADMISSION_DIVISOR).coerceAtLeast(1).toLong()
 }

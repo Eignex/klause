@@ -45,7 +45,7 @@ internal class NativeBaseWatchPositions private constructor(
         }
         val pages = checkNotNull(packedPages)
         pages[handle] = ((pages[handle].toInt() and keepOther) or moved).toByte()
-        val promoted = pages.copyFullyAllocatedPages(MAX_CONTIGUOUS_BYTES) ?: return 0L
+        val promoted = pages.copyFullyAllocatedPages(NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES) ?: return 0L
         // The separate pages are already paid for. Charge only the bounded replacement array and copy.
         contiguous = promoted
         packedPages = null
@@ -119,7 +119,6 @@ internal class NativeBaseWatchPositions private constructor(
 
     companion object {
         private const val PACKED_LIMIT = 16
-        private const val MAX_CONTIGUOUS_BYTES = 2_048
 
         fun prepareMixed(
             factors: Array<out Factor>,

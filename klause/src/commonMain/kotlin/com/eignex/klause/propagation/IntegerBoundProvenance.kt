@@ -2,8 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.util.numbers.subExact
 
-private const val INTEGER_ENDPOINT_WALK = 64
-
 internal fun PropagationState.rawIntegerEndpointSupported(
     variable: Int,
     lower: Boolean,

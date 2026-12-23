@@ -42,7 +42,8 @@ internal class ReclamationPreparation(
     fun supports(units: Long, scratchBytes: Long): Boolean = units <= maxWork && scratchBytes <= maxScratchBytes
 
     fun supportsAtomic(units: Long, actualWork: Long, scratchBytes: Long): Boolean =
-        actualWork < maxWork && units <= (maxWork - actualWork - 1L) / ATOMIC_PRICE && scratchBytes <= maxScratchBytes
+        actualWork < maxWork && units <= (maxWork - actualWork - 1L) / RECLAMATION_ATOMIC_PRICE &&
+            scratchBytes <= maxScratchBytes
 
     fun visit(units: Long = 1L, scratchBytes: Long = 0L) {
         if (!tryVisit(units, scratchBytes)) throw Deferred()
@@ -58,9 +59,9 @@ internal class ReclamationPreparation(
 
     fun atomic(units: Long, scratchBytes: Long = 0L) {
         visit()
-        if (units > (maxWork - work - atomicUnits) / ATOMIC_PRICE ||
+        if (units > (maxWork - work - atomicUnits) / RECLAMATION_ATOMIC_PRICE ||
             scratchBytes > maxScratchBytes - scratch) throw Deferred()
-        atomicUnits += units * ATOMIC_PRICE
+        atomicUnits += units * RECLAMATION_ATOMIC_PRICE
         scratch += scratchBytes
     }
 
@@ -69,10 +70,6 @@ internal class ReclamationPreparation(
     }
 
     class Deferred : RuntimeException()
-
-    private companion object {
-        const val ATOMIC_PRICE = 32L
-    }
 }
 
 // Cleanup polls before every bounded mutation, a few work units apart. A short window keeps every poll; a long
@@ -90,14 +87,10 @@ Boolean) : () -> Boolean {
             if (!shared.due(1)) return false
         } else {
             val poll = polls++
-            if (poll >= INTERVAL && poll and (INTERVAL - 1) != 0) return false
+            if (poll >= CLEANUP_CANCEL_POLL_INTERVAL && poll and (CLEANUP_CANCEL_POLL_INTERVAL - 1) != 0) return false
         }
         requested = token()
         return requested
-    }
-
-    private companion object {
-        const val INTERVAL = 64
     }
 }
 

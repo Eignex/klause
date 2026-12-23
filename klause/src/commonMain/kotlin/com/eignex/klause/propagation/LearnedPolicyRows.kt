@@ -26,7 +26,7 @@ internal class LearnedPolicyRows(
     }
 
     private val directory = MutableIntObjectIndex<Page>()
-    private var primary: Page? = Page(INITIAL_CAPACITY, columns, objectColumns)
+    private var primary: Page? = Page(LEARNED_POLICY_INITIAL_ROWS, columns, objectColumns)
 
     // Every installed page after the first is reachable by its index, so a read never walks the directory.
     // The first chunk is the fixed reservation; a later chunk exists while one of its pages does and is the
@@ -44,7 +44,7 @@ internal class LearnedPolicyRows(
     private var allocationIdentity = Any()
     private var directoryIdentity = Any()
     private var pageCount = 1
-    private var allocatedBytes = INITIAL_CAPACITY * rowBytes
+    private var allocatedBytes = LEARNED_POLICY_INITIAL_ROWS * rowBytes
     var size = 0
         private set
     private val rowBytes: Long get() = columns.toLong() * Int.SIZE_BYTES + Long.SIZE_BYTES
@@ -55,7 +55,7 @@ internal class LearnedPolicyRows(
         chunkPages.size.toLong() * Int.SIZE_BYTES
     val referenceCapacity: Long get() = 12L + tableSlots + directory.referenceCapacity + pageCount * 7L +
         if (objectColumns) allocatedBytes / rowBytes * 2L else 0L
-    val preparationWork: Long get() = INITIAL_CAPACITY * rowWork * 2L + chunkSize * 2L + 80L
+    val preparationWork: Long get() = LEARNED_POLICY_INITIAL_ROWS * rowWork * 2L + chunkSize * 2L + 80L
     val hasEmptyReservation: Boolean get() = size == 0 && primary?.capacity?.let { it > 0 } == true
     val hasRetiredRows: Boolean get() = retiredHead != null
     val retiredHeadIndex: Int
@@ -462,7 +462,6 @@ internal class LearnedPolicyRows(
         const val NATIVE_CHUNK_SHIFT = 11
         val GENERAL_EMPTY_CHUNK = arrayOfNulls<Page>(1 shl GENERAL_CHUNK_SHIFT)
         val NATIVE_EMPTY_CHUNK = arrayOfNulls<Page>(1 shl NATIVE_CHUNK_SHIFT)
-        const val INITIAL_CAPACITY = 8
         const val PAGE_SHIFT = 4
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1

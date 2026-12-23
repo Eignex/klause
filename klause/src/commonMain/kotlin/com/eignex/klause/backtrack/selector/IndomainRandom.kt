@@ -6,9 +6,6 @@ import com.eignex.klause.solver.search.VarRef
 import com.eignex.util.collections.MutableIntIntMap
 import kotlin.random.Random
 
-// Larger domains use the lazy Fisher-Yates so an unconsumed tail, the common case, costs nothing.
-private const val INDOMAIN_EAGER_MAX = 32
-
 /** Uniformly random shuffle of the domain (`indomain_random`). */
 object IndomainRandom : ValueSelector {
     override fun fresh() = this

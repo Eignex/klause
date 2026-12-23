@@ -1165,7 +1165,7 @@ internal class NativeSatState(
         val polling = cancellation.stopPolling
         var checked = 0
         while (recheckHead < rechecks.size) {
-            val due = polling?.due(1) ?: ( (checked++ and CANCEL_POLL_MASK) == 0)
+            val due = polling?.due(1) ?: ( (checked++ and NATIVE_CANCEL_POLL_MASK) == 0)
             if (pollable && due && cancellation()) {
                 state.runCancelled = true
                 return false
@@ -1250,7 +1250,7 @@ internal class NativeSatState(
         while (true) {
             while (bcpHead < trail.size) {
                 if (pollable) {
-                    val due = polling?.due(1) ?: ((fireCount and CANCEL_POLL_MASK) == 0)
+                    val due = polling?.due(1) ?: ((fireCount and NATIVE_CANCEL_POLL_MASK) == 0)
                     if (due && cancellation()) {
                         state.runCancelled = true
                         return null
@@ -1403,8 +1403,5 @@ internal class NativeSatState(
         const val RECENT_USED = 8
         const val CAP_KEEP = 16
         const val CAP_CLASSIFIED = 32
-
-        // Poll the deadline every 4096 propagated literals.
-        const val CANCEL_POLL_MASK = 0xFFF
     }
 }

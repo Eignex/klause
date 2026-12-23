@@ -4,11 +4,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
-private const val DECLINE_CENSUS_KINDS = 64
-private const val DECLINE_CENSUS_NAME_LENGTH = 96
-private const val ATTACHMENT_COORDINATE_LIMIT = 1024
-private const val ATTACHMENT_JOURNAL_LIMIT = 4096
-
 internal class ArithmeticLearningTrace(
     private val maxEvents: Int = 128,
     private val maxWords: Int = 8192,
@@ -137,7 +132,7 @@ internal class ArithmeticLearningTrace(
         record("attachment.begin", level.toLong(), state.undoTop.toLong(), state.totalFactorCount.toLong())
         val ints = state.problem.numIntVars
         val bools = state.problem.numBoolVars
-        if (ints.toLong() + bools > ATTACHMENT_COORDINATE_LIMIT ||
+        if (ints.toLong() + bools > TRACE_ATTACHMENT_COORDINATE_LIMIT ||
             state.intDomains.any { it.holeCount != 0L }
         ) {
             omitAttachment("attachment.frontier", ints)
@@ -165,7 +160,7 @@ internal class ArithmeticLearningTrace(
         val status = if (conflict) 1L else if (state.runCancelled) 2L else 0L
         record("attachment.$stage", base.toLong(), top.toLong(), factor.toLong(), status)
         if (!accepting) return
-        if (top - base > ATTACHMENT_JOURNAL_LIMIT) {
+        if (top - base > TRACE_ATTACHMENT_JOURNAL_LIMIT) {
             omitAttachment("attachment.$stage.bounds", top - base)
             return
         }
