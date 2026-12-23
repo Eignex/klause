@@ -107,6 +107,27 @@ class ArmNeedsTest {
     }
 
     @Test
+    fun `zero objective binary substitution should retain LP arms for clausal and cardinality rows`() {
+        val side = 4
+        val rows = (0 until side).map { row ->
+            Linear(LongArray(side) { 1L }, IntArray(side) { row * side + it }, LinearOp.EQ, 2L)
+        } + (0 until side).map { column ->
+            Linear(LongArray(side) { 1L }, IntArray(side) { it * side + column }, LinearOp.GE, 1L)
+        }
+        val source = Problem(0, side * side, Array(side * side) { IntDomain(0, 1) }, rows)
+        val objective = LinearObjective(constant = 0L)
+        val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, FiniteEngine.MIXED, objective))
+        val model = prepared.executableProblem()
+        val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, prepared.objective)
+
+        val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+
+        assertTrue(arms.any { it.label == "lp-aggressive" })
+        assertTrue(facts.integerLinear)
+        assertTrue(objective.binaryIntegerSource == null)
+    }
+
+    @Test
     fun `binary cost channels should retain the linear companion`() {
         val source = Problem(
             0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
