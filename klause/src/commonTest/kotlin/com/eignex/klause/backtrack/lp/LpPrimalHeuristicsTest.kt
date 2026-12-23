@@ -24,6 +24,8 @@ import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.incumbent.Candidate
@@ -157,29 +159,17 @@ class LpPrimalHeuristicsTest {
 
     @Test
     fun `directed rounding should reuse its LP solve after a declined mixed proposal`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 5)),
-            arrayOf<Factor>(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
-                Linear(
-                    IntArray(0),
-                    DoubleArray(0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.4,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                intArrayOf(0),
+                doubleArrayOf(-1.0),
+                LinearOp.GE,
+                0.0,
             ),
-            numRealVars = 1,
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.4),
+            intDomains = arrayOf(IntDomain(0, 5)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )

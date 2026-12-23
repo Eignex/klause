@@ -11,6 +11,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import kotlin.random.Random
@@ -23,12 +24,9 @@ import kotlin.test.assertTrue
 class RealRowInvariantTest {
     @Test
     fun `overflowing mixed product should never receive zero numerical violation`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(2, 2)),
-            arrayOf(Product.mixed(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.mixed(0, 0, 1),
+            intDomains = arrayOf(IntDomain(2, 2)),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(Double.MAX_VALUE, 1.0),
         )

@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realRow
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -107,11 +108,7 @@ class PresolvePassTest {
                 listOf(
                     Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
                     Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                    Linear(
-                        intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                        realVars = intArrayOf(0), realCoeffs = doubleArrayOf(1.0),
-                        op = LinearOp.GE, bound = 0.0,
-                    ),
+                    realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
                 ),
                 numRealVars = 1,
                 realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
@@ -134,11 +131,7 @@ class PresolvePassTest {
                 2, integers, Array(integers) { IntDomain(0, 2) },
                 listOf(
                     Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Linear(
-                        intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                        realVars = intArrayOf(0), realCoeffs = doubleArrayOf(1.0),
-                        op = LinearOp.GE, bound = 0.0,
-                    ),
+                    realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
                 ),
                 numRealVars = 1,
                 realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),

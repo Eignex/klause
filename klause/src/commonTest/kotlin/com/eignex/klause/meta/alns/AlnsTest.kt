@@ -36,6 +36,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.DeducedRestrictions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.Optimizer
@@ -272,14 +273,9 @@ class AlnsTest {
 
     @Test
     fun `a mixed seed should reach an improving exact source witness through neighborhood repair`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         ).bake()
@@ -545,15 +541,7 @@ class AlnsTest {
 
     @Test
     fun `real seeds should require the configured source guarantee and full finite coordinates`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyList<Factor>(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val approximate = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.5))
         val exact = approximate.copy(
@@ -589,15 +577,7 @@ class AlnsTest {
 
     @Test
     fun `a checked supplied seed should survive invocation expiry before shared polling`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyList<Factor>(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val seed = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.5))
         var checked = false

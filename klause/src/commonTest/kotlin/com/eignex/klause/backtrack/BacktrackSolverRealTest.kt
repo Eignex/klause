@@ -15,6 +15,8 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
@@ -63,14 +65,11 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
 
     @Test
     fun `an infeasible system over a lower-unbounded real column should be unsat`() {
-        val geSix = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0)
-        val leFive = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0)
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(geSix, leFive),
-            numRealVars = 1,
+        val geSix = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0)
+        val leFive = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0)
+        val p = realProblem(
+            geSix,
+            leFive,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -79,13 +78,9 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
 
     @Test
     fun `a negative witness on a lower-unbounded real column should read back through the split`() {
-        val leMinusSix = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, -6.0)
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(leMinusSix),
-            numRealVars = 1,
+        val leMinusSix = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, -6.0)
+        val p = realProblem(
+            leMinusSix,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -95,13 +90,9 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
 
     @Test
     fun `a finite upper bound on a lower-unbounded real column should be enforced`() {
-        val geSeven = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 7.0)
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(geSeven),
-            numRealVars = 1,
+        val geSeven = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 7.0)
+        val p = realProblem(
+            geSeven,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(5.0),
         )
@@ -156,22 +147,17 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
     }
 
     // The integer exceeds one through a strict fractional row beside `extra` over two reals in [0, 10].
-    private fun aboveOne(vararg extra: Factor) = Problem(
-        numBoolVars = 0,
-        numIntVars = 1,
+    private fun aboveOne(vararg extra: Factor) = realProblem(
+        Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.5, strict = true),
+        *extra,
         intDomains = arrayOf(IntDomain(0, 3)),
-        factors = arrayOf(
-            Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.5, strict = true),
-            *extra,
-        ),
-        numRealVars = 2,
         realLower = doubleArrayOf(0.0, 0.0),
         realUpper = doubleArrayOf(10.0, 10.0),
     )
 
     @Test
     fun `minimize should enforce a strict fractional row over integers beside reals`() {
-        val sum = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0)
+        val sum = realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0)
         for (relation in listOf(sum, Abs.real(0, 1))) {
             for (bounding in listOf(false, true)) {
                 for (realCost in listOf(0.0, 1.0)) {

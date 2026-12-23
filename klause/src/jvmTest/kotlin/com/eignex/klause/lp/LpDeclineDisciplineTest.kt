@@ -58,6 +58,8 @@ import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
@@ -330,22 +332,9 @@ class LpDeclineDisciplineTest {
             ).use { engine -> engine.pruneNode(gatedSession, Double.POSITIVE_INFINITY, -1, true) }
         }
 
-        private fun gatedRealProblem(): Problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    intVars = IntArray(0),
-                    intCoeffs = DoubleArray(0),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.GE,
-                    bound = 2.0,
-                ),
-            ),
-            numRealVars = 1,
+        private fun gatedRealProblem(): Problem = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+            numBoolVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )

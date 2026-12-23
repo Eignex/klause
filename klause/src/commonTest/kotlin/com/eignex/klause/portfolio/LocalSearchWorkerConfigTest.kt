@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.LinearObjective
@@ -74,10 +75,8 @@ class LocalSearchWorkerConfigTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical workers should leave a refused residual undecided in a zero tolerance working model`() {
-        val working = Problem(
-            0, 0, emptyArray(),
-            arrayOf(Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 1)),
-            numRealVars = 1,
+        val working = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 1),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         ).bake()

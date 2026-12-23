@@ -16,6 +16,7 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.BoundedObjective
 import com.eignex.klause.solver.objective.LinearObjective
@@ -44,14 +45,9 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
     )).bake()
 
     // x in 0..3 with a real r in 0..10 and x + r <= 5.
-    private val mixed = Problem(
-        numBoolVars = 0,
-        numIntVars = 1,
+    private val mixed = realProblem(
+        Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 5L),
         intDomains = arrayOf(IntDomain(0, 3)),
-        factors = arrayOf(
-            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 5L),
-        ),
-        numRealVars = 1,
         realLower = doubleArrayOf(0.0),
         realUpper = doubleArrayOf(10.0),
     ).bake()

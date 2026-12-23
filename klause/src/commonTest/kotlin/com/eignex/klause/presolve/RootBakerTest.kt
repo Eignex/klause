@@ -27,6 +27,8 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.util.ExecutionControl
@@ -544,14 +546,8 @@ class RootBakerTest {
     fun `a certified refutation should make models without discrete variables infeasible`() {
         val cases = listOf(
             Problem(numBoolVars = 0, numIntVars = 0, intDomains = emptyArray(), factors = emptyList()),
-            Problem(
-                numBoolVars = 0,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = listOf(
-                    Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
-                ),
-                numRealVars = 1,
+            realProblem(
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(10.0),
             ),

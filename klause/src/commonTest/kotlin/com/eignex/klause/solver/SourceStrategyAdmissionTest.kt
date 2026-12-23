@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.schema.times
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
@@ -61,12 +62,9 @@ class SourceStrategyAdmissionTest {
             openIntLo = booleanArrayOf(true),
             openIntHi = booleanArrayOf(true),
         )
-        val polynomial = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val polynomial = realProblem(
+            Product.real(0, 0, 1),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )
@@ -121,14 +119,9 @@ class SourceStrategyAdmissionTest {
 
     @Test
     fun `source solve should decline tolerance checks without invoking them`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.3),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.3),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(-1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -147,12 +140,8 @@ class SourceStrategyAdmissionTest {
 
     @Test
     fun `source operations should decline component factories without invoking them`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )
@@ -177,12 +166,8 @@ class SourceStrategyAdmissionTest {
 
     @Test
     fun `polynomial local search should decline event hooks without invoking them`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )

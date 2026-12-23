@@ -9,6 +9,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.CandidateVerifier
@@ -295,15 +296,7 @@ class PortfolioEvidenceTest {
                 Sample(booleanArrayOf(), longArrayOf(2))
             }
             val source = if (real) {
-                Problem(
-                    0,
-                    0,
-                    emptyArray(),
-                    emptyArray(),
-                    numRealVars = 1,
-                    realLower = doubleArrayOf(1.0),
-                    realUpper = doubleArrayOf(2.0),
-                )
+                realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
             } else {
                 Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyArray())
             }

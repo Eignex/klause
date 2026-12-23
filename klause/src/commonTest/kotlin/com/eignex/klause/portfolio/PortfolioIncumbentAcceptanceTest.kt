@@ -15,6 +15,7 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
@@ -296,12 +297,9 @@ class PortfolioIncumbentAcceptanceTest {
     @Test
     fun `unresolved leaf should not be shared as a conflict with a fresh arm`() {
         val fixture = UnresolvedRealLeafFixture(true)
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0L, 2L)),
-            arrayOf(Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L)),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L),
+            intDomains = arrayOf(IntDomain(0L, 2L)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.5),
         ).bake()

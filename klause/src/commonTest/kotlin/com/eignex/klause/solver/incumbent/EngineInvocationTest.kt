@@ -9,6 +9,7 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
@@ -31,15 +32,7 @@ class EngineInvocationTest {
 
     @Test
     fun `checkWitness should accept a point inside exact real windows`() {
-        val original = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val original = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         val condition = SourceCondition(
             lower = mapOf(coordinate to BigFraction.ONE),
@@ -61,15 +54,7 @@ class EngineInvocationTest {
 
     @Test
     fun `checkWitness should reject points outside exact real windows`() {
-        val original = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val original = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         val condition = SourceCondition(
             lower = mapOf(coordinate to BigFraction.ONE),
@@ -162,15 +147,7 @@ class EngineInvocationTest {
 
     @Test
     fun `checkWitness should be unavailable for approximate reals under an exact condition`() {
-        val original = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val original = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         val binding = EngineInvocation(
             original.prepareExecutionPlan(),

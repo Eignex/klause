@@ -25,6 +25,8 @@ import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -333,12 +335,8 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `unrepresentable emission should decline without publishing a partial layout`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0L, 1L)),
-            emptyArray(),
-            numRealVars = 1,
+        val problem = realProblem(
+            intDomains = arrayOf(IntDomain(0L, 1L)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -579,22 +577,17 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `mixed emitters should share integer coordinates and preserve IEEE row authority`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 5)),
-            arrayOf<Factor>(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    2.5,
-                    strict = true,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.GE,
+                2.5,
+                strict = true,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 5)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -672,31 +665,10 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `split real upper definitions should be shared and survive the activating source scope`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    4.0,
-                ),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 4.0),
+            numBoolVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(5.0),
         )

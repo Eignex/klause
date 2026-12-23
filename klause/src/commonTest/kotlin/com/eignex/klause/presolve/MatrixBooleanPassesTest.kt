@@ -20,6 +20,7 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
@@ -299,14 +300,8 @@ class MatrixBooleanPassesTest {
                 Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 4),
                 Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 9),
                 Clause(intArrayOf(pos(0), pos(1))),
-                Linear.reified(
-                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.GE, 2.5,
-                ),
-                Linear.reified(
-                    Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.GE, 6.0,
-                ),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5),
+                reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0),
             ),
             numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),

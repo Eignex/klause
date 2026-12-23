@@ -1,9 +1,9 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.assertRealSetGrades
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.realProblem
 import kotlin.random.Random
 import kotlin.test.Test
 
@@ -11,12 +11,8 @@ class RealAbsInvariantTest {
     @Test
     fun `real absolute value deltas should replace every aliased source role`() {
         for (result in listOf(0, 1)) {
-            val source = Problem(
-                0,
-                0,
-                emptyArray(),
-                arrayOf(Abs.real(0, result)),
-                numRealVars = 2,
+            val source = realProblem(
+                Abs.real(0, result),
                 realLower = doubleArrayOf(-4.0, -4.0),
                 realUpper = doubleArrayOf(4.0, 4.0),
             )
