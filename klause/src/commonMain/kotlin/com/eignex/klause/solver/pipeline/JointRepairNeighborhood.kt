@@ -3,11 +3,8 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.SourceLpBudget
-import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
@@ -27,121 +24,29 @@ internal class JointRepairNeighborhood private constructor(
         BooleanArray(integers).also { mask -> indices.forEach { mask[it] = true } }
     }
     private var seeds = inputs?.toList() ?: (0 until integers).toList()
-    private var rankedSeeds: List<Int>? = null
     var selectedIntegers: Long = 0
         private set
     var visitedEntries: Long = 0
         private set
 
     fun guide(point: Map<SourceCoordinate, Double>) {
-        rankedSeeds = null
         seeds = seeds.sortedByDescending { id ->
             val value = point[SourceCoordinate(SourceCoordinate.Kind.Integer, id)]
             if (value == null || !value.isFinite()) 0.0 else abs(value - round(value))
         }
     }
 
-    private fun pay(budget: SourceLpBudget, token: ExecutionControl, work: Long, bytes: Long): Boolean {
-        val funding = budget.funding ?: return false
-        if (token() || funding.remainingWork <= work || funding.remainingAllocation <= bytes) return false
-        // Advisory metadata spends the containing ledger without renewing a numerical query grant.
-        budget.observe(preparation = work)
-        funding.charge(0L, bytes)
-        return !token() && !funding.exhausted
-    }
-
-    fun guide(hint: LinearRepairGuidance.Hint?, centers: List<BigFraction>,
-        budget: SourceLpBudget, token: ExecutionControl): Boolean {
-        rankedSeeds = null
-        if (hint == null || token() || seeds.isEmpty() || centers.size < integers ||
-            centers.size > REPAIR_GUIDANCE_MAX_COLUMNS) return false
-        val funding = budget.funding ?: return false
-        val work = 1L + 16L * seeds.size
-        val bytes = 256L + 128L * seeds.size
-        if (funding.availableWork <= work || funding.remainingAllocation <= bytes) return false
-        budget.observe(preparation = work)
-        funding.charge(0L, bytes)
-        val distances = DoubleArray(seeds.size)
-        for (index in seeds.indices) {
-            if (token()) return false
-            val center = centers[seeds[index]]
-            val bits = center.numeratorBitLength().toLong() + center.denominatorBitLength()
-            if (bits > REPAIR_MAX_GUIDANCE_SCALAR_BITS) return false
-            val conversion = 1L + bits * bits / 64L
-            if (funding.availableWork <= conversion || funding.remainingAllocation <= 8L * bits) return false
-            budget.observe(preparation = conversion)
-            funding.charge(0L, 8L * bits)
-            val value = center.toDouble()
-            if (!value.isFinite()) return false
-            val distance = hint.integer(seeds[index])?.let { abs(it - value) } ?: 0.0
-            if (!distance.isFinite()) return false
-            distances[index] = distance
-        }
-        if (token() || distances.none { it > 0.0 }) return false
-        val ranked = seeds.indices.sortedByDescending { distances[it] }.map { seeds[it] }
-        if (token()) return false
-        rankedSeeds = ranked
-        return true
-    }
-
     override fun propose(
         centers: List<BigFraction>, bools: BooleanArray, count: Int, round: Long,
         radius: BigFraction, cutoff: BigFraction?,
     ): ExactNeighborhoodCondition {
-        val order = rankedSeeds ?: seeds
-        val freed = if (round == 0L || order.isEmpty()) emptySet() else {
+        val freed = if (round == 0L || seeds.isEmpty()) emptySet() else {
             val width = minOf(inputs?.size ?: integers, maxOf(2, count), REPAIR_MAX_FREE_INTEGERS)
-            connected(order[((round - 1) % order.size).toInt()], width)
+            connected(seeds[((round - 1) % seeds.size).toInt()], width)
         }
         selectedIntegers += freed.size
         val pins = (inputs?.asIterable() ?: (0 until integers)).filter { it !in freed }.associateWith { centers[it] }
         // The full continuous residual stays free: an omitted boundary row could invalidate a local repair.
-        return ExactNeighborhoodCondition(bools.indices.associateWith { bools[it] }, pins, pins, cutoff)
-    }
-
-    fun relaxationNeighborhood(hint: LinearRepairGuidance.Hint?, centers: List<BigFraction>,
-        bools: BooleanArray, cutoff: BigFraction?, budget: SourceLpBudget,
-        token: ExecutionControl): ExactNeighborhoodCondition? {
-        if (hint == null || cutoff == null || centers.size < integers || token()) return null
-        val integralityTol = lpIntegralityTolerance(budget.context.feasibilityTolerance)
-        val pins = linkedMapOf<Int, BigFraction>()
-        var free = 0
-        for (id in inputs?.asIterable() ?: (0 until integers)) {
-            val center = centers[id]
-            val bits = center.numeratorBitLength().toLong() + center.denominatorBitLength()
-            if (bits > REPAIR_MAX_GUIDANCE_SCALAR_BITS ||
-                !pay(budget, token, 1L + bits * bits / 64L, 128L + 8L * bits)) return null
-            val value = center.toDouble()
-            val relaxed = hint.integer(id)
-            if (!value.isFinite()) return null
-            if (relaxed != null && abs(relaxed - value) <= integralityTol) pins[id] = center else free++
-        }
-        if (token() || pins.isEmpty() || free == 0) return null
-        selectedIntegers += free
-        // Agreement selects a subproblem; it proves neither a fixing nor a source bound.
-        return ExactNeighborhoodCondition(bools.indices.associateWith { bools[it] }, pins, pins, cutoff)
-    }
-
-    fun binaryNeighborhood(hint: LinearRepairGuidance.Hint?, centers: List<BigFraction>, bounds: IntBounds,
-        bools: BooleanArray, cutoff: BigFraction?, budget: SourceLpBudget,
-        token: ExecutionControl, recordSelection: Boolean = true): ExactNeighborhoodCondition? {
-        if (inputs != null || hint == null || cutoff == null || integers !in 2..4096 ||
-            centers.size < integers || token()) return null
-        val integralityTol = lpIntegralityTolerance(budget.context.feasibilityTolerance)
-        val pins = linkedMapOf<Int, BigFraction>()
-        for (id in 0 until integers) {
-            if (!pay(budget, token, 16L, 256L) ||
-                !bounds.hasLower(id) || !bounds.hasUpper(id) || bounds.lower(id) < 0L || bounds.upper(id) > 1L
-            ) return null
-            val center = centers[id]
-            if (center != BigFraction.ZERO && center != BigFraction.ONE) return null
-            val relaxed = hint.integer(id) ?: return null
-            if (center.isZero && abs(relaxed) <= integralityTol) pins[id] = BigFraction.ZERO
-        }
-        if (token() || pins.size == integers ||
-            !pay(budget, token, integers.toLong(), 256L * integers)) return null
-        if (recordSelection) selectedIntegers += integers - pins.size
-        // Incumbent ones stay free so a repair can exchange them for several entering variables.
         return ExactNeighborhoodCondition(bools.indices.associateWith { bools[it] }, pins, pins, cutoff)
     }
 
