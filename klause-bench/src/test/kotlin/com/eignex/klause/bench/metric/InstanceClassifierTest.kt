@@ -232,7 +232,13 @@ class InstanceClassifierTest {
         val nia = "(set-logic ALL)\n(declare-const x Int)\n(assert (= (* x x) 2))\n(check-sat)"
         val powNia = "(set-logic ALL)\n(declare-const x Int)\n(assert (= (^ x 3) 27))\n(check-sat)"
         val nra = "(set-logic ALL)\n(declare-const x Real)\n(assert (= (exp x) 2))\n(check-sat)"
-        val nira = "(set-logic ALL)\n(declare-const i Int)\n(declare-const r Real)\n(assert (= (* r r) i))\n(check-sat)"
+        val nira = """
+            (set-logic ALL)
+            (declare-const i Int)
+            (declare-const r Real)
+            (assert (= (* r r) i))
+            (check-sat)
+        """.trimIndent()
         val lra = "(declare-const x Real)\n(assert (>= x 1))\n(check-sat)"
         val sat = "(declare-const b Bool)\n(assert b)\n(check-sat)"
         val fpCombined = """
