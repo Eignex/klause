@@ -369,26 +369,18 @@ internal class LinearInvariant(
         val holds = op.holds(state.longPayload[factorId], bound)
         when (reification) {
             Linear.Reification.NONE -> Unit
-            Linear.Reification.IMPLIED -> {
-                if (holds) return
-                if (isActive(state)) {
-                    state.boolBreakCount[activatorVar]--
-                    state.boolMakeCount[activatorVar]++
-                } else {
-                    state.boolMakeCount[activatorVar]--
-                    state.boolBreakCount[activatorVar]++
-                }
-            }
-            Linear.Reification.EQUIVALENT -> {
-                val nowViolated = isActive(state) != holds
-                if (nowViolated) {
-                    state.boolBreakCount[activatorVar]--
-                    state.boolMakeCount[activatorVar]++
-                } else {
-                    state.boolMakeCount[activatorVar]--
-                    state.boolBreakCount[activatorVar]++
-                }
-            }
+            Linear.Reification.IMPLIED -> if (!holds) swapActivatorScore(state, isActive(state))
+            Linear.Reification.EQUIVALENT -> swapActivatorScore(state, isActive(state) != holds)
+        }
+    }
+
+    private fun swapActivatorScore(state: LocalSearchState, violated: Boolean) {
+        if (violated) {
+            state.boolBreakCount[activatorVar]--
+            state.boolMakeCount[activatorVar]++
+        } else {
+            state.boolMakeCount[activatorVar]--
+            state.boolBreakCount[activatorVar]++
         }
     }
 
@@ -414,16 +406,7 @@ internal class LinearInvariant(
                     state.boolBreakCount[activatorVar] += delta
                 }
             }
-            Linear.Reification.EQUIVALENT -> {
-                val newViolated = isActive(state) != newHolds
-                if (newViolated) {
-                    state.boolBreakCount[activatorVar]--
-                    state.boolMakeCount[activatorVar]++
-                } else {
-                    state.boolMakeCount[activatorVar]--
-                    state.boolBreakCount[activatorVar]++
-                }
-            }
+            Linear.Reification.EQUIVALENT -> swapActivatorScore(state, isActive(state) != newHolds)
         }
     }
 }
