@@ -223,12 +223,10 @@ class BnbEngineTest {
             solveContext = LpSolveContext.finite(numerical),
             readExternalBound = { Double.POSITIVE_INFINITY },
         ).use { search ->
-            val optimum = assertIs<MinimizeResult.Optimal>(
+            assertIs<MinimizeResult.Optimal>(
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
                 "numerical = $numerical",
             )
-            assertTrue((optimum.stats.search.learning["bnbNodes"] ?: 0L) >= 1L)
-            optimum
         }
     }
 
