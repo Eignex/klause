@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
@@ -51,6 +50,7 @@ import com.eignex.klause.theory.qfnia.integerBounds
 import com.eignex.klause.theory.qfnia.integerSeeds
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.util.numbers.BIG_ONE

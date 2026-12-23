@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.util.numbers.BigFraction
 
 internal class Monomial private constructor(private val powers: Map<Int, Int>) : Comparable<Monomial> {

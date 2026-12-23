@@ -1,11 +1,11 @@
 package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 
 internal fun sameSourceClaimKind(first: SourceClaim, second: SourceClaim): Boolean = when (first) {

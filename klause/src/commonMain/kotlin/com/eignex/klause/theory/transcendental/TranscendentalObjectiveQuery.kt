@@ -1,12 +1,8 @@
 package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.ExactRealExpression
-import com.eignex.klause.arithmetic.real.ExactRealFunction
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
-import com.eignex.klause.arithmetic.real.inverseCircularZeroArgument
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
@@ -15,6 +11,10 @@ import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealFunction
+import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.inverseCircularZeroArgument
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.runtime.identityHash
 

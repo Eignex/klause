@@ -1,5 +1,10 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.AlgebraicLift
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.mapStored
 import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.numbers.BigFraction
 

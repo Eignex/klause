@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.narrowToNearestDoubles
 import com.eignex.klause.solver.Sample
@@ -9,6 +8,7 @@ import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 
 // This point with each algebraic real coordinate narrowed under `control` toward its nearest binary64 value, which

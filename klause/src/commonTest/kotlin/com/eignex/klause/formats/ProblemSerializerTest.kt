@@ -1,8 +1,5 @@
 package com.eignex.klause.formats
 
-import com.eignex.klause.arithmetic.real.ExactRealExpression
-import com.eignex.klause.arithmetic.real.ExactRealFunction
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.codec.FactorCodecs
@@ -15,6 +12,9 @@ import com.eignex.klause.formats.json.parityCodec
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealFunction
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.skema.SchemaJson
 import kotlinx.serialization.BinaryFormat
 import kotlinx.serialization.Contextual

@@ -1,11 +1,11 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.lowering.FloatingPointBits
 import com.eignex.klause.lowering.FloatingPointFormat
 import com.eignex.klause.lowering.RoundingModeValue
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.pipeline.SourceWitnessValidator
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 

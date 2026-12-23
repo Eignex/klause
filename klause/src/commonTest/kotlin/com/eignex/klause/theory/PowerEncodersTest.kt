@@ -1,7 +1,6 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
@@ -32,6 +31,7 @@ import com.eignex.klause.solver.pipeline.pipelineRequest
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

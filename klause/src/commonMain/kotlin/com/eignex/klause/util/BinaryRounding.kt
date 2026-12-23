@@ -1,4 +1,4 @@
-package com.eignex.klause.arithmetic.polynomial
+package com.eignex.klause.util
 
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextDown

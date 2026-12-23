@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
@@ -12,6 +10,8 @@ import com.eignex.klause.solver.search.SearchExactAlgebraicRealValue
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealExpressionValue
 import com.eignex.klause.solver.search.SearchExactRealValue
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 

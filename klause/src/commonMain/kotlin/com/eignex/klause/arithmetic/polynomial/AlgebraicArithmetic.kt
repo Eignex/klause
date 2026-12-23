@@ -1,5 +1,13 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.AlgebraicImage
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
+import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.forEachStored
+import com.eignex.klause.util.mapStored
 import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.numbers.BigFraction
 

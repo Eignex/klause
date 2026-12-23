@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.solver.pipeline.SmtArraySelectEntry
 import com.eignex.klause.solver.pipeline.SmtArrayStoreEntry
 import com.eignex.klause.solver.pipeline.SmtDatatypeConstructor
@@ -14,6 +13,7 @@ import com.eignex.klause.solver.pipeline.SmtTermModel
 import com.eignex.klause.solver.pipeline.SmtTermSession
 import com.eignex.klause.solver.pipeline.SmtTermSort
 import com.eignex.klause.solver.pipeline.SmtTermValue
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE

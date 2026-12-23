@@ -1,8 +1,5 @@
-package com.eignex.klause.arithmetic.real
+package com.eignex.klause.util
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.arithmetic.polynomial.DENSE_COEFFICIENT_SLOTS
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.runtime.identityHash
 

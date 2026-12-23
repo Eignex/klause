@@ -1,9 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
-import com.eignex.klause.arithmetic.real.ExactRealFunction
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.toExactRealValue
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.presolve.PresolveConfig
@@ -26,7 +23,10 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExactRealFunction
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException

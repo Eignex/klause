@@ -1,7 +1,5 @@
 package com.eignex.klause.theory.transcendental
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.PolynomialDistinct
@@ -15,6 +13,8 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.algebraicFixing
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.util.numbers.BigFraction
 
 internal fun polynomialProposal(

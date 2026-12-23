@@ -1,9 +1,5 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.arithmetic.polynomial.DENSE_COEFFICIENT_SLOTS
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
-import com.eignex.klause.arithmetic.real.ExactRealExpression
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.RealVars
@@ -11,6 +7,10 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.StructuralKeyBuilder
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.RationalPolynomial
 
 /** Equality between a native real column and an owned exact scalar or closed analytic expression. */
 class ExactRealEquality(
