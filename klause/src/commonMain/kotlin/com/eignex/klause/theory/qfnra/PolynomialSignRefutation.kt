@@ -4,10 +4,10 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.theory.qfnra.PolynomialSigns.ALL_SIGNS
 import com.eignex.klause.theory.qfnra.PolynomialSigns.NEGATIVE_SIGN
-import com.eignex.klause.theory.qfnra.PolynomialSigns.NONZERO_SIGNS
 import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.ZERO_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.addSigns
+import com.eignex.klause.theory.qfnra.PolynomialSigns.evenPowerSigns
 import com.eignex.klause.theory.qfnra.PolynomialSigns.multiplySigns
 import com.eignex.klause.theory.qfnra.PolynomialSigns.negateSigns
 import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
@@ -52,10 +52,7 @@ internal fun refutePolynomialSigns(
             for (variable in term.monomial.variables) {
                 arithmetic.step()
                 var factor = signs[variable] ?: ALL_SIGNS
-                if (term.monomial.exponent(variable) and 1 == 0) {
-                    factor = (factor and ZERO_SIGN) or
-                        if (factor and NONZERO_SIGNS == 0) 0 else POSITIVE_SIGN
-                }
+                if (term.monomial.exponent(variable) and 1 == 0) factor = evenPowerSigns(factor)
                 product = multiplySigns(product, factor)
             }
             sum = addSigns(sum, product)
