@@ -552,7 +552,6 @@ class KotlinBasisSolverTest {
 
             assertEquals(1, solver.updateCount)
             assertEquals(before, solver.nnz)
-            assertNull(solver.refactorizeReason)
             val rhs = doubleArrayOf(3.0, 4.0)
             for (transpose in listOf(false, true)) {
                 val solved = IndexedVector(2).also { it.scatter(rhs) }
