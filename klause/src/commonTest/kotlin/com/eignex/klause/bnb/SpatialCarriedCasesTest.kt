@@ -10,6 +10,7 @@ import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.nl.AmplNl
 import com.eignex.klause.formats.nl.AmplNlWitnessCheck
+import com.eignex.klause.formats.nl.nlHeaderRows
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -241,17 +242,7 @@ class SpatialCarriedCasesTest {
     @Test
     fun `ampl nl variable pow and presolve fixed operands solve cleanly`() {
         // Minimize v0^v1 subject to v0 in [2, 3], v1 in [2, 3], v0 + v1 = 5.
-        val nl = """
-            g3 1 1 0
-             2 1 1 0 0 0
-             0 1
-             0 0
-             2 0 0
-             0 0 0 1
-             0 0 0 0 0
-             2 0
-             0 0
-             0 0 0 0 0
+        val nl = nlHeaderRows("2 1 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "2 0 0", nonzeros = "2 0") + """
             C0
             n0
             O0 0
@@ -326,17 +317,9 @@ class SpatialCarriedCasesTest {
     @Test
     fun `ampl nl variable asinh and acosh objectives close optimality gap`() {
         // Minimize asinh(x) + 0.5 * x on x in [-2, 3]: monotone increasing, min at x = -2.
-        val nlAsinh = """
-            g3 1 1 0
-             1 0 1 0 0 0
-             0 1
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 1
-             0 0
-             0 0 0 0 0
+        val nlAsinh = nlHeaderRows(
+            "1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0", nonzeros = "0 1",
+        ) + """
             O0 0
             o50
             v0
@@ -361,17 +344,9 @@ class SpatialCarriedCasesTest {
         assertIs<AmplNlWitnessCheck.Accepted>(chkAsinh)
 
         // Minimize acosh(x) - 0.5 * x on x in [1, 4]: derivative 1/sqrt(x^2-1) - 0.5 = 0 -> x = sqrt(5).
-        val nlAcosh = """
-            g3 1 1 0
-             1 0 1 0 0 0
-             0 1
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 1
-             0 0
-             0 0 0 0 0
+        val nlAcosh = nlHeaderRows(
+            "1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0", nonzeros = "0 1",
+        ) + """
             O0 0
             o52
             v0
@@ -399,17 +374,9 @@ class SpatialCarriedCasesTest {
     @Test
     fun `cosine at 1e100 and tangent near pole and tightly scaled reciprocal solve`() {
         // Cosine at fixed argument 1e100 via Payne-Hanek range reduction: minimize cos(1e100) + v0 on v0 in [0, 1].
-        val nlCosHuge = """
-            g3 1 1 0
-             1 0 1 0 0 0
-             0 1
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 1
-             0 0
-             0 0 0 0 0
+        val nlCosHuge = nlHeaderRows(
+            "1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0", nonzeros = "0 1",
+        ) + """
             O0 0
             o46
             n1e100
@@ -436,17 +403,7 @@ class SpatialCarriedCasesTest {
         assertEquals(cos(1e100), cosVal, 1e-5)
 
         // Tangent near a pole: x in [1.56, 1.57], minimize tan(x).
-        val nlTanPole = """
-            g3 1 1 0
-             1 0 1 0 0 0
-             0 1
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlTanPole = nlHeaderRows("1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0") + """
             O0 0
             o38
             v0
@@ -467,17 +424,7 @@ class SpatialCarriedCasesTest {
         assertEquals(kotlin.math.tan(1.56), tanVal, 0.05)
 
         // Tightly scaled reciprocal: minimize 1 / x on [1e-4, 2e-4].
-        val nlRecip = """
-            g3 1 1 0
-             1 0 1 0 0 0
-             0 1
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlRecip = nlHeaderRows("1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0") + """
             O0 0
             o3
             n1
@@ -501,17 +448,7 @@ class SpatialCarriedCasesTest {
 
     @Test
     fun `ampl nl independent witness checker accepts valid and rejects invalid points`() {
-        val nl = """
-            g3 1 1 0
-             2 1 1 0 0 1
-             1 1
-             0 0
-             2 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 1
-             0 0
-             0 0 0 0 0
+        val nl = nlHeaderRows("2 1 1 0 0 1", nonlinear = "1 1", nonlinearVariables = "2 0 0", nonzeros = "0 1") + """
             C0
             o2
             v0
@@ -575,17 +512,7 @@ class SpatialCarriedCasesTest {
         // Guarded reciprocal on v0 in [0, 2] with v0 >= 0.5 or v0 = 0.
         // Minimize (if (v0 > 0) then 1/v0 else 5) on v0 in [0, 2]:
         // At v0 <= 0 -> 5; at v0 = 2 -> 0.5 -> unique minimum 0.5 at v0 = 2 even under positive tolerance!
-        val nlGuarded = """
-            g3 1 1 0
-             1 0 1 0 0 0
-             0 1
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlGuarded = nlHeaderRows("1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0") + """
             O0 0
             o35
             o29
@@ -608,17 +535,7 @@ class SpatialCarriedCasesTest {
 
         // One-variable conditional with strict distinct-zero guard:
         // minimize (if (v0 != 0) then v0 + 1 else 0) on v0 in [0, 2] -> unique min 0 at v0 = 0!
-        val nlCond = """
-            g3 1 1 0
-             1 0 1 0 0 0
-             0 1
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlCond = nlHeaderRows("1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0") + """
             O0 0
             o35
             o30
@@ -643,17 +560,9 @@ class SpatialCarriedCasesTest {
     @Test
     fun `wide rational power and tightly bounded nested quotient and pinned real extrema solve`() {
         // Wide mixed-analytic power: minimize v0^(3/2) + exp(v1) on v0 in [1, 100], v1 in [-2, 2], v0 + v1 >= 4.
-        val nlRatPow = """
-            g3 1 1 0
-             2 1 1 0 0 0
-             0 1
-             0 0
-             2 0 0
-             0 0 0 1
-             0 0 0 0 0
-             2 0
-             0 0
-             0 0 0 0 0
+        val nlRatPow = nlHeaderRows(
+            "2 1 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "2 0 0", nonzeros = "2 0",
+        ) + """
             C0
             n0
             O0 0
@@ -695,17 +604,7 @@ class SpatialCarriedCasesTest {
 
         // Tightly bounded nested quotient: minimize 1 / (1 + 1 / v0) = v0 / (v0 + 1) on v0 in [1, 3].
         // Monotone increasing -> min at v0 = 1 -> 0.5.
-        val nlQuot = """
-            g3 1 1 0
-             1 0 1 0 0 0
-             0 1
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlQuot = nlHeaderRows("1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0") + """
             O0 0
             o3
             n1
@@ -726,17 +625,7 @@ class SpatialCarriedCasesTest {
         assertIs<AmplNlWitnessCheck.Accepted>(qChk)
 
         // Tightly pinned real extrema: minimize max(v0, 2 - v0) on v0 in [0, 3] -> min 1.0 at v0 = 1.0.
-        val nlExt = """
-            g3 1 1 0
-             1 0 1 0 0 0
-             0 1
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlExt = nlHeaderRows("1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "1 0 0") + """
             O0 0
             o12
             2
@@ -833,17 +722,7 @@ class SpatialCarriedCasesTest {
     @Test
     fun `ampl nl witness checker rejects impossible strict self comparison and declines overlapping enclosures`() {
         // Logical constraint L0: v0 * v0 < v0 * v0, tested at v0 = 2.0 with zero tolerance.
-        val nlSquareSelfLt = """
-            g3 1 1 0
-             1 0 0 0 0 1
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlSquareSelfLt = nlHeaderRows("1 0 0 0 0 1") + """
             L0
             o22
             o2
@@ -859,17 +738,7 @@ class SpatialCarriedCasesTest {
         assertIs<AmplNlWitnessCheck.Rejected>(sqCheck)
 
         // Logical constraint L0: sin(v0) < sin(v0) at v0 = 1.0 -> overlapping enclosures must decline.
-        val nlSinSelfLt = """
-            g3 1 1 0
-             1 0 0 0 0 1
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlSinSelfLt = nlHeaderRows("1 0 0 0 0 1") + """
             L0
             o22
             o41
@@ -883,17 +752,7 @@ class SpatialCarriedCasesTest {
         assertIs<AmplNlWitnessCheck.Unsupported>(sinCheck)
 
         // Algebraic row C0: v0 * v0 <= 3.9999999999999996 at v0 = 2.0 with zero tolerance must reject.
-        val nlSquareRowViolation = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlSquareRowViolation = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0") + """
             C0
             o2
             v0
@@ -971,17 +830,7 @@ class SpatialCarriedCasesTest {
     @Test
     fun `ampl nl atan2 with conditional negative zero preserves negative pi branch`() {
         // atan2(if v0 >= 0 then -0.0 else 1.0, -1.0) <= -3.0, v0 in [-1, 1]
-        val nl = """
-            g3 1 1 0
-             1 1 0 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nl = nlHeaderRows("1 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o48
             o35
@@ -1020,17 +869,7 @@ class SpatialCarriedCasesTest {
     @Test
     fun `ampl nl free variable complementarity requires zero activity`() {
         // Constant row body 1.0 complemented with free variable v0 (bound code 3) -> invalid at v0 = 0.0.
-        val nl = """
-            g3 1 1 0
-             1 1 0 0 0 0
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nl = nlHeaderRows("1 1 0 0 0 0") + """
             C0
             n1
             r
@@ -1045,17 +884,7 @@ class SpatialCarriedCasesTest {
     @Test
     fun `ampl nl piecewise evaluation detects cancellation error at zero tolerance`() {
         // Piecewise min(v0, 1) with slopes [1, 0], breakpoint [1], evaluated at v0 = 2^54 equals 1, not 0.
-        val nl = """
-            g3 1 1 0
-             1 1 0 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nl = nlHeaderRows("1 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o64
             2
@@ -1138,17 +967,7 @@ class SpatialCarriedCasesTest {
     @Test
     fun `ampl nl witness checker certifies unary domains and preserves signed zero products`() {
         // sqrt((v0*v0 - v0*v0) - 1e-20) = 0 at v0 = 2.0 is undefined (exact operand -1e-20 < 0).
-        val nlNegSqrt = """
-            g3 1 1 0
-             1 1 0 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlNegSqrt = nlHeaderRows("1 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o39
             o1
@@ -1168,17 +987,7 @@ class SpatialCarriedCasesTest {
         assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(nlNegSqrt, doubleArrayOf(2.0)))
 
         // atan2((-0.0) * 1.0, -1.0) >= 3.0 is false (-pi < 3.0).
-        val nlNegZeroMul = """
-            g3 1 1 0
-             1 1 0 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlNegZeroMul = nlHeaderRows("1 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o48
             o2
@@ -1197,17 +1006,7 @@ class SpatialCarriedCasesTest {
     @Test
     fun `ampl nl variable power with possibly negative base is rejected rather than falsely refuted`() {
         // v0^v1 = 4 with v0 in [-5, 5], v1 in [1, 3] admits (-2)^2 = 4; must reject unsupported input.
-        val nl = """
-            g3 1 1 0
-             2 1 0 0 0 0
-             1 0
-             0 0
-             2 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nl = nlHeaderRows("2 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "2 0 0") + """
             C0
             o5
             v0
@@ -1227,17 +1026,7 @@ class SpatialCarriedCasesTest {
     @Test
     fun `ampl nl witness checker uses exact conditional guards and exact objective values`() {
         // (if v0 >= 0 then 0 else 1) = 0 at v0 = -5e-8 evaluates to 1, so must reject even at tol = 1e-7.
-        val nlCond = """
-            g3 1 1 0
-             1 1 0 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlCond = nlHeaderRows("1 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o35
             o28
@@ -1253,17 +1042,7 @@ class SpatialCarriedCasesTest {
         assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(nlCond, doubleArrayOf(-5e-8)))
 
         // Piecewise objective min(v0, 1) at v0 = 2^54 has exact value 1.0 despite floating cancellation.
-        val nlObj = """
-            g3 1 1 0
-             1 0 1 0 0 0
-             0 1
-             0 0
-             0 1 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlObj = nlHeaderRows("1 0 1 0 0 0", nonlinear = "0 1", nonlinearVariables = "0 1 0") + """
             O0 0
             o64
             2
@@ -1283,17 +1062,7 @@ class SpatialCarriedCasesTest {
     @Test
     fun `ampl nl witness checker uses exact logical rows and short circuit connectives`() {
         // Logical row v0 >= 0 must reject v0 = -5e-8 even at positive absoluteTolerance.
-        val nlLogical = """
-            g3 1 1 0
-             1 0 0 0 0 1
-             0 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlLogical = nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0") + """
             L0
             o28
             v0
@@ -1304,17 +1073,7 @@ class SpatialCarriedCasesTest {
         assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(nlLogical, doubleArrayOf(-5e-8)))
 
         // Short-circuit disjunction: (v0 == 0) or (6/v0 == 3) or (1/(v0 - 2) > 0) at v0 = 2.0 is accepted.
-        val nlOr = """
-            g3 1 1 0
-             1 0 0 0 0 1
-             0 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlOr = nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0") + """
             L0
             o71
             3
@@ -1339,17 +1098,7 @@ class SpatialCarriedCasesTest {
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlOr, doubleArrayOf(2.0)))
 
         // Short-circuit conjunction under negation: not((v0 == 0) and (1/(v0 - 2) > 0)) at v0 = 2.0 is accepted.
-        val nlNotAnd = """
-            g3 1 1 0
-             1 0 0 0 0 1
-             0 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlNotAnd = nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0") + """
             L0
             o34
             o21
@@ -1369,17 +1118,7 @@ class SpatialCarriedCasesTest {
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlNotAnd, doubleArrayOf(2.0)))
 
         // Int.MIN_VALUE integer exponent pow(v0, -2147483648) = 1 at v0 = 1.0 must not overflow or recurse.
-        val nlMinIntExp = """
-            g3 1 1 0
-             1 1 0 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlMinIntExp = nlHeaderRows("1 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
             v0
@@ -1392,17 +1131,7 @@ class SpatialCarriedCasesTest {
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(nlMinIntExp, doubleArrayOf(1.0)))
 
         // Large integer exponent beyond Int range: pow(v0, 2147483648) = 1 at v0 = -1.0 is valid.
-        val nlLargeEvenExp = """
-            g3 1 1 0
-             1 1 0 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val nlLargeEvenExp = nlHeaderRows("1 1 0 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
             v0
