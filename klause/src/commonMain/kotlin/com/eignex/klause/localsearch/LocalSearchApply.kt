@@ -1,8 +1,5 @@
 package com.eignex.klause.localsearch
 
-// Real-set moves between scheduled re-summations of the rows over continuous columns.
-private const val REAL_REFRESH_INTERVAL: Int = 4096
-
 internal fun LocalSearchState.addAllBreakMake() {
     for (id in 0 until problem.numFactors) adjustBoolBreakMake(id, +1)
 }

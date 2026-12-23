@@ -49,7 +49,7 @@ internal class LocalSearchResidualRecorder {
             if (previous == null || degree > state.factorDegree[previous]) representatives[kind] = fid
         }
         val factors = representatives.entries.sortedByDescending { state.factorDegree[it.value] }
-            .take(MAX_FACTORS).map { (kind, fid) ->
+            .take(RESIDUAL_MAX_FACTORS).map { (kind, fid) ->
                 val factor = state.problem.factors[fid]
                 val bools = factor.boolVars.distinct()
                 val ints = when (factor) {
@@ -59,10 +59,10 @@ internal class LocalSearchResidualRecorder {
                 }
                 LocalSearchResidualFactor(
                     fid, kind, state.factorDegree[fid].toLong(),
-                    bools.take(MAX_COORDINATES).associateWith(state.assignment::boolValue),
-                    ints.take(MAX_COORDINATES).associateWith(state.assignment::intValue),
-                    (bools.size - MAX_COORDINATES).coerceAtLeast(0),
-                    (ints.size - MAX_COORDINATES).coerceAtLeast(0),
+                    bools.take(RESIDUAL_MAX_COORDINATES).associateWith(state.assignment::boolValue),
+                    ints.take(RESIDUAL_MAX_COORDINATES).associateWith(state.assignment::intValue),
+                    (bools.size - RESIDUAL_MAX_COORDINATES).coerceAtLeast(0),
+                    (ints.size - RESIDUAL_MAX_COORDINATES).coerceAtLeast(0),
                     factorDetails(state, fid),
                 )
             }
@@ -79,10 +79,10 @@ internal class LocalSearchResidualRecorder {
         val details = LinkedHashMap<String, String>()
         when (val factor = state.problem.factors[fid]) {
             is ComparisonClause -> {
-                for (i in 0 until minOf(factor.vars.size, MAX_COORDINATES)) {
+                for (i in 0 until minOf(factor.vars.size, RESIDUAL_MAX_COORDINATES)) {
                     details["literal.$i"] = "i${factor.vars[i]}:${factor.ops[i]}:${factor.consts[i]}"
                 }
-                details["omittedLiterals"] = (factor.vars.size - MAX_COORDINATES).coerceAtLeast(0).toString()
+                details["omittedLiterals"] = (factor.vars.size - RESIDUAL_MAX_COORDINATES).coerceAtLeast(0).toString()
             }
             is Linear -> if (!factor.hasRealStorage && factor.isSingleComparison && factor.boolLits.isEmpty()) {
                 exactRowDetails(details, state, fid, factor)
@@ -110,7 +110,7 @@ internal class LocalSearchResidualRecorder {
             else -> "b${row.activator}"
         }
         details["bound"] = scalar(constants.exactBound)
-        for (k in 0 until minOf(row.size, MAX_COORDINATES)) {
+        for (k in 0 until minOf(row.size, RESIDUAL_MAX_COORDINATES)) {
             val ref = row.ref(k)
             val coordinate = if (Term.isInt(ref)) "i${Term.intVar(ref)}" else "r${Term.realVar(ref)}"
             details["term.$k"] = "${scalar(constants.exactCoeff(k))}:$coordinate"
@@ -119,7 +119,7 @@ internal class LocalSearchResidualRecorder {
                 details["$coordinate.domain"] = "${domain.min}:${domain.max}"
             }
         }
-        details["omittedTerms"] = (row.size - MAX_COORDINATES).coerceAtLeast(0).toString()
+        details["omittedTerms"] = (row.size - RESIDUAL_MAX_COORDINATES).coerceAtLeast(0).toString()
         val activity = when (val invariant = state.factors[fid]) {
             is LinearInvariant -> bigIntOf(state.longPayload[fid])
             is ExactLinearInvariant -> invariant.exactActivity(state, fid)
@@ -130,7 +130,7 @@ internal class LocalSearchResidualRecorder {
 
     private fun scalar(value: BigInt): String {
         val bits = value.magnitudeBitLength()
-        return if (bits <= MAX_SCALAR_BITS) value.toString() else "omitted:$bits-bits"
+        return if (bits <= RESIDUAL_MAX_SCALAR_BITS) value.toString() else "omitted:$bits-bits"
     }
 
     private fun definitionDetails(
@@ -149,9 +149,9 @@ internal class LocalSearchResidualRecorder {
             val node = network.node(i)
             val coordinate = if (node.outIsBool) "b${node.out}" else "i${node.out}"
             if (coordinate !in details) continue
-            val inputs = ArrayList<String>(MAX_COORDINATES)
-            for (v in node.intInputs.take(MAX_COORDINATES)) inputs.add("i$v")
-            for (v in node.boolInputs.take(MAX_COORDINATES - inputs.size)) inputs.add("b$v")
+            val inputs = ArrayList<String>(RESIDUAL_MAX_COORDINATES)
+            for (v in node.intInputs.take(RESIDUAL_MAX_COORDINATES)) inputs.add("i$v")
+            for (v in node.boolInputs.take(RESIDUAL_MAX_COORDINATES - inputs.size)) inputs.add("b$v")
             details[coordinate] = mapOf(
                 "$coordinate.definition.kind" to definitionKind(node),
                 "$coordinate.definition.inputs" to inputs.joinToString(",").ifEmpty { "-" },
@@ -223,11 +223,5 @@ internal class LocalSearchResidualRecorder {
         }
         coordinates.addAll(factor.intVars.toList())
         return coordinates.distinct()
-    }
-
-    private companion object {
-        const val MAX_FACTORS = 8
-        const val MAX_COORDINATES = 16
-        const val MAX_SCALAR_BITS = 256
     }
 }

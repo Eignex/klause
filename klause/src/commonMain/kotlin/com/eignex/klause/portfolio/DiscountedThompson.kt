@@ -44,7 +44,7 @@ internal class DiscountedThompson(
     private val failures = DoubleArray(nbrArms)
 
     override fun choose(): Int = argMaxOf(nbrArms) { arm ->
-        random.nextDistributionBeta(PRIOR + successes[arm], PRIOR + failures[arm])
+        random.nextDistributionBeta(ARM_PRIOR + successes[arm], ARM_PRIOR + failures[arm])
     }
 
     override fun update(armIndex: Int, value: Double, weight: Double) {
@@ -86,7 +86,7 @@ internal class DiscountedThompson(
         require(arms.isNotEmpty()) { "no arm to choose among" }
         return arms.maxBy { arm ->
             require(arm in successes.indices) { "arm index out of bounds" }
-            random.nextBeta(PRIOR + successes[arm], PRIOR + failures[arm])
+            random.nextBeta(ARM_PRIOR + successes[arm], ARM_PRIOR + failures[arm])
         }
     }
 
@@ -98,10 +98,5 @@ internal class DiscountedThompson(
             successes[arm] *= retained
             failures[arm] *= retained
         }
-    }
-
-    private companion object {
-        // Beta(1, 1): uniform, so an arm with no evidence is as likely as any to be the best.
-        const val PRIOR = 1.0
     }
 }

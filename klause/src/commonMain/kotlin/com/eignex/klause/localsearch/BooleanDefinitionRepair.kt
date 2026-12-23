@@ -54,10 +54,10 @@ internal class BooleanDefinitionRepair(
             return proposeAnyInput(ins, litTarget = !node.isAnd, depth = depth, remaining = remaining)
         }
         val litTarget = node.isAnd
-        val unsatisfied = collectUnsatisfied(ins, litTarget, MAX_FOLD_COMPOUND_PARTS + 1)
+        val unsatisfied = collectUnsatisfied(ins, litTarget, BOOLEAN_DEFINITION_MAX_FOLD_PARTS + 1)
         if (unsatisfied.size == 0) return 0
         var added = 0
-        if (unsatisfied.size <= MAX_FOLD_COMPOUND_PARTS) {
+        if (unsatisfied.size <= BOOLEAN_DEFINITION_MAX_FOLD_PARTS) {
             added += proposeFoldCompounds(unsatisfied, litTarget, depth, remaining)
         }
         if (added == 0) {
@@ -150,7 +150,7 @@ internal class BooleanDefinitionRepair(
         val intEdits = MutableIntLongMap()
         val boolFlips = IntHashSet()
         val parts = ArrayList<Move>()
-        var visitsLeft: Int = MAX_COMPOUND_VISITS
+        var visitsLeft: Int = BOOLEAN_DEFINITION_MAX_VISITS
     }
 
     private fun resolveBoolEdit(
@@ -160,13 +160,13 @@ internal class BooleanDefinitionRepair(
         depth: Int,
         ctx: CompoundContext,
     ): Boolean {
-        if (depth >= MAX_DEPTH || ctx.visitsLeft <= 0 || state.assumptions.isFrozenBool(v)) return false
+        if (depth >= REPAIR_MAX_DEPTH || ctx.visitsLeft <= 0 || state.assumptions.isFrozenBool(v)) return false
         ctx.visitsLeft--
         val current = state.assignment.boolValue(v) != ctx.boolFlips.contains(v)
         if (current == target) return true
         if (sink.allowsBool(v)) {
             if (ctx.boolFlips.add(v)) ctx.parts.add(Move.BoolFlip(v))
-            if (ctx.parts.size > MAX_FOLD_COMPOUND_PARTS) return false
+            if (ctx.parts.size > BOOLEAN_DEFINITION_MAX_FOLD_PARTS) return false
             return satisfyImpliedRows(v, target, branchChoice, depth, ctx)
         }
         if (!sink.allowsDefinedBool(v)) return false
@@ -200,7 +200,7 @@ internal class BooleanDefinitionRepair(
         ctx: CompoundContext,
     ): Boolean {
         val occ = state.projection.boolOccurrences[boolVar]
-        val scanCap = minOf(occ.size, MAX_IMPLIED_SCAN)
+        val scanCap = minOf(occ.size, BOOLEAN_DEFINITION_MAX_IMPLIED_SCAN)
         var checked = 0
         for (i in 0 until scanCap) {
             val row = state.problem.factors[occ[i]] as? Linear ?: continue
@@ -208,7 +208,7 @@ internal class BooleanDefinitionRepair(
             if (row.activatorBoolVar != boolVar) continue
             val activates = Lit.isPositive(row.activatorLit) == target
             if (row.isImpliedIntegerRow && !activates) continue
-            if (++checked > MAX_IMPLIED_ROWS) break
+            if (++checked > BOOLEAN_DEFINITION_MAX_IMPLIED_ROWS) break
             val constants = row.integerConstants ?: continue
             val coeffs = LongArray(row.vars.size) { constants.coeff(it) }
             val spec = LinearSpec(row.vars, coeffs, constants.bound)
@@ -340,7 +340,7 @@ internal class BooleanDefinitionRepair(
         if (target != state.assignment.intValue(variable)) {
             ctx.parts.add(Move.IntSet(variable, target))
         }
-        return ctx.parts.size <= MAX_FOLD_COMPOUND_PARTS
+        return ctx.parts.size <= BOOLEAN_DEFINITION_MAX_FOLD_PARTS
     }
 
     private fun currentInt(v: Int, ctx: CompoundContext): Long =
@@ -405,7 +405,7 @@ internal class BooleanDefinitionRepair(
             val lo = domain.lower(cur)
             if (!containsSorted(values, lo)) return lo
         }
-        val span = domain.spanOrNull(MAX_MEMBERSHIP_SCAN) ?: return null
+        val span = domain.spanOrNull(BOOLEAN_DEFINITION_MAX_MEMBERSHIP_SCAN) ?: return null
         val offset = state.rng.nextInt(span.size)
         for (i in 0 until span.size) {
             val candidate = span.valueAt((offset + i) % span.size)
@@ -562,14 +562,5 @@ internal class BooleanDefinitionRepair(
         val q = a / b
         val r = a % b
         return if (r != 0L && (a xor b) >= 0L) q + 1L else q
-    }
-
-    private companion object {
-        const val MAX_DEPTH = 16
-        const val MAX_FOLD_COMPOUND_PARTS = 64
-        const val MAX_COMPOUND_VISITS = 128
-        const val MAX_MEMBERSHIP_SCAN = 32L
-        const val MAX_IMPLIED_SCAN = 64
-        const val MAX_IMPLIED_ROWS = 4
     }
 }

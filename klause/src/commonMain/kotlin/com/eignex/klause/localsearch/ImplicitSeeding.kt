@@ -142,6 +142,3 @@ class ImplicitSeeding(
         state.moveSink.setOwners(owners)
     }
 }
-
-// Each candidate costs up to two propagations, and an uncapped build materializes an O(numBoolVars²) adjacency.
-private const val IMPLICATION_SEED_MAX_CANDIDATES = 2_048

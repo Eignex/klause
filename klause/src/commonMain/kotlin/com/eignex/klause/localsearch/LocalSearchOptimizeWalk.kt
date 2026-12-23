@@ -149,20 +149,20 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 break
             }
             if (cancelled) break
-            // Shrink the next poll window toward CANCEL_CHECK_TARGET_MS, so expensive move sources cannot overrun
+            // Shrink the next poll window toward LS_CANCEL_CHECK_TARGET_MS, so expensive move sources cannot overrun
             // the deadline by more than that.
             val nowMs = sink.elapsedMs()
             val gapMs = maxOf(nowMs - lastCheckMs, 1L)
             cancelCountdown = (
-                LocalSearchEngine.CANCEL_CHECK_INTERVAL.toLong() *
-                    LocalSearchEngine.CANCEL_CHECK_TARGET_MS / gapMs
-                ).coerceIn(1L, LocalSearchEngine.CANCEL_CHECK_INTERVAL.toLong()).toInt()
+                LS_CANCEL_CHECK_INTERVAL.toLong() *
+                    LS_CANCEL_CHECK_TARGET_MS / gapMs
+                ).coerceIn(1L, LS_CANCEL_CHECK_INTERVAL.toLong()).toInt()
             lastCheckMs = nowMs
-        } else if ((cancelCountdown and (LocalSearchEngine.CANCEL_CLOCK_STRIDE - 1)) == 0) {
+        } else if ((cancelCountdown and (LS_CANCEL_CLOCK_STRIDE - 1)) == 0) {
             // The window is tuned on the previous window's cost, so steps that turn expensive would grind out a
-            // full window before the next poll; a clock glance every CANCEL_CLOCK_STRIDE steps forces it.
+            // full window before the next poll; a clock glance every LS_CANCEL_CLOCK_STRIDE steps forces it.
             if (sink.elapsedMs() - lastCheckMs >=
-                LocalSearchEngine.CANCEL_CHECK_TARGET_MS * LocalSearchEngine.CANCEL_OVERRUN_FACTOR
+                LS_CANCEL_CHECK_TARGET_MS * LS_CANCEL_OVERRUN_FACTOR
             ) {
                 cancelCountdown = 0
             }
@@ -207,7 +207,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             }
         }
         if (state.cost == 0L || liveCompletion != null) {
-            // Each descent step is O(numVars); the once-per-CANCEL_CHECK_INTERVAL throttle above
+            // Each descent step is O(numVars); the once-per-LS_CANCEL_CHECK_INTERVAL throttle above
             // is too coarse to keep the optimize phase deadline-responsive. One extra poll per
             // descent step is negligible against the step's own cost.
             while (params.cancellation()) {

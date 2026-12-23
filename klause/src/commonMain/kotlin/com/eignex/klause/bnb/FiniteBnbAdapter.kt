@@ -562,14 +562,14 @@ internal class FiniteBnbAdapter(
                         }
                     }
                 }
-                for (cut in structural.take(MAX_CUTS_PER_ROUND / 2)) {
+                for (cut in structural.take(MAX_ROOT_CUTS_PER_ROUND / 2)) {
                     cutToScopedRow(cut, nextCutRowId++)?.let(scopedRows::add)
                 }
             }
 
             // 2. Unified ModelCutSeparator (integer tableau Gomory + MIR, row c-MIR, {0, 1/2} pairs).
             if (!cutStop() && totalCutWork < ROOT_CUT_WORK_LIMIT) {
-                val remainingSlots = (MAX_CUTS_PER_ROUND - scopedRows.size).coerceAtLeast(4)
+                val remainingSlots = (MAX_ROOT_CUTS_PER_ROUND - scopedRows.size).coerceAtLeast(4)
                 val modelCuts = ModelCutSeparator.separate(
                     exactModel = exactModel,
                     lpModel = workingModel,
@@ -578,7 +578,7 @@ internal class FiniteBnbAdapter(
                     numericalMode = numericalMode,
                     globalBoundsOnly = true,
                     maxCuts = remainingSlots,
-                    workLimit = (ROOT_CUT_WORK_LIMIT - totalCutWork).coerceAtMost(ROOT_ROUND_WORK_LIMIT),
+                    workLimit = (ROOT_CUT_WORK_LIMIT - totalCutWork).coerceAtMost(ROOT_CUT_ROUND_WORK_LIMIT),
                     stop = cutStop,
                     onWork = { w -> totalCutWork += w },
                 )
@@ -586,7 +586,7 @@ internal class FiniteBnbAdapter(
                 for (mc in modelCuts) {
                     if (mc.integerCut != null && !cutPool.add(mc.integerCut)) continue
                     scopedRows.add(mc.toScopedRow(nextCutRowId++))
-                    if (scopedRows.size >= MAX_CUTS_PER_ROUND) break
+                    if (scopedRows.size >= MAX_ROOT_CUTS_PER_ROUND) break
                 }
             }
 
@@ -813,7 +813,7 @@ internal class FiniteBnbAdapter(
         }
 
         // Fractional LP point: periodically run a fast LP-guided rounding dive to find strong incumbents early.
-        if (!stop() && (node.depth <= 4 || (roundingAttempts++ % ROUNDING_CADENCE == 0L))) {
+        if (!stop() && (node.depth <= 4 || (roundingAttempts++ % ROUNDING_HEURISTIC_CADENCE == 0L))) {
             val rounded = tryRoundingHeuristic(result.primal, stop)
             if (rounded != null) {
                 return rounded
@@ -1229,15 +1229,6 @@ internal class FiniteBnbAdapter(
     }
 
     companion object {
-        private const val ROUNDING_CADENCE = 8L
-        private const val DEFAULT_ROOT_CUT_ROUNDS = 6
-        private const val AGGRESSIVE_ROOT_CUT_ROUNDS = 10
-        private const val MAX_CUTS_PER_ROUND = 24
-        private const val MAX_ROOT_CUTS = 128
-        private const val ROOT_CUT_WORK_LIMIT = 2_000_000L
-        private const val ROOT_ROUND_WORK_LIMIT = 400_000L
-        private const val ROOT_CUT_SLICE_FRACTION = 0.4
-
         // Attempt to open a `FiniteBnbAdapter` for `problem` + `objective`. Distinguishes proven root
         // infeasibility from models whose LP relaxation cannot be emitted.
         @Suppress("LongParameterList")

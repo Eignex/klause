@@ -60,7 +60,7 @@ internal class ConditionalProductRepair(
             if (constants.coeff(0) != 1L) continue
             val variable = row.vars[0]
             if (!sink.allowsInt(variable)) continue
-            val span = state.rootDomains[variable].spanOrNull(MAX_CHOICE_VALUES) ?: continue
+            val span = state.rootDomains[variable].spanOrNull(REPAIR_MAX_CHOICE_VALUES) ?: continue
             val offset = if (desired) 0 else state.rng.nextInt(span.size)
             var emitted = 0
             for (i in 0 until span.size) {
@@ -70,7 +70,7 @@ internal class ConditionalProductRepair(
                     added++
                     emitted++
                 }
-                if (added >= limit || emitted >= MAX_PER_PREDICATE) break
+                if (added >= limit || emitted >= PRODUCT_REPAIR_MAX_PER_PREDICATE) break
             }
             if (added >= limit) return
         }
@@ -89,11 +89,6 @@ internal class ConditionalProductRepair(
         val before = sink.size
         sink.addChannelingCompound(state, move.parts)
         return sink.size > before
-    }
-
-    private companion object {
-        const val MAX_CHOICE_VALUES = 32L
-        const val MAX_PER_PREDICATE = 4
     }
 }
 

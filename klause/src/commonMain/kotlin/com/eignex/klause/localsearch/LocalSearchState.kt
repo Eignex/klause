@@ -29,13 +29,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntSwapSet
 import kotlin.random.Random
 
-// Hundreds of implied rows then weigh about as much as a handful of structural ones, so early descent follows
-// the real feasible region.
-internal const val IMPLIED_FACTOR_INITIAL_WEIGHT: Double = 0.1
-
-// Bits of the widest anchored draw: values within about a million of the anchor.
-private const val ANCHOR_BITS: Int = 20
-
 /**
  * Mutable state of an ongoing solve. Owns the [Assignment], the violated-factor set, the
  * per-factor scratch arrays ([intPayload], [refPayload]), and the aggregated hard cost.
@@ -330,7 +323,7 @@ class LocalSearchState private constructor(
         val width = upper - lower
         if (width.isFinite()) return (lower + rng.nextDouble() * width).coerceIn(lower, upper)
         val near = startingReal(r)
-        val distance = rng.nextDouble() * (1L shl rng.nextInt(ANCHOR_BITS + 1))
+        val distance = rng.nextDouble() * (1L shl rng.nextInt(ANCHORED_DRAW_BITS + 1))
         val above = near == lower || (near != upper && rng.nextBoolean())
         return (if (above) near + distance else near - distance).coerceIn(lower, upper)
     }
@@ -362,10 +355,10 @@ class LocalSearchState private constructor(
         return if (model.anchoredSampling) anchoredValue(d, assignment.intValue(v)) else d.randomValue(rng)
     }
 
-    // A value at a log-uniform distance below 2^ANCHOR_BITS from `near`, so small steps and long jumps are both
+    // A value at a log-uniform distance below 2^ANCHORED_DRAW_BITS from `near`, so small steps and long jumps are both
     // drawn while the search starts and moves near the values it already holds.
     private fun anchoredValue(d: IntDomain, near: Long): Long {
-        val magnitude = rng.nextLong(1L shl rng.nextInt(ANCHOR_BITS + 1))
+        val magnitude = rng.nextLong(1L shl rng.nextInt(ANCHORED_DRAW_BITS + 1))
         val target = if (rng.nextBoolean()) near + magnitude else near - magnitude
         return d.clamp(target)
     }

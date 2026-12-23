@@ -16,5 +16,3 @@ internal inline fun IntDomain.forEachCandidate(rng: Random, action: (Long) -> Un
     action(max)
     repeat(WIDE_DOMAIN_DRAWS) { action(randomValue(rng)) }
 }
-
-internal const val WIDE_DOMAIN_DRAWS: Int = 16

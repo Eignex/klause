@@ -32,7 +32,7 @@ internal fun partitionSequencePreparation(
     val maxima = IntArrayList()
     for (id in problem.factors.indices) {
         if (reader.maximum(id) != null) maxima.add(id)
-        if ((id + 1) % PARTITION_BATCH == 0) yield(null)
+        if ((id + 1) % PARTITION_SEQUENCE_BATCH == 0) yield(null)
     }
     yieldAll(reader.read(maxima))
 }
@@ -56,7 +56,7 @@ private class PartitionSequenceReader(
         var firstLabel = -1
         for (initialMaximum in 0L..1L) {
             for (index in 0 until maxima.size) {
-                if (++visits % PARTITION_BATCH == 0) yield(null)
+                if (++visits % PARTITION_SEQUENCE_BATCH == 0) yield(null)
                 val id = maxima[index]
                 if (id in claimed) continue
                 val max = checkNotNull(maximum(id))
@@ -110,7 +110,7 @@ private class PartitionSequenceReader(
     private suspend fun SequenceScope<PartitionSequence?>.next(previous: Int): Int {
         var next = -1
         for (id in occurrences[previous]) {
-            if (++visits % PARTITION_BATCH == 0) yield(null)
+            if (++visits % PARTITION_SEQUENCE_BATCH == 0) yield(null)
             val max = maximum(id) ?: continue
             if (previous !in max.xs || !positive(otherInput(max, previous))) continue
             if (!boundedStep(max.result, previous)) continue
@@ -125,7 +125,7 @@ private class PartitionSequenceReader(
         val upper = domains?.get(result)?.max ?: problem.intDomainOrNull(result)?.max
         if (fixed != null && fixed < Long.MAX_VALUE && upper != null && upper <= fixed + 1L) return true
         for (id in occurrences[result]) {
-            if (++visits % PARTITION_BATCH == 0) yield(null)
+            if (++visits % PARTITION_SEQUENCE_BATCH == 0) yield(null)
             if (!implied[id]) continue
             val row = problem.factors[id] as? Linear ?: continue
             if (!row.isPlainIntegerRow || row.op != LinearOp.LE) continue
@@ -147,7 +147,7 @@ private class PartitionSequenceReader(
         val members = ArrayList<IntArray>()
         val positionClass = IntArray(positions.size)
         for (position in positionClass.indices) {
-            if (++visits % PARTITION_BATCH == 0) yield(null)
+            if (++visits % PARTITION_SEQUENCE_BATCH == 0) yield(null)
             val label = positions[position]
             val index = classIds.getOrDefault(label, -1)
             positionClass[position] = if (index >= 0) index else members.size
@@ -160,7 +160,7 @@ private class PartitionSequenceReader(
                 val current = group[offset++]
                 if (current in results) return null
                 for (id in occurrences[current]) {
-                    if (++visits % PARTITION_BATCH == 0) yield(null)
+                    if (++visits % PARTITION_SEQUENCE_BATCH == 0) yield(null)
                     val row = problem.factors[id] as? Linear ?: continue
                     if (!row.isPlainIntegerRow || row.op != LinearOp.EQ || row.vars.size != 2) continue
                     val constants = row.integerConstants ?: continue
@@ -197,5 +197,4 @@ internal fun unitDifference(vars: IntArray, constants: IntegerConstants, positiv
         constants.coeff(first) == 1L && constants.coeff(1 - first) == -1L
 }
 
-private const val PARTITION_BATCH = 256
 private const val AMBIGUOUS = -2

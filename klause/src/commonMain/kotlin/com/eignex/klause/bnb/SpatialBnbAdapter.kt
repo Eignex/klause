@@ -2206,11 +2206,9 @@ internal class SpatialBnbAdapter(
         return delta.takeIf { it.isFinite() }
     }
 
-    private fun BigFraction.fitsSpatialLp(): Boolean = maxBitLength() <= MAX_LP_BITS
+    private fun BigFraction.fitsSpatialLp(): Boolean = maxBitLength() <= SPATIAL_MAX_LP_BITS
 
     companion object {
-        private const val MAX_LP_BITS = 4096
-
         // Doubles hold every integer up to this magnitude, so a point box names one value.
         private const val MAX_EXACT_INTEGER = 9007199254740992.0
 

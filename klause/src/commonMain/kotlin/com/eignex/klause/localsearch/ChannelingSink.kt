@@ -29,7 +29,7 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
 
     /** Append [move] as a part of the synthesized compound. */
     fun add(move: Move) {
-        val moves = parts ?: ArrayList<Move>(INITIAL_PARTS).also {
+        val moves = parts ?: ArrayList<Move>(CHANNELING_SINK_INITIAL_PARTS).also {
             it.add(driver)
             parts = it
         }
@@ -82,8 +82,4 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
     }
 
     internal fun toMove(): Move = parts?.let { Move.Compound(it) } ?: driver
-
-    private companion object {
-        const val INITIAL_PARTS: Int = 4
-    }
 }

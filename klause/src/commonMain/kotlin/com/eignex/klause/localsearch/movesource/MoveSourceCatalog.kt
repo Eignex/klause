@@ -37,12 +37,4 @@ object MoveSourceCatalog {
      *  skipped (e.g. `"violated, frontier, argmin"`). An empty spec yields an empty list. */
     fun parse(spec: String): List<ConfiguredSource> =
         spec.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { configured(it) }
-
-    private const val DEFAULT_VIOLATED_SAMPLE = 4
-    private const val DEFAULT_FRONTIER_CAP = 32
-    private const val DEFAULT_SATISFIED_SAMPLE = 4
-    private const val DEFAULT_ELECTED_CAP = 8
-    private const val DEFAULT_ARGMIN_VARS = 8
-    private const val DEFAULT_STALL_SWAP_CAP = 16
-    private const val DEFAULT_PAIR_SWAP_CAP = 8
 }
