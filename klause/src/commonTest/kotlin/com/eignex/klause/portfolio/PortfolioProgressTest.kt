@@ -274,13 +274,9 @@ class PortfolioProgressTest {
         val observations = mutableListOf<PortfolioProgress>()
         var slices = 0
         val base = ScriptedSearch({ it < 2 }) { }
-        val search = object : ResumableSearch by base {
-            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? {
-                base.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                return if (++slices == 3) MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 998.0)
-                else null
-            }
+        val search = ObservedSearch(base) {
+            if (++slices == 3) MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 998.0)
+            else null
         }
         val result = Portfolio.thompson(listOf(trackingWorker("search", 0, search)),
             baseSliceWork = 1, sliceGrowth = 1.0, reseedStaleThreshold = 0,

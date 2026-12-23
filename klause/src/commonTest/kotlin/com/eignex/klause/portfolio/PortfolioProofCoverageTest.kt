@@ -67,18 +67,10 @@ class PortfolioProofCoverageTest {
             elapsed += 100L
             clock += 100.milliseconds
         }
-        val proof = object : ResumableSearch by proofBase {
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                proofBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                return if (visits[1] == 6) {
-                    MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 999.0)
-                } else null
-            }
+        val proof = ObservedSearch(proofBase) {
+            if (visits[1] == 6) {
+                MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 999.0)
+            } else null
         }
         val workers = listOf(
             trackingWorker("finder", 0, finder).also { it.restartingSearch = true },

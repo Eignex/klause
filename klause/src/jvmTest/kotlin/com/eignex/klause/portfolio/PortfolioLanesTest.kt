@@ -191,16 +191,7 @@ class PortfolioLanesTest {
     fun `parallel real unresolved arms should not prove infeasibility or optimality`() {
         for (withIncumbent in listOf(false, true)) {
             val fixtures = List(2) { UnresolvedRealLeafFixture(withIncumbent) }
-            val workers = fixtures.mapIndexed { index, fixture ->
-                PortfolioWorker.of(
-                    "real#$index",
-                    index,
-                    fixture.solver.session(),
-                    fixture.params,
-                    objective = fixture.objective,
-                    withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },
-                )
-            }
+            val workers = fixtures.mapIndexed { index, fixture -> fixture.worker("real#$index", index) }
             Portfolio.thompson(workers, lanes = workers.size).use { portfolio ->
                 var offers = 0
                 val result = portfolio.minimize { offers++ }
