@@ -2,7 +2,6 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -12,6 +11,7 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import kotlin.random.Random
@@ -33,7 +33,7 @@ class TableInvariantTest {
         val table = Table(intArrayOf(0, 1), tuples)
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 129)), arrayOf<Factor>(table))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.startAt(0, 129)
+        state.assignAndRecompute(0, 129)
 
         val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1L)
 
@@ -52,7 +52,7 @@ class TableInvariantTest {
                 LocalSearchModel.open(Problem(0, 2, Array(2) { IntDomain(0, 3) }, arrayOf<Factor>(table))),
                 Random(0),
             )
-            state.startAt(3, 3)
+            state.assignAndRecompute(3, 3)
             fun degree(): Long = (0 until table.numTuples).minOf { row ->
                 xs.indices.count { col ->
                     !tableCellContains(tuples, hi, xs.size, row, col, state.assignment.intValue(xs[col]))
@@ -110,7 +110,7 @@ class TableInvariantTest {
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
                 state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 6)).network(6, 1)
                 state.assignment.setBool(0, false)
-                state.startAt(0, 0, if (structured) 0L else 1L, 1L - bound, 3, 3L * (1L - bound))
+                state.assignAndRecompute(0, 0, if (structured) 0L else 1L, 1L - bound, 3, 3L * (1L - bound))
                 state.weights.factorWeights[0] = 3.0
                 val cost = state.cost
                 state.moveSink.proposer = 0
@@ -149,7 +149,7 @@ class TableInvariantTest {
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
-            state.startAt(0, 0)
+            state.assignAndRecompute(0, 0)
             if (protection == "owner") state.moveSink.setOwners(intArrayOf(7, -1))
             state.moveSink.proposer = 0
 

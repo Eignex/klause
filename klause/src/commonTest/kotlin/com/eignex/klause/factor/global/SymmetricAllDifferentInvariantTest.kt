@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -8,6 +7,7 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import kotlin.random.Random
 import kotlin.test.Test
@@ -27,7 +27,7 @@ class SymmetricAllDifferentInvariantTest {
     fun `a mirror outside the offset range should increase the violation degree`() {
         val offset = Int.MAX_VALUE.toLong()
         val state = LocalSearchState(LocalSearchModel.open(problem(size = 2, offset = Int.MAX_VALUE)), Random(0))
-        state.startAt(offset, offset + 1)
+        state.assignAndRecompute(offset, offset + 1)
 
         val delta = state.factors[0].deltaIfIntSet(state, 0, 1, Int.MIN_VALUE.toLong())
 
@@ -47,7 +47,7 @@ class SymmetricAllDifferentInvariantTest {
     fun `repair should propose a mirror beyond the largest int`() {
         val offset = Int.MAX_VALUE.toLong()
         val state = LocalSearchState(LocalSearchModel.open(problem(size = 2, offset = Int.MAX_VALUE)), Random(0))
-        state.startAt(offset, offset)
+        state.assignAndRecompute(offset, offset)
         val sink = MoveSink()
 
         state.factors[0].proposeRepairMoves(state, 0, sink)
@@ -59,7 +59,7 @@ class SymmetricAllDifferentInvariantTest {
     fun `structured moves should transpose fixed points beyond the largest int`() {
         val offset = Int.MAX_VALUE.toLong()
         val state = LocalSearchState(LocalSearchModel.open(problem(size = 2, offset = Int.MAX_VALUE)), Random(0))
-        state.startAt(offset, offset + 1)
+        state.assignAndRecompute(offset, offset + 1)
         val sink = MoveSink()
 
         state.factors[0].proposeStructuredMoves(state, 0, sink)
@@ -73,7 +73,7 @@ class SymmetricAllDifferentInvariantTest {
     fun `delta should predict degree change on corrective assignment`() {
         val p = problem()
         val state = LocalSearchState(p.bake(), Random(0))
-        state.startAt(1, 2, 0)
+        state.assignAndRecompute(1, 2, 0)
         val before = state.factors[0].violationDegree(state, 0)
         val delta = state.factors[0].deltaIfIntSet(state, 0, 2, 2)
         state.apply(Move.IntSet(2, 2))

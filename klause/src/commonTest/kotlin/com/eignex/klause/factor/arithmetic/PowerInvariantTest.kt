@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.assertGrades
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -9,6 +8,7 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.assignAndRecompute
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,7 +22,7 @@ class PowerInvariantTest {
                 val problem =
                     Problem(0, 2, Array(2) { IntDomain(-10, 100) }, arrayOf<Factor>(Power(0, exponent, output)))
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
-                state.startAt(-2, 16)
+                state.assignAndRecompute(-2, 16)
                 state.assertGrades(Move.IntSet(0, 3), "$output $exponent")
             }
         }

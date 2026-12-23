@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -9,6 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import kotlin.random.Random
 import kotlin.test.Test
@@ -27,8 +27,7 @@ class ImpliedLinearInvariantTest {
                 val baked = Problem(1, 2, arrayOf(IntDomain(0L, 6L), IntDomain(0L, 6L)), arrayOf<Factor>(row)).bake()
                 val state = LocalSearchState(baked, Random(0))
                 assertIs<LinearInvariant>(state.factors[0])
-                state.assignment.setBool(0, false)
-                state.startAt(0L, 0L)
+                state.assignAndRecompute(0L, 0L, bools = booleanArrayOf(false))
 
                 val moves = listOf(
                     Move.BoolFlip(0),
@@ -47,7 +46,7 @@ class ImpliedLinearInvariantTest {
 
                     val fresh = LocalSearchState(baked, Random(0))
                     fresh.assignment.setBool(0, state.assignment.boolValue(0))
-                    fresh.startAt(state.assignment.intValue(0), state.assignment.intValue(1))
+                    fresh.assignAndRecompute(state.assignment.intValue(0), state.assignment.intValue(1))
 
                     assertEquals(fresh.cost, state.cost, "$op pos=$positive $move")
                     assertEquals(predicted, state.cost - before, "$op pos=$positive $move")
@@ -64,8 +63,7 @@ class ImpliedLinearInvariantTest {
         val row = Linear.implied(guard, longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 4L)
         val baked = Problem(1, 2, arrayOf(IntDomain(0L, 6L), IntDomain(0L, 6L)), arrayOf<Factor>(row)).bake()
         val state = LocalSearchState(baked, Random(0))
-        state.assignment.setBool(0, false)
-        state.startAt(4L, 3L)
+        state.assignAndRecompute(4L, 3L, bools = booleanArrayOf(false))
 
         val activeSink = MoveSink()
         state.factors[0].proposeRepairMoves(state, 0, activeSink)
@@ -87,8 +85,7 @@ class ImpliedLinearInvariantTest {
         val baked = Problem(1, 2, arrayOf(IntDomain(-far, far), IntDomain(-far, far)), arrayOf<Factor>(row)).bake()
         val state = LocalSearchState(baked, Random(0))
         assertIs<ExactLinearInvariant>(state.factors[0])
-        state.assignment.setBool(0, true)
-        state.startAt(far, far)
+        state.assignAndRecompute(far, far, bools = booleanArrayOf(true))
         assertEquals(0L, state.cost)
 
         val flip = Move.BoolFlip(0)

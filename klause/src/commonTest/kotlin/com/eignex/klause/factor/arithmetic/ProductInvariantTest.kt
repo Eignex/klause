@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -12,6 +11,7 @@ import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.ScoringProjectionProvider
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.util.numbers.abs
@@ -32,7 +32,7 @@ class ProductInvariantTest {
             val state = aliasState(roles, Array(2) { IntDomain(-10, 10) })
             for (other in listOf(0L, 1L, -1L, 4L)) {
                 for ((old, target) in listOf(2L to 3L, -2L to -3L, 0L to 1L, 1L to 0L)) {
-                    state.startAt(old, other)
+                    state.assignAndRecompute(old, other)
                     val before = state.cost
                     val predicted = state.netDelta(Move.IntSet(0, target))
                     state.assignment.setInt(0, target)
@@ -50,7 +50,7 @@ class ProductInvariantTest {
             val state = aliasState(roles, Array(2) { IntDomain(-10, 10) })
             for (other in listOf(0L, 1L, -1L, 4L)) {
                 for ((old, target) in listOf(2L to 3L, -2L to -3L, 0L to 1L, 1L to 0L)) {
-                    state.startAt(old, other)
+                    state.assignAndRecompute(old, other)
 
                     val before = state.cost
                     state.assignment.setInt(0, target)
@@ -74,7 +74,7 @@ class ProductInvariantTest {
         for (roles in listOf(Triple(0, 0, 1), Triple(0, 1, 0), Triple(1, 0, 0), Triple(0, 0, 0))) {
             for (other in listOf(3L, 5L, 8L)) {
                 val state = aliasState(roles, Array(2) { IntDomain(-10, 10).excludeValue(7) })
-                state.startAt(2, other)
+                state.assignAndRecompute(2, other)
                 val before = state.cost
 
                 state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
@@ -90,10 +90,10 @@ class ProductInvariantTest {
                     val full = state.cost
                     assertTrue(full <= before, "$roles $other $move")
                     assertEquals(full - before, predicted)
-                    state.startAt(2, other)
+                    state.assignAndRecompute(2, other)
                     state.apply(move)
                     assertEquals(full, state.cost)
-                    state.startAt(2, other)
+                    state.assignAndRecompute(2, other)
                 }
             }
         }
@@ -110,7 +110,7 @@ class ProductInvariantTest {
             )) {
                 val domains = arrayOf(IntDomain(minOf(old, target), maxOf(old, target)), IntDomain(-1, -1))
                 val state = aliasState(roles, domains)
-                state.startAt(old, -1)
+                state.assignAndRecompute(old, -1)
                 val before = state.cost
                 val predicted = state.netDelta(Move.IntSet(0, target))
                 state.assignment.setInt(0, target)
@@ -134,7 +134,7 @@ class ProductInvariantTest {
         for (frozen in listOf(false, true)) {
             val assumptions = if (frozen) Assumptions.None.withInt(0, 2L) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(1), assumptions)
-            state.startAt(2, 8)
+            state.assignAndRecompute(2, 8)
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
@@ -160,7 +160,7 @@ class ProductInvariantTest {
                 Random(1),
                 projection = LocalSearchProblem(view, selected.projected(view, intArrayOf(0))),
             )
-            state.startAt(2, 4)
+            state.assignAndRecompute(2, 4)
             val before = state.cost
             val move = Move.IntSet(0, 3)
             val predicted = state.netDelta(move)

@@ -4,7 +4,6 @@ import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.assertClears
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -14,6 +13,7 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.Assumptions
 import kotlin.random.Random
 import kotlin.test.Test
@@ -69,8 +69,7 @@ class ComparisonClauseTest {
                     DefinitionalSweep.infer(problem.factors, 4)
                 }
                 state.invariants = assertNotNull(sweep).network(4, 1)
-                state.assignment.setBool(0, bound == 1)
-                state.startAt(if (bound == 1) 0L else 2L, 1, 3, 3)
+                state.assignAndRecompute(if (bound == 1) 0L else 2L, 1, 3, 3, bools = booleanArrayOf(bound == 1))
                 val cost = state.cost
 
                 state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
@@ -129,8 +128,7 @@ class ComparisonClauseTest {
                 else -> -1
             }
             if (owned >= 0) state.moveSink.setOwners(IntArray(5) { if (it == owned) 7 else -1 })
-            state.assignment.setBool(0, true)
-            state.startAt(0, 1, 3, 3, 0)
+            state.assignAndRecompute(0, 1, 3, 3, 0, bools = booleanArrayOf(true))
 
             state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
 
@@ -338,8 +336,7 @@ class ComparisonClauseTest {
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 4)).network(4, 1)
-            state.assignment.setBool(0, false)
-            state.startAt(0, 1L - bound, 3, 3L * (1L - bound))
+            state.assignAndRecompute(0, 1L - bound, 3, 3L * (1L - bound), bools = booleanArrayOf(false))
             val cost = state.cost
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
@@ -403,7 +400,7 @@ class ComparisonClauseTest {
                     ),
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-                state.startAt(initial, 20)
+                state.assignAndRecompute(initial, 20)
                 state.weights.factorWeights[0] = 3.0
                 val before = state.cost
                 val move = Move.IntSet(0, target)
