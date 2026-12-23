@@ -187,35 +187,15 @@ private fun repairSingleBrokenMatch(
     val queue = scratch?.bfsQueue ?: IntArray(n)
     val parent = scratch?.parentVar ?: IntArray(n)
     val visited = scratch?.visitedStamp ?: IntArray(cap)
-    val restrictScc = if (inc.sccId[u0] == inc.sccId[n + oldVid]) inc.sccId[u0] else -1
-
-    var endVar = -1
-    var endVal = -1
-    if (restrictScc >= 0) {
-        val stamp = nextVisitStamp(scratch, visited, cap)
-        val found = bfsSingleAugment(
-            inc, valuesPerVar, u0, oldVid, restrictScc, queue, parent, visited, stamp,
-        )
-        if (found >= 0) {
-            endVar = (found ushr 32).toInt()
-            endVal = found.toInt()
-        }
+    val found = augment(inc, valuesPerVar, u0, scratch, queue, parent, visited) { vid ->
+        if (vid == oldVid) -1 else inc.matchVal[vid]
     }
-    if (endVar < 0) {
-        val stamp = nextVisitStamp(scratch, visited, cap)
-        val found = bfsSingleAugment(inc, valuesPerVar, u0, oldVid, -1, queue, parent, visited, stamp)
-        if (found < 0) {
-            val tail = (-found - 1L).toInt()
-            return MatchingRepairOutcome(IntArray(tail) { inc.vars[queue[it]] }, false)
-        }
-        endVar = (found ushr 32).toInt()
-        endVal = found.toInt()
-    }
+    if (found < 0) return unmatched(inc, queue, found)
+    var cur = (found ushr 32).toInt()
+    var chosen = found.toInt()
 
     var crossScc = false
-    if (endVal != oldVid) inc.matchVal[oldVid] = -1
-    var cur = endVar
-    var chosen = endVal
+    if (chosen != oldVid) inc.matchVal[oldVid] = -1
     while (cur != -1) {
         val prevMatch = inc.matchVar[cur]
         if (inc.sccId[cur] != inc.sccId[n + chosen]) {
@@ -238,43 +218,48 @@ private fun repairSingleBrokenMatch(
     return if (crossScc) REPAIR_CROSS else REPAIR_LOCAL
 }
 
-// Returns packed `(endVar shl 32) | endVal` when an augmenting path reaches a free value,
-// or `-(tail + 1)` when exhausted so `queue[0 until tail]` holds the Hall violator variables.
+// The Hall violator an exhausted search left in `queue`.
+private fun unmatched(inc: ReginIncrementalState, queue: IntArray, found: Long): MatchingRepairOutcome =
+    MatchingRepairOutcome(IntArray((-found - 1L).toInt()) { inc.vars[queue[it]] }, false)
+
+// Searches from `u0`, first inside its SCC when its old value shares it. Returns packed `(endVar shl 32) | endVal`
+// when an augmenting path reaches a free value, or `-(tail + 1)` when exhausted so `queue[0 until tail]` holds the
+// Hall violator variables.
 @Suppress("LongParameterList")
-private fun bfsSingleAugment(
+private inline fun augment(
     inc: ReginIncrementalState,
     valuesPerVar: Array<IntArray>,
     u0: Int,
-    freedVid: Int,
-    restrictScc: Int,
+    scratch: ReginDirtyScratch?,
     queue: IntArray,
     parent: IntArray,
     visited: IntArray,
-    stamp: Int,
+    holderOf: (vid: Int) -> Int,
 ): Long {
     val n = inc.n
-    var head = 0
-    var tail = 1
-    queue[0] = u0
-    parent[u0] = -1
-    while (head < tail) {
-        val u = queue[head++]
-        val vids = valuesPerVar[u]
-        for (k in vids.indices) {
-            val vid = vids[k]
-            if (restrictScc >= 0 && inc.sccId[n + vid] != restrictScc) continue
-            if (visited[vid] == stamp) continue
-            visited[vid] = stamp
-            val holder = if (vid == freedVid) -1 else inc.matchVal[vid]
-            if (holder == -1) {
-                return (u.toLong() shl 32) or (vid.toLong() and 0xFFFFFFFFL)
+    var restrictScc = if (inc.sccId[u0] == inc.sccId[n + inc.matchVar[u0]]) inc.sccId[u0] else -1
+    while (true) {
+        val stamp = nextVisitStamp(scratch, visited, inc.valueCap)
+        var head = 0
+        var tail = 1
+        queue[0] = u0
+        parent[u0] = -1
+        while (head < tail) {
+            val u = queue[head++]
+            for (vid in valuesPerVar[u]) {
+                if (restrictScc >= 0 && inc.sccId[n + vid] != restrictScc) continue
+                if (visited[vid] == stamp) continue
+                visited[vid] = stamp
+                val holder = holderOf(vid)
+                if (holder == -1) return (u.toLong() shl 32) or (vid.toLong() and 0xFFFFFFFFL)
+                if (restrictScc >= 0 && inc.sccId[holder] != restrictScc) continue
+                parent[holder] = u
+                queue[tail++] = holder
             }
-            if (restrictScc >= 0 && inc.sccId[holder] != restrictScc) continue
-            parent[holder] = u
-            queue[tail++] = holder
         }
+        if (restrictScc < 0) return -(tail.toLong() + 1L)
+        restrictScc = -1
     }
-    return -(tail.toLong() + 1L)
 }
 
 private fun repairMultipleBrokenMatches(
@@ -303,23 +288,8 @@ private fun repairMultipleBrokenMatches(
     val visited = scratch?.visitedStamp ?: IntArray(cap)
     for (k in 0 until exposedVars.size) {
         val u0 = exposedVars[k]
-        val oldVid = inc.matchVar[u0]
-        val restrictScc = if (inc.sccId[u0] == inc.sccId[n + oldVid]) inc.sccId[u0] else -1
-        var found = -1L
-        if (restrictScc >= 0) {
-            val stamp = nextVisitStamp(scratch, visited, cap)
-            found = bfsWorkAugment(
-                inc, valuesPerVar, workMatchVal, u0, restrictScc, queue, parent, visited, stamp,
-            )
-        }
-        if (found < 0) {
-            val stamp = nextVisitStamp(scratch, visited, cap)
-            found = bfsWorkAugment(inc, valuesPerVar, workMatchVal, u0, -1, queue, parent, visited, stamp)
-            if (found < 0) {
-                val tail = (-found - 1L).toInt()
-                return MatchingRepairOutcome(IntArray(tail) { inc.vars[queue[it]] }, false)
-            }
-        }
+        val found = augment(inc, valuesPerVar, u0, scratch, queue, parent, visited) { workMatchVal[it] }
+        if (found < 0) return unmatched(inc, queue, found)
         var cur = (found ushr 32).toInt()
         var chosen = found.toInt()
         while (cur != -1) {
@@ -331,43 +301,6 @@ private fun repairMultipleBrokenMatches(
         }
     }
     return commitRepairedMatching(inc, workMatchVar, workMatchVal, broken, dirtyLabels)
-}
-
-@Suppress("LongParameterList")
-private fun bfsWorkAugment(
-    inc: ReginIncrementalState,
-    valuesPerVar: Array<IntArray>,
-    workMatchVal: IntArray,
-    u0: Int,
-    restrictScc: Int,
-    queue: IntArray,
-    parent: IntArray,
-    visited: IntArray,
-    stamp: Int,
-): Long {
-    val n = inc.n
-    var head = 0
-    var tail = 1
-    queue[0] = u0
-    parent[u0] = -1
-    while (head < tail) {
-        val u = queue[head++]
-        val vids = valuesPerVar[u]
-        for (k in vids.indices) {
-            val vid = vids[k]
-            if (restrictScc >= 0 && inc.sccId[n + vid] != restrictScc) continue
-            if (visited[vid] == stamp) continue
-            visited[vid] = stamp
-            val holder = workMatchVal[vid]
-            if (holder == -1) {
-                return (u.toLong() shl 32) or (vid.toLong() and 0xFFFFFFFFL)
-            }
-            if (restrictScc >= 0 && inc.sccId[holder] != restrictScc) continue
-            parent[holder] = u
-            queue[tail++] = holder
-        }
-    }
-    return -(tail.toLong() + 1L)
 }
 
 // Commits only changed slots to the reversible arrays and checks whether any reversed edge crossed old SCCs.

@@ -122,35 +122,19 @@ internal fun pbDegree(sum: Long, op: PbOp, bound: Long, softCap: Int): Int {
     return compressViolation(pbDistance(sum, op, bound), softCap)
 }
 
-internal fun buildSignedWeightByVar(weights: LongConstList, literals: IntArray, exclude: Int = -1): IntLongMap {
-    val signs = MutableIntLongMap()
-    for (i in literals.indices) {
-        val v = Lit.variable(literals[i])
-        if (v == exclude) continue
-        val w = weights.at(i)
-        val s = if (Lit.isPositive(literals[i])) w else -w
-        signs.addTo(v, s)
-    }
-    val keys = IntArrayList(signs.size)
-    val values = LongArrayList(signs.size)
-    signs.forEach { k, value ->
-        keys.add(k)
-        values.add(value)
-    }
-    return IntLongMap.build(
-        keys = keys.toIntArray(),
-        values = values.toLongArray(),
-        absent = 0,
-    )
-}
+internal fun buildSignedWeightByVar(weights: LongConstList, literals: IntArray, exclude: Int = -1): IntLongMap =
+    signedWeightByVar(literals, exclude) { weights.at(it) }
 
-internal fun buildSignedWeightByVar(weights: LongArray, literals: IntArray, exclude: Int = -1): IntLongMap {
+internal fun buildSignedWeightByVar(weights: LongArray, literals: IntArray, exclude: Int = -1): IntLongMap =
+    signedWeightByVar(literals, exclude) { weights[it] }
+
+private inline fun signedWeightByVar(literals: IntArray, exclude: Int, weightAt: (Int) -> Long): IntLongMap {
     val signs = MutableIntLongMap()
     for (i in literals.indices) {
         val v = Lit.variable(literals[i])
         if (v == exclude) continue
-        val s = if (Lit.isPositive(literals[i])) weights[i] else -weights[i]
-        signs.addTo(v, s)
+        val w = weightAt(i)
+        signs.addTo(v, if (Lit.isPositive(literals[i])) w else -w)
     }
     val keys = IntArrayList(signs.size)
     val values = LongArrayList(signs.size)
@@ -158,11 +142,7 @@ internal fun buildSignedWeightByVar(weights: LongArray, literals: IntArray, excl
         keys.add(k)
         values.add(value)
     }
-    return IntLongMap.build(
-        keys = keys.toIntArray(),
-        values = values.toLongArray(),
-        absent = 0,
-    )
+    return IntLongMap.build(keys = keys.toIntArray(), values = values.toLongArray(), absent = 0)
 }
 
 internal fun signedFlipDelta(state: LocalSearchState, signedByVar: IntLongMap, boolVar: Int, current: Boolean): Long {

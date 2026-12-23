@@ -175,18 +175,30 @@ internal class ObjectiveBoundInvariant(
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (state.longPayload[factorId] <= bound.value) return
-        for (i in boolVars.indices) {
-            val cur = state.assignment.boolValue(boolVars[i])
-            if (boolWeights[i] > 0L && cur) sink.addChannelingBoolFlip(state, boolVars[i])
-            if (boolWeights[i] < 0L && !cur) sink.addChannelingBoolFlip(state, boolVars[i])
-        }
-        for (i in intVars.indices) {
-            val v = intVars[i]
-            val cur = state.assignment.intValue(v)
-            val d = state.rootDomains[v]
-            if (intCoeffs[i] > 0L && cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
-            if (intCoeffs[i] < 0L && cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
-        }
+        proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink)
+    }
+}
+
+// Moves each discrete term one step in the direction that lowers the sum.
+private fun proposeLoweringSteps(
+    state: LocalSearchState,
+    boolVars: IntArray,
+    boolWeights: LongArray,
+    intVars: IntArray,
+    intCoeffs: LongArray,
+    sink: MoveSink,
+) {
+    for (i in boolVars.indices) {
+        val cur = state.assignment.boolValue(boolVars[i])
+        if (boolWeights[i] > 0L && cur) sink.addChannelingBoolFlip(state, boolVars[i])
+        if (boolWeights[i] < 0L && !cur) sink.addChannelingBoolFlip(state, boolVars[i])
+    }
+    for (i in intVars.indices) {
+        val v = intVars[i]
+        val cur = state.assignment.intValue(v)
+        val d = state.rootDomains[v]
+        if (intCoeffs[i] > 0L && cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
+        if (intCoeffs[i] < 0L && cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
     }
 }
 
@@ -274,18 +286,7 @@ internal class FloatObjectiveBoundInvariant(
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val overshoot = cell(state, factorId)[0] - bound.realLimit
         if (overshoot <= 0.0) return
-        for (i in boolVars.indices) {
-            val cur = state.assignment.boolValue(boolVars[i])
-            if (boolWeights[i] > 0L && cur) sink.addChannelingBoolFlip(state, boolVars[i])
-            if (boolWeights[i] < 0L && !cur) sink.addChannelingBoolFlip(state, boolVars[i])
-        }
-        for (i in intVars.indices) {
-            val v = intVars[i]
-            val cur = state.assignment.intValue(v)
-            val d = state.rootDomains[v]
-            if (intCoeffs[i] > 0L && cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
-            if (intCoeffs[i] < 0L && cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
-        }
+        proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink)
         for (i in realVars.indices) {
             val r = realVars[i]
             val target = state.assignment.realValue(r) - overshoot / realCoeffs[i]

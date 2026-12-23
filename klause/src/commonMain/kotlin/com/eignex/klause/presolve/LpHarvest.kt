@@ -92,30 +92,49 @@ internal fun lpRootInfeasibleReporting(
     numericalLp: Boolean = false,
 ): LpRootInfeasibleResult {
     val sink = SolveStatsSink(backend = "lp-root-feasibility", lpProbeRoute = LpRoute.ROOT)
-    if (cancellation()) return LpRootInfeasibleResult(false, sink.snapshot().lp)
-    val infeasible = LpEngine(
+    val params = LpParams(
+        lpPlan = plan,
+        cancellation = cancellation,
+        zeroObjectivePricing = zeroObjectivePricing,
+        randomSeed = randomSeed,
+    )
+    val infeasible = onRootEngine(problem, objective, params, sink, numericalLp, projections) { engine ->
+        engine.rootLpInfeasibleNoBake(cancellation)
+    } ?: false
+    return LpRootInfeasibleResult(infeasible, sink.snapshot().lp)
+}
+
+// Runs [body] on an engine for the root relaxation of [problem] once it is prepared. Null when cancelled first.
+private inline fun <T : Any> onRootEngine(
+    problem: Problem,
+    objective: LinearObjective,
+    params: LpParams,
+    sink: SolveStatsSink,
+    numericalLp: Boolean,
+    projections: PreparedFactorProjections?,
+    eagerSourcePreparation: Boolean = false,
+    body: (LpEngine) -> T,
+): T? {
+    val cancellation = params.cancellation
+    if (cancellation()) return null
+    return LpEngine(
         problem,
         objective,
-        LpParams(
-            lpPlan = plan,
-            cancellation = cancellation,
-            zeroObjectivePricing = zeroObjectivePricing,
-            randomSeed = randomSeed,
-        ),
+        params,
         sink,
         LpSolveContext.finite(numericalLp),
         deferred = true,
         projections = projections,
+        eagerSourcePreparation = eagerSourcePreparation,
     ).use { engine ->
         val prep = engine.preparation()
         while (prep.hasNext()) {
             cancellation.charge(1L)
-            if (cancellation()) return LpRootInfeasibleResult(false, sink.snapshot().lp)
+            if (cancellation()) return null
             prep.next()
         }
-        if (cancellation()) false else engine.rootLpInfeasibleNoBake(cancellation)
+        if (cancellation()) null else body(engine)
     }
-    return LpRootInfeasibleResult(infeasible, sink.snapshot().lp)
 }
 
 /**
@@ -154,30 +173,15 @@ internal fun lpRootBoundsReporting(
     maxFruitlessColumns: Int = Int.MAX_VALUE,
 ): LpRootBoundsResult {
     val sink = SolveStatsSink(backend = "lp-obbt", lpProbeRoute = LpRoute.ROOT)
-    if (cancellation()) return LpRootBoundsResult(problem, sink.snapshot().lp)
-    val shaved = LpEngine(
-        problem,
-        objective,
-        LpParams(
-            lpPlan = plan,
-            cancellation = cancellation,
-            zeroObjectivePricing = zeroObjectivePricing,
-            randomSeed = randomSeed,
-        ),
-        sink,
-        LpSolveContext.finite(numericalLp),
-        deferred = true,
-        projections = projections,
-    ).use { engine ->
-        val prep = engine.preparation()
-        while (prep.hasNext()) {
-            cancellation.charge(1L)
-            if (cancellation()) return LpRootBoundsResult(problem, sink.snapshot().lp)
-            prep.next()
-        }
-        if (cancellation()) emptyList()
-        else engine.rootLpBoundsNoBake(cancellation, minimumSpan, maxFruitlessColumns)
-    }
+    val params = LpParams(
+        lpPlan = plan,
+        cancellation = cancellation,
+        zeroObjectivePricing = zeroObjectivePricing,
+        randomSeed = randomSeed,
+    )
+    val shaved = onRootEngine(problem, objective, params, sink, numericalLp, projections) { engine ->
+        engine.rootLpBoundsNoBake(cancellation, minimumSpan, maxFruitlessColumns)
+    }.orEmpty()
     val stats = sink.snapshot().lp
     if (shaved.isEmpty()) return LpRootBoundsResult(problem, stats)
     val domains = problem.finiteIntDomains()
@@ -223,30 +227,17 @@ fun lpHarvestReporting(
     // The token must reach the simplex itself, not just the probe loops: one phase-1 on a large relaxation
     // runs far past the presolve budget, and the engine polls only the cancellation `LpParams` hands it.
     val sink = SolveStatsSink(backend = "lp-harvest", lpProbeRoute = LpRoute.ROOT)
-    if (cancellation()) return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
-    return LpEngine(
-        problem,
-        objective,
-        LpParams(
-            lpPlan = plan,
-            cancellation = cancellation,
-            zeroObjectivePricing = zeroObjectivePricing,
-            randomSeed = randomSeed,
-        ),
-        sink,
-        LpSolveContext.finite(numericalLp),
-        deferred = true,
-        eagerSourcePreparation = true,
-    ).use { engine ->
-        val prep = engine.preparation()
-        while (prep.hasNext()) {
-            cancellation.charge(1L)
-            if (cancellation()) return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
-            prep.next()
-        }
-        if (cancellation() || engine.lpRelaxer == null) {
-            return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
-        }
+    fun unchanged(report: LpHarvestReport = LpHarvestReport()) = LpHarvestResult(problem, report, sink.snapshot().lp)
+    val params = LpParams(
+        lpPlan = plan,
+        cancellation = cancellation,
+        zeroObjectivePricing = zeroObjectivePricing,
+        randomSeed = randomSeed,
+    )
+    return onRootEngine(
+        problem, objective, params, sink, numericalLp, problem.factorProjections, eagerSourcePreparation = true,
+    ) { engine ->
+        if (engine.lpRelaxer == null) return unchanged()
         // A certified-infeasible root relaxation proves the whole problem has no solution; fold it in as an
         // explicit contradiction so the problem bakes Unsat and every backend short-circuits.
         if (engine.rootInfeasible(cancellation)) {
@@ -256,26 +247,21 @@ fun lpHarvestReporting(
                 sink.snapshot().lp,
             )
         }
-        if (cancellation() || (!plan.variableShaving && !plan.objectiveShaving)) {
-            return LpHarvestResult(
-                problem,
-                LpHarvestReport(),
-                sink.snapshot().lp,
-            )
-        }
+        if (cancellation() || (!plan.variableShaving && !plan.objectiveShaving)) return unchanged()
 
         // Each probe re-solves the relaxation, so on a large one the per-candidate cost would eat the search's
         // time budget.
         val size = engine.rootRelaxationSize()
-        if (cancellation()) return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
+        if (cancellation()) return unchanged()
         if (size != null && size.cost > LP_HARVEST_MAX_RELAXATION_COST) {
-            val report = LpHarvestReport(
-                relaxationCols = size.cols,
-                relaxationRows = size.rows,
-                relaxationNnz = size.nnz,
-                skipped = true,
+            return unchanged(
+                LpHarvestReport(
+                    relaxationCols = size.cols,
+                    relaxationRows = size.rows,
+                    relaxationNnz = size.nnz,
+                    skipped = true,
+                ),
             )
-            return LpHarvestResult(problem, report, sink.snapshot().lp)
         }
 
         val shaved = if (plan.variableShaving) engine.shaveVariableBounds(cancellation) else emptyList()
@@ -292,7 +278,7 @@ fun lpHarvestReporting(
         val equalities = if (plan.variableShaving) engine.impliedEqualities(cancellation) else emptyList()
         val redundantCount = redundant?.removedCount ?: 0
         if (shaved.isEmpty() && objLb == null && redundantCount == 0 && equalities.isEmpty()) {
-            return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
+            return unchanged()
         }
         val report = LpHarvestReport(
             boundsShaved = shaved.size,
@@ -348,5 +334,5 @@ fun lpHarvestReporting(
             bakeConfig,
         )
         LpHarvestResult(transformed, report, sink.snapshot().lp)
-    }
+    } ?: unchanged()
 }

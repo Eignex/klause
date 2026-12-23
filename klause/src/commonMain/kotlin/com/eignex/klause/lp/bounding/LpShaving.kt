@@ -210,18 +210,7 @@ internal fun LpEngine.impliedEqualities(token: ExecutionControl): List<Linear> {
 }
 
 // Uses the primal pass: the dual simplex cannot optimise an arbitrary objective from its dual-feasible start.
-private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionControl): Double? {
-    val selected = projections?.forEngineView(prob)
-    val session = PropagationSession(if (selected == null) PropagationProblem(prob)
-    else PropagationProblem(prob, selected))
-    if (session.isUnsatAtRoot) return null
-    val relaxation = try {
-        primalRelaxer(LinearObjective(intCoefficients = coeffs), prob, selected)
-            .build(session, cancellation = token)
-    } catch (_: LpAssemblyCancelled) {
-        return null
-    }
-    if (relaxation.model.n == 0) return null
+private fun LpEngine.certifiedMinimum(relaxation: LpRelaxation, token: ExecutionControl): Double? {
     val simplex = dualSimplex(relaxation.model, token)
     val result = try {
         simplex.solvePrimal()
@@ -239,6 +228,21 @@ private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionC
     return lower + relaxation.objectiveConstant.toDouble()
 }
 
+private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionControl): Double? {
+    val selected = projections?.forEngineView(prob)
+    val session = PropagationSession(if (selected == null) PropagationProblem(prob)
+    else PropagationProblem(prob, selected))
+    if (session.isUnsatAtRoot) return null
+    val relaxation = try {
+        primalRelaxer(LinearObjective(intCoefficients = coeffs), prob, selected)
+            .build(session, cancellation = token)
+    } catch (_: LpAssemblyCancelled) {
+        return null
+    }
+    if (relaxation.model.n == 0) return null
+    return certifiedMinimum(relaxation, token)
+}
+
 private fun LpEngine.safeMax(prob: Problem, coeffs: LongArray, token: ExecutionControl): Double? =
     safeMin(prob, LongArray(coeffs.size) { -coeffs[it] }, token)?.let { -it }
 
@@ -252,21 +256,7 @@ private fun LpEngine.safeMinNoBake(coeffs: LongArray, token: ExecutionControl): 
         return null
     }
     if (relaxation.model.n == 0 || token()) return null
-    val simplex = dualSimplex(relaxation.model, token)
-    val result = try {
-        simplex.solvePrimal()
-    } catch (_: CheckedLongOverflowException) {
-        null
-    } finally {
-        try {
-            observeRootSolve(simplex)
-        } finally {
-            simplex.close()
-        }
-    }
-    result ?: return null
-    val lower = objectiveLowerBound(relaxation.model, result.duals, rootCertificationObserver()) ?: return null
-    return lower + relaxation.objectiveConstant.toDouble()
+    return certifiedMinimum(relaxation, token)
 }
 
 private fun LpEngine.safeMaxNoBake(coeffs: LongArray, token: ExecutionControl): Double? =
