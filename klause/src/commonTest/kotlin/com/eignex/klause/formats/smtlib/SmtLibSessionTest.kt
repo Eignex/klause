@@ -103,6 +103,30 @@ class SmtLibSessionTest {
     }
 
     @Test
+    fun `a check that ends at the deadline still answers a model query`() {
+        var cancelled = false
+        val replies = ArrayList<String>()
+        val model = object : SmtSessionModel {
+            override fun render(): String = "((define-fun p () Bool true))"
+            override fun evaluate(term: SExpr): String = "true"
+        }
+        val session = SmtLibSession({
+            cancelled = true
+            SmtSessionResult("sat", model)
+        }, replies::add, ExecutionControl(Cancellation { cancelled }, WorkMeter { }))
+
+        session.execute(SExprReader("""
+            (set-option :produce-models true)
+            (declare-const p Bool)
+            (check-sat)
+            (get-model)
+            (check-sat)
+        """.trimIndent()))
+
+        assertEquals(listOf("sat", "((define-fun p () Bool true))"), replies)
+    }
+
+    @Test
     fun `each query solves the active assertion stack`() {
         val snapshots = ArrayList<String>()
         val replies = ArrayList<String>()

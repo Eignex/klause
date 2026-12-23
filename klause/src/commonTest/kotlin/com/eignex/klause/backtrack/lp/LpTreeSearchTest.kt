@@ -18,8 +18,8 @@ import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
@@ -63,7 +63,11 @@ class LpTreeSearchTest {
     @Test
     fun `the dive's LP solves should be handed the caller's deadline`() {
         val deadlines = ArrayList<ComparableTimeMark?>()
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+        val persistent = persistentEngineFactory { request ->
+            deadlines += request.cancellation.deadline()
+            request.production()
+        }
+        val factory = object : LpEngineFactory by persistent {
             override fun newGeneralSolver(
                 model: LpModel,
                 cancellation: ExecutionControl,
@@ -72,27 +76,6 @@ class LpTreeSearchTest {
             ): LpSolver {
                 deadlines += cancellation.deadline()
                 return ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
-            }
-
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                deadlines += cancellation.deadline()
-                return ProductionLpEngineFactory.newPersistentSolver(
-                    model,
-                    cancellation,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
             }
         }
         val problem = Problem(

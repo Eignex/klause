@@ -7,13 +7,10 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
@@ -36,27 +33,21 @@ class PreparingMinimizeTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         var constructions = 0
         var queries = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int, iterationLimit: Int,
-                workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                constructions++
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                    refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                return object : PersistentLpSolver by delegate {
-                    private var preparationWork = 0L
-                    override val lastMetrics get() = delegate.lastMetrics.copy(
-                        workOps = delegate.lastMetrics.workOps + preparationWork,
-                    )
-                    override fun prepareLogicals(token: ExecutionControl): Basis? =
-                        delegate.prepareLogicals(token).also { preparationWork = 5_000L * LP_WORK_PER_NODE }
+        val factory = persistentEngineFactory { request ->
+            constructions++
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                private var preparationWork = 0L
+                override val lastMetrics get() = delegate.lastMetrics.copy(
+                    workOps = delegate.lastMetrics.workOps + preparationWork,
+                )
+                override fun prepareLogicals(token: ExecutionControl): Basis? =
+                    delegate.prepareLogicals(token).also { preparationWork = 5_000L * LP_WORK_PER_NODE }
 
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        preparationWork = 0L
-                        queries++
-                        return delegate.resolveBounds(allowance)
-                    }
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                    preparationWork = 0L
+                    queries++
+                    return delegate.resolveBounds(allowance)
                 }
             }
         }

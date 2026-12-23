@@ -42,8 +42,6 @@ internal fun allDifferentGroups(problem: Problem): List<IntArray> {
 internal class AllDifferentSeparator : CutSeparator {
     override val family: CutFamily = CutFamily.ALL_DIFFERENT
 
-    private val tol = 1e-6
-
     override fun separate(ctx: CutContext): List<Cut> {
         val cuts = ArrayList<Cut>()
         for (vars in allDifferentGroups(ctx.problem)) {
@@ -70,8 +68,8 @@ internal class AllDifferentSeparator : CutSeparator {
             val global = liveIntervalsAreDeclared(ctx, vars)
             var lpSum = 0.0
             for (c in cols) lpSum += ctx.primalOf(c)
-            val violatedMin = lpSum < minSum - tol
-            val violatedMax = lpSum > maxSum + tol
+            val violatedMin = lpSum < minSum - CUT_VIOLATION_TOLERANCE
+            val violatedMax = lpSum > maxSum + CUT_VIOLATION_TOLERANCE
             if (violatedMin || violatedMax) {
                 val terms = SparseLongRow.take(cols, LongArray(cols.size) { 1L })
                 if (violatedMin) {

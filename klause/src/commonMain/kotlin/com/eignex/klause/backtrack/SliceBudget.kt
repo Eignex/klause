@@ -145,12 +145,6 @@ internal class SliceBudget(
     }
 }
 
-// Converts simplex and node-LP work to approximate CP-node cost for slice accounting.
-internal const val LP_WORK_PER_NODE = 600L
-
-// Converts propagation visits to approximate CP-node cost without changing slice sizes.
-internal const val PROPAGATION_WORK_PER_NODE = 4_000L
-
 // Decision work; inprocessing scans and probes enter the propagation-work ledger.
 internal val SearchStatsSink.searchWork: Long
     get() = nodeCount

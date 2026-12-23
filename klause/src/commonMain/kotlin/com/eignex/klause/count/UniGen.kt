@@ -63,14 +63,12 @@ internal object UniGen {
             if (s != null) {
                 consecutiveRejects = 0
                 yield(s)
-            } else if (++consecutiveRejects >= MAX_CONSECUTIVE_REJECTS) {
+            } else if (++consecutiveRejects >= UNIGEN_MAX_CONSECUTIVE_REJECTS) {
                 // Hashing can't find an in-band cell (highly skewed count or hard slices).
                 throw SamplingStoppedException(SamplingStopReason.NoUsableCell)
             }
         }
     }
-
-    private const val MAX_CONSECUTIVE_REJECTS = 64
 
     private class CellSampler(
         private val ctx: CellContext,

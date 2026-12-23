@@ -532,6 +532,3 @@ internal class BoolMerge(val from: Int, val into: Int)
 // A representative is never itself merged away, so the merges rebuild in the order they were found.
 internal fun List<BoolMerge>.asRebuilds(): SourceRebuilds =
     SourceRebuilds(map { RebuildStep.CopyLiteral(it.from, Lit.make(it.into, true)) })
-
-// Work units per implication edge or graph node visited, relative to one simplex operation.
-private const val IMPLICATION_GRAPH_WORK_WEIGHT = 10L

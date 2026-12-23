@@ -43,6 +43,50 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PreparedSearchRegistrationAgreementTest {
+    private fun freeReal(upper: Double) = Problem(
+        0,
+        0,
+        emptyArray(),
+        emptyArray(),
+        numRealVars = 1,
+        realLower = doubleArrayOf(0.0),
+        realUpper = doubleArrayOf(upper),
+    )
+
+    // One component per factor of [source]; the first owns its only numeric column and [ownedBools].
+    private fun registrations(source: Problem, ownedBools: List<Int> = emptyList()) =
+        source.factors.indices.map { index ->
+            val fragment = source.withFactors(arrayOf(source.factors[index]))
+            val owner = index == 0
+            PreparedSearchRegistration(
+                source,
+                ExecutionComponentDescriptor(
+                    "linear-$index",
+                    ComponentResponsibility.COMPLETION,
+                    listOf(index),
+                    if (owner) List(source.numIntVars) { it } else emptyList(),
+                    if (owner) List(source.numRealVars) { it } else emptyList(),
+                    if (owner) ownedBools else emptyList(),
+                ),
+            ) { opening ->
+                listOf(
+                    opening.own(
+                        ExactLiraSearchComponent(fragment) { assignment, model ->
+                            if (owner && source.numIntVars > 0) {
+                                model.contribute(SearchExactIntValue(SourceIntId(0)), assignment.ints[0])
+                            } else if (owner) {
+                                model.contribute(SearchExactRealValue(SourceRealId(0)), assignment.reals[0])
+                            }
+                        },
+                    ),
+                )
+            }
+        }
+
+    private fun open(source: Problem, registrations: List<PreparedSearchRegistration>) =
+        PreparedSearchRegistrations(source, registrations)
+            .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null)
+
     @Test
     fun `peer equality should condition the sole real coordinate owner`() {
         val source = Problem(
@@ -57,35 +101,13 @@ class PreparedSearchRegistrationAgreementTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
-        val registrations = source.factors.indices.map { index ->
-            val fragment = source.withFactors(arrayOf(source.factors[index]))
-            PreparedSearchRegistration(
-                source,
-                ExecutionComponentDescriptor(
-                    "linear-$index",
-                    ComponentResponsibility.COMPLETION,
-                    listOf(index),
-                    emptyList(),
-                    if (index == 0) listOf(0) else emptyList(),
-                ),
-            ) { opening ->
-                listOf(
-                    opening.own(
-                        ExactLiraSearchComponent(fragment) { assignment, model ->
-                            if (index == 0) model.contribute(SearchExactRealValue(SourceRealId(0)), assignment.reals[0])
-                        },
-                    ),
-                )
-            }
+
+        open(source, registrations(source)).use { search ->
+            assertIs<ComponentResult.Consistent>(search.session.initialize())
+            val result = assertIs<SearchResult.Satisfied>(search.session.solve(0))
+
+            assertEquals(BigFraction.ONE, result.model.valueOf(SearchExactRealValue(SourceRealId(0))))
         }
-
-        PreparedSearchRegistrations(source, registrations)
-            .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null).use { search ->
-                assertIs<ComponentResult.Consistent>(search.session.initialize())
-                val result = assertIs<SearchResult.Satisfied>(search.session.solve(0))
-
-                assertEquals(BigFraction.ONE, result.model.valueOf(SearchExactRealValue(SourceRealId(0))))
-            }
     }
 
     @Test
@@ -110,35 +132,14 @@ class PreparedSearchRegistrationAgreementTest {
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(2.0),
         )
-        val registrations = source.factors.indices.map { index ->
-            val fragment = source.withFactors(arrayOf(source.factors[index]))
-            PreparedSearchRegistration(
-                source,
-                ExecutionComponentDescriptor(
-                    "linear-$index",
-                    ComponentResponsibility.COMPLETION,
-                    listOf(index),
-                    emptyList(),
-                    if (index == 0) listOf(0) else emptyList(),
-                ),
-            ) { opening ->
-                listOf(
-                    opening.own(
-                        ExactLiraSearchComponent(fragment) { assignment, model ->
-                            if (index == 0) model.contribute(SearchExactRealValue(SourceRealId(0)), assignment.reals[0])
-                        },
-                    ),
-                )
-            }
-        }
-        PreparedSearchRegistrations(source, registrations)
-            .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null).use { search ->
-                assertIs<ComponentResult.Consistent>(search.session.initialize())
-                val result = assertIs<SearchResult.Satisfied>(search.session.solve(0))
-                val value = requireNotNull(result.model.valueOf(SearchExactRealValue(SourceRealId(0))))
 
-                assertTrue(value > BigFraction.ONE && value <= BigFraction.ofLong(2))
-            }
+        open(source, registrations(source)).use { search ->
+            assertIs<ComponentResult.Consistent>(search.session.initialize())
+            val result = assertIs<SearchResult.Satisfied>(search.session.solve(0))
+            val value = requireNotNull(result.model.valueOf(SearchExactRealValue(SourceRealId(0))))
+
+            assertTrue(value > BigFraction.ONE && value <= BigFraction.ofLong(2))
+        }
     }
 
     @Test
@@ -154,34 +155,12 @@ class PreparedSearchRegistrationAgreementTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
-        val registrations = source.factors.indices.map { index ->
-            val fragment = source.withFactors(arrayOf(source.factors[index]))
-            PreparedSearchRegistration(
-                source,
-                ExecutionComponentDescriptor(
-                    "linear-$index",
-                    ComponentResponsibility.COMPLETION,
-                    listOf(index),
-                    emptyList(),
-                    if (index == 0) listOf(0) else emptyList(),
-                ),
-            ) { opening ->
-                listOf(
-                    opening.own(
-                        ExactLiraSearchComponent(fragment) { assignment, model ->
-                            if (index == 0) model.contribute(SearchExactRealValue(SourceRealId(0)), assignment.reals[0])
-                        },
-                    ),
-                )
-            }
+
+        open(source, registrations(source)).use { search ->
+            val result = search.session.initialize()
+
+            assertIs<ComponentResult.Conflict>(result)
         }
-
-        PreparedSearchRegistrations(source, registrations)
-            .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null).use { search ->
-                val result = search.session.initialize()
-
-                assertIs<ComponentResult.Conflict>(result)
-            }
     }
 
     @Test
@@ -198,37 +177,13 @@ class PreparedSearchRegistrationAgreementTest {
                     Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, expected),
                 ),
             )
-            val registrations = source.factors.indices.map { index ->
-                val fragment = source.withFactors(arrayOf(source.factors[index]))
-                PreparedSearchRegistration(
-                    source,
-                    ExecutionComponentDescriptor(
-                        "linear-$index",
-                        ComponentResponsibility.COMPLETION,
-                        listOf(index),
-                        if (index == 0) listOf(0) else emptyList(),
-                        emptyList(),
-                    ),
-                ) { opening ->
-                    listOf(
-                        opening.own(
-                            ExactLiraSearchComponent(fragment) { assignment, model ->
-                                if (index == 0) {
-                                    model.contribute(SearchExactIntValue(SourceIntId(0)), assignment.ints[0])
-                                }
-                            },
-                        ),
-                    )
-                }
+
+            open(source, registrations(source)).use { search ->
+                assertIs<ComponentResult.Consistent>(search.session.initialize())
+                val result = assertIs<SearchResult.Satisfied>(search.session.solve(0))
+
+                assertEquals(expected, result.model.valueOf(SearchExactIntValue(SourceIntId(0))))
             }
-
-            PreparedSearchRegistrations(source, registrations)
-                .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null).use { search ->
-                    assertIs<ComponentResult.Consistent>(search.session.initialize())
-                    val result = assertIs<SearchResult.Satisfied>(search.session.solve(0))
-
-                    assertEquals(expected, result.model.valueOf(SearchExactIntValue(SourceIntId(0))))
-                }
         }
     }
 
@@ -254,56 +209,26 @@ class PreparedSearchRegistrationAgreementTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
-        val registrations = source.factors.indices.map { index ->
-            val fragment = source.withFactors(arrayOf(source.factors[index]))
-            PreparedSearchRegistration(
-                source,
-                ExecutionComponentDescriptor(
-                    "linear-$index",
-                    ComponentResponsibility.COMPLETION,
-                    listOf(index),
-                    emptyList(),
-                    if (index == 0) listOf(0) else emptyList(),
-                    if (index == 0) listOf(0) else emptyList(),
-                ),
-            ) { opening ->
-                listOf(
-                    opening.own(
-                        ExactLiraSearchComponent(fragment) { assignment, model ->
-                            if (index == 0) model.contribute(SearchExactRealValue(SourceRealId(0)), assignment.reals[0])
-                        },
-                    ),
-                )
-            }
+
+        open(source, registrations(source, ownedBools = listOf(0))).use { search ->
+            assertIs<ComponentResult.Consistent>(search.session.initialize())
+            assertIs<ComponentResult.Consistent>(search.session.push(SearchDecision.Bool(0)))
+            assertIs<ComponentCheck.Feasible>(search.session.check())
+            val first = search.session.model()
+
+            search.session.popTo(0)
+            assertIs<ComponentResult.Consistent>(search.session.push(SearchDecision.Bool(1)))
+            assertIs<ComponentCheck.Feasible>(search.session.check())
+            val value = requireNotNull(search.session.model().valueOf(SearchExactRealValue(SourceRealId(0))))
+
+            assertTrue(value >= BigFraction.ZERO && value < BigFraction.ONE)
+            assertTrue(requireNotNull(first.valueOf(SearchExactRealValue(SourceRealId(0)))) >= BigFraction.ONE)
         }
-        PreparedSearchRegistrations(source, registrations)
-            .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null).use { search ->
-                assertIs<ComponentResult.Consistent>(search.session.initialize())
-                assertIs<ComponentResult.Consistent>(search.session.push(SearchDecision.Bool(0)))
-                assertIs<ComponentCheck.Feasible>(search.session.check())
-                val first = search.session.model()
-
-                search.session.popTo(0)
-                assertIs<ComponentResult.Consistent>(search.session.push(SearchDecision.Bool(1)))
-                assertIs<ComponentCheck.Feasible>(search.session.check())
-                val value = requireNotNull(search.session.model().valueOf(SearchExactRealValue(SourceRealId(0))))
-
-                assertTrue(value >= BigFraction.ZERO && value < BigFraction.ONE)
-                assertTrue(requireNotNull(first.valueOf(SearchExactRealValue(SourceRealId(0)))) >= BigFraction.ONE)
-            }
     }
 
     @Test
     fun `missing authoritative coordinates should stay indeterminate`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = freeReal(1.0)
         val registrations = List(2) { index ->
             PreparedSearchRegistration(
                 source,
@@ -318,26 +243,17 @@ class PreparedSearchRegistrationAgreementTest {
                 listOf(opening.own(ExactLiraSearchComponent(source)))
             }
         }
-        PreparedSearchRegistrations(source, registrations)
-            .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null).use { search ->
-                assertIs<ComponentResult.Consistent>(search.session.initialize())
-                val result = search.session.solve(0)
+        open(source, registrations).use { search ->
+            assertIs<ComponentResult.Consistent>(search.session.initialize())
+            val result = search.session.solve(0)
 
-                assertIs<SearchResult.Indeterminate>(result)
-            }
+            assertIs<SearchResult.Indeterminate>(result)
+        }
     }
 
     @Test
     fun `peer should not replace the declared coordinate owner`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = freeReal(1.0)
         val registrations = List(2) { index ->
             PreparedSearchRegistration(
                 source,
@@ -358,26 +274,17 @@ class PreparedSearchRegistrationAgreementTest {
                 )
             }
         }
-        PreparedSearchRegistrations(source, registrations)
-            .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null).use { search ->
-                assertIs<ComponentResult.Consistent>(search.session.initialize())
-                val result = search.session.solve(0)
+        open(source, registrations).use { search ->
+            assertIs<ComponentResult.Consistent>(search.session.initialize())
+            val result = search.session.solve(0)
 
-                assertIs<SearchResult.Indeterminate>(result)
-            }
+            assertIs<SearchResult.Indeterminate>(result)
+        }
     }
 
     @Test
     fun `rational peers should decline algebraic and symbolic authoritative coordinates`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(4.0),
-        )
+        val source = freeReal(4.0)
         val arithmetic = AlgebraicArithmetic(PolynomialArithmetic())
         val root = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
         val coordinates: List<Map<TypedSearchValueKey<*>, Any>> = listOf(
@@ -458,15 +365,7 @@ class PreparedSearchRegistrationAgreementTest {
 
     @Test
     fun `coordinate checks should keep cancellation from the containing native meter`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = freeReal(1.0)
         var armed = false
         var cancelled = false
         val stop = object : ExecutionControl() {
@@ -497,15 +396,7 @@ class PreparedSearchRegistrationAgreementTest {
                 BigFraction.ONE,
             ),
         )
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = freeReal(1.0)
         ExactLiraSearchComponent(source).use { component ->
             val session = SearchComponentSet(listOf(component)).session(atoms = SearchAtomRegistry(0))
             val reversed = requireNotNull(session.registerAtom(bound.negative.payload, bound.positive.payload))
@@ -531,35 +422,12 @@ class PreparedSearchRegistrationAgreementTest {
                     Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, lower + BIG_ONE),
                 ),
             )
-            val registrations = source.factors.indices.map { index ->
-                val fragment = source.withFactors(arrayOf(source.factors[index]))
-                PreparedSearchRegistration(
-                    source,
-                    ExecutionComponentDescriptor(
-                        "linear-$index",
-                        ComponentResponsibility.COMPLETION,
-                        listOf(index),
-                        if (index == 0) listOf(0) else emptyList(),
-                        emptyList(),
-                    ),
-                ) { opening ->
-                    listOf(
-                        opening.own(
-                            ExactLiraSearchComponent(fragment) { assignment, model ->
-                                if (index == 0) {
-                                    model.contribute(SearchExactIntValue(SourceIntId(0)), assignment.ints[0])
-                                }
-                            },
-                        ),
-                    )
-                }
-            }
-            PreparedSearchRegistrations(source, registrations)
-                .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null).use { search ->
-                    val result = search.session.initialize()
 
-                    assertIs<ComponentResult.Conflict>(result)
-                }
+            open(source, registrations(source)).use { search ->
+                val result = search.session.initialize()
+
+                assertIs<ComponentResult.Conflict>(result)
+            }
         }
     }
 }

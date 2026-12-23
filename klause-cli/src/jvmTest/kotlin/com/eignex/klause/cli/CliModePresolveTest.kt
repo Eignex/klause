@@ -1,6 +1,7 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.DEFAULT_PRESOLVE_BUDGET_MS
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.derivedPresolveBudgetMs
 import com.eignex.klause.cli.config.presolveWorkFor
@@ -149,7 +150,7 @@ class CliModePresolveTest {
             // 0.1 of 30s is 3s; the floor lifts it to 5s, which is under the 25% ceiling of 7.5s.
             30_000L to 5_000L,
             120_000L to 12_000L,
-            null to CliKnobs.DEFAULT_PRESOLVE_BUDGET_MS,
+            null to DEFAULT_PRESOLVE_BUDGET_MS,
         )
         for ((timeLimitMs, expected) in cases) {
             assertEquals(expected, derivedPresolveBudgetMs(timeLimitMs, 0.1), "timeLimitMs=$timeLimitMs")

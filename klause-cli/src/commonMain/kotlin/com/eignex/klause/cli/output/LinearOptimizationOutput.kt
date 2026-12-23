@@ -23,7 +23,7 @@ internal fun reportLinearOptimization(
     val point = receipt?.sample ?: result.incumbent
     val value = receipt?.value ?: result.value?.let { SourceValue.Rational(it) }
     val accepted = point?.let {
-        value?.let { objective -> publication.publish(render(it), objective, receipt?.version) } ?: false
+        value?.let { objective -> publication.publish(objective, receipt?.version) { render(it) } } ?: false
     } ?: true
     val verdict = if (!accepted) {
         if (publication.solutions > 0L) Verdict.BEST_FOUND else Verdict.UNKNOWN

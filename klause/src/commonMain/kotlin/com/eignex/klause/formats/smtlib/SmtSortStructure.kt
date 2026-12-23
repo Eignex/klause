@@ -46,6 +46,11 @@ internal fun smtSortsEqual(left: SmtSort, right: SmtSort): Boolean {
                 for (index in first.arguments.indices) work.addLast(first.arguments[index] to second.arguments[index])
             }
             is SmtSort.BitVector -> if (second !is SmtSort.BitVector || first.width != second.width) return false
+            is SmtSort.FloatingPoint -> if (second !is SmtSort.FloatingPoint ||
+                first.exponentBits != second.exponentBits ||
+                first.significandBits != second.significandBits
+            ) return false
+            SmtSort.RoundingMode -> if (second != SmtSort.RoundingMode) return false
             else -> return false
         }
     }

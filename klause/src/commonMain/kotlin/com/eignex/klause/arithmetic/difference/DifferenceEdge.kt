@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.numbers.gcdMagnitude
 
 internal class DifferenceEdge(
@@ -66,11 +67,11 @@ internal fun appendDifferenceEdges(
     }
     when (op) {
         // Flooring is exact over the integers: it admits no value the original row forbids.
-        LinearOp.LE -> out.add(DifferenceEdge(lo, hi, floorDiv(bound, g), guard))
+        LinearOp.LE -> out.add(DifferenceEdge(lo, hi, bound.floorDiv(g), guard))
 
         // `hi − lo ≥ b` is `lo − hi ≤ −b`, and the integer-tight form of `≥` ceils.
         LinearOp.GE -> {
-            val scaled = ceilDiv(bound, g)
+            val scaled = ceilDivLong(bound, g)
             if (scaled == Long.MIN_VALUE) return false
             out.add(DifferenceEdge(hi, lo, -scaled, guard))
         }
@@ -104,14 +105,4 @@ internal fun appendNegatedDifferenceEdges(
         appendDifferenceEdges(vars, coeff, LinearOp.LE, bound - 1, zero, guard, out)
 
     else -> false
-}
-
-private fun floorDiv(a: Long, b: Long): Long {
-    val q = a / b
-    return if (a % b != 0L && ((a xor b) < 0L)) q - 1 else q
-}
-
-private fun ceilDiv(a: Long, b: Long): Long {
-    val q = a / b
-    return if (a % b != 0L && ((a xor b) > 0L)) q + 1 else q
 }

@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -16,13 +17,6 @@ import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.sqrt
 import kotlin.time.TimeSource
-
-// A basic LP value within this of an integer carries no Gomory cut.
-private const val TABLEAU_FRAC_TOL = 1e-6
-
-private const val TABLEAU_MIN_VIOLATION = 1e-4
-
-private const val MAX_DIVISORS = 32
 
 // Per-family caps for one extraction; a zero cap leaves that family out.
 internal class TableauCutRequest(
@@ -365,7 +359,7 @@ private fun bestRoundedCut(
     val divisors = divisorSet.toLongArray()
     divisors.sort()
     // Highest magnitudes first (likely the basic column), capped.
-    val divisorCount = minOf(divisors.size, MAX_DIVISORS)
+    val divisorCount = minOf(divisors.size, MAX_TABLEAU_CUT_DIVISORS)
     val fw = LongArray(m)
     val cutCols = IntArrayList()
     val cutVals = LongArrayList()
@@ -479,16 +473,9 @@ private fun emitGeCut(
     if (g > 1L) {
         for (idx in 0 until count) outVals[idx] /= g
         // Σ (vals/g) x ≥ rhs/g, integral LHS ⇒ ≥ ⌈rhs/g⌉.
-        rhs = ceilDiv(rhs, g)
+        rhs = ceilDivLong(rhs, g)
     }
     return Cut(SparseLongRow.takeSorted(outCols, outVals), Relation.GE, rhs, tableau = provenance.reduced(g))
-}
-
-// b > 0.
-private fun ceilDiv(a: Long, b: Long): Long {
-    val q = a / b
-    val r = a % b
-    return if (r > 0L) q + 1L else q
 }
 
 private class TableauProofRow(rhs: Long) {

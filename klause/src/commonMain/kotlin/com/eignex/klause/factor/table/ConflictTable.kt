@@ -9,7 +9,6 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
-import com.eignex.util.arrays.argsortBy
 
 /**
  * The values of [xs] must differ from every forbidden row of [tuples], stored row-major:
@@ -55,35 +54,9 @@ class ConflictTable private constructor(
         }
     }
 
-    internal fun cellHi(row: Int, col: Int): Long = hi?.get(row * arity + col) ?: tuples[row * arity + col]
-
     private var cachedTupleKey: LongArray? = cachedTupleKey
 
-    private fun tupleKey(): LongArray = cachedTupleKey ?: run {
-        val order = argsortBy(numTuples) { r1, r2 ->
-            var c = 0
-            var d = 0
-            while (c < arity && d == 0) {
-                d = tuples[r1 * arity + c].compareTo(tuples[r2 * arity + c])
-                if (d == 0 && hi != null) d = cellHi(r1, c).compareTo(cellHi(r2, c))
-                c++
-            }
-            d
-        }
-        val perCell = if (hi == null) 1 else 2
-        val words = LongArray(2 + numTuples * arity * perCell)
-        words[0] = arity.toLong()
-        words[1] = numTuples.toLong()
-        var w = 2
-        for (r in order) {
-            val base = r * arity
-            for (c in 0 until arity) {
-                words[w++] = tuples[base + c]
-                if (hi != null) words[w++] = cellHi(r, c)
-            }
-        }
-        words
-    }.also { cachedTupleKey = it }
+    private fun tupleKey(): LongArray = cachedTupleKey ?: sortedTupleKey(arity, tuples, hi).also { cachedTupleKey = it }
 
     override fun remap(mapping: VarRemap): Factor = ConflictTable(
         mapping.ints(xs),

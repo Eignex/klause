@@ -13,6 +13,7 @@ import com.eignex.klause.propagation.boundEstablishment
 import com.eignex.klause.propagation.boundEstablishmentLevel
 import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.klause.propagation.withLinearBoundReasonScratch
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.linearRowExtrema
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
@@ -742,7 +743,7 @@ private fun tightenLinearTerms(
         ) {
             val slack0 = upper - (sumLo - loTerm)
             if (c > 0) {
-                val t = floorDivLong(slack0, c)
+                val t = slack0.floorDiv(c)
                 if (!tightenLinearMax(state, v, t) { loReason(i, liftBudget(c, t, -slack0)) }) return false
             } else {
                 val t = ceilDivLong(slack0, c)
@@ -758,7 +759,7 @@ private fun tightenLinearTerms(
                 val t = ceilDivLong(needed, c)
                 if (!tightenLinearMin(state, v, t) { hiReason(i, liftBudget(-c, t, needed)) }) return false
             } else {
-                val t = floorDivLong(needed, c)
+                val t = needed.floorDiv(c)
                 if (!tightenLinearMax(state, v, t) { hiReason(i, liftBudget(-c, t, needed)) }) return false
             }
         }
@@ -818,14 +819,4 @@ internal fun unreachableEqualityReason(
         extraLit == null -> intArrayOf(premise)
         else -> intArrayOf(premise, extraLit)
     }
-}
-
-internal fun floorDivLong(a: Long, b: Long): Long {
-    val q = a / b
-    return if (a % b != 0L && (a xor b) < 0L) q - 1 else q
-}
-
-internal fun ceilDivLong(a: Long, b: Long): Long {
-    val q = a / b
-    return if (a % b != 0L && (a xor b) >= 0L) q + 1 else q
 }

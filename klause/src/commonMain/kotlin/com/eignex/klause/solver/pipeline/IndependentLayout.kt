@@ -16,6 +16,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntDisjointSet
 
 internal class IndependentSourceProjection(
     val source: Problem,
@@ -80,29 +81,17 @@ private fun PreparedFactorProjections.independentFactorGroups(
     if (source.numFactors == 0) return emptyList()
     var groups = source.numFactors
     val targets = providers.encodingTargets
-    val parents = IntArray(source.numFactors) { it }
+    val sets = IntDisjointSet(source.numFactors)
     val boolFactors = IntArray(source.numBoolVars) { -1 }
     val intFactors = IntArray(source.numIntVars) { -1 }
     val realFactors = IntArray(source.numRealVars) { -1 }
-    fun root(index: Int): Int {
-        var current = index
-        while (parents[current] != current) {
-            parents[current] = parents[parents[current]]
-            current = parents[current]
-        }
-        return current
-    }
     fun connect(owners: IntArray, variable: Int, factor: Int) {
         val previous = owners[variable]
         if (previous < 0) {
             owners[variable] = factor
-        } else {
-            val a = root(factor)
-            val b = root(previous)
-            if (a != b) {
-                parents[a] = b
-                groups--
-            }
+        } else if (!sets.connected(factor, previous)) {
+            sets.union(factor, previous)
+            groups--
         }
     }
     ScanMeter(stop).use { scan ->
@@ -148,13 +137,13 @@ private fun PreparedFactorProjections.independentFactorGroups(
         val sizes = IntArray(source.numFactors)
         for (index in source.factors.indices) {
             if (!visit()) return null
-            sizes[root(index)]++
+            sizes[sets.find(index)]++
         }
         val result = ArrayList<IntArray>(groups)
         val offsets = IntArray(groups)
         for (index in source.factors.indices) {
             if (!visit()) return null
-            val representative = root(index)
+            val representative = sets.find(index)
             if (sizes[representative] > 0) {
                 result.add(IntArray(sizes[representative]))
                 sizes[representative] = -result.size

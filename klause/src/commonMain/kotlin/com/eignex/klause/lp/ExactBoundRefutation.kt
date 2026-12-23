@@ -93,7 +93,7 @@ private fun eliminateOpenDefinitions(
     hi: Array<BigInt?>,
     cancellation: ExecutionControl,
 ) {
-    var budget = MAX_ELIMINATIONS
+    var budget = MAX_REFUTATION_ELIMINATIONS
     while (budget-- > 0) {
         if (cancellation()) return
         var chosenRow = -1
@@ -140,7 +140,7 @@ private fun substitute(
             val merged = (row.coeffs[v] ?: BIG_ZERO) + k * ci
             if (merged.isZero()) row.coeffs.remove(v) else row.coeffs[v] = merged
         }
-        if (row.coeffs.size > MAX_ROW_TERMS) return false
+        if (row.coeffs.size > MAX_REFUTATION_ROW_TERMS) return false
     }
     return true
 }
@@ -151,7 +151,7 @@ private fun propagateToEmpty(
     hi: Array<BigInt?>,
     cancellation: ExecutionControl,
 ): Boolean {
-    repeat(MAX_ROUNDS) {
+    repeat(MAX_REFUTATION_ROUNDS) {
         var changed = false
         for (row in rows) {
             if (cancellation()) return false
@@ -211,15 +211,3 @@ private inline fun tightenRow(
     }
     return false
 }
-
-// Work units per big-integer term touched, relative to one simplex op.
-private const val EXACT_REFUTATION_WORK_WEIGHT = 161L
-
-// Enough sweeps for a long implication chain, few enough that a slowly-converging system still stops.
-private const val MAX_ROUNDS = 64
-
-// A runaway backstop: at most one definition per variable can be eliminated.
-private const val MAX_ELIMINATIONS = 4096
-
-// Substitution densifies rows; past this width the reduction costs more than the refutation is worth.
-private const val MAX_ROW_TERMS = 512

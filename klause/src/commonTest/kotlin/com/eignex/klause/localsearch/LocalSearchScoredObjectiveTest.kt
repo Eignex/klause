@@ -34,7 +34,6 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
-import com.eignex.klause.solver.objective.WideScore
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.verifyRealCoordinates
@@ -87,30 +86,6 @@ class LocalSearchScoredObjectiveTest {
         val result = solver.minimize(objective, fromZero(maxFlips = 400))
 
         assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
-    }
-
-    @Test
-    fun `the walk should keep the exactly better of two points that tie in binary64`() {
-        val objective = WideScore { abs(it.intValue(0) - 5L) }
-        val solver = LocalSearchSolver(line(10), SimulatedAnnealing.optimizer(Geometric(1.0, 0.99, 0.01)))
-
-        val result = solver.minimize(objective, fromZero(maxFlips = 200))
-
-        val best = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(5L, best.sample.intValue(0))
-        assertEquals(objective.exact(0L), best.exactObjective)
-    }
-
-    @Test
-    fun `an exactly better point the guide ranks worse should become the incumbent`() {
-        val objective = object : WideScore(tail = { 3L - it.intValue(0) }) {
-            override fun evaluate(sample: Sample): Double = sample.intValue(0).toDouble()
-        }
-        val solver = LocalSearchSolver(line(3), SimulatedAnnealing.optimizer(Geometric(10.0, 0.999, 1.0)))
-
-        val result = solver.minimize(objective, fromZero(maxFlips = 400))
-
-        assertEquals(objective.exact(0L), assertIs<MinimizeResult.BestFound>(result).exactObjective)
     }
 
     @Test

@@ -170,7 +170,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     override fun resolve(reason: IntArray, currentLevel: Int) {
-        if (failed) return
+        if (failed || state.cutoffReasonDeclined) return
         state.arithmeticLearningTrace?.clause("pb.reason", reason, state)
         if (!booleanLiterals(reason)) {
             decline("non-boolean-reason")
@@ -195,17 +195,21 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     // clause form.
     private fun loadSeed(reasonLits: IntArray?): Boolean {
         if (seedNativeCutoff) {
+            if (state.declineCutoffReasons) {
+                state.cutoffReasonDeclined = true
+                return false
+            }
             val cutoff = state.nativeEngine?.objectiveCutoff
             if (cutoff != null && cutoff.loadArithmeticReason(acc, budget)) return true
-            return !failed && reasonLits != null && acc.loadClause(reasonLits)
+            return !failed && !state.cutoffReasonDeclined && reasonLits != null && acc.loadClause(reasonLits)
         }
         if (seedNativePbRow >= 0) {
             val pbs = state.nativeEngine?.pbRows
             if (pbs != null && pbs.loadArithmeticReason(seedNativePbRow, acc, budget)) return true
-            return !failed && reasonLits != null && acc.loadClause(reasonLits)
+            return !failed && !state.cutoffReasonDeclined && reasonLits != null && acc.loadClause(reasonLits)
         }
         if (seedFactorId >= 0 && loadFactor(seedFactorId, acc, forcedLit = Lit.NONE)) return true
-        return !failed && reasonLits != null && acc.loadClause(reasonLits)
+        return !failed && !state.cutoffReasonDeclined && reasonLits != null && acc.loadClause(reasonLits)
     }
 
     // Division rule of Elffers and Nordström ("Divide and Conquer: Towards Faster Pseudo-Boolean Solving",
@@ -290,6 +294,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         } else if (state.nativeEngine != null &&
             isNativeObjectiveCutoffLazyReason(state.booleanReasons.antecedentsAt(pivot))
         ) {
+            if (state.declineCutoffReasons) {
+                state.cutoffReasonDeclined = true
+                return LOAD_FAILED
+            }
             val cutoff = state.nativeEngine.objectiveCutoff
             if (cutoff != null && cutoff.loadArithmeticReason(reason, budget) && reason.isNonZero(pivot)) {
                 return LOAD_PB_ROW
@@ -300,7 +308,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 state.factorAt(forcingFid) is ClausePropagator
             return if (isClause) LOAD_CLAUSE else LOAD_PB_ROW
         }
-        if (failed) return LOAD_FAILED
+        if (failed || state.cutoffReasonDeclined) return LOAD_FAILED
         val fallback = fallbackReasonLits ?: graph.antecedentsOf(pivot) ?: return LOAD_FAILED
         if (!booleanLiterals(fallback)) {
             decline("non-boolean-reason")
@@ -331,7 +339,14 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
             is PseudoBooleanPropagator -> admitSource(f.literals) && f.loadReason(target, forcedLit, state)
             is CardinalityPropagator -> admitSource(f.literals) && f.loadReason(target, forcedLit, state)
-            is ObjectiveCutoffPropagator -> f.intVars.isEmpty() && f.loadArithmeticReason(target, budget)
+            is ObjectiveCutoffPropagator -> when {
+                state.declineCutoffReasons -> {
+                    state.cutoffReasonDeclined = true
+                    false
+                }
+                !f.booleanOnly || f.bound == null -> false
+                else -> admitSource(f.initialBoolWatchers) && f.loadPbReason(target, budget)
+            }
             is ClausePropagator -> admitSource(f.literals) && target.loadClause(f.literals)
             else -> false
         }

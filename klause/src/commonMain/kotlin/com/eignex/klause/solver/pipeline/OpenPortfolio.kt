@@ -42,6 +42,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigInt
@@ -54,8 +55,6 @@ import com.eignex.util.numbers.toLongExact
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.abs
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 
 // The complete theory route runs as one arm on the shared `Portfolio` harness, local-search arms over the source
 // columns as the rest. The theory arm pauses at branches and resumes by `openWork` slice, keeping its search
@@ -69,7 +68,7 @@ internal class OpenPortfolio(
     private val model: Problem,
     private val request: OpenTheoryRequest?,
     private val theoryParams: TheoryParams,
-    private val localSearchArms: Int = DEFAULT_LS_ARMS,
+    private val localSearchArms: Int = OPEN_LS_ARMS,
     private val seed: Long = 0L,
     private val lanes: Int = 1,
     private val searchesContinuousOnly: Boolean = false,
@@ -153,7 +152,7 @@ internal class OpenPortfolio(
             } else intArrayOf()
             PortfolioInvocationPolicy(
                 ProblemProfile.of(model, optimizing = false),
-                reservedShares(workers, if (request != null) THEORY_SHARE else 0.0),
+                reservedShares(workers, if (request != null) OPEN_THEORY_SHARE else 0.0),
                 probeWeights = probeWeights,
             )
         }
@@ -277,7 +276,7 @@ internal class OpenPortfolio(
             preparedPlan, theoryParams.nodeBudget) { witnessProjection }
         val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
         val profile = ProblemProfile.of(model, optimizing = true)
-        val share = if (integral != null || rational) DESCENT_SHARE else 0.0
+        val share = if (integral != null || rational) OPEN_DESCENT_SHARE else 0.0
         val controls = PortfolioInvocationControls(
             parallelism = lanes,
             seed = seed,
@@ -468,7 +467,7 @@ internal class OpenPortfolio(
         } ?: LocalSearchModel.open(model)
         if (!localSearchSupports(searchModel, completes = model.numRealVars > 0)) return emptyList()
         val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
-            ExecutionControl.after(SEED_BUDGET)
+            ExecutionControl.after(OPEN_SEED_BUDGET)
         val start = model.lpSeed(searchModel.domains, seedStop)
         val profile = ProblemProfile.of(model, optimizing = objective != null)
         val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile.problemClass)
@@ -665,19 +664,6 @@ internal class OpenPortfolio(
 
         override fun close() = delegate.close()
     }
-
-    private companion object {
-        const val DEFAULT_LS_ARMS: Int = 3
-
-        // The descent's least share of an optimizing run: half, the rest to local search.
-        const val DESCENT_SHARE: Double = 0.5
-
-        // The theory's least share of a satisfaction run, the rest to local search: only the theory can refute.
-        const val THEORY_SHARE: Double = 0.75
-
-        // Wall-clock ceiling on the seed LP, a small slice beside any portfolio budget.
-        val SEED_BUDGET: Duration = 500.milliseconds
-    }
 }
 
 internal fun openWitnessVerifier(
@@ -738,9 +724,9 @@ private fun openWitnessVerifier(
     val exact = objective.evaluateExact(sample)
     val value = exact.toDouble()
     val agrees = if (objective.realCoefficientValues.any { it != 0.0 }) {
-        abs(value - claimed) <= OBJECTIVE_TOLERANCE * maxOf(1.0, abs(value))
+        abs(value - claimed) <= OPEN_OBJECTIVE_TOLERANCE * maxOf(1.0, abs(value))
     } else {
-        exact.num.abs() > bigIntOf(EXACT_DOUBLE_INTEGER) || value == claimed
+        exact.num.abs() > bigIntOf(MAX_EXACT_INTEGER) || value == claimed
     }
     if (agrees) {
         Verification.Accepted(candidate)
@@ -748,12 +734,6 @@ private fun openWitnessVerifier(
         Verification.Rejected("objective $claimed, but the assignment scores $exact")
     }
 }
-
-// Relative slack between a local-search arm's claimed objective and the exact one when continuous terms weigh in.
-private const val OBJECTIVE_TOLERANCE = 1e-6
-
-// Every integer up to this magnitude is a Double exactly.
-private const val EXACT_DOUBLE_INTEGER: Long = 1L shl 53
 
 // `sample` moved into `searchModel`'s windows, so it seeds a search whose invariants were sized for them.
 internal fun inWindows(sample: Sample, searchModel: LocalSearchModel): Sample {

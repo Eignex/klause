@@ -23,10 +23,6 @@ internal class XorUnitsResult(
 
 internal object XorUnits {
 
-    // In `rows × pivots × words`. Past it only the globally implied root units go underived; the parity rows
-    // still propagate normally.
-    private const val XOR_ELIMINATION_WORK_CAP = 100_000_000L
-
     // One-shot GF(2) elimination directly over PresolveMatrix: reads live Xor factors and unconditional
     // exact integral equalities, skips unchanged rounds via MatrixChangeCursor, and pins derived units
     // and 0/1 integer bounds directly into matrix.columns.
@@ -210,53 +206,34 @@ internal object XorUnits {
         private fun addEqualityRow(row: MatrixRow): Boolean {
             if (!row.isUnconditional || row.excluded || row.hasReals || row.hasBools) return true
             if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return true
-            when (row) {
-                is MatrixRow.LongRow -> {
-                    if (!row.hasLower || !row.hasUpper || row.lower != row.upper) return true
-                    PresolveMatrix.recordRowVisit(control, 1L)
-                    val support = LongHashSet()
-                    var parity = if (row.lower.isOdd()) 1 else 0
-                    for (k in 0 until row.size) {
-                        if (!work.visit(1L)) return false
-                        if (!row.coeffs[k].isOdd()) continue
-                        val v = Term.intVar(row.refs[k])
-                        if (!cols.isIntClosed(v)) return true
-                        val lo = cols.intLower(v)
-                        val hi = cols.intUpper(v)
-                        when {
-                            lo == hi -> parity = parity xor (lo and 1L).toInt()
-                            lo == 0L && hi == 1L -> toggle(support, intColumn(v))
-                            else -> return true
-                        }
-                    }
-                    add(support, parity)
-                    return true
-                }
-                is MatrixRow.WideRow -> {
-                    val loBound = row.lower ?: return true
-                    val hiBound = row.upper ?: return true
-                    if (loBound != hiBound) return true
-                    PresolveMatrix.recordRowVisit(control, 1L)
-                    val support = LongHashSet()
-                    var parity = if (loBound.isOdd()) 1 else 0
-                    for (k in 0 until row.size) {
-                        if (!work.visit(1L)) return false
-                        if (!row.coeffs[k].isOdd()) continue
-                        val v = Term.intVar(row.refs[k])
-                        if (!cols.isIntClosed(v)) return true
-                        val lo = cols.intLower(v)
-                        val hi = cols.intUpper(v)
-                        when {
-                            lo == hi -> parity = parity xor (lo and 1L).toInt()
-                            lo == 0L && hi == 1L -> toggle(support, intColumn(v))
-                            else -> return true
-                        }
-                    }
-                    add(support, parity)
-                    return true
-                }
-                is MatrixRow.DoubleRow -> return true
+            return when (row) {
+                is MatrixRow.LongRow -> !row.hasLower || !row.hasUpper || row.lower != row.upper ||
+                    addParityRow(row, row.lower.isOdd()) { row.coeffs[it].isOdd() }
+                is MatrixRow.WideRow -> row.lower == null || row.lower != row.upper ||
+                    addParityRow(row, row.lower.isOdd()) { row.coeffs[it].isOdd() }
+                is MatrixRow.DoubleRow -> true
             }
+        }
+
+        private inline fun addParityRow(row: MatrixRow, oddBound: Boolean, isOdd: (k: Int) -> Boolean): Boolean {
+            PresolveMatrix.recordRowVisit(control, 1L)
+            val support = LongHashSet()
+            var parity = if (oddBound) 1 else 0
+            for (k in 0 until row.size) {
+                if (!work.visit(1L)) return false
+                if (!isOdd(k)) continue
+                val v = Term.intVar(row.refs[k])
+                if (!cols.isIntClosed(v)) return true
+                val lo = cols.intLower(v)
+                val hi = cols.intUpper(v)
+                when {
+                    lo == hi -> parity = parity xor (lo and 1L).toInt()
+                    lo == 0L && hi == 1L -> toggle(support, intColumn(v))
+                    else -> return true
+                }
+            }
+            add(support, parity)
+            return true
         }
 
         private fun add(row: LongHashSet, parity: Int) {

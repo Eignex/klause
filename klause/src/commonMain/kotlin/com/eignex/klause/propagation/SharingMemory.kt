@@ -264,26 +264,28 @@ private fun PropagationState.learnedSharingMemory(
             retained)
     }
     val events = intEvents
-    val overflow = events.overflow
     var eventBytes = (events.baseOffsets.size.toLong() + events.baseFlat.size + events.dirtyKinds.size) * Int.SIZE_BYTES
     for (array in listOf(events.baseOffsets, events.baseFlat, events.dirtyKinds)) {
         sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
     }
-    var protectedEvents = false
-    overflow?.forEach({ units -> repeat(units.toInt()) { sample.step() } }) { _, posting ->
-        val array = posting.factors.borrowBackingArray()
-        val retained = protectedPosting(sample, posting.factors, protected)
-        protectedEvents = protectedEvents || retained
-        eventBytes += array.size.toLong() * Int.SIZE_BYTES
-        sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, retained)
-        posting.termArray?.let { terms ->
-            eventBytes += terms.size.toLong() * Int.SIZE_BYTES
-            sample.owned(terms, terms.size.toLong() * Int.SIZE_BYTES, retained)
-            sample.ownedReferences(posting, posting.advisorCapacity.toLong(), retained)
+    var eventRefCapacity = 0L
+    for (overflow in listOf(events.overflow, boolRowAdvisors)) {
+        if (overflow == null) continue
+        var protectedEvents = false
+        overflow.forEach({ units -> repeat(units.toInt()) { sample.step() } }) { _, posting ->
+            val array = posting.factors.borrowBackingArray()
+            val retained = protectedPosting(sample, posting.factors, protected)
+            protectedEvents = protectedEvents || retained
+            eventBytes += array.size.toLong() * Int.SIZE_BYTES
+            sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, retained)
+            posting.termArray?.let { terms ->
+                eventBytes += terms.size.toLong() * Int.SIZE_BYTES
+                sample.owned(terms, terms.size.toLong() * Int.SIZE_BYTES, retained)
+                sample.ownedReferences(posting, posting.advisorCapacity.toLong(), retained)
+            }
         }
-    }
-    eventBytes += overflow?.primitiveCapacityBytes ?: 0L
-    if (overflow != null) {
+        eventBytes += overflow.primitiveCapacityBytes
+        eventRefCapacity += overflow.referenceCapacity.toLong()
         sample.owned(overflow, overflow.primitiveCapacityBytes, protectedEvents)
         sample.ownedReferences(overflow, overflow.referenceCapacity.toLong(), protectedEvents)
     }
@@ -310,7 +312,7 @@ private fun PropagationState.learnedSharingMemory(
     sample.owned(learned.importUses, learned.importUses.allocatedBytes)
     sample.record(mapOf(
         "sessionEventCapacityBytes" to eventBytes,
-        "sessionEventIndexReferenceCapacity" to (overflow?.referenceCapacity?.toLong() ?: 0L),
+        "sessionEventIndexReferenceCapacity" to eventRefCapacity,
         "sessionEventLiveReferenceSlots" to events.dirtyVars.size.toLong() + events.dirtyMark.size,
         "learnedObjects" to learned.size.toLong(),
         "learnedRetiredSlots" to learned.retiredCount.toLong(),

@@ -287,10 +287,10 @@ internal object OpbDecoder {
 
     // A loader owns a bounded cache of immutable numeric rows. Literal arrays stay with their factors.
     private class HardRowConstants {
-        private val recent = arrayOfNulls<IntegerConstants>(ROW_CACHE_SIZE)
+        private val recent = arrayOfNulls<IntegerConstants>(OPB_ROW_CACHE_SIZE)
 
         fun retain(weights: LongArray, bound: Long): IntegerConstants {
-            if (weights.size > ROW_CACHE_WIDTH) return IntegerConstants(constsOf(weights), bound)
+            if (weights.size > OPB_ROW_CACHE_WIDTH) return IntegerConstants(constsOf(weights), bound)
             val hash = 31 * weights.contentHashCode() + bound.hashCode()
             val slot = (hash xor (hash ushr 16)) and (recent.size - 1)
             val cached = recent[slot]
@@ -298,11 +298,6 @@ internal object OpbDecoder {
                 weights.indices.all { weights[it] == cached.coeff(it) }
             ) return cached
             return IntegerConstants(constsOf(weights), bound).also { recent[slot] = it }
-        }
-
-        private companion object {
-            const val ROW_CACHE_SIZE = 128
-            const val ROW_CACHE_WIDTH = 16
         }
     }
 }

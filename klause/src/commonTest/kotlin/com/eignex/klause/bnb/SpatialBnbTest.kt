@@ -5,9 +5,13 @@ import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -150,6 +154,30 @@ class SpatialBnbTest {
             )
             assertTrue(it.spatialSplits > 0L, "expected spatial real split before integer enumeration")
         }
+    }
+
+    @Test
+    fun `search interrupted while pinning integer bounds should stop without a verdict`() {
+        var interrupted: () -> Boolean = { false }
+        val stop = ExecutionControl { interrupted() }
+        val session = PropagationSession(
+            Problem(0, 2, arrayOf(IntDomain(0, 255), IntDomain(0, 255)), emptyArray()), stop,
+        )
+        val state = session.explanationState
+        val thresholds = IntArray(128) { state.atomVarGe(0, it.toLong() + 1) }
+        interrupted = { state.atoms.truth[state.atomIdOf(thresholds[15])] == 1 }
+        val graph = SpatialExpressionGraph(
+            columns = List(2) { SpatialColumnSpec("x$it", BnbColumnKind.INTEGER, 0.0, 255.0, intVarId = it) },
+            linearRows = List(2) { SpatialLinearRow(intArrayOf(it), doubleArrayOf(1.0), lower = 129.0) },
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(1.0, 1.0)),
+        )
+        val checker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected }
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(), checker, session = session))
+
+        val terminal = adapter.use { BnbEngine(it, BnbConfig()).run(stop) }
+
+        assertIs<BnbTerminal.Stopped>(terminal)
     }
 
     @Test

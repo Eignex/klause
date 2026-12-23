@@ -24,6 +24,8 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveEmphasis
+import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.BakedProblem
@@ -69,6 +71,32 @@ class FinitePipelineTest {
             .map { prepared.reconstruct(it).ints.single() }.toList()
 
         assertEquals(listOf(1L), values)
+    }
+
+    @Test
+    fun `covering preparation should reach every source solution once under every requested reduction`() {
+        val source = Problem(2, 3, Array(3) { IntDomain(0, 2) }, arrayOf(
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2L),
+            Linear.implied(Lit.make(0, true), longArrayOf(1), intArrayOf(1), LinearOp.LE, 0L),
+            Linear.implied(Lit.make(1, true), longArrayOf(1), intArrayOf(2), LinearOp.GE, 2L),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        ))
+
+        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+            source, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig(
+                PresolveEmphasis.DEFAULT, PresolvePass.entries.associateWith { true },
+            ), explicitPresolveConfig = true, solutionCoverage = true,
+        ))
+        val reached = BacktrackSolver(prepared.executableProblem()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map(prepared.reconstruct)
+            .map { sample -> sample.ints.joinToString("") + sample.bools.joinToString("") { if (it) "T" else "F" } }
+            .toList()
+
+        assertTrue(prepared.problem.numFactors < source.numFactors)
+        assertEquals(
+            listOf("022FT", "112FT", "200TF", "201TF", "202FT", "202TF", "202TT"),
+            reached.sorted(),
+        )
     }
 
     @Test

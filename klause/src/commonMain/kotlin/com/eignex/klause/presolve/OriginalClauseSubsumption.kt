@@ -13,8 +13,6 @@ internal class ClauseSubsumptionResult(
 )
 
 internal object OriginalClauseSubsumption {
-    private const val MAX_WIDTH = 8
-    private const val MAX_WORK = 1_000_000L
     private const val NO_FLIP = -1
 
     internal class Limits(val candidates: Long = 100_000L, val literals: Long = 1_000_000L)
@@ -64,7 +62,7 @@ internal object OriginalClauseSubsumption {
             if (!matrix.isLive(slot)) return null
             val clause = matrix.factorOrNull(slot) as? Clause ?: return null
             val lits = clause.literals
-            if (lits.isEmpty() || lits.size > MAX_WIDTH || clause.tautological) return null
+            if (lits.isEmpty() || lits.size > CLAUSE_SUBSUMPTION_MAX_WIDTH || clause.tautological) return null
             for (lit in lits) {
                 if (Lit.variable(lit) >= nb) return null
             }
@@ -217,7 +215,7 @@ internal object OriginalClauseSubsumption {
 
         fun visit(): Boolean {
             if (stopped) return false
-            if (visits >= MAX_WORK || ((meter != null || visits and 63L == 0L) && cancellation())) {
+            if (visits >= CLAUSE_SUBSUMPTION_MAX_WORK || ((meter != null || visits and 63L == 0L) && cancellation())) {
                 stop()
                 return false
             }

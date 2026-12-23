@@ -80,7 +80,7 @@ private fun smtStatisticValue(raw: String): String {
     return smtSessionString(raw)
 }
 
-private fun isSmtNumeral(text: String): Boolean =
+internal fun isSmtNumeral(text: String): Boolean =
     text.isNotEmpty() && text.all { it in '0'..'9' } && (text.length == 1 || text[0] != '0')
 
 private fun isSmtDecimal(text: String): Boolean {

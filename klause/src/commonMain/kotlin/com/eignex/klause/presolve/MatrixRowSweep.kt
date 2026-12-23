@@ -12,7 +12,10 @@ import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RowGcds
+import com.eignex.klause.util.ceilDivLong
+import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.equalityIsIndivisible
+import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -77,11 +80,7 @@ internal class RowSweepResult(
 // Bool/Int bound tightening, GCD reduction with bounded-integer coefficient clamping, and
 // Diophantine modular tightening in one fused visit.
 internal object MatrixRowSweep {
-    private const val DIOPHANTINE_SIZE_CAP = 4096L
-    private const val POLL_STRIDE = 64
     private const val HALF_LONG_LIMIT = 1L shl 31
-    private const val SAFE_INT_DOUBLE_LIMIT = 4.5e15
-    private const val HIGHAM_U = 1.2e-16
 
     fun sweep(
         matrix: PresolveMatrix,
@@ -610,7 +609,7 @@ internal object MatrixRowSweep {
         val termMax = LongArray(n)
 
         for (k in 0 until n) {
-            if ((k and (POLL_STRIDE - 1)) == 0 && scan.poll()) return ActivityOutcome.Interrupted
+            if ((k and (ROW_SWEEP_POLL_STRIDE - 1)) == 0 && scan.poll()) return ActivityOutcome.Interrupted
             val c = row.coeffs[k]
             val ref = row.refs[k]
             var hasLo = true
@@ -781,10 +780,10 @@ internal object MatrixRowSweep {
         }
         val v = Term.intVar(ref)
         if (c > 0L) {
-            val cand = floorDivLong(rem, c) ?: return true
+            val cand = floorDivOrNull(rem, c) ?: return true
             matrix.tightenIntUpper(v, cand, scan)
         } else {
-            val cand = ceilDivLong(rem, c) ?: return true
+            val cand = ceilDivOrNull(rem, c) ?: return true
             matrix.tightenIntLower(v, cand, scan)
         }
         return !matrix.infeasible
@@ -809,10 +808,10 @@ internal object MatrixRowSweep {
         }
         val v = Term.intVar(ref)
         if (c > 0L) {
-            val cand = ceilDivLong(rem, c) ?: return true
+            val cand = ceilDivOrNull(rem, c) ?: return true
             matrix.tightenIntLower(v, cand, scan)
         } else {
-            val cand = floorDivLong(rem, c) ?: return true
+            val cand = floorDivOrNull(rem, c) ?: return true
             matrix.tightenIntUpper(v, cand, scan)
         }
         return !matrix.infeasible
@@ -839,7 +838,7 @@ internal object MatrixRowSweep {
         val termMax = arrayOfNulls<BigInt>(n)
 
         for (k in 0 until n) {
-            if ((k and (POLL_STRIDE - 1)) == 0 && scan.poll()) return ActivityOutcome.Interrupted
+            if ((k and (ROW_SWEEP_POLL_STRIDE - 1)) == 0 && scan.poll()) return ActivityOutcome.Interrupted
             val c = row.coeffs[k]
             val ref = row.refs[k]
             var hasLo = true
@@ -1050,7 +1049,7 @@ internal object MatrixRowSweep {
         val termMax = arrayOfNulls<BigFraction>(n)
 
         for (k in 0 until n) {
-            if ((k and (POLL_STRIDE - 1)) == 0 && scan.poll()) return ActivityOutcome.Interrupted
+            if ((k and (ROW_SWEEP_POLL_STRIDE - 1)) == 0 && scan.poll()) return ActivityOutcome.Interrupted
             val c = coeffs[k]
             val ref = row.refs[k]
             val colLo: BigFraction?
@@ -1297,7 +1296,7 @@ internal object MatrixRowSweep {
         val termMaxAbs = DoubleArray(n)
 
         for (k in 0 until n) {
-            if ((k and (POLL_STRIDE - 1)) == 0 && scan.poll()) return ActivityOutcome.Interrupted
+            if ((k and (ROW_SWEEP_POLL_STRIDE - 1)) == 0 && scan.poll()) return ActivityOutcome.Interrupted
             val c = coeffs[k]
             val ref = row.refs[k]
             val colLo: Double
@@ -1610,7 +1609,7 @@ internal object MatrixRowSweep {
             return StrengthenOutcome.Infeasible
         }
         val gcdReduced = if (g > 1L) {
-            val newLo = if (row.hasLower) ceilDivPosLong(row.lower, g) else 0L
+            val newLo = if (row.hasLower) ceilDivLong(row.lower, g) else 0L
             val newHi = if (row.hasUpper) row.upper.floorDiv(g) else 0L
             if (row.hasLower && row.hasUpper && newLo > newHi) return StrengthenOutcome.Infeasible
             MatrixRow.LongRow(
@@ -1808,7 +1807,7 @@ internal object MatrixRowSweep {
         val n = row.size
         if (n < 2 || !fitsHalfLong(b)) return true
         for (k in 0 until n) {
-            if ((k and (POLL_STRIDE - 1)) == 0 && scan.poll()) return false
+            if ((k and (ROW_SWEEP_POLL_STRIDE - 1)) == 0 && scan.poll()) return false
             if (!fitsHalfLong(row.coeffs[k])) return true
         }
         scan.charge(n.toLong())
@@ -1818,7 +1817,7 @@ internal object MatrixRowSweep {
             gcdMagnitude(left, right).toLong()
         }
         for (j in 0 until n) {
-            if (j > 0 && (j and (POLL_STRIDE - 1)) == 0 && scan.poll()) return false
+            if (j > 0 && (j and (ROW_SWEEP_POLL_STRIDE - 1)) == 0 && scan.poll()) return false
             val m = gcds.excluding(j) { left, right -> gcdMagnitude(left, right).toLong() }
             if (m <= 1L) continue
             val solution = solveCongruence(row.coeffs[j], b, m)
@@ -1844,7 +1843,7 @@ internal object MatrixRowSweep {
             }
             val v = Term.intVar(ref)
             val dom = if (carveSmallDomains && columns.isIntClosed(v)) columns.closedIntDomainOrNull(v) else null
-            val live = dom?.spanOrNull(DIOPHANTINE_SIZE_CAP)
+            val live = dom?.spanOrNull(DIOPHANTINE_DOMAIN_SPAN_CAP)
             val curLo = if (columns.hasIntLower(v)) columns.intLower(v) else null
             val curHi = if (columns.hasIntUpper(v)) columns.intUpper(v) else null
             val nextLo = curLo?.let { addExactOrNull(it, floorMod(root - floorMod(it, mod), mod)) }
@@ -1880,11 +1879,11 @@ internal object MatrixRowSweep {
             }
             if (live != null) {
                 val updatedDom = columns.closedIntDomainOrNull(v) ?: continue
-                val updatedLive = updatedDom.spanOrNull(DIOPHANTINE_SIZE_CAP) ?: continue
+                val updatedLive = updatedDom.spanOrNull(DIOPHANTINE_DOMAIN_SPAN_CAP) ?: continue
                 val remove = LongArrayList()
                 var scanned = 0
                 while (scanned < updatedLive.size) {
-                    val end = minOf(scanned + POLL_STRIDE, updatedLive.size)
+                    val end = minOf(scanned + ROW_SWEEP_POLL_STRIDE, updatedLive.size)
                     for (k in scanned until end) {
                         val x = updatedLive.valueAt(k)
                         if (floorMod(x, mod) != root) remove.add(x)
@@ -1932,19 +1931,5 @@ internal object MatrixRowSweep {
         val sMod = floorMod(oldS, mod)
         val root = (sMod * ((bMod / g) % mod)) % mod
         return root to mod
-    }
-
-    private fun ceilDivPosLong(a: Long, g: Long): Long {
-        val q = a.floorDiv(g)
-        return if (a % g != 0L) q + 1L else q
-    }
-
-    private fun floorDivLong(a: Long, b: Long): Long? =
-        if (a == Long.MIN_VALUE && b == -1L) null else a.floorDiv(b)
-
-    private fun ceilDivLong(a: Long, b: Long): Long? {
-        if (a == Long.MIN_VALUE && b == -1L) return null
-        val q = a.floorDiv(b)
-        return if (a % b != 0L) (if (q == Long.MAX_VALUE) null else q + 1L) else q
     }
 }

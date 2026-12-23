@@ -15,6 +15,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
@@ -47,9 +48,6 @@ internal class FloatLpResult(
     val exactState: LpExactState? = null,
 )
 
-// Updates folded into the basis before it is rebuilt; bounds fill and rounding drift.
-internal const val DEFAULT_REFACTOR_UPDATE_LIMIT: Int = 64
-
 // Bounded-variable dual simplex in revised form: a `BasisSolver` owns the factors and updates, and the columns stay
 // in sparse CSC. May return null (non-convergence, dual unboundedness, singular basis); candidates need independent
 // certification against the source. A basis is named by index into `columns`, fixed for the solver's lifetime, so a
@@ -73,7 +71,7 @@ internal class RevisedSimplex(
     private val pricing: LpPricingOptions = LpPricingOptions(),
     private val reuseRationalOrder: Boolean = true,
     private val scalingOptions: LpScalingOptions = LpScalingOptions(),
-    private val primalPricingTolerance: Double = TOL,
+    private val primalPricingTolerance: Double = SIMPLEX_TOLERANCE,
     private val syntheticWorkEnabled: Boolean = false,
     private val phaseOneLongSteps: Boolean = true,
     private val phaseOneIncrementalValues: Boolean = true,
@@ -168,8 +166,8 @@ internal class RevisedSimplex(
     internal val lastNumericalMetrics: SimplexNumericalMetrics get() = observations.numericalMetrics
     override val lastTermination: LpFloatTermination? get() = observations.termination
     private var numericalFailure = false
-    private val tolerance = TOL
-    private val feasibilityTolerance = FEAS_TOL
+    private val tolerance = SIMPLEX_TOLERANCE
+    private val feasibilityTolerance = SIMPLEX_FEASIBILITY_TOLERANCE
     private fun cost(column: Int): Double = numerical.costD(column)
     private val solveControl = SimplexSolveControl(model.m, model.numVars, iterationLimit, workLimit, cancellation)
     private val m = model.m
@@ -473,7 +471,7 @@ internal class RevisedSimplex(
         var count = 0
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
-            if (abs(cost(j) - products[j]) <= TOL) count++
+            if (abs(cost(j) - products[j]) <= SIMPLEX_TOLERANCE) count++
         }
         observations.degenerateColumns = count
     }
@@ -1841,7 +1839,7 @@ internal class RevisedSimplex(
         val sameObjective = before?.model?.objective == after?.model?.objective
         val sameSeats = basicValueCache.status?.contentEquals(status) == true
         var dualRepair = (observations.warmStarted || after != null || !coldDualFeasible || !reset) &&
-            (!kept || !sameObjective || !sameSeats) && !dualFeasible()
+            (!kept || !sameObjective || !sameSeats || basicValueCache.unpriced) && !dualFeasible()
         if (dualRepair && enforced == null) {
             val pivotsBeforeOpening = observations.pivots
             when (trySingletonStart(kept, progress)) {
@@ -1920,12 +1918,13 @@ internal class RevisedSimplex(
                 null
             }
             DualPhaseResult.INFEASIBLE -> {
+                val unpriced = costPerturbation.active
                 costPerturbation.clear()
                 infeasibleBasis = captureBasis(captureEligible = basisCaptureEligible)
                 infeasibleRow = dualPhase.infeasibleRow
                 infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, pivotEtaVec[it]) }
                 basisLifecycle.kept = !feasibilityOnly
-                basicValueCache.retain(model, numerical, status, beta)
+                basicValueCache.retain(model, numerical, status, beta, unpriced = unpriced)
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.INFEASIBLE_CANDIDATE)
             }
@@ -2038,7 +2037,7 @@ internal class RevisedSimplex(
 
     private suspend fun restartDual(enforced: BooleanArray?, progress: SolveProgress): FloatLpResult? {
         if (cancellation()) return stopped(LpFloatTermination.CANCELLED)
-        if (progress.restarts >= MAX_SOLVE_RESTARTS) return stopped(LpFloatTermination.NUMERICAL)
+        if (progress.restarts >= MAX_SIMPLEX_RESTARTS) return stopped(LpFloatTermination.NUMERICAL)
         progress.restarts++
         basisLifecycle.kept = true
         return solveCore(
@@ -2219,7 +2218,7 @@ internal class RevisedSimplex(
             }
             val products = columnProducts(duals())
             for (j in 0 until numVars) {
-                if (j % CANCEL_POLL == 0 && !resourcesRemain(progress)) return IterationResult.FAILED
+                if (j % SIMPLEX_CANCEL_POLL == 0 && !resourcesRemain(progress)) return IterationResult.FAILED
                 work.add(1)
                 if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
                 chargeColumn(j)
@@ -3107,7 +3106,7 @@ internal class RevisedSimplex(
                         infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, workspace.phaseOneDuals[it]) }
                         solvedExactState = model.exactState
                         basisLifecycle.kept = true
-                        basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta)
+                        basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta, unpriced = true)
                     }
                     IterationResult.FAILED
                 }
@@ -3228,7 +3227,7 @@ internal class RevisedSimplex(
             val to = rowPtr[i + 1]
             val rowSize = to - from
             work.add(rowSize.toLong())
-            if (i % CANCEL_POLL == 0 || solveControl.workExhausted()) {
+            if (i % SIMPLEX_CANCEL_POLL == 0 || solveControl.workExhausted()) {
                 pauseNumerical()
                 if (cancellation() || solveControl.workExhausted()) return false
             }
@@ -3246,7 +3245,7 @@ internal class RevisedSimplex(
 
     private suspend fun restartPrimal(progress: SolveProgress): FloatLpResult? {
         if (cancellation()) return stopped(LpFloatTermination.CANCELLED)
-        if (progress.restarts >= MAX_SOLVE_RESTARTS) return stopped(LpFloatTermination.NUMERICAL)
+        if (progress.restarts >= MAX_SIMPLEX_RESTARTS) return stopped(LpFloatTermination.NUMERICAL)
         progress.restarts++
         basisLifecycle.kept = true
         return solvePrimalCore(
@@ -3255,18 +3254,6 @@ internal class RevisedSimplex(
             reset = false,
             progress = progress,
         )
-    }
-
-    private companion object {
-        const val TOL: Double = 1e-7
-
-        const val THEORY_SUPPORT_TOLERANCE: Double = 1e-7
-
-        const val FEAS_TOL: Double = 1e-7
-
-        const val CANCEL_POLL: Int = 32
-
-        const val MAX_SOLVE_RESTARTS: Int = 4
     }
 }
 

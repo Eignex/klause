@@ -45,7 +45,7 @@ internal object ReifiedGlobalExpansion {
 
         fun visit(): Boolean {
             if (scan.poll()) return false
-            scan.charge(EXPANSION_WORK_WEIGHT)
+            scan.charge(REIFIED_EXPANSION_WORK_WEIGHT)
             return !scan.poll()
         }
 
@@ -391,6 +391,4 @@ internal object ReifiedGlobalExpansion {
         }
         return true
     }
-
-    private const val EXPANSION_WORK_WEIGHT = 10L
 }

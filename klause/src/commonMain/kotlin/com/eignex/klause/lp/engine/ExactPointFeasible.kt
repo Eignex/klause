@@ -206,7 +206,7 @@ private fun choosePointCorrection(
         }
         val a = coefficient ?: continue
         if (a.isZero) continue
-        if (++candidates > MAX_POINT_CANDIDATES) return null
+        if (++candidates > MAX_POINT_REPAIR_CANDIDATES) return null
         val bounds = model.exactBounds(j)
         val value = scan.shifted[j]
         if (bounds.lower?.let { meter.pointCompare(value, it.number.value) <= 0 } == true ||
@@ -259,7 +259,3 @@ internal fun exactPointFeasible(
     primal: DoubleArray,
     observer: LpCertificationObserver? = null,
 ): Boolean = exactPointWitness(model, primal, observer) != null
-
-private const val MAX_POINT_DENOMINATOR = 1L shl 40
-private const val MAX_POINT_REPAIRS = 4
-private const val MAX_POINT_CANDIDATES = 32

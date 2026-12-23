@@ -19,8 +19,6 @@ import com.eignex.util.numbers.BigFraction
 
 internal class CheckedSymbolicObjective(val value: ExactRealValue, val bounds: RationalEnclosure)
 
-private const val SOURCE_ENCLOSURE_TERMS = 128
-
 internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
     private val algebraic = AlgebraicArithmetic(PolynomialArithmetic(stop))
     private val symbolic by lazy(LazyThreadSafetyMode.NONE) {

@@ -22,6 +22,50 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BooleanRepairClosureTest {
+    // An all-false start for [problem], whose Boolean [output] is defined as the negation of the first.
+    private fun negationState(
+        problem: Problem,
+        objective: LongArray? = null,
+        assumptions: Assumptions = Assumptions.None,
+        output: Int = problem.numBoolVars - 1,
+    ): LocalSearchState {
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
+        state.assignment.setBool(output, true)
+        state.invariants = DefinitionalSweep.infer(
+            problem,
+            boolFolds = listOf(BoolFoldDefinition(output, intArrayOf(Lit.make(0, false)), true)),
+        )?.network(0, problem.numBoolVars)
+        objective?.let { state.shaping.objective = LinearObjective(boolWeights = it) }
+        state.recompute()
+        return state
+    }
+
+    private fun closure(state: LocalSearchState): BooleanRepairClosure =
+        assertNotNull(BooleanRepairClosure.preparation(state).filterNotNull().first().closure)
+
+    private fun ternaryConsequence() = Problem(
+        4,
+        0,
+        emptyArray(),
+        arrayOf<Factor>(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
+        ),
+    )
+
+    private fun implicationChain(count: Int): Problem {
+        val factors = Array<Factor>(count + 1) { index ->
+            when {
+                index < count - 1 -> Clause(intArrayOf(Lit.make(index, false), Lit.make(index + 1, true)))
+                index == count - 1 -> Clause(intArrayOf(Lit.make(0, true), Lit.make(count, true)))
+                else -> Clause(intArrayOf(Lit.make(0, false), Lit.make(count, false)))
+            }
+        }
+        return Problem(count + 1, 0, emptyArray(), factors)
+    }
+
     @Test
     fun `joint implications should complete within a linear clause visit allowance`() {
         val count = 300
@@ -37,16 +81,11 @@ class BooleanRepairClosureTest {
             }
         }
         val problem = Problem(output + 1, 0, emptyArray(), factors)
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setBool(output, true)
-        state.invariants = DefinitionalSweep.infer(problem, boolFolds = listOf(
-            BoolFoldDefinition(output, intArrayOf(Lit.make(0, false)), true),
-        ))?.network(0, output + 1)
-        state.recompute()
+        val state = negationState(problem)
         val control = LocalSearchRunControl(ExecutionControl.Never)
         state.inspectionWork = control
         state.repairWork = control.repairWork
-        val closure = assertNotNull(BooleanRepairClosure.preparation(state).filterNotNull().first().closure)
+        val closure = closure(state)
         var polls = 0
 
         val move = closure.close(state, Move.BoolFlip(0), ExecutionControl { ++polls > 16 })
@@ -69,14 +108,8 @@ class BooleanRepairClosureTest {
             Clause(intArrayOf(Lit.make(0, true), Lit.make(5, true))),
             Clause(intArrayOf(Lit.make(0, false), Lit.make(5, false))),
         ))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setBool(5, true)
-        state.invariants = DefinitionalSweep.infer(problem, boolFolds = listOf(
-            BoolFoldDefinition(5, intArrayOf(Lit.make(0, false)), true),
-        ))?.network(0, 6)
-        state.shaping.objective = LinearObjective(boolWeights = longArrayOf(0, 0, 0, 1, 2, 10))
-        state.recompute()
-        val closure = assertNotNull(BooleanRepairClosure.preparation(state).filterNotNull().first().closure)
+        val state = negationState(problem, objective = longArrayOf(0, 0, 0, 1, 2, 10))
+        val closure = closure(state)
 
         state.apply(assertNotNull(closure.close(state, Move.BoolFlip(0), ExecutionControl.Never)))
 
@@ -99,16 +132,8 @@ class BooleanRepairClosureTest {
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
             ),
         )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setBool(2, true)
-        state.invariants = DefinitionalSweep.infer(
-            problem,
-            boolFolds = listOf(
-                BoolFoldDefinition(2, intArrayOf(Lit.make(0, false)), true),
-            ),
-        )?.network(0, 4)
-        state.recompute()
-        val closure = assertNotNull(BooleanRepairClosure.preparation(state).filterNotNull().first().closure)
+        val state = negationState(problem, output = 2)
+        val closure = closure(state)
 
         val sink = MoveSink()
         closure.closeInto(state, listOf(Move.BoolFlip(0)), sink, ExecutionControl.Never)
@@ -131,16 +156,8 @@ class BooleanRepairClosureTest {
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(4, false))),
             ),
         )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setBool(4, true)
-        state.invariants = DefinitionalSweep.infer(
-            problem,
-            boolFolds = listOf(
-                BoolFoldDefinition(4, intArrayOf(Lit.make(0, false)), true),
-            ),
-        )?.network(0, 5)
-        state.recompute()
-        val closure = assertNotNull(BooleanRepairClosure.preparation(state).filterNotNull().first().closure)
+        val state = negationState(problem)
+        val closure = closure(state)
 
         state.apply(assertNotNull(closure.close(state, Move.BoolFlip(0), ExecutionControl.Never)))
 
@@ -161,17 +178,8 @@ class BooleanRepairClosureTest {
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
             ),
         )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setBool(3, true)
-        state.invariants = DefinitionalSweep.infer(
-            problem,
-            boolFolds = listOf(
-                BoolFoldDefinition(3, intArrayOf(Lit.make(0, false)), true),
-            ),
-        )?.network(0, 4)
-        state.shaping.objective = LinearObjective(boolWeights = longArrayOf(0, 5, 1, 100))
-        state.recompute()
-        val closure = assertNotNull(BooleanRepairClosure.preparation(state).filterNotNull().first().closure)
+        val state = negationState(problem, objective = longArrayOf(0, 5, 1, 100))
+        val closure = closure(state)
         closure.closeInto(state, listOf(Move.BoolFlip(0)), MoveSink(), ExecutionControl.Never)
         state.shaping.objective = LinearObjective(boolWeights = longArrayOf(0, 1, 5, 100))
         val sink = MoveSink()
@@ -186,27 +194,8 @@ class BooleanRepairClosureTest {
 
     @Test
     fun `objective seeds should follow forced ternary consequences before ranking`() {
-        val problem = Problem(
-            4,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
-            ),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setBool(3, true)
-        state.invariants = DefinitionalSweep.infer(
-            problem,
-            boolFolds = listOf(
-                BoolFoldDefinition(3, intArrayOf(Lit.make(0, false)), true),
-            ),
-        )?.network(0, 4)
-        state.shaping.objective = LinearObjective(boolWeights = longArrayOf(0, 0, 0, 1))
-        state.recompute()
+        val problem = ternaryConsequence()
+        val state = negationState(problem, objective = longArrayOf(0, 0, 0, 1))
         state.booleanRepairs = BooleanRepairClosure.preparation(state).filterNotNull().first().closure
         val strategy = SourceDrivenStrategy(
             sources = listOf(ConfiguredSource(ObjectiveSeed())),
@@ -223,27 +212,9 @@ class BooleanRepairClosureTest {
 
     @Test
     fun `a pinned consequence should reject a Boolean repair`() {
-        val problem = Problem(
-            4,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
-            ),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), Assumptions.None.withBool(2, false))
-        state.assignment.setBool(3, true)
-        state.invariants = DefinitionalSweep.infer(
-            problem,
-            boolFolds = listOf(
-                BoolFoldDefinition(3, intArrayOf(Lit.make(0, false)), true),
-            ),
-        )?.network(0, 4)
-        state.recompute()
-        val closure = assertNotNull(BooleanRepairClosure.preparation(state).filterNotNull().first().closure)
+        val problem = ternaryConsequence()
+        val state = negationState(problem, assumptions = Assumptions.None.withBool(2, false))
+        val closure = closure(state)
 
         val move = closure.close(state, Move.BoolFlip(0), ExecutionControl.Never)
 
@@ -256,24 +227,9 @@ class BooleanRepairClosureTest {
     @Test
     fun `canceled closure should preserve assignment and write activity`() {
         val count = 270
-        val factors = Array<Factor>(count + 1) { index ->
-            when {
-                index < count - 1 -> Clause(intArrayOf(Lit.make(index, false), Lit.make(index + 1, true)))
-                index == count - 1 -> Clause(intArrayOf(Lit.make(0, true), Lit.make(count, true)))
-                else -> Clause(intArrayOf(Lit.make(0, false), Lit.make(count, false)))
-            }
-        }
-        val problem = Problem(count + 1, 0, emptyArray(), factors)
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setBool(count, true)
-        state.invariants = DefinitionalSweep.infer(
-            problem,
-            boolFolds = listOf(
-                BoolFoldDefinition(count, intArrayOf(Lit.make(0, false)), true),
-            ),
-        )?.network(0, count + 1)
-        state.recompute()
-        val closure = assertNotNull(BooleanRepairClosure.preparation(state).filterNotNull().first().closure)
+        val problem = implicationChain(count)
+        val state = negationState(problem)
+        val closure = closure(state)
 
         var polls = 0
         val move = closure.close(state, Move.BoolFlip(0), ExecutionControl { ++polls >= 2 })
@@ -287,27 +243,9 @@ class BooleanRepairClosureTest {
 
     @Test
     fun `duplicate flips should cancel before closure`() {
-        val problem = Problem(
-            4,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
-            ),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setBool(3, true)
-        state.invariants = DefinitionalSweep.infer(
-            problem,
-            boolFolds = listOf(
-                BoolFoldDefinition(3, intArrayOf(Lit.make(0, false)), true),
-            ),
-        )?.network(0, 4)
-        state.recompute()
-        val closure = assertNotNull(BooleanRepairClosure.preparation(state).filterNotNull().first().closure)
+        val problem = ternaryConsequence()
+        val state = negationState(problem)
+        val closure = closure(state)
         val proposed = Move.Compound(listOf(Move.BoolFlip(0), Move.BoolFlip(0), Move.BoolFlip(1)))
 
         state.apply(assertNotNull(closure.close(state, proposed, ExecutionControl.Never)))
@@ -346,23 +284,8 @@ class BooleanRepairClosureTest {
     @Test
     fun `suspended preparation should retain all clause consequences`() {
         val count = 270
-        val factors = Array<Factor>(count + 1) { index ->
-            when {
-                index < count - 1 -> Clause(intArrayOf(Lit.make(index, false), Lit.make(index + 1, true)))
-                index == count - 1 -> Clause(intArrayOf(Lit.make(0, true), Lit.make(count, true)))
-                else -> Clause(intArrayOf(Lit.make(0, false), Lit.make(count, false)))
-            }
-        }
-        val problem = Problem(count + 1, 0, emptyArray(), factors)
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setBool(count, true)
-        state.invariants = DefinitionalSweep.infer(
-            problem,
-            boolFolds = listOf(
-                BoolFoldDefinition(count, intArrayOf(Lit.make(0, false)), true),
-            ),
-        )?.network(0, count + 1)
-        state.recompute()
+        val problem = implicationChain(count)
+        val state = negationState(problem)
         val preparation = BooleanRepairClosure.preparation(state).iterator()
         assertNull(preparation.next())
 

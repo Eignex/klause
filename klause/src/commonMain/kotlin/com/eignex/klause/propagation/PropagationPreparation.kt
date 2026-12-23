@@ -5,8 +5,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.concurrent.Mutex
 
-internal const val PROPAGATION_PREPARATION_BATCH_SIZE: Int = 256
-
 internal class SharedPropagationIndexes(
     val problem: Problem,
     private val lock: Mutex,

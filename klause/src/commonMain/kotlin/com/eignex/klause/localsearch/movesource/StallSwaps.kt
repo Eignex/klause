@@ -30,7 +30,7 @@ class StallSwaps(
         var budget = cap
         // Randomized rejection sampling; most draws on bool-only or single-var factors miss,
         // so allow a few attempts per requested swap before giving up.
-        var attempts = cap * ATTEMPTS_PER_SWAP
+        var attempts = cap * STALL_SWAP_ATTEMPTS_PER_SWAP
         while (budget > 0 && attempts-- > 0) {
             val fid = state.violated.random(rng)
             val vars = state.problem.factors[fid].intVars
@@ -56,8 +56,5 @@ class StallSwaps(
     companion object {
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("stall-swaps")
-
-        // Rejection-sampling attempts allowed per requested swap.
-        private const val ATTEMPTS_PER_SWAP = 4
     }
 }

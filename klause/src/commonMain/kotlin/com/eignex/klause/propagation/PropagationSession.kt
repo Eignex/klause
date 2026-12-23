@@ -6,13 +6,17 @@ import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.result.ValueOrderingStatsSink
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PagedByteColumn
+import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES
+import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_WORK
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.SharingMemorySnapshot
 import com.eignex.klause.util.StopPolling
+import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
@@ -93,9 +97,26 @@ class PropagationSession private constructor(
         retainedRootClauses = retainedRootClauses, rebindable = rebindable,
     )
 
+    // Checks the decided point against what propagation leaves open: the binary64 rows over discrete columns and the
+    // original factors of custom projections. Factors in `enforcingPeers` are enforced elsewhere.
     internal fun checkSelectedProjection(
         checks: SelectedProjectionChecks? = projection.selection?.originalChecks,
-    ): ComponentCheck = checks?.check(this, cancellation) ?: ComponentCheck.Feasible
+        enforcingPeers: Set<Int> = emptySet(),
+    ): ComponentCheck {
+        if (!projection.discreteFloatRows.isEmpty) {
+            val point = Sample(
+                BooleanArray(problem.numBoolVars) { boolValue(it) ?: false },
+                LongArray(problem.numIntVars) { intDomain(it).min },
+            )
+            // The session's own work already carries these units to its caller.
+            val metered = ExecutionControl { cancellation() }
+                .withAccounting(ExecutionControl(accounting = WorkMeter { state.work += it }))
+            val violated = projection.discreteFloatRows.violatedBy(point, metered, enforcingPeers)
+                ?: return ComponentCheck.Indeterminate
+            if (violated.isNotEmpty()) return ComponentCheck.Infeasible()
+        }
+        return checks?.check(this, cancellation) ?: ComponentCheck.Feasible
+    }
 
     internal fun recordProjectionCheck(checker: PropagationSession) {
         state.work += checker.work
@@ -1752,8 +1773,8 @@ class PropagationSession private constructor(
     }
 
     internal fun sharingMemory(
-        maxWork: Long = SharingMemoryObservation.DEFAULT_WORK,
-        maxScratchEntries: Int = SharingMemoryObservation.DEFAULT_SCRATCH_ENTRIES,
+        maxWork: Long = SHARING_MEMORY_DEFAULT_WORK,
+        maxScratchEntries: Int = SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES,
     ): SharingMemorySnapshot = sharingMemory(maxWork, maxScratchEntries) { cancelRequested }
 
     private fun sharingMemory(

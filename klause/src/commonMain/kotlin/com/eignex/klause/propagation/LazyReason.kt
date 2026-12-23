@@ -34,9 +34,6 @@ private const val NATIVE_PB_ROW = -5
 // A premise bound takes three payload slots: the variable and side, then the endpoint's high and low words.
 private const val PREMISE_BOUND_SLOTS = 3
 
-// Bound each retained explanation workspace by its number of source terms.
-internal const val RETAINED_REASON_TERMS = 4096
-
 internal class LinearBoundReasonScratch(val size: Int) {
     val bound = LongArray(size)
     val level = IntArray(size)

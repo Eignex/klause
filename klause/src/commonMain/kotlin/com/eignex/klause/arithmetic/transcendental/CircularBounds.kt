@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.transcendental
 
 import com.eignex.klause.util.FloatInterval
+import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.outwardSum
 import com.eignex.util.numbers.BIG_ONE
@@ -71,7 +72,8 @@ private fun quarterTurns(lower: Double, upper: Double): LongRange? {
     if (!lower.isFinite() || !upper.isFinite()) return null
     val first = (lower / if (lower < 0.0) halfPiBounds.lo else halfPiBounds.hi).nextDown()
     val last = (upper / if (upper < 0.0) halfPiBounds.hi else halfPiBounds.lo).nextUp()
-    if (maxOf(abs(first), abs(last)) > EXACT_PHASE_LIMIT) return null
+    // Beyond the exactly representable turn indices, their residues cannot narrow the global image.
+    if (maxOf(abs(first), abs(last)) > INTEGRAL_DOUBLE_LIMIT) return null
     return ceil(first).toLong()..floor(last).toLong()
 }
 
@@ -160,17 +162,18 @@ private const val PAYNE_INV_OUT_SCALE = 1.0 / (1L shl PAYNE_OUT_BITS).toDouble()
 private val PAYNE_HALF = BIG_ONE shl (PAYNE_SCALE_BITS - 1)
 private val BIG_FOUR = bigIntOf(4L)
 
-// Lazily computed outward integer enclosure [lo, hi] of (2 / pi) * 2^PAYNE_SCALE_BITS via Machin's formula.
-private val invHalfPiScaled: Pair<BigInt, BigInt> by lazy {
+// An outward integer enclosure [lo, hi] of pi * 2^[scaleBits] via Machin's formula, with one [step] per series term.
+internal fun machinPi(scaleBits: Int, step: () -> Unit): Pair<BigInt, BigInt> {
     fun atanRecipBounds(m: Long): Pair<BigInt, BigInt> {
         val mBig = bigIntOf(m)
         val mSq = bigIntOf(m * m)
-        val scale = BIG_ONE shl PAYNE_GUARD_BITS
+        val scale = BIG_ONE shl scaleBits
         var term = scale / mBig
         var sumLo = BIG_ZERO
         var sumHi = BIG_ZERO
         var k = 0L
         while (term > BIG_ZERO) {
+            step()
             val denom = bigIntOf(2L * k + 1L)
             // True term_k lies in [term, term + k + 1] because each integer division drops at most 1.
             val termHi = term + bigIntOf(k + 1L)
@@ -195,6 +198,12 @@ private val invHalfPiScaled: Pair<BigInt, BigInt> by lazy {
     val (a239Lo, a239Hi) = atanRecipBounds(239L)
     val piLo = bigIntOf(16L) * a5Lo - bigIntOf(4L) * a239Hi
     val piHi = bigIntOf(16L) * a5Hi - bigIntOf(4L) * a239Lo
+    return piLo to piHi
+}
+
+// Lazily computed outward integer enclosure [lo, hi] of (2 / pi) * 2^PAYNE_SCALE_BITS.
+private val invHalfPiScaled: Pair<BigInt, BigInt> by lazy {
+    val (piLo, piHi) = machinPi(PAYNE_GUARD_BITS) {}
     val num = BIG_ONE shl (PAYNE_SCALE_BITS + PAYNE_GUARD_BITS + 1)
     val invLo = num / piHi
     val invHi = (num + piLo - BIG_ONE) / piLo
@@ -249,6 +258,3 @@ internal fun FloatInterval.divide(other: FloatInterval): FloatInterval? {
 }
 
 private const val FAST_REDUCE_LIMIT = 1024.0
-
-// Beyond the exactly representable turn indices, their residues cannot narrow the global image.
-private const val EXACT_PHASE_LIMIT = 4503599627370496.0

@@ -28,6 +28,7 @@ internal class SmtLibScope(
         class SortParameter(val name: String) : UndoEntry
         class FreeSort(val name: String) : UndoEntry
         class SortAliasEntry(val name: String) : UndoEntry
+        class Datatype(val names: List<String>) : UndoEntry
     }
     private class Signature(val parameters: List<SmtSort>, val result: SmtSort, val identity: Int)
     private class Locals private constructor(val values: Map<String, Int>?, val name: String?, val value: Int,
@@ -48,12 +49,15 @@ internal class SmtLibScope(
     private sealed interface Frame {
         class Evaluate(var expression: SExpr, var locals: Locals?) : Frame
         class Combine(val head: String, val count: Int, val signature: Signature?,
-            val qualification: SmtSort? = null, val indexed: SExpr.SList? = null) : Frame
+            val qualification: SmtSort? = null, val indexed: SExpr.SList? = null,
+            val tester: Boolean = false) : Frame
         class Let(val names: List<String>, val body: SExpr, val locals: Locals?) : Frame
 
         // Reuse the evaluation cursor across a single binding's value and body while
         // the continuation retains the enclosing scope for parallel let semantics.
         class SingleLet(val name: String, val body: SExpr, val locals: Locals?, val cursor: Evaluate) : Frame
+        class Match(val cases: SExpr, val locals: Locals?) : Frame
+        class MatchResult(val scrutinee: Int, val cases: List<SmtDatatypeCase>) : Frame
         class Record(val expression: SExpr) : Frame
     }
     private val globals = HashMap<String, Signature>()
@@ -65,6 +69,7 @@ internal class SmtLibScope(
     val obligations: List<Pair<String, Int>> get() = sourceObligations.toList()
     private val freeSorts = HashMap<String, Int>()
     private val freeSortNames = HashMap<String, String>()
+    val datatypes = SmtDatatypes(cancellation)
     private data class SortAlias(val parameters: List<String>, val body: SmtSort)
     private val sortAliases = HashMap<String, SortAlias>()
     private var sortParameterIdentity = 0
@@ -111,6 +116,7 @@ internal class SmtLibScope(
                     freeSortNames.remove(entry.name)
                 }
                 is UndoEntry.SortAliasEntry -> sortAliases.remove(entry.name)
+                is UndoEntry.Datatype -> datatypes.removeDeclared(entry.names)
             }
         }
         objectiveSeen = mark.objectiveSeen
@@ -120,14 +126,19 @@ internal class SmtLibScope(
         sortParameterIdentity = mark.sortParameterIdentity
     }
 
-    private fun term(operator: String, arguments: List<Int>, sort: SmtSort): Int {
+    private fun term(
+        operator: String,
+        arguments: List<Int>,
+        sort: SmtSort,
+        datatype: SmtTypedDatatypeOperator? = null,
+    ): Int {
         sort.checkpointStructure(cancellation)
         if (!retainTerms) {
             cancellation.polynomialSourceCheckpoint(1)
             nodeSorts.add(sort)
             return nodeSorts.lastIndex
         }
-        val node = SmtTypedTerm(operator, arguments, sort)
+        val node = SmtTypedTerm(operator, arguments, sort, datatype)
         return interned.getOrPut(node) {
             cancellation.polynomialSourceCheckpoint(1)
             nodes.add(node)
@@ -136,6 +147,18 @@ internal class SmtLibScope(
     }
 
     private var objectiveSeen = false
+
+    private fun datatypeTerm(operator: SmtDatatypeOperator, arguments: List<Int>): Int {
+        val constructor = operator.instance.constructors[operator.constructor]
+        val name = operator.selector?.let { constructor.fields[it].name } ?: constructor.name
+        val head = if (arguments.isEmpty()) "datatype:${polynomialSymbol(name)}" else polynomialSymbol(name)
+        val kind = when {
+            operator.tester -> SmtTypedDatatypeKind.TESTER
+            operator.selector != null -> SmtTypedDatatypeKind.SELECTOR
+            else -> SmtTypedDatatypeKind.CONSTRUCTOR
+        }
+        return term(head, arguments, operator.result, SmtTypedDatatypeOperator(name, kind))
+    }
     private var querySeen = false
     private var exited = false
 
@@ -148,9 +171,28 @@ internal class SmtLibScope(
     private fun executeCommand(expression: SExpr): Boolean {
         val command = expression as? SExpr.SList ?: return false
         val head = command.polynomialHead()
-        if (head == "declare-datatype" || head == "declare-datatypes") smtUnsupported("unsupported command '$head'")
         if (!acceptsCommand(head)) return false
         return when (head) {
+            "declare-datatype", "declare-datatypes" -> {
+                val addedSorts = ArrayList<String>()
+                for ((spelling, arity) in datatypes.headers(command)) {
+                    val name = polynomialSymbol(spelling)
+                    if (name in freeSorts || name in sortAliases || name in globalSortParameters ||
+                        theorySort(name) || reservedName(name)) return false
+                    freeSorts[name] = arity
+                    freeSortNames[name] = spelling
+                    if (trackUndo) undoLog += UndoEntry.FreeSort(name)
+                    addedSorts += name
+                }
+                datatypes.declare(command) { sort, parameters ->
+                    if (parameters.keys.any { theorySort(it) || reservedName(it) }) {
+                        smtUnsupported("invalid datatype sort parameter")
+                    }
+                    sourceSort(sort, allowGlobalParameters = false, localBindings = parameters)
+                }
+                if (trackUndo) undoLog += UndoEntry.Datatype(addedSorts)
+                datatypes.operatorNames.none { it in globals || theoryFunction(it) || reservedName(it) }
+            }
             "declare-sort-parameter" -> {
                 command.polynomialSize(2)
                 val name = command.polynomialName(1)
@@ -200,7 +242,7 @@ internal class SmtLibScope(
                 } else emptyList()
                 val name = command.polynomialName(1)
                 val result = sourceSort(command.items[if (head == "declare-const") 2 else 3])
-                if (name in globals || theoryFunction(name) || reservedName(name)) {
+                if (name in globals || datatypes.hasOperator(name) || theoryFunction(name) || reservedName(name)) {
                     smtUnsupported("duplicate declaration of '$name'")
                 } else {
                     val identity = symbolIdentity++
@@ -301,7 +343,7 @@ internal class SmtLibScope(
     private fun definitionName(label: SExpr.Atom): String? {
         val name = SExpr.SList(listOf(label)).polynomialName(0)
         return name.takeUnless {
-            it in globals || theoryFunction(it) || reservedName(it)
+            it in globals || datatypes.hasOperator(it) || theoryFunction(it) || reservedName(it)
         }
     }
 
@@ -383,20 +425,27 @@ internal class SmtLibScope(
                     "Real" -> SmtSort.Real
                     else -> {
                         val name = polynomialSymbol(node.text)
-                        val alias = sortAliases[name]
-                        when {
-                            name in localBindings -> localBindings.getValue(name)
-                            name in localParameters || (allowGlobalParameters && name in globalSortParameters) ->
-                                SmtSort.Uninterpreted(name)
-                            alias != null && alias.parameters.isEmpty() -> alias.body
-                            freeSorts[name] == 0 -> SmtSort.Uninterpreted(freeSortNames.getValue(name))
-                            else -> smtUnsupported("unsupported sort '$name'")
+                        smtFloatingPointAtomSort(name) ?: run {
+                            val alias = sortAliases[name]
+                            when {
+                                name in localBindings -> localBindings.getValue(name)
+                                name in localParameters || (allowGlobalParameters && name in globalSortParameters) ->
+                                    SmtSort.Uninterpreted(name)
+                                alias != null && alias.parameters.isEmpty() -> alias.body
+                                freeSorts[name] == 0 -> SmtSort.Uninterpreted(freeSortNames.getValue(name))
+                                else -> smtUnsupported("unsupported sort '$name'")
+                            }
                         }
                     }
                 })
                 is SExpr.SList -> {
                     val head = node.polynomialHead()
                     if ((node.items.firstOrNull() as? SExpr.Atom)?.text == "_") {
+                        val fpSort = smtFloatingPointIndexedSort(node)
+                        if (fpSort != null) {
+                            values.addLast(fpSort)
+                            continue
+                        }
                         node.polynomialSize(3)
                         if (node.polynomialAtom(1) != "BitVec") smtUnsupported("unsupported indexed source sort")
                         val widthText = (node.items[2] as? SExpr.Atom)?.text
@@ -496,6 +545,9 @@ internal class SmtLibScope(
                         }
                             ?: frame.locals?.get(name) ?: globals[name]?.takeIf { it.parameters.isEmpty() }
                             ?.let { term("symbol:${it.identity}:$name", emptyList(), it.result) }
+                            ?: datatypes.resolve(name, emptyList())?.let {
+                                datatypeTerm(it, emptyList())
+                            }
                             ?: if (node.text == "pi") term("pi", emptyList(), SmtSort.Real) else return null
                         values.addLast(result)
                     }
@@ -510,7 +562,11 @@ internal class SmtLibScope(
                         val indexed = selected as? SExpr.SList
                         if (indexed != null) {
                             val key = indexed.items.map { (it as? SExpr.Atom)?.text ?: return null }.joinToString(" ")
-                            work.addLast(Frame.Combine("($key)", node.items.size - 1, null, qualification, indexed))
+                            val tester = indexed.items.size == 3 && indexed.polynomialHead() == "_" &&
+                                indexed.polynomialAtom(1) == "is"
+                            work.addLast(if (tester) Frame.Combine(indexed.polynomialName(2), node.items.size - 1,
+                                null, qualification, tester = true)
+                            else Frame.Combine("($key)", node.items.size - 1, null, qualification, indexed))
                             for (argument in node.items.drop(1).asReversed()) {
                                 work.addLast(Frame.Evaluate(argument, frame.locals))
                             }
@@ -522,7 +578,9 @@ internal class SmtLibScope(
                             if (node.items.size != 3) return null
                             val selectedIndex = node.items[1] as? SExpr.SList
                             if (selectedIndex != null) {
-                                val type = smtIndexedBitVectorSort(selectedIndex, emptyList()) ?: return null
+                                val type = smtIndexedBitVectorSort(selectedIndex, emptyList())
+                                    ?: smtIndexedFloatingPointSort(selectedIndex, emptyList())
+                                    ?: return null
                                 if (type != sourceSort(node.items[2])) return null
                                 val key = selectedIndex.items.map { (it as? SExpr.Atom)?.text ?: return null }
                                     .joinToString(" ")
@@ -535,20 +593,29 @@ internal class SmtLibScope(
                                 instantiateSmtRank(it.parameters, it.result, globalSortParameters, emptyList(),
                                     sourceSort(node.items[2]), cancellation)?.second
                             }
-                                ?: literalSort(name)?.takeIf { name == "true" || name == "false" }
+                                ?: literalSort(name)?.takeIf {
+                                    name == "true" || name == "false" || it == SmtSort.RoundingMode
+                                }
+                                ?: datatypes.resolve(name, emptyList(), sourceSort(node.items[2]))?.result
                                 ?: if (name == "pi") SmtSort.Real else return null
                             if (result != sourceSort(node.items[2])) return null
-                            values.addLast(term(if (signature == null) name else "symbol:${signature.identity}:$name",
-                                emptyList(), result))
+                            val datatype = if (signature == null) datatypes.resolve(name, emptyList(), result) else null
+                            values.addLast(datatype?.let { datatypeTerm(it, emptyList()) }
+                                ?: term(if (signature == null) name else "symbol:${signature.identity}:$name",
+                                    emptyList(), result))
                         } else if (syntax == "_") {
-                            val type = smtIndexedBitVectorSort(node, emptyList()) ?: return null
+                            val type = smtIndexedBitVectorSort(node, emptyList())
+                                ?: smtIndexedFloatingPointSort(node, emptyList())
+                                ?: return null
                             val key = node.items.map { (it as? SExpr.Atom)?.text ?: return null }.joinToString(" ")
                             values.addLast(term("($key)", emptyList(), type))
                         } else if (syntax == "!") {
                             if (node.items.size < 2) return null
                             work.addLast(Frame.Evaluate(node.items[1], frame.locals))
                         } else if (syntax == "match") {
-                            smtUnsupported("unsupported term 'match'")
+                            if (node.items.size != 3) return null
+                            work.addLast(Frame.Match(node.items[2], frame.locals))
+                            work.addLast(Frame.Evaluate(node.items[1], frame.locals))
                         } else if (syntax == "let") {
                             if (node.items.size != 3) return null
                             val bindings = node.items[1] as? SExpr.SList ?: return null
@@ -607,10 +674,43 @@ internal class SmtLibScope(
                     frame.cursor.locals = Locals(frame.name, values.removeLast(), frame.locals)
                     work.addLast(frame.cursor)
                 }
+                is Frame.Match -> {
+                    val scrutinee = values.removeLast()
+                    val type = nodeSort(scrutinee)
+                    val instance = datatypes.instance(type) ?: return null
+                    val cases = datatypes.cases(type, frame.cases)
+                    work.addLast(Frame.MatchResult(scrutinee, cases))
+                    for (case in cases.asReversed()) {
+                        if (case.variables.any { theoryFunction(it) || reservedName(it) }) return null
+                        val bindings = case.variables.indices.associate { index ->
+                            val node = if (case.constructor == null) scrutinee else datatypeTerm(
+                                SmtDatatypeOperator(instance, case.constructor, selector = index), listOf(scrutinee))
+                            case.variables[index] to node
+                        }
+                        work.addLast(Frame.Evaluate(case.body, Locals(bindings, frame.locals)))
+                    }
+                }
+                is Frame.MatchResult -> {
+                    val branches = pop(frame.cases.size)
+                    val sorts = branches.map(::nodeSort)
+                    val result = if (sorts.all { it == sorts[0] }) sorts[0] else numericResult(sorts) ?: return null
+                    val instance = datatypes.instance(nodeSort(frame.scrutinee)) ?: return null
+                    var branch = branches.last()
+                    for (index in branches.lastIndex - 1 downTo 0) {
+                        val constructor = frame.cases[index].constructor
+                        branch = if (constructor == null) branches[index] else term("ite", listOf(
+                            datatypeTerm(SmtDatatypeOperator(instance, constructor, tester = true),
+                                listOf(frame.scrutinee)), branches[index], branch), result)
+                    }
+                    values.addLast(branch)
+                }
                 is Frame.Combine -> {
                     val arguments = pop(frame.count)
                     val args = arguments.map(::nodeSort)
                     val signature = frame.signature
+                    val datatype = if (signature == null && frame.indexed == null)
+                        datatypes.resolve(polynomialSymbol(frame.head), args, frame.qualification, frame.tester)
+                    else null
                     val result = if (frame.indexed != null) {
                         val indexed = frame.indexed
                         if (indexed.items.size == 3 && (indexed.items[0] as? SExpr.Atom)?.text == "_" &&
@@ -618,8 +718,9 @@ internal class SmtLibScope(
                             val index = (indexed.items[2] as? SExpr.Atom)?.text ?: return null
                             if (index.isNotEmpty() && index.any { it != '0' } && index.all { it in '0'..'9' })
                                 SmtSort.Bool else null
-                        } else smtIndexedBitVectorSort(indexed, args)
-                    } else if (signature == null) operator(polynomialSymbol(frame.head), args) else {
+                        } else smtIndexedBitVectorSort(indexed, args) ?: smtIndexedFloatingPointSort(indexed, args)
+                    } else if (signature == null) datatype?.result
+                        ?: if (frame.tester) null else operator(polynomialSymbol(frame.head), args) else {
                         instantiateSmtRank(signature.parameters, signature.result, globalSortParameters, args,
                             frame.qualification, cancellation)?.second ?: return null
                     }
@@ -629,7 +730,7 @@ internal class SmtLibScope(
                     ) SmtSort.Real else inferred
                     if (frame.qualification != null && frame.qualification != type) return null
                     val operator = if (signature == null) frame.head else "symbol:${signature.identity}:${frame.head}"
-                    values.addLast(term(operator, arguments, type))
+                    values.addLast(datatype?.let { datatypeTerm(it, arguments) } ?: term(operator, arguments, type))
                 }
             }
         }
@@ -640,6 +741,7 @@ internal class SmtLibScope(
         val name = polynomialSymbol(text)
         if (name == "true" || name == "false") return SmtSort.Bool
         smtBitVectorLiteralSort(text)?.let { return it }
+        smtFloatingPointLiteralSort(name)?.let { return it }
         if (text.isNotEmpty() && text.all { it in '0'..'9' }) return SmtSort.Int
         val dot = text.indexOf('.')
         return if (dot > 0 && dot < text.lastIndex && text.indices.all { it == dot || text[it] in '0'..'9' }) {
@@ -678,7 +780,7 @@ internal class SmtLibScope(
         "store" -> (args.firstOrNull() as? SmtSort.Array)?.let {
             if (args.size == 3 && args[1] == it.index && args[2] == it.element) it else null
         }
-        else -> smtBitVectorOperatorSort(head, args)
+        else -> smtBitVectorOperatorSort(head, args) ?: smtFloatingPointOperatorSort(head, args)
     }
 
     private fun numeric(sort: SmtSort): Boolean = sort == SmtSort.Int || sort == SmtSort.Real
@@ -700,7 +802,11 @@ private val smtReservedTheoryFunctions = setOf(
     "bvcomp", "bvadd", "bvsub", "bvmul", "bvudiv", "bvurem", "bvsdiv", "bvsrem", "bvsmod", "bvshl",
     "bvlshr", "bvashr", "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge",
     "ubv_to_int", "sbv_to_int", "bvnego", "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo", "bvusubo", "bvssubo",
-    "bvsdivo",
+    "bvsdivo", "RNE", "roundNearestTiesToEven", "RNA", "roundNearestTiesToAway", "RTP", "roundTowardPositive",
+    "RTN", "roundTowardNegative", "RTZ", "roundTowardZero", "fp", "fp.abs", "fp.neg", "fp.add", "fp.sub",
+    "fp.mul", "fp.div", "fp.fma", "fp.sqrt", "fp.rem", "fp.roundToIntegral", "fp.min", "fp.max", "fp.leq",
+    "fp.lt", "fp.geq", "fp.gt", "fp.eq", "fp.isNormal", "fp.isSubnormal", "fp.isZero", "fp.isInfinite",
+    "fp.isNaN", "fp.isNegative", "fp.isPositive", "fp.to_real",
 )
 
 internal fun factorSourceSymbol(text: String): String {

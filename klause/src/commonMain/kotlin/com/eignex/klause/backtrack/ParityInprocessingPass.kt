@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.OWN_ORIGIN
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.SearchStatsSink
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.MutableIntIntMap
 
 // Recovers 2- and 3-literal XOR equations from clauses at a safe root, eliminates each connected
@@ -55,12 +56,12 @@ internal class ParityInprocessingPass : InprocessingPass {
         params: BacktrackParams,
         budget: InprocessingBudget,
     ) {
-        val scratchLimit = minOf(params.learnedMemoryScratchBytes, MAX_SCRATCH_BYTES)
+        val scratchLimit = minOf(params.learnedMemoryScratchBytes, PARITY_MAX_SCRATCH_BYTES)
         val maxSlots = highestPowerOfTwo((scratchLimit / CUBE_SLOT_BYTES).toInt().coerceAtLeast(0))
-        if (maxSlots < INITIAL_TABLE_CAPACITY) return
+        if (maxSlots < PARITY_INITIAL_TABLE_CAPACITY) return
 
         val beforePins = session.explanationState.boolPinOrder.size
-        val table = ParityCubeTable(INITIAL_TABLE_CAPACITY, maxSlots)
+        val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)
         if (!collectClauses(session, table, budget)) return
 
         val extracted = extractRows(table, budget) ?: return
@@ -73,7 +74,7 @@ internal class ParityInprocessingPass : InprocessingPass {
 
         val derivedPins = IntArrayList()
         val attached = ArrayList<GaussianXor>()
-        val attachByteCap = minOf(params.learnedMemoryScratchBytes, MAX_ATTACH_BYTES)
+        val attachByteCap = minOf(params.learnedMemoryScratchBytes, PARITY_MAX_ATTACH_BYTES)
         var attachedBytes = 0L
         val components = partitionComponents(extracted, budget) ?: return
         for (component in components) {
@@ -139,7 +140,7 @@ internal class ParityInprocessingPass : InprocessingPass {
         }
         val learnedCount = session.learnedClauseCount
         if (learnedCount > 0) {
-            val scanLimit = minOf(learnedCount, MAX_LEARNED_BINARY_SCAN)
+            val scanLimit = minOf(learnedCount, PARITY_MAX_LEARNED_BINARY_SCAN)
             var checked = 0
             for (index in learnedCount - 1 downTo 0) {
                 if (checked >= scanLimit) break
@@ -297,31 +298,18 @@ internal class ParityInprocessingPass : InprocessingPass {
             rowLocal2[r] = if (rows.c2[r] == BINARY_SENTINEL) BINARY_SENTINEL else intern(rows.c2[r])
         }
         val n = activeVars.size
-        val parent = IntArray(n) { it }
-        fun find(x: Int): Int {
-            var cur = x
-            while (parent[cur] != cur) {
-                parent[cur] = parent[parent[cur]]
-                cur = parent[cur]
-            }
-            return cur
-        }
-        fun union(a: Int, b: Int) {
-            val ra = find(a)
-            val rb = find(b)
-            if (ra != rb) parent[rb] = ra
-        }
+        val sets = IntDisjointSet(n)
         for (r in 0 until rows.count) {
             if (!budget.visit(2)) return null
-            union(rowLocal0[r], rowLocal1[r])
-            if (rowLocal2[r] != BINARY_SENTINEL) union(rowLocal1[r], rowLocal2[r])
+            sets.union(rowLocal0[r], rowLocal1[r])
+            if (rowLocal2[r] != BINARY_SENTINEL) sets.union(rowLocal1[r], rowLocal2[r])
         }
         val rootToComp = MutableIntIntMap()
         val compRows = ArrayList<IntArrayList>()
         val compVars = ArrayList<IntArrayList>()
         for (v in 0 until n) {
             if (!budget.visit(1)) return null
-            val root = find(v)
+            val root = sets.find(v)
             var idx = rootToComp.getOrDefault(root, -1)
             if (idx < 0) {
                 idx = compRows.size
@@ -333,7 +321,7 @@ internal class ParityInprocessingPass : InprocessingPass {
         }
         for (r in 0 until rows.count) {
             if (!budget.visit(1)) return null
-            val idx = rootToComp.getOrDefault(find(rowLocal0[r]), -1)
+            val idx = rootToComp.getOrDefault(sets.find(rowLocal0[r]), -1)
             compRows[idx].add(r)
         }
         val result = ArrayList<ParityComponent>(compRows.size)
@@ -721,12 +709,7 @@ internal class ParityInprocessingPass : InprocessingPass {
     )
 
     companion object {
-        internal const val DEFAULT_WORK_CAP = 4_194_304L
-        private const val MAX_SCRATCH_BYTES = 4L * 1024L * 1024L
-        private const val MAX_ATTACH_BYTES = 4L * 1024L * 1024L
         private const val CUBE_SLOT_BYTES = 13L
-        private const val INITIAL_TABLE_CAPACITY = 256
-        private const val MAX_LEARNED_BINARY_SCAN = 256
         private const val EMPTY_COL = -1
         private const val BINARY_SENTINEL = -2
         private const val BINARY_EVEN_MASK = 0x9

@@ -19,16 +19,18 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         cancellation: ExecutionControl,
         observer: LpCertificationObserver?,
         counterResults: LpCounterResults?,
-        refinementLimits: LpRefinementLimits = context.refinementLimits,
+        refinementLimits: LpRefinementLimits? = null,
         floatAccept: ((FloatLpResult) -> Boolean)? = null,
         floatOffset: Double = 0.0,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility: Boolean = false,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
+        workLimit: Long = 0L,
     ): CertifiedLpResult {
         val observation = observer?.let { LpClaimObservation(claim, it) }
         return certifyWithin(model, solver, result, cancellation, observation, counterResults,
-            refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits).also {
+            refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits,
+            workLimit).also {
             observation?.finish(it, it.certificationReused)
         }
     }
@@ -59,12 +61,13 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         cancellation: ExecutionControl,
         observer: LpCertificationObserver?,
         counterResults: LpCounterResults?,
-        refinementLimits: LpRefinementLimits,
+        refinementLimits: LpRefinementLimits?,
         floatAccept: ((FloatLpResult) -> Boolean)?,
         floatOffset: Double,
         claim: LpClaim,
         acceptFloatInfeasibility: Boolean,
         continuationLimits: ExactContinuationLimits,
+        workLimit: Long,
     ): CertifiedLpResult {
         if (context.numericalDeductions && acceptFloatInfeasibility) {
             numericalLpRefutation(model, solver, result, cancellation, observer)
@@ -87,6 +90,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
             return unbounded ?: CertifiedLpResult(null, null, null, null, null, false, { null })
         }
         val ladderTimer = LpPhaseTimer(observer, LpSolvePhase.EXACT_LADDER)
+        val certWork = solveCertificationWork(workLimit, solver.lastMetrics.workOps, cancellation)
         val state = model.exactState
         val refinement = if (claim != LpClaim.BOUND &&
             state != null && solver !is ComponentLpSolverCapability && !cancellation()
@@ -99,7 +103,13 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
                 previous?.close()
                 LpScopedSolver(state, context = context, pricing = pricing).also { anchor = it }
             }
-            LpRefinementRequest(current, current.refinementCache, refinementLimits)
+            LpRefinementRequest(
+                current,
+                current.refinementCache,
+                refinementLimits ?: context.refinementLimits(certWork),
+                sourceWorkLimit = workLimit,
+                sourceSolve = solver.lastMetrics,
+            )
         } else {
             null
         }
@@ -108,7 +118,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
             counterResults ?: checked, continuationCache = continuation, refinement = refinement,
             continuationLimits = continuationLimits,
             sparsePointRecovery = context.sparsePointRecovery, claim = claim,
-            reconstructionLimits = context.reconstructionLimits,
+            reconstructionLimits = context.reconstructionLimits(model, certWork),
             basisLimits = context.basisLimits,
         )
         ladderTimer.finish(certified.verdict.name)
@@ -236,7 +246,3 @@ private fun provenFloatOptimum(
     timer.finish(exact.decline?.name ?: verdict.name, steps = exact.steps)
     return verdict
 }
-
-private const val EXACT_DUAL_BUDGET_FRACTION: Double = 0.5
-private const val CLEANUP_PRICING_TOLERANCE: Double = 1e-12
-private const val CLEANUP_PIVOTS: Int = 100

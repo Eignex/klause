@@ -27,8 +27,6 @@ import com.eignex.util.numbers.subExact
 internal class KnapsackCoverSeparator : CutSeparator {
     override val family: CutFamily = CutFamily.KNAPSACK_COVER
 
-    private val tol = 1e-6
-
     override fun separate(ctx: CutContext): List<Cut> {
         val cuts = ArrayList<Cut>()
         val conflict by lazy(LazyThreadSafetyMode.NONE) { ConflictGraph(ctx.problem) }
@@ -102,7 +100,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
                     liftedCoeff.add(1L)
                 }
             }
-            if (b <= MAX_LIFT_CAP && coverCount < k) {
+            if (b <= MAX_COVER_LIFT_CAPACITY && coverCount < k) {
                 val groupOf = conflict.cliquePartition(factor.literals)
                 val nonCover = IntArrayList(k - coverCount)
                 for (i in 0 until k) if (!inCover[i]) nonCover.add(i)
@@ -132,7 +130,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
             }
             var lhs = 0.0
             for (t in 0 until liftedPos.size) lhs += liftedCoeff[t] * xstar[liftedPos[t]]
-            if (lhs > r + tol) {
+            if (lhs > r + CUT_VIOLATION_TOLERANCE) {
                 val cutCols = IntArray(liftedPos.size) { cols[liftedPos[it]] }
                 val cutCoeff = LongArray(liftedPos.size) { liftedCoeff[it] }
                 cuts.add(Cut(SparseLongRow.take(cutCols, cutCoeff), Relation.LE, r, global = true))
@@ -241,7 +239,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
                 liftedCoeff.add(1L)
             }
         }
-        if (b <= MAX_LIFT_CAP && coverCount < k) {
+        if (b <= MAX_COVER_LIFT_CAPACITY && coverCount < k) {
             val singletonGroups = IntArray(k) { it }
             val nonCover = IntArrayList(k - coverCount)
             for (i in 0 until k) if (!inCover[i]) nonCover.add(i)
@@ -263,7 +261,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
         }
         var lhs = 0.0
         for (t in 0 until liftedPos.size) lhs += liftedCoeff[t] * xstar[liftedPos[t]]
-        if (lhs <= rhs + tol) return null
+        if (lhs <= rhs + CUT_VIOLATION_TOLERANCE) return null
         // Uncomplement back into original LP columns: alpha * (1 - x) => -alpha * x and rhs -= alpha.
         val cutCols = IntArray(liftedPos.size)
         val cutCoeff = LongArray(liftedPos.size)
@@ -281,9 +279,5 @@ internal class KnapsackCoverSeparator : CutSeparator {
         Cut(SparseLongRow.take(cutCols, cutCoeff), Relation.LE, rhs, global = true, family = CutFamily.KNAPSACK_COVER)
     } catch (_: CheckedLongOverflowException) {
         null
-    }
-
-    private companion object {
-        const val MAX_LIFT_CAP: Long = 4096L
     }
 }

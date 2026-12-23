@@ -209,7 +209,7 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         if (work <= 1L) return decline("OBJECTIVE_FUNDING")
         val ready = reportPreparation(current.solver) {
             // Cumulative preparation is also bounded by the work the root can offer this edit.
-            current.solver.restrictPreparation(LpCertificationGrant(work, STORAGE_BYTES))
+            current.solver.restrictPreparation(LpCertificationGrant(work, PUMP_COMPONENT_STORAGE_BYTES))
             current.solver.replaceObjective(edit.objective, token) && current.solver.componentOwnerIdentity != null
         }
         if (!ready) return decline("OBJECTIVE_ADOPTION")
@@ -258,9 +258,5 @@ internal class PumpComponentOwner(private val engine: LpEngine) : AutoCloseable 
         val current = session
         session = null
         current?.solver?.close()
-    }
-
-    private companion object {
-        const val STORAGE_BYTES = 16L * 1024 * 1024
     }
 }

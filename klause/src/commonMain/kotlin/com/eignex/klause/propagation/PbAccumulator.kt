@@ -332,6 +332,10 @@ internal class PbAccumulator(initialVars: Int = 0) {
         return true
     }
 
+    fun loadSignedLe(vars: IntArray, weights: LongArray, leBound: BigInt): Boolean =
+        if (leBound.fitsLong()) loadCutoffLe(vars, weights, leBound.toLongExact())
+        else loadCutoffLeWide(vars, weights, leBound)
+
     fun loadClause(literals: IntArray): Boolean {
         budget?.spend(work = literals.size.toLong())
         clear()

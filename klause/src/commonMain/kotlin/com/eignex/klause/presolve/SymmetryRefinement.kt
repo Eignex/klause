@@ -13,10 +13,6 @@ import com.eignex.util.collections.LongArrayList
 // Marks the focal variable in a port signature; far above any dense colour id, so it never collides.
 private const val WL_FOCAL = 1_000_000_000
 
-// Hashing or rebuilding one structural-key word, in simplex-operation units; refinement rounds measure 7k to
-// 15k words per millisecond.
-internal const val SYMMETRY_KEY_WORK_WEIGHT = 24L
-
 // The leading `RefineKey` word is a space tag so an int and a bool variable never share a colour (bool
 // sorts below int); the next word tags the seed or signature shape so distinct shapes never collide.
 internal const val SPACE_BOOL = 0L
@@ -27,7 +23,7 @@ private const val SEED_BOOL = 2L
 internal const val SEED_INDIVIDUALIZED = 3L
 private const val SIG_PORT = 4L
 private const val SEED_DOMAIN_SURVIVORS = 5L
-private const val SEED_OPEN_RANGE = 6L
+internal const val SEED_OPEN_RANGE = 6L
 private const val SEED_BOOL_FIXED = 7L
 private const val SEED_PARTITION = 8L
 
@@ -107,17 +103,17 @@ internal class FiniteSymmetryColumns(private val problem: BakedProblem) : Symmet
 
     override fun seed(v: Int): RefineKey = domainSeed(problem.rootIntDomain(v))
 
-    override fun boolSeed(v: Int): RefineKey = when (root?.boolValueOrNull(v)) {
-        null -> FREE_BOOL_SEED
-        true -> RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_FIXED, 1L))
-        false -> RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_FIXED, 0L))
-    }
+    override fun boolSeed(v: Int): RefineKey = fixedBoolSeed(root?.boolValueOrNull(v))
 }
 
 private val FREE_BOOL_SEED = RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL))
 
+// The seed of a Boolean fixed to [value], or of a free one when it is null.
+internal fun fixedBoolSeed(value: Boolean?): RefineKey =
+    if (value == null) FREE_BOOL_SEED else RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL_FIXED, if (value) 1L else 0L))
+
 // Only variables with the same domain (bounds and holes) can group.
-private fun domainSeed(d: IntDomain): RefineKey {
+internal fun domainSeed(d: IntDomain): RefineKey {
     // Fingerprint by the smaller of holes and survivors, so a wide sparse domain costs
     // O(min(holes, survivors)) rather than O(span). Distinct marker words keep the two forms apart.
     val survivors = d.spanOrNull()

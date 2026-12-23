@@ -1,11 +1,8 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
 internal class BceResult(
@@ -21,11 +18,6 @@ internal class BceResult(
 // M. Järvisalo, A. Biere, M. Heule, "Blocked clause elimination", TACAS 2010,
 // https://doi.org/10.1007/978-3-642-12002-2_10.
 internal object BlockedClauseElimination {
-
-    private const val ATTEMPT_VISIT_CAP = 65_536
-
-    // Bounds the blocked check so a high-degree literal cannot make it quadratic.
-    private const val OCCURRENCE_CAP = 4_096
 
     // Blocked-clause elimination directly on PresolveMatrix + MatrixOccurrenceIndex + MatrixChangeCursor.
     // Tombstones blocked Clause slots over pure-SAT Boolean variables and pushes RebuildStep.RepairClause
@@ -51,90 +43,23 @@ internal object BlockedClauseElimination {
         if (control()) return BceResult(changed = false, interrupted = true)
 
         val savedCursor = cursor.copy()
-        val occ = matrix.occurrences
-        val eligible = BooleanArray(nb) { v -> v !in objectiveBoolVars && occ.boolDegree(v) > 0 }
-        val clauseSlots = IntArrayList()
-        var changed = false
-
-        val slotCount = matrix.slotCount
-        for (slot in 0 until slotCount) {
-            control.charge(BCE_WORK_WEIGHT)
-            if ((slot and 0xFF) == 0 && control()) {
-                cursor.restoreFrom(savedCursor)
-                return BceResult(changed = changed, interrupted = true)
-            }
-            if (!matrix.isLive(slot)) continue
-            val row = matrix.rowOrNull(slot)
-            if (row != null) {
-                if (row.activator != LinearRow.ALWAYS && row.activator < nb) eligible[row.activator] = false
-                if (row.hasBools) {
-                    for (k in 0 until row.size) {
-                        val ref = row.refs[k]
-                        if (Term.isBool(ref)) {
-                            val v = Lit.variable(Term.lit(ref))
-                            if (v < nb) eligible[v] = false
-                        }
-                    }
-                }
-                continue
-            }
-            val f = matrix.factorOrNull(slot) ?: continue
-            val clause = f as? Clause
-            var clean = clause != null
-            if (clause != null) {
-                for (lit in clause.literals) {
-                    if (Lit.variable(lit) >= nb) {
-                        clean = false
-                        break
-                    }
-                }
-            }
-            if (!clean) {
-                for (v in f.boolVars) if (v in 0 until nb) eligible[v] = false
-                continue
-            }
-            checkNotNull(clause)
-            if (clause.tautological) {
-                matrix.tombstone(slot, control)
-                changed = true
-                continue
-            }
-            clauseSlots.add(slot)
-        }
-        if (control()) {
+        val scope = matrix.cleanClauseColumns(objectiveBoolVars, BCE_WORK_WEIGHT, control)
+        var changed = scope.changed
+        if (scope.interrupted) {
             cursor.restoreFrom(savedCursor)
             return BceResult(changed = changed, interrupted = true)
         }
 
-        // Guard against variables pinned in matrix.columns without a covering unit Clause slot.
-        for (v in 0 until nb) {
-            if (!eligible[v]) continue
-            val pin = matrix.columns.boolValueOrNull(v) ?: continue
-            val expectedLit = Lit.make(v, pin)
-            var hasUnit = false
-            occ.forEachBoolSlot(v, matrix, control) { s ->
-                val c = matrix.factorOrNull(s) as? Clause
-                if (c != null && c.literals.size == 1 && c.literals[0] == expectedLit) {
-                    hasUnit = true
-                    false
-                } else {
-                    true
-                }
-            }
-            if (!hasUnit) eligible[v] = false
-        }
-
         val removed = ArrayList<Blocked>()
         var interrupted = false
-        for (k in 0 until clauseSlots.size) {
+        for (slot in scope.clauseSlots) {
             if (control()) {
                 interrupted = true
                 break
             }
-            val slot = clauseSlots[k]
             val clause = matrix.factorOrNull(slot) as? Clause ?: continue
             val blocking =
-                blockingLiteralOnMatrix(matrix, slot, clause.literals, eligible, AttemptWork(control), control)
+                blockingLiteralOnMatrix(matrix, slot, clause.literals, scope.eligible, AttemptWork(control), control)
                     ?: continue
             matrix.tombstone(slot, control)
             if (clause.literals.size == 1) matrix.markBoolEliminated(Lit.variable(blocking))
@@ -195,7 +120,7 @@ internal object BlockedClauseElimination {
             }
             if (hasNeg) {
                 opposite.add(lits)
-                if (opposite.size > OCCURRENCE_CAP) return false
+                if (opposite.size > BCE_OCCURRENCE_CAP) return false
             }
         }
         if (opposite.isEmpty()) return true
@@ -227,7 +152,7 @@ internal object BlockedClauseElimination {
 
         fun visit(): Boolean {
             if (stopped) return false
-            if (visits >= ATTEMPT_VISIT_CAP) {
+            if (visits >= BCE_ATTEMPT_VISIT_CAP) {
                 stopped = true
                 cancellation.presolveBudget()?.activeInvocation?.interrupted = true
                 return false
@@ -245,6 +170,3 @@ internal object BlockedClauseElimination {
     private fun List<Blocked>.asRebuilds(): SourceRebuilds =
         SourceRebuilds(asReversed().map { RebuildStep.RepairClause(it.clause, it.blockingLit) })
 }
-
-// Work units per clause, candidate, occurrence or literal visited, relative to one simplex operation.
-private const val BCE_WORK_WEIGHT = 10L

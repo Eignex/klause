@@ -10,6 +10,7 @@ import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.productBounds
 import com.eignex.klause.lowering.scaleByConst
 import com.eignex.klause.lowering.toWide
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
@@ -94,8 +95,7 @@ internal fun Compiler.Builder.realProduct(parts: List<RealComb>): Res.R {
 
 private fun Compiler.Builder.mixedProductIntColumn(term: LinComb): Int {
     val bounds = productRange(term)
-    val exactMagnitude = 1L shl 53
-    if (bounds != null && (bounds.first < -exactMagnitude || bounds.last > exactMagnitude)) {
+    if (bounds != null && (bounds.first < -MAX_EXACT_INTEGER || bounds.last > MAX_EXACT_INTEGER)) {
         smtUnsupported("mixed product integer operand exceeds exact floating coefficient range")
     }
     return productIntColumn(term, bounds)

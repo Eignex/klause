@@ -39,8 +39,6 @@ internal suspend fun optimizeFeasibleExactLp(
     LpExactOptimization.Declined(stopped.reason)
 }
 
-private const val OPTIMIZATION_PIVOT_QUANTUM = 20
-
 private class ExactOptimizationRun(
     private val source: ExactLpModel,
     private val limits: ExactContinuationLimits,
@@ -81,7 +79,7 @@ private class ExactOptimizationRun(
         val input = metered { capture(state.model, it) }
         val session = cache.initialize(input)
         val pivotLimit = limits.maxPivots - pivots
-        var offered = minOf(pivotLimit, OPTIMIZATION_PIVOT_QUANTUM)
+        var offered = minOf(pivotLimit, EXACT_OPTIMIZATION_PIVOT_QUANTUM)
         while (true) {
             val result = session.resume(liveLimits().copy(maxPivots = offered), cancellation)
             val measured = result.metrics
@@ -90,7 +88,7 @@ private class ExactOptimizationRun(
             checkpoint()
             val decline = measured.decline
             if (decline == ContinuationDecline.PIVOTS && offered < pivotLimit) {
-                offered += minOf(OPTIMIZATION_PIVOT_QUANTUM, pivotLimit - offered)
+                offered += minOf(EXACT_OPTIMIZATION_PIVOT_QUANTUM, pivotLimit - offered)
                 continue
             }
             if (decline != null) throw ContinuationStop(decline)

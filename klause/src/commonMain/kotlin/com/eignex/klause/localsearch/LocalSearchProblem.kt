@@ -12,8 +12,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 
-private const val PROJECTION_BATCH = 256
-
 internal class LocalSearchOccurrences(val bools: Array<IntArray>, val ints: Array<IntArray>, val reals: Array<IntArray>)
 
 /** Local-search-engine projection of an immutable `Problem`. */
@@ -63,7 +61,7 @@ class LocalSearchProblem private constructor(
             for (factorId in 0 until id) {
                 require(problem.factors[factorId] === base.problem.factors[factorId])
                 invariants[factorId] = base.invariants[factorId]
-                if ((factorId + 1) % PROJECTION_BATCH == 0) yield(null)
+                if ((factorId + 1) % LOCAL_SEARCH_PROJECTION_BATCH == 0) yield(null)
             }
             invariants[id] = overlay.selection?.invariant(id, overlay.domains)
                 ?: bound.invariantProjection(overlay.domains)
@@ -89,7 +87,7 @@ class LocalSearchProblem private constructor(
             for (index in variables.indices) {
                 val variable = variables[index]
                 appended[variable] = rows[variable] + factorId
-                if ((index + 1) % PROJECTION_BATCH == 0) yield(null)
+                if ((index + 1) % LOCAL_SEARCH_PROJECTION_BATCH == 0) yield(null)
             }
             return appended
         }
@@ -164,8 +162,8 @@ class LocalSearchProblem private constructor(
             yield(null)
             val realSeen = IntArray(problem.numRealVars)
             yield(null)
-            for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
-                for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
+            for (from in 0 until problem.numFactors step LOCAL_SEARCH_PROJECTION_BATCH) {
+                for (fid in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, problem.numFactors)) {
                     if (!cancellation.visitOccurrence()) return null
                     if (!include(fid, true)) continue
                     val factor = problem.factors[fid]
@@ -183,15 +181,15 @@ class LocalSearchProblem private constructor(
             val ints = allocateOccurrences(intCounts, cancellation) ?: return null
             val reals = allocateOccurrences(realCounts, cancellation) ?: return null
             for (counts in listOf(boolCounts, intCounts, realCounts, boolSeen, intSeen, realSeen)) {
-                for (from in counts.indices step PROJECTION_BATCH) {
-                    val until = minOf(from + PROJECTION_BATCH, counts.size)
+                for (from in counts.indices step LOCAL_SEARCH_PROJECTION_BATCH) {
+                    val until = minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, counts.size)
                     if (!cancellation.visitOccurrence(until - from)) return null
                     counts.fill(0, from, until)
                     yield(null)
                 }
             }
-            for (from in 0 until problem.numFactors step PROJECTION_BATCH) {
-                for (fid in from until minOf(from + PROJECTION_BATCH, problem.numFactors)) {
+            for (from in 0 until problem.numFactors step LOCAL_SEARCH_PROJECTION_BATCH) {
+                for (fid in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, problem.numFactors)) {
                     if (!cancellation.visitOccurrence()) return null
                     if (!include(fid, false)) continue
                     val factor = problem.factors[fid]
@@ -240,8 +238,8 @@ class LocalSearchProblem private constructor(
         ): Array<IntArray>? {
             val out = arrayOfNulls<IntArray>(counts.size)
             yield(null)
-            for (from in counts.indices step PROJECTION_BATCH) {
-                for (v in from until minOf(from + PROJECTION_BATCH, counts.size)) {
+            for (from in counts.indices step LOCAL_SEARCH_PROJECTION_BATCH) {
+                for (v in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, counts.size)) {
                     if (!cancellation.visitOccurrence()) return null
                     out[v] = if (counts[v] == 0) emptyIntArray() else IntArray(counts[v])
                 }

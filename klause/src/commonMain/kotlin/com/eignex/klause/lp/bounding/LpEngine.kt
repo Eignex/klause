@@ -2,6 +2,7 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.bound.CumulativeEnergeticBound
 import com.eignex.klause.bound.CumulativeFlowBound
+import com.eignex.klause.bound.FLOW_MAX_TASKS
 import com.eignex.klause.bound.LagrangianBound
 import com.eignex.klause.bound.LagrangianDualBound
 import com.eignex.klause.bound.SchedulingFeasibilityBound
@@ -95,6 +96,7 @@ import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.util.arrays.emptyDoubleArray
@@ -108,9 +110,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.time.TimeSource
 
-private const val ROOT_PRIMAL_GUIDANCE_BYTES = 1024L * 1024L
 private const val ROOT_PRIMAL_TARGET_HEADER_BYTES = 64L
-private const val ROOT_PROGRESS_CHECK_WORK = 16L
 private val ROOT_PROGRESS_PHASES = setOf("ProgressPhaseDUAL", "ProgressPhaseBOXED_DUAL",
     "ProgressPhasePRIMAL_FEASIBILITY", "ProgressPhasePRIMAL_OBJECTIVE")
 
@@ -123,15 +123,6 @@ private class RootProgress(
     val phase: String,
     val defer: Boolean,
 )
-
-internal const val SPARSE_LP_MAX_WORK = 150_000_000L
-internal const val SPARSE_LP_MAX_FACTOR_ENTRIES = 2_000_000L
-internal const val SPARSE_LP_MAX_FACTOR_WORK = 8_000_000L
-internal const val SPARSE_LP_CHECKING_ALLOCATION = 16L * 1024L * 1024L
-internal const val SPARSE_LP_MAX_PREPARATION_WORK = 8_000_000L
-
-// Magnitude below which every Long and the cutoff it is compared to are exact doubles.
-private const val EXACT_LONG_DOUBLE = 9_007_199_254_740_992.0
 
 // One simplex re-solves the node-invariant relaxation with its kept factorization. The model is a pure
 // function of the enforcement, so lastEnforced/lastFeasible memoize the previous feasible verdict.
@@ -1303,7 +1294,7 @@ internal class LpEngine(
     private val lpEffortGovernor = LpEffortGovernor(
         opsPerNodeCap = params.lpPlan.boundMaxOpsPerNode,
         workAllowance = lpWorkAllowance(params.solveBudgetMillis, params.lpPlan.lpWorkBudgetFraction),
-        warmupSolves = LpEffortLadder.DEFAULT_WARMUP,
+        warmupSolves = LADDER_WARMUP,
     )
 
     // The solve budget raises both root limits, so a long solve gives its root more work.
@@ -1321,9 +1312,9 @@ internal class LpEngine(
     private val componentReuseFunded = componentReuseFundingAvailable(lpEffortGovernor.remainingWork(),
         params.componentReuseWorkHorizon, params.cancellation.deadline() != null)
     private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
-        LpEffortLadder.DEFAULT_WARMUP)
+        LADDER_WARMUP)
     private val startupQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
-        LpEffortLadder.DEFAULT_WARMUP)
+        LADDER_WARMUP)
     private var nodeWorkFunding = nodeQueryFunding
     private var chargeUnfinishedRootDebt = false
     private var lateStartupRemaining: Long? = null
@@ -2233,7 +2224,7 @@ internal class LpEngine(
     internal fun linearBoundDominates(session: PropagationSession, cutoff: Double): Boolean {
         if (cutoff.isNaN() || cutoff == Double.POSITIVE_INFINITY) return false
         if (cutoff == Double.NEGATIVE_INFINITY) return true
-        if (abs(cutoff) < EXACT_LONG_DOUBLE) {
+        if (abs(cutoff) < MAX_EXACT_INTEGER_DOUBLE) {
             val lower = linearLowerBound(objective, session)
             return lower != Long.MIN_VALUE && lower >= cutoff
         }
@@ -2277,13 +2268,13 @@ internal class LpEngine(
             objectiveAscending: Boolean,
         ): Boolean {
             if (effectiveBound >= heldObjectiveCutoff) return false
-            if (!effectiveBound.isFinite() || abs(effectiveBound) >= EXACT_LONG_DOUBLE) {
+            if (!effectiveBound.isFinite() || abs(effectiveBound) >= MAX_EXACT_INTEGER_DOUBLE) {
                 return linearBoundDominates(session, effectiveBound)
             }
             val lower = linearLowerBound(objective, session)
             if (lower == Long.MIN_VALUE || lower < effectiveBound) return false
             // A Long this small converts exactly; a larger one keeps the cutoff as its recorded bound.
-            if (abs(lower.toDouble()) < EXACT_LONG_DOUBLE) lastPruneBound = lower.toDouble()
+            if (abs(lower.toDouble()) < MAX_EXACT_INTEGER_DOUBLE) lastPruneBound = lower.toDouble()
             return true
         }
     }
@@ -2541,11 +2532,11 @@ internal class LpEngine(
         }
         lpLadder = LpEffortLadder(
             top = LpEffort.ceiling(cutsPermitted = params.lpPlan.cuts && !feasibilityOnly),
-            reprobeBase = if (params.lpPlan.autoOffReprobe) LpEffortLadder.DEFAULT_REPROBE_BASE else Int.MAX_VALUE,
+            reprobeBase = if (params.lpPlan.autoOffReprobe) LADDER_REPROBE_BASE else Int.MAX_VALUE,
         )
         lpSeparatorGate = LpSeparatorGate(
             count = lpSeparators.size,
-            reprobeBase = if (params.lpPlan.autoOffReprobe) LpEffortLadder.DEFAULT_REPROBE_BASE else Int.MAX_VALUE,
+            reprobeBase = if (params.lpPlan.autoOffReprobe) LADDER_REPROBE_BASE else Int.MAX_VALUE,
         )
         lpNogoods = if (params.lpPlan.learn) LpNogoodPool() else null
         yield(Unit)
@@ -2572,7 +2563,7 @@ internal class LpEngine(
             val views = prepareSchedulingViews(problem)
             val bounded = ArrayList<com.eignex.klause.lp.relaxation.SchedulingView>()
             for (i in views.indices) {
-                if (views[i].starts.size in 2..CumulativeFlowBound.MAX_TASKS) bounded.add(views[i])
+                if (views[i].starts.size in 2..FLOW_MAX_TASKS) bounded.add(views[i])
                 if ((i + 1) % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
             }
             cumulativeFlowBound = CumulativeFlowBound(problem, bounded).takeIf { it.applicable }
@@ -2595,40 +2586,10 @@ internal class LpEngine(
     }.iterator()
 }
 
-// Eta-chain length before the gated-residual simplex refactorizes. Its pivots accumulate across nodes, so
-// the chain must span many re-solves for the kept factorization to pay; each eta costs one extra sparse
-// pass per FTRAN/BTRAN.
-private const val GATED_UPDATE_LIMIT = 400
-
-// A floor rather than an off switch: with a persistent basis a stopped solve is progress the next node
-// resumes from, and it still bounds.
-private const val MIN_NODE_WORK_OPS = 10_000L
-
-// Keeps a runaway model from spending without limit.
-private const val MAX_NODE_WORK_OPS = 100_000_000L
-
-private const val INITIAL_NODE_WORK_OPS = 1_000_000L
-
-private const val SIZE_BUDGET_EXTENT_FACTOR = 64L
-
-// LP work (simplex plus charged node-LP overhead) done in about one millisecond of LP time.
-private const val LP_WORK_PER_MILLI = 20_000L
-
 private fun lpWorkAllowance(budgetMillis: Long?, fraction: Double): Long {
     if (budgetMillis == null || budgetMillis <= 0L || fraction <= 0.0) return 0L
     // Double-to-Long conversion saturates, so a huge budget caps at Long.MAX_VALUE instead of wrapping.
     return (budgetMillis * fraction * LP_WORK_PER_MILLI).toLong().coerceAtLeast(1L)
-}
-
-// Work operations per unit of size for node-LP costs the simplex does not meter. Exact certification runs on
-// rationals, hence its weight.
-internal object LpNodeOverhead {
-    const val BUILD = 4L
-    const val SETUP = 2L
-    const val EXACT = 32L
-    const val FIXING = 2L
-    const val EDIT = 1L
-    const val GUIDANCE = 1L
 }
 
 internal fun LpModel.nonzeros(): Long = (doubleView?.colVal?.size ?: csc.rowIdx.size).toLong()

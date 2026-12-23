@@ -122,4 +122,24 @@ class SuitesTest {
             }
         }
     }
+
+    @Test
+    fun `datatype set resolves offline against committed corpus indexes`() {
+        val entries = ProblemSets.load(listOf("smt-datatypes-v1"))
+        assertEquals(12, entries.size)
+        for ((suiteId, members) in entries.groupBy { it.suite }) {
+            val suite = assertNotNull(byId[suiteId], "missing suite '$suiteId'")
+            val layout = assertNotNull(suite.sourceLayout, "suite '$suiteId' has no sourceLayout")
+            val index = assertNotNull(
+                CommittedCorpusIndexes.load(layout.collection.id),
+                "missing committed index for '${layout.collection.id}'",
+            )
+            for (member in members) {
+                assertNotNull(
+                    index.entry(layout.member(member.problem)),
+                    "missing '${layout.member(member.problem)}' in '${layout.collection.id}'",
+                )
+            }
+        }
+    }
 }

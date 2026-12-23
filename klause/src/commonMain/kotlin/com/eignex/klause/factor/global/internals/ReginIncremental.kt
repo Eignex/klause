@@ -598,9 +598,6 @@ private fun pruneUnsupportedEdges(
     return null
 }
 
-// A node limit bounds both the retained row count and each row's maximum degree.
-private const val RETAINED_DIRTY_NODES = 512
-
 internal class ReginDirtyScratch(val capacity: Int) {
     val compact = IntArray(capacity)
     val nodes = IntArrayList()
@@ -615,10 +612,10 @@ internal class ReginDirtyScratch(val capacity: Int) {
 }
 
 private fun PropagationState.dirtyScratch(total: Int): ReginDirtyScratch? {
-    if (total > RETAINED_DIRTY_NODES) return null
+    if (total > REGIN_RETAINED_DIRTY_NODES) return null
     val current = reginDirtyScratch
     if (current != null && current.capacity >= total) return current
-    val capacity = maxOf(total, (current?.capacity ?: 0) * 2).coerceAtMost(RETAINED_DIRTY_NODES)
+    val capacity = maxOf(total, (current?.capacity ?: 0) * 2).coerceAtMost(REGIN_RETAINED_DIRTY_NODES)
     return ReginDirtyScratch(capacity).also { reginDirtyScratch = it }
 }
 

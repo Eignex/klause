@@ -12,6 +12,7 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.SurvivorRestrictionHistory
 import com.eignex.klause.propagation.boundLiteral
@@ -20,7 +21,6 @@ import com.eignex.klause.propagation.isLazyReason
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
@@ -67,14 +67,7 @@ internal class GlobalCardinalityPropagator(
         state.propagatorFailures[this] ?: withPresencePremises(state, collectHoleAndBoundAntecedents(state, intVars))
 
     // Literals false now: the clause form of a reason over the conditions it is given.
-    private inner class Reason(private val state: PropagationState) {
-        private val seen = IntHashSet()
-        private val out = IntArrayList()
-
-        fun add(lit: Int) {
-            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
-        }
-
+    private inner class Reason(private val state: PropagationState) : ReasonLiterals() {
         fun pinned(x: Int, value: Long) = add(Lit.make(state.atomVarEq(x, value), false))
 
         fun lacks(x: Int, value: Long) = add(
@@ -89,7 +82,7 @@ internal class GlobalCardinalityPropagator(
 
         // Every value outside the cover had left x's domain.
         fun lacksOthers(x: Int) {
-            collectHoleAndBoundAntecedents(state, intArrayOf(x))?.forEach { add(it) }
+            addAll(collectHoleAndBoundAntecedents(state, intArrayOf(x)))
         }
 
         fun lacksOutside(x: Int) {
@@ -103,7 +96,7 @@ internal class GlobalCardinalityPropagator(
             if (membership.level == 0) {
                 membership.after.values.forEach { citeOutside(it) }
             } else {
-                requireNotNull(membership.reason).forEach { add(it) }
+                addAll(requireNotNull(membership.reason))
                 requireNotNull(membership.allowed).forEach { citeOutside(it) }
             }
         }
@@ -136,10 +129,10 @@ internal class GlobalCardinalityPropagator(
         }
 
         fun presence() {
-            presencePremiseLits(state).forEach { add(it) }
+            addAll(presencePremiseLits(state))
         }
 
-        fun build(): IntArray? = if (state.currentLevel == 0) null else out.toIntArray()
+        fun build(): IntArray? = if (state.currentLevel == 0) null else literals()
     }
 
     // Count of cover[k] at least the variables pinned to it.

@@ -73,7 +73,7 @@ internal class LpPassiveVariableChoice(
 
     private fun Candidate.fractional(): Boolean {
         val fraction = point - floor(point)
-        return point.isFinite() && fraction > POINT_TOLERANCE && fraction < 1.0 - POINT_TOLERANCE &&
+        return point.isFinite() && fraction > LP_INTEGRALITY_TOLERANCE && fraction < 1.0 - LP_INTEGRALITY_TOLERANCE &&
             (variable !is VarRef.Bool || point in 0.0..1.0)
     }
 
@@ -84,9 +84,5 @@ internal class LpPassiveVariableChoice(
         is SearchDecision.IntAtLeast -> variable is VarRef.IntVar && variable.varId == decision.variable &&
             decision.lower == floor(point).toLong() + 1L
         else -> false
-    }
-
-    private companion object {
-        const val POINT_TOLERANCE = 1e-6
     }
 }

@@ -78,7 +78,8 @@ internal class NumericalJointRepair(
     private var columnModel: BooleanColumnModel? = null
     private val realCount: Int get() = columnModel?.problem?.numRealVars ?: model.numRealVars
     private var stalledCaptures = 0
-    private val diveNodeLimit = minOf(maxOf(MIN_DIVE_NODES, integerCount + DIVE_NODE_SLACK), MAX_DIVE_NODES)
+    private val diveNodeLimit =
+        minOf(maxOf(REPAIR_DIVE_MIN_NODES, integerCount + REPAIR_DIVE_NODE_SLACK), REPAIR_DIVE_MAX_NODES)
     private var band: BandAttempt? = null
     private var bandLeaf: LeafToleranceModel? = null
     private var bandModel: BandModel? = null
@@ -232,7 +233,7 @@ internal class NumericalJointRepair(
             val advanced = captureProgress() > progress
             stalledCaptures = if (advanced) 0 else stalledCaptures + 1
             // The remaining stages restart with each slice, so one that outlasts several slices never completes.
-            declined = funding.exhausted || (slice() && stalledCaptures >= MAX_STALLED_CAPTURES) ||
+            declined = funding.exhausted || (slice() && stalledCaptures >= REPAIR_MAX_STALLED_CAPTURES) ||
                 (!slice() && (!funding.paused || (!largerOfferPossible && !advanced)))
             return false
         }
@@ -305,7 +306,7 @@ internal class NumericalJointRepair(
             return ExactNeighborhoodResult.Witness(step.sample)
         }
         if (step is NumericalRepairStep.Branch) {
-            if (!isDiveProposal || (proposalNodes < diveNodeLimit && proposalBacktracks < MAX_DIVE_BACKTRACKS)) {
+            if (!isDiveProposal || (proposalNodes < diveNodeLimit && proposalBacktracks < REPAIR_DIVE_MAX_BACKTRACKS)) {
                 val lowerChild = frame.bound(step.coordinate, step.threshold + BigFraction.ONE, upper = false)
                 val upperChild = frame.bound(step.coordinate, step.threshold, upper = true)
                 frontier.addLast(if (step.upperFirst) lowerChild else upperChild)
@@ -316,7 +317,9 @@ internal class NumericalJointRepair(
             }
         } else {
             proposalBacktracks++
-            if (isDiveProposal && (proposalBacktracks >= MAX_DIVE_BACKTRACKS || proposalNodes >= diveNodeLimit)) {
+            if (isDiveProposal &&
+                (proposalBacktracks >= REPAIR_DIVE_MAX_BACKTRACKS || proposalNodes >= diveNodeLimit)
+            ) {
                 diveAborted++
                 frontier.clear()
             }
@@ -521,9 +524,3 @@ internal class NumericalJointRepair(
 
     private fun quantum(work: Long): Long = minOf(work, maximumQueryWork / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
 }
-
-private const val MIN_DIVE_NODES = 256
-private const val MAX_DIVE_NODES = 1024
-private const val DIVE_NODE_SLACK = 64
-private const val MAX_DIVE_BACKTRACKS = 16
-private const val MAX_STALLED_CAPTURES = 4

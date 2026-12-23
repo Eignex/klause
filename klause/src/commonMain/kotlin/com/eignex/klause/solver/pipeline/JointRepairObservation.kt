@@ -61,7 +61,7 @@ internal class JointRepairObservationCapture(
         val funding = budget.funding
         decline = when {
             stop() -> "Cancelled"
-            bytes + allocation > MAX_BYTES -> "Bytes"
+            bytes + allocation > REPAIR_OBSERVATION_MAX_BYTES -> "Bytes"
             funding == null || funding.remainingWork <= work || funding.remainingAllocation <= allocation -> "Funding"
             else -> null
         }
@@ -73,7 +73,7 @@ internal class JointRepairObservationCapture(
     }
 
     private fun entry(): Boolean {
-        if (entries >= MAX_ENTRIES) {
+        if (entries >= REPAIR_OBSERVATION_MAX_ENTRIES) {
             decline = "Entries"
             return false
         }
@@ -85,7 +85,7 @@ internal class JointRepairObservationCapture(
     private fun scalar(value: BigFraction?): Boolean {
         if (value == null) return true
         val bits = value.numeratorBitLength().toLong() + value.denominatorBitLength()
-        if (bits > MAX_SCALAR_BITS) {
+        if (bits > REPAIR_OBSERVATION_MAX_SCALAR_BITS) {
             decline = "Scalar"
             return false
         }
@@ -99,7 +99,7 @@ internal class JointRepairObservationCapture(
         }
         val mark = TimeSource.Monotonic.markNow()
         try {
-            if (records >= MAX_RECORDS) decline = "Records"
+            if (records >= REPAIR_OBSERVATION_MAX_RECORDS) decline = "Records"
             if (decline != null || !pay(1L, 256L)) {
                 dropped++
                 return
@@ -178,8 +178,3 @@ internal class JointRepairObservationCapture(
         JointRepairObservation(proposal, query, phase, disposition)
     }
 }
-
-private const val MAX_RECORDS = 64
-private const val MAX_ENTRIES = 16_384
-private const val MAX_BYTES = 1_048_576L
-private const val MAX_SCALAR_BITS = 4096

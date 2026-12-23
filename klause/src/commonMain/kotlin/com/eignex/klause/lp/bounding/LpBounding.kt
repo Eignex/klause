@@ -24,7 +24,6 @@ import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.MixedCertificateMeter
 import com.eignex.klause.lp.engine.TableauCutSolver
-import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
@@ -54,6 +53,8 @@ import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
@@ -1034,9 +1035,9 @@ internal fun numericalSourceLowerBound(lower: Double, objectiveConstant: Long): 
     val constant = lowerBoundAsDouble(objectiveConstant)
     val sum = lower + constant
     if (!sum.isFinite()) return sum
-    if (lower == round(lower) && abs(lower) < EXACT_INTEGER_DOUBLE_LIMIT &&
-        abs(objectiveConstant.toDouble()) < EXACT_INTEGER_DOUBLE_LIMIT &&
-        abs(sum) < EXACT_INTEGER_DOUBLE_LIMIT
+    if (lower == round(lower) && abs(lower) < MAX_EXACT_INTEGER_DOUBLE &&
+        abs(objectiveConstant.toDouble()) < MAX_EXACT_INTEGER_DOUBLE &&
+        abs(sum) < MAX_EXACT_INTEGER_DOUBLE
     ) return sum
     return sum - 2 * UNIT_ROUNDOFF * (abs(lower) + abs(constant))
 }

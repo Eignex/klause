@@ -142,9 +142,6 @@ internal fun PropagationState.appendPriorBound(priorLit: Int, cite: Boolean, bas
     return extendReason(base, intArrayOf(priorLit))
 }
 
-// A wider block of crossed holes takes the decision-cut reason.
-private const val MAX_HOLE_CITATIONS = 4096
-
 private fun PropagationState.decisionCutAntecedents(base: IntArray?): IntArray {
     val lits = IntArrayList()
     val numBools = problem.numBoolVars

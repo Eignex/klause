@@ -144,7 +144,7 @@ fun OpenTheoryPipeline.minimize(
                         }
                         val worker = slot.own(QuadraticIntegerOptimization(request.problem, objective, local,
                             selected, sense, scope, request.preparedPlan,
-                            slot.nativeAllowance(NEIGHBORHOOD_DECISIONS)))
+                            slot.nativeAllowance(QUADRATIC_NEIGHBORHOOD_DECISIONS)))
                         worker.readIncumbent = read
                         worker.worker(arm, operation)
                     }
@@ -159,9 +159,6 @@ fun OpenTheoryPipeline.minimize(
     }.withSourceSemantics(request.preparedPlan.sourceSemantics)
 }
 
-// Bounds one neighborhood traversal, so an undecidable one yields to the next move.
-private const val NEIGHBORHOOD_DECISIONS = 1024L
-
 internal class QuadraticIntegerOptimization(
     private val source: NonlinearIntegerProblem,
     private val objective: QuadraticObjectiveSpec,
@@ -170,7 +167,7 @@ internal class QuadraticIntegerOptimization(
     private val sense: ObjectiveSense,
     private val native: QuadraticNativeScope,
     private val plan: PreparedSourcePlan,
-    private val neighborhoodDecisions: Long = NEIGHBORHOOD_DECISIONS,
+    private val neighborhoodDecisions: Long = QUADRATIC_NEIGHBORHOOD_DECISIONS,
 ) : AutoCloseable {
     private val controls = params.polynomial
     private val budget = params.nodeBudget ?: controls.strategy.backtrack.nodeBudget

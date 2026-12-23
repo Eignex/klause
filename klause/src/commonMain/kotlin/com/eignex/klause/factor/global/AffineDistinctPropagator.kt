@@ -38,10 +38,6 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 
-// Both the number of rows and each row's degree are bounded by the node count.
-// Larger matchings use transient storage without displacing the state's scratch.
-private const val RETAINED_AFFINE_GRAPH_NODES = 512
-
 internal class AffineMatchingScratch(val n: Int) {
     val sources = Array(n) { emptyLongArray() }
     val ids = Array(n) { emptyIntArray() }

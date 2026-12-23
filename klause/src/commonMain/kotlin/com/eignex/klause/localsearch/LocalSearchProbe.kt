@@ -21,8 +21,6 @@ import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.toDouble
 
-private const val MAX_PRESERVED_ELEMENT_SELECTIONS: Int = 32
-
 internal class LocalSearchProbe(
     private val state: LocalSearchState,
     private val touched: BooleanArray,

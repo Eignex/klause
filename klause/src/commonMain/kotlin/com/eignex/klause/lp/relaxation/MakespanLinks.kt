@@ -94,7 +94,7 @@ internal class MakespanLinks {
         val queued = IntHashSet()
         queue.addLast(target)
         queued.add(target)
-        var allowance = RELAXATION_ROUNDS * (edges + 1L)
+        var allowance = MAKESPAN_LINK_ROUNDS * (edges + 1L)
         fun offer(v: Int, offset: Long) {
             if (offset <= best.getOrDefault(v, Long.MIN_VALUE)) return
             best.put(v, offset)
@@ -121,12 +121,6 @@ internal class MakespanLinks {
             }
         }
         return best
-    }
-
-    private companion object {
-        // Relaxations per harvested link. A FIFO pass relaxes each link at most once per round and a chain
-        // of k links settles within k rounds; as a total, only re-improved links spend it.
-        const val RELAXATION_ROUNDS: Long = 64L
     }
 }
 

@@ -33,20 +33,25 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             .flatMap { engine -> ObjectiveSense.entries.map { arrayOf<Any>(engine, it) } }
     }
 
-    @Test
-    fun `a completed affine objective should keep its original invocation`() {
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
-            realLower = doubleArrayOf(-1.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
-        val pins = Assumptions.None.withBool(0, true).withInt(0, 1)
-        val request = source.pipelineRequest()
+    private val source = Problem(
+        1,
+        1,
+        arrayOf(IntDomain(0, 1)),
+        arrayOf(Product.real(0, 0, 1)),
+        numRealVars = 2,
+        realLower = doubleArrayOf(-1.0, 0.0),
+        realUpper = doubleArrayOf(1.0, 1.0),
+    )
+    private val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
+    private val pins = Assumptions.None.withBool(0, true).withInt(0, 1)
+    private val request = source.pipelineRequest()
+    private val revision = SourceRevision("affine-producer", "klause-ir-exact-v1")
+
+    private fun capture(objective: LinearObjective = this.objective) = assertNotNull(
+        request.affineOperation(objective, sense).preparedPlan.sourceResultCapture(revision, pins, "cost"),
+    )
+
+    private fun optimize(): QuadraticOptimizationResult.Optimal {
         val params = PolynomialTheoryParams(
             maximumWork = 200000,
             strategy = PolynomialStrategyParams(
@@ -55,14 +60,13 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
                 alnsIterations = 1,
             ),
         )
-        val revision = SourceRevision("affine-producer", "klause-ir-exact-v1")
-        val capture = assertNotNull(
-            request.affineOperation(objective, sense).preparedPlan
-                .sourceResultCapture(revision, pins, "cost"),
-        )
-        val result = assertIs<QuadraticOptimizationResult.Optimal>(
-            OpenTheoryPipeline.optimize(request, objective, params, engine, sense).result,
-        )
+        return assertIs(OpenTheoryPipeline.optimize(request, objective, params, engine, sense).result)
+    }
+
+    @Test
+    fun `a completed affine objective should keep its original invocation`() {
+        val capture = capture()
+        val result = optimize()
         val invocation = assertNotNull(result.certificate.invocation)
 
         assertSame(source, assertIs<QuadraticEngineSource.ExactIr>(invocation.source).problem)
@@ -75,34 +79,8 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
 
     @Test
     fun `source recapture should preserve the producer derivation`() {
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
-            realLower = doubleArrayOf(-1.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
-        val pins = Assumptions.None.withBool(0, true).withInt(0, 1)
-        val request = source.pipelineRequest()
-        val params = PolynomialTheoryParams(
-            maximumWork = 200000,
-            strategy = PolynomialStrategyParams(
-                assumptions = pins,
-                localSearch = LocalSearchParams(maxFlips = 1, randomSeed = 17),
-                alnsIterations = 1,
-            ),
-        )
-        val revision = SourceRevision("affine-producer", "klause-ir-exact-v1")
-        val capture = assertNotNull(
-            request.affineOperation(objective, sense).preparedPlan
-                .sourceResultCapture(revision, pins, "cost"),
-        )
-        val result = assertIs<QuadraticOptimizationResult.Optimal>(
-            OpenTheoryPipeline.optimize(request, objective, params, engine, sense).result,
-        )
+        val capture = capture()
+        val result = optimize()
         val invocation = assertNotNull(result.certificate.invocation)
 
         val captured = assertIs<QuadraticOptimizationResult.Optimal>(capture.quadratic(result, "source-operation"))
@@ -115,40 +93,11 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
 
     @Test
     fun `an equal shaped replacement affine objective should not recapture an old producer`() {
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
-            realLower = doubleArrayOf(-1.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
-        val pins = Assumptions.None.withBool(0, true).withInt(0, 1)
-        val request = source.pipelineRequest()
-        val params = PolynomialTheoryParams(
-            maximumWork = 200000,
-            strategy = PolynomialStrategyParams(
-                assumptions = pins,
-                localSearch = LocalSearchParams(maxFlips = 1, randomSeed = 17),
-                alnsIterations = 1,
-            ),
-        )
-        val revision = SourceRevision("affine-producer", "klause-ir-exact-v1")
-        val capture = assertNotNull(
-            request.affineOperation(objective, sense).preparedPlan
-                .sourceResultCapture(revision, pins, "cost"),
-        )
-        val result = assertIs<QuadraticOptimizationResult.Optimal>(
-            OpenTheoryPipeline.optimize(request, objective, params, engine, sense).result,
-        )
+        val capture = capture()
+        val result = optimize()
         val invocation = assertNotNull(result.certificate.invocation)
 
-        val replacement = assertNotNull(
-            request.affineOperation(objective.copy(), sense).preparedPlan
-                .sourceResultCapture(revision, pins, "cost"),
-        )
+        val replacement = capture(objective.copy())
 
         assertFalse(replacement.accepts(invocation))
         assertSame(result, replacement.quadratic(result, "replacement-operation"))
@@ -156,34 +105,8 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
 
     @Test
     fun `weaker caller assumptions should not recapture an old producer`() {
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
-            realLower = doubleArrayOf(-1.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
-        val pins = Assumptions.None.withBool(0, true).withInt(0, 1)
-        val request = source.pipelineRequest()
-        val params = PolynomialTheoryParams(
-            maximumWork = 200000,
-            strategy = PolynomialStrategyParams(
-                assumptions = pins,
-                localSearch = LocalSearchParams(maxFlips = 1, randomSeed = 17),
-                alnsIterations = 1,
-            ),
-        )
-        val revision = SourceRevision("affine-producer", "klause-ir-exact-v1")
-        val capture = assertNotNull(
-            request.affineOperation(objective, sense).preparedPlan
-                .sourceResultCapture(revision, pins, "cost"),
-        )
-        val result = assertIs<QuadraticOptimizationResult.Optimal>(
-            OpenTheoryPipeline.optimize(request, objective, params, engine, sense).result,
-        )
+        val capture = capture()
+        val result = optimize()
         val invocation = assertNotNull(result.certificate.invocation)
 
         val weaker = assertNotNull(
@@ -197,23 +120,7 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
 
     @Test
     fun `a mismatched normalized objective should not bind an affine operation`() {
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
-            realLower = doubleArrayOf(-1.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
-        val pins = Assumptions.None.withBool(0, true).withInt(0, 1)
-        val request = source.pipelineRequest()
-        val revision = SourceRevision("affine-producer", "klause-ir-exact-v1")
-        val capture = assertNotNull(
-            request.affineOperation(objective, sense).preparedPlan
-                .sourceResultCapture(revision, pins, "cost"),
-        )
+        val capture = capture()
 
         val differentView = request.affineOperation(objective, sense).preparedPlan.quadraticEngineInvocation(
             objective.copy(constant = 13).toQuadraticObjectiveSpec(),
@@ -226,23 +133,7 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
 
     @Test
     fun `an opposite objective direction should not bind an affine operation`() {
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
-            realLower = doubleArrayOf(-1.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
-        val pins = Assumptions.None.withBool(0, true).withInt(0, 1)
-        val request = source.pipelineRequest()
-        val revision = SourceRevision("affine-producer", "klause-ir-exact-v1")
-        val capture = assertNotNull(
-            request.affineOperation(objective, sense).preparedPlan
-                .sourceResultCapture(revision, pins, "cost"),
-        )
+        val capture = capture()
 
         val opposite = if (sense == ObjectiveSense.MINIMIZE) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
         val differentView = request.affineOperation(objective, sense).preparedPlan.quadraticEngineInvocation(
@@ -256,18 +147,6 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
 
     @Test
     fun `unrepresentable affine metadata should supply no affine binding`() {
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
-            realLower = doubleArrayOf(-1.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
-        val pins = Assumptions.None.withBool(0, true).withInt(0, 1)
-        val request = source.pipelineRequest()
         val invalid = objective.copy(realCoefficients = doubleArrayOf(0.0, Double.NaN))
 
         val invocation = assertNotNull(

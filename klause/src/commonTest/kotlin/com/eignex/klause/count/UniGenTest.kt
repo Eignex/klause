@@ -2,12 +2,10 @@ package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -70,35 +68,7 @@ class UniGenTest {
     @Test
     fun `accurate samples should retain exact rational witnesses for mixed models`() {
         for (max in listOf(1L, 2L)) {
-            val model = Problem(
-                numBoolVars = 1,
-                numIntVars = 1,
-                intDomains = arrayOf(IntDomain(1, max)),
-                factors = arrayOf(
-                    Clause(intArrayOf(Lit.make(0, true))),
-                    Linear.reified(
-                        Lit.make(0, true),
-                        intArrayOf(0),
-                        doubleArrayOf(-1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(3.0),
-                        LinearOp.LE,
-                        0.0,
-                    ),
-                    Linear.reified(
-                        Lit.make(0, true),
-                        intArrayOf(0),
-                        doubleArrayOf(-1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(3.0),
-                        LinearOp.GE,
-                        0.0,
-                    ),
-                ),
-                numRealVars = 1,
-                realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(0.5),
-            )
+            val model = tripledRealProblem(IntDomain(1, max))
 
             val sample = BacktrackSolver(model.bake()).samples(
                 SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L),
@@ -136,35 +106,7 @@ class UniGenTest {
 
     @Test
     fun `conditioned accurate real witnesses should retain the captured scope`() {
-        val model = Problem(
-            2,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(0.5),
-        ).bake()
+        val model = tripledRealProblem(IntDomain(0, 2), numBoolVars = 2).bake()
         val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)
         val params = BacktrackParams(randomSeed = 0L, assumptions = Assumptions(bools = mapOf(1 to false)))
         BacktrackSolver(model).session().use { session ->

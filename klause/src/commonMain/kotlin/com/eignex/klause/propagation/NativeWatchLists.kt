@@ -42,10 +42,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private fun credit(words: Int, tailBytes: Long): Long = minOf(words.toLong() * Long.SIZE_BYTES, tailBytes)
 
     private fun fitsCopy(newBytes: Long): Boolean =
-        contiguousBytes + newBytes <= CONTIGUOUS_COPY_LIMIT - MAX_RESTORE_OVERLAP
+        contiguousBytes + newBytes <= NATIVE_CONTIGUOUS_COPY_LIMIT - MAX_RESTORE_OVERLAP
 
     private fun fitsAdmission(newBytes: Long, released: Long): Boolean =
-        fitsCopy(newBytes) && contiguousBytes - replacedTailBytes + newBytes - released <= CONTIGUOUS_BYTE_BUDGET
+        fitsCopy(newBytes) && contiguousBytes - replacedTailBytes + newBytes - released <= NATIVE_CONTIGUOUS_BYTE_BUDGET
 
     private class TailPage(size: Int) {
         val entries = arrayOfNulls<NativeWatchEntries>(size)
@@ -284,7 +284,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         tail: NativeWatchEntries?,
         availableWork: Long,
     ): Long {
-        if (availableWork < 0L || size > NATIVE_POSTING_SIZE || tail == null || tail.size < MIN_TAIL_POSTINGS) return 0L
+        if (availableWork < 0L || size > NATIVE_POSTING_SIZE || tail == null ||
+            tail.size < NATIVE_MIN_TAIL_POSTINGS
+        ) return 0L
         val pageIndex = lit ushr TAIL_SHIFT
         val slot = lit and TAIL_MASK
         var page = contiguous?.get(pageIndex)
@@ -363,7 +365,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val trimmed = flatCapacity(size)
         val released = flat.size - trimmed
         // A wide band between growth and shrink avoids copying on a bouncing list.
-        if (released < maxOf(MIN_TAIL_POSTINGS, flat.size / 2)) return 0L
+        if (released < maxOf(NATIVE_MIN_TAIL_POSTINGS, flat.size / 2)) return 0L
         val work = trimmed * 2L + size + 4L
         if (work > availableWork || !fitsCopy(trimmed.toLong() * Long.SIZE_BYTES)) return 0L
         val entries = LongArray(trimmed)
@@ -634,19 +636,15 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         const val TAIL_SHIFT = 6
         const val TAIL_SIZE = 1 shl TAIL_SHIFT
         const val TAIL_MASK = TAIL_SIZE - 1
-        const val MIN_TAIL_POSTINGS = 16
         const val PROMOTED_LIST: Byte = 1
         const val RESTORED_LIST: Byte = -1
         const val MAX_TAIL_GEOMETRY = NATIVE_POSTING_SIZE / 8 + 1L
 
-        // Admission charges extra retained capacity. Shrink can withdraw credit without funding a new copy.
-        const val CONTIGUOUS_BYTE_BUDGET = 16L * NATIVE_POSTING_SIZE * Long.SIZE_BYTES
-        const val CONTIGUOUS_COPY_LIMIT = CONTIGUOUS_BYTE_BUDGET * 4L
-
         // Reserve one restored payload, final page slack and its reference directory.
-        const val MAX_RESTORE_OVERLAP = (NATIVE_POSTING_SIZE + MIN_TAIL_POSTINGS + MAX_TAIL_GEOMETRY) * Long.SIZE_BYTES
+        const val MAX_RESTORE_OVERLAP =
+            (NATIVE_POSTING_SIZE + NATIVE_MIN_TAIL_POSTINGS + MAX_TAIL_GEOMETRY) * Long.SIZE_BYTES
 
-        fun flatCapacity(size: Int): Int = minOf(NATIVE_POSTING_SIZE, size + maxOf(MIN_TAIL_POSTINGS, size / 8))
+        fun flatCapacity(size: Int): Int = minOf(NATIVE_POSTING_SIZE, size + maxOf(NATIVE_MIN_TAIL_POSTINGS, size / 8))
 
         fun contiguousPageBytes(size: Int): Long =
             (size + 2L) * Long.SIZE_BYTES + size + Int.SIZE_BYTES

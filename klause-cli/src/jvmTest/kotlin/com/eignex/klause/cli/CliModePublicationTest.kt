@@ -32,6 +32,7 @@ import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
@@ -356,6 +357,41 @@ class CliModePublicationTest {
     }
 
     @Test
+    fun `a published incumbent should be reported after the stop interrupts rendering`() {
+        val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
+        val scope = SourceScope(
+            SourceRevision("cli-linear-stopped", "exact-affine"),
+            objective = SourceObjective("x", ObjectiveSense.MINIMIZE),
+        )
+        val context = SourceProofContext(
+            scope,
+            setOf(x),
+            mapOf("lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO))),
+            mapOf(x to BigFraction.ONE),
+        )
+        val result = OpenTheoryPipeline.optimizeLinear(context)
+        val receipt = SourceIncumbentPublication(
+            1L, assertNotNull(result.incumbent), SourceValue.Rational(assertNotNull(result.value)),
+        )
+        var completed: Verdict? = null
+        val output = object : ForwardingOutput(SmtLibOutput()) {
+            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean = true
+            override fun onComplete(verdict: Verdict) {
+                completed = verdict
+            }
+        }
+        val publication = ArithmeticPublication(output)
+        publication.publish("x=0", receipt.value, receipt.version)
+
+        captureStdout {
+            reportLinearOptimization(result, { throw CancellationException("deadline") }, output, publication,
+                false, 0L, true, receipt = receipt)
+        }
+
+        assertEquals(Verdict.OPTIMAL, completed)
+    }
+
+    @Test
     fun `cancelled linear admission should print unknown without an assignment`() {
         val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         val scope = SourceScope(
@@ -463,7 +499,7 @@ class CliModePublicationTest {
             publication.publish(model, SourceValue.Algebraic(point.value))
         }
         val terminal = captureStdout {
-            publication.quadratic(model, result)
+            publication.quadratic({ model }, result)
             output.onComplete(Verdict.OPTIMAL)
         }
 

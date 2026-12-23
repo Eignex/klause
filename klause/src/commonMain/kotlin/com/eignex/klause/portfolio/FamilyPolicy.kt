@@ -32,14 +32,9 @@ internal class FamilyPrior(private val successes: DoubleArray, private val failu
     fun failures(family: ArmFamily): Double = failures[family.ordinal]
 
     companion object {
-        // Odds of success to failure: NEUTRAL is Beta(1, 1), LEANING Beta(2, 1), FAVOURED Beta(3, 1).
-        private const val NEUTRAL = 1.0
-        private const val LEANING = 2.0
-        private const val FAVOURED = 3.0
-
         val UNIFORM = FamilyPrior(
-            DoubleArray(ArmFamily.entries.size) { NEUTRAL },
-            DoubleArray(ArmFamily.entries.size) { NEUTRAL },
+            DoubleArray(ArmFamily.entries.size) { FAMILY_NEUTRAL_ODDS },
+            DoubleArray(ArmFamily.entries.size) { FAMILY_NEUTRAL_ODDS },
         )
 
         // Complete search leads on pseudo-Boolean models, where cutting planes and clause learning carry the
@@ -48,20 +43,23 @@ internal class FamilyPrior(private val successes: DoubleArray, private val failu
         // start evenly to balance solution discovery and proof search.
         fun of(profile: ProblemProfile): FamilyPrior = when (profile.problemClass) {
             ProblemClass.Sat, ProblemClass.MixedInteger -> UNIFORM
-            ProblemClass.PseudoBoolean -> leaning(backtrack = FAVOURED, localSearch = LEANING)
-            ProblemClass.FiniteCp -> if (profile.optimizing) UNIFORM else leaning(localSearch = LEANING)
-            ProblemClass.Continuous -> leaning(backtrack = FAVOURED, localSearch = 1.0 / LEANING)
-            ProblemClass.Open -> leaning(backtrack = FAVOURED, localSearch = LEANING)
+            ProblemClass.PseudoBoolean -> leaning(backtrack = FAMILY_FAVOURED_ODDS, localSearch = FAMILY_LEAN_ODDS)
+            ProblemClass.FiniteCp -> if (profile.optimizing) UNIFORM else leaning(localSearch = FAMILY_LEAN_ODDS)
+            ProblemClass.Continuous -> leaning(backtrack = FAMILY_FAVOURED_ODDS, localSearch = 1.0 / FAMILY_LEAN_ODDS)
+            ProblemClass.Open -> leaning(backtrack = FAMILY_FAVOURED_ODDS, localSearch = FAMILY_LEAN_ODDS)
         }
 
         // Each family's prior odds of success to failure; a lean below one counts as failures against it.
-        private fun leaning(backtrack: Double = NEUTRAL, localSearch: Double = NEUTRAL, lns: Double = NEUTRAL) =
-            listOf(backtrack, localSearch, lns).let { odds ->
-                FamilyPrior(
-                    DoubleArray(odds.size) { maxOf(odds[it], NEUTRAL) },
-                    DoubleArray(odds.size) { maxOf(1.0 / odds[it], NEUTRAL) },
-                )
-            }
+        private fun leaning(
+            backtrack: Double = FAMILY_NEUTRAL_ODDS,
+            localSearch: Double = FAMILY_NEUTRAL_ODDS,
+            lns: Double = FAMILY_NEUTRAL_ODDS,
+        ) = listOf(backtrack, localSearch, lns).let { odds ->
+            FamilyPrior(
+                DoubleArray(odds.size) { maxOf(odds[it], FAMILY_NEUTRAL_ODDS) },
+                DoubleArray(odds.size) { maxOf(1.0 / odds[it], FAMILY_NEUTRAL_ODDS) },
+            )
+        }
     }
 }
 
@@ -115,11 +113,6 @@ internal class FamilyPolicy(
         if (plateau && (family.observable || progressed || reward != null)) {
             failures[family.ordinal] += (1.0 - success) * evidence
         }
-    }
-
-    private companion object {
-        // Segments after which a family's evidence counts half as much.
-        const val FAMILY_HALF_LIFE = 4.0
     }
 }
 

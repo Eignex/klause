@@ -27,9 +27,9 @@ import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
+import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.arrays.emptyIntArray
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.round
@@ -106,13 +106,10 @@ internal class LocalSearchEngine(
         (completion as? FiniteFactorEnforcer)?.enforcingFiniteFactors(problem).orEmpty(),
     ).takeIf { it.required }
 
-    // Without a completion provider, discrete-only Float64 rows must be certified exactly before publication
-    // so floating-point cancellation or integer-to-double rounding cannot pass an invalid witness.
-    internal val discreteFloatFactorIds: IntArray = if (completion != null) {
-        emptyIntArray()
-    } else {
-        problem.discreteFloatFactorIds()
-    }
+    // Discrete-only Float64 rows must be certified before publication so floating-point cancellation or
+    // integer-to-double rounding cannot pass an invalid witness. A completion provider certifies them itself.
+    internal val discreteFloatRows: DiscreteFloatRows? =
+        if (completion != null) null else DiscreteFloatRows(problem).takeUnless { it.isEmpty }
 
     // Opt-in ratchet for violation-native arms: each feasible incumbent tightens this bound below it, so the
     // objective re-enters the violation set and the feasibility fight repairs it.
@@ -497,7 +494,7 @@ internal class LocalSearchEngine(
     // Exact linear and weighted-clause objectives have their own move scoring; any other objective is a score.
     private fun scorerOf(objective: Objective): ObjectiveScorer? =
         if (objective is LinearObjective || objective is PreparedWeightedClauseObjective) null
-        else ObjectiveScorer.of(objective, problem.semantics)
+        else ObjectiveScorer.of(objective)
 
     // Whether this engine completes the candidates of a run itself. Only a caller's score grades continuous columns
     // directly; any other run is declined unless its caller supplies a completion.
@@ -807,23 +804,5 @@ internal class LocalSearchEngine(
                 return if (s != null || r != null) RoundFeedback(s, r) else null
             }
         }
-    }
-
-    internal companion object {
-        const val INITIAL_FACTOR_BATCH: Int = 256
-
-        const val CANCEL_CHECK_INTERVAL: Int = 1024
-
-        // The optimize loop shrinks its poll window toward this, so the deadline holds within about this margin.
-        const val CANCEL_CHECK_TARGET_MS: Long = 50
-
-        // A power of two: it masks the countdown.
-        const val CANCEL_CLOCK_STRIDE: Int = 16
-
-        // Loose enough that a normally tuned window never trips it.
-        const val CANCEL_OVERRUN_FACTOR: Long = 4
-
-        // Large enough for a stable acceptance-ratio estimate, small enough that schedules react often.
-        const val ROUND_FEEDBACK_STEPS: Int = 1024
     }
 }

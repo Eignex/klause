@@ -12,13 +12,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
-
-private const val DEFAULT_FLOAT_CHOICE_LIMIT: Int = 4096
-private const val MAX_EXACT_BINARY64_INT: Long = 9007199254740992L
 
 // Infers finite real choices from constant real selections, exact integer-to-real images, and
 // disjunctions of reified real equalities, then annotates real products under the caller's stop
@@ -161,7 +159,7 @@ private class FiniteFloatChoices(
         }
         if (!source.intBounds.hasLower(intVar) || !source.intBounds.hasUpper(intVar)) return
         val domain = source.finiteIntDomain(intVar)
-        if (domain.min < -MAX_EXACT_BINARY64_INT || domain.max > MAX_EXACT_BINARY64_INT) return
+        if (domain.min < -MAX_EXACT_INTEGER || domain.max > MAX_EXACT_INTEGER) return
         val values = domain.spanOrNull(choiceLimit.toLong()) ?: return
         val image = DoubleArray(values.size) { index ->
             visit()

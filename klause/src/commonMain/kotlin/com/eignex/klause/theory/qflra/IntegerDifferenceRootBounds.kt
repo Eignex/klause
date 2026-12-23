@@ -11,8 +11,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-private const val ROOT_PATH_WORK_LIMIT = 65_536L
-
 internal fun publishIntegerDifferenceRootBounds(
     source: DifferenceFragment,
     declared: IntBounds,

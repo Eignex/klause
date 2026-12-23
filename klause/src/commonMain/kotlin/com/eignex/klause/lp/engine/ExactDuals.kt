@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.linalg.SparseMatrix
@@ -218,14 +219,14 @@ private class ExactDualRefinement(
             for (t in r.indices) sum += abs(v[t].toDouble(0) * start[r[t]])
             sum
         }
-        val floor = max((terms.maxOrNull() ?: 0.0) * TERMS_FLOOR, Double.MIN_VALUE)
+        val floor = max((terms.maxOrNull() ?: 0.0) * EXACT_DUAL_TERMS_FLOOR, Double.MIN_VALUE)
         val scale = DoubleArray(m) { ln(max(terms[it], floor)) / LN2 }
         val solver = factor()
         try {
             val rhs = DoubleArray(m)
             val solution = DoubleArray(m)
             val vector = IndexedVector(m)
-            var nextAttempt = FIRST_ATTEMPT_BITS
+            var nextAttempt = EXACT_DUAL_FIRST_ATTEMPT_BITS
             var best = Int.MIN_VALUE
             var stalled = 0
             while (true) {
@@ -236,7 +237,7 @@ private class ExactDualRefinement(
                     val r = residual[k]
                     if (r.isZero) continue
                     top = maxOf(top, r.top)
-                    precision = minOf(precision, (scale[k] - r.top).toInt() - PRECISION_MARGIN)
+                    precision = minOf(precision, (scale[k] - r.top).toInt() - EXACT_DUAL_PRECISION_MARGIN)
                 }
                 if (top == Int.MIN_VALUE) return verified(exactOf(y))
                 if (precision >= nextAttempt) {
@@ -245,10 +246,10 @@ private class ExactDualRefinement(
                 }
                 if (precision > limits.maxBits) throw ExactDualStop(ExactDualDecline.BITS)
                 if (meter.steps >= limits.maxSteps) throw ExactDualStop(ExactDualDecline.STEPS)
-                if (precision >= best + MIN_GAIN_BITS) {
+                if (precision >= best + EXACT_DUAL_MIN_GAIN_BITS) {
                     best = precision
                     stalled = 0
-                } else if (++stalled >= STALL_STEPS) {
+                } else if (++stalled >= EXACT_DUAL_STALL_STEPS) {
                     throw ExactDualStop(ExactDualDecline.STALLED)
                 }
                 val shift = -top
@@ -376,7 +377,7 @@ private class ExactDualRefinement(
             val above = quotientAbove(numerator.abs(), denominator) ?: throw ExactDualStop(ExactDualDecline.NONFINITE)
             val nearest = quotientNearest(numerator.abs(), denominator)
             // A subnormal loses the relative accuracy the check's rounding band assumes.
-            if (!nearest.isFinite() || nearest < MIN_NORMAL_DUAL) throw ExactDualStop(ExactDualDecline.NONFINITE)
+            if (!nearest.isFinite() || nearest < MIN_NORMAL) throw ExactDualStop(ExactDualDecline.NONFINITE)
             approximations[i] = if (numerator.signum() < 0) -nearest else nearest
             magnitudes[i] = above
         }
@@ -514,15 +515,3 @@ private const val LEADING_BITS = 62
 private const val POW2_STEP = 1000
 private const val POW2_LIMIT = 1L shl 20
 private const val LN2 = 0.6931471805599453
-private const val TERMS_FLOOR = 5.421010862427522e-20
-private const val MIN_NORMAL_DUAL = 2.2250738585072014e-308
-
-// Reconstruction first tries at this precision and then at each quarter more; the margin keeps the precision
-// estimate below the bits the residual actually vouches for.
-private const val FIRST_ATTEMPT_BITS = 128
-private const val PRECISION_MARGIN = 40
-
-// A refinement whose precision gains fewer bits than this over this many steps has met a basis too ill-conditioned
-// for its float factors.
-private const val MIN_GAIN_BITS = 4
-private const val STALL_STEPS = 3

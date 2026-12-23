@@ -12,6 +12,8 @@ import com.eignex.klause.lp.engine.columnNeighborhood
 import com.eignex.klause.lp.engine.numericalVariableBound
 import com.eignex.klause.lp.engine.rowIndex
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ceilDivOrNull
+import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
@@ -169,21 +171,6 @@ private fun probedBounds(cur: OpenIntBounds, newLo: Long?, newHi: Long?): OpenIn
         OpenIntBounds(if (cur.lo != null) newLo else null, if (cur.hi != null) newHi else null)
     }
 
-// Presolve-time OBBT may run with no deadline, and each re-solve refactorizes on a large model.
-private const val OBBT_MAX_SIDE_SOLVES = 128
-
-// Above this the initial factorization alone is an uninterruptible multi-minute call.
-private const val OBBT_MAX_LP_ROWS = 5_000
-
-// Small enough for an instant factorization, large enough to span a variable's local bounding structure.
-private const val OBBT_NEIGHBORHOOD_ROWS = 512
-
-// A long dependency chain could take many passes; the residual is left to the LP pass.
-private const val FBBT_MAX_PASSES = 16
-
-// Bounds the overrun on a wide model without the poll showing up next to the row work.
-private const val FBBT_CANCEL_POLL = 64
-
 // Feasibility-based bound tightening: interval propagation to a fixpoint, the prefilter that spares the LP
 // pass every side a single row implies. Mixed real rows propagate in outward-rounded double intervals,
 // tightening `rLo`/`rUp` in place. A crossing is claimed as a refutation only for a pure-integer system:
@@ -334,13 +321,13 @@ internal fun propagateRow(
             }
             val num = subExact(effBound, restMin)
             if (a > 0L) {
-                val cand = floorDivSafe(num, a) ?: continue
+                val cand = floorDivOrNull(num, a) ?: continue
                 if (b.hiOpen(v) || cand < b.hiVal(v)) {
                     b.setHi(v, cand)
                     changed = true
                 }
             } else {
-                val cand = ceilDivSafe(num, a) ?: continue
+                val cand = ceilDivOrNull(num, a) ?: continue
                 if (b.loOpen(v) || cand > b.loVal(v)) {
                     b.setLo(v, cand)
                     changed = true
@@ -375,12 +362,6 @@ internal fun rowRefuted(
 } catch (_: CheckedLongOverflowException) {
     false
 }
-
-// Generous next to the `2⁻⁵³` unit roundoff so it also covers the `Long`→`Double` conversion of wide bounds.
-private const val REAL_EPS = 1e-15
-
-// Beyond this a double no longer resolves integers.
-private const val REAL_CAND_MAX = 4.0e18
 
 // Every candidate is widened outward by a margin scaled to the accumulated magnitude before it is
 // committed, so a derived bound is always implied by the row.
@@ -434,7 +415,7 @@ private fun propagateRealRow(
             mag += abs(m)
         }
     }
-    val margin = REAL_EPS * (mag + abs(effBound)) * (terms + 4)
+    val margin = REAL_FBBT_ROUNDING_MARGIN * (mag + abs(effBound)) * (terms + 4)
     var changed = false
     for (k in ints.indices) {
         if (b.crossed) break
@@ -448,15 +429,15 @@ private fun propagateRealRow(
             0.0
         }
         val cand = widen(effBound - (act - own), margin) / a
-        if (!cand.isFinite() || abs(cand) >= REAL_CAND_MAX) continue
+        if (!cand.isFinite() || abs(cand) >= REAL_FBBT_CANDIDATE_LIMIT) continue
         if (a > 0.0) {
-            val hi = floor(cand + REAL_EPS * abs(cand)).toLong()
+            val hi = floor(cand + REAL_FBBT_ROUNDING_MARGIN * abs(cand)).toLong()
             if (b.hiOpen(v) || hi < b.hiVal(v)) {
                 b.setHi(v, hi)
                 changed = true
             }
         } else {
-            val lo = ceil(cand - REAL_EPS * abs(cand)).toLong()
+            val lo = ceil(cand - REAL_FBBT_ROUNDING_MARGIN * abs(cand)).toLong()
             if (b.loOpen(v) || lo > b.loVal(v)) {
                 b.setLo(v, lo)
                 changed = true
@@ -477,13 +458,13 @@ private fun propagateRealRow(
         val raw = widen(effBound - (act - own), margin) / c
         if (raw.isNaN()) continue
         if (c > 0.0) {
-            val cand = raw + REAL_EPS * abs(raw)
+            val cand = raw + REAL_FBBT_ROUNDING_MARGIN * abs(raw)
             if (cand < rUp[rv]) {
                 rUp[rv] = cand
                 changed = true
             }
         } else {
-            val cand = raw - REAL_EPS * abs(raw)
+            val cand = raw - REAL_FBBT_ROUNDING_MARGIN * abs(raw)
             if (cand > rLo[rv]) {
                 rLo[rv] = cand
                 changed = true
@@ -493,20 +474,7 @@ private fun propagateRealRow(
     return changed
 }
 
-private fun widen(residual: Double, margin: Double): Double = residual + margin + REAL_EPS * abs(residual)
-
-private fun floorDivSafe(a: Long, b: Long): Long? = if (a == Long.MIN_VALUE && b == -1L) null else a.floorDiv(b)
-
-private fun ceilDivSafe(a: Long, b: Long): Long? {
-    if (a == Long.MIN_VALUE && b == -1L) return null
-    val q = a.floorDiv(b)
-    return if (a % b != 0L) (if (q == Long.MAX_VALUE) null else q + 1L) else q
-}
+private fun widen(residual: Double, margin: Double): Double =
+    residual + margin + REAL_FBBT_ROUNDING_MARGIN * abs(residual)
 
 internal fun certifyUnits(model: LpModel): Long = model.csc.colPtr[model.n].toLong() + model.m + model.n
-
-// Work units per entry of an exactly certified probe, relative to one simplex op.
-internal const val LP_CERTIFY_WORK_WEIGHT = 183L
-
-// Work units per term propagated by the interval prefilter, relative to one simplex op.
-private const val FBBT_WORK_WEIGHT = 10L

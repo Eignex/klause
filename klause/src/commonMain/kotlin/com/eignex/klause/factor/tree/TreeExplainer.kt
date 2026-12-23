@@ -2,10 +2,9 @@ package com.eignex.klause.factor.tree
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boolPinnedAt
 import com.eignex.klause.propagation.checkFiniteWork
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 
 internal class TreeExplainer(private val graph: TreeGraph) {
     private val tree = graph.tree
@@ -26,8 +25,9 @@ internal class TreeExplainer(private val graph: TreeGraph) {
             edge != skipEdge && next != skipNode && blockedAt(state, edge, next, atTrail) == Lit.NONE
         }
         check(!reached[anchor]) { "tree cut still reaches both terminals" }
-        val reason = TreeReason()
-        reason.add(Lit.negate(tree.nodes[anchor])).add(Lit.negate(tree.nodes[terminal]))
+        val reason = ReasonLiterals()
+        reason.add(Lit.negate(tree.nodes[anchor]))
+        reason.add(Lit.negate(tree.nodes[terminal]))
         for (i in 0 until size) {
             val node = queue[i]
             for (arc in graph.starts[node] until graph.starts[node + 1]) {
@@ -39,7 +39,7 @@ internal class TreeExplainer(private val graph: TreeGraph) {
                 }
             }
         }
-        return reason.toArray()
+        return reason.literals()
     }
 
     fun cycle(state: PropagationState, atTrail: Int, closingEdge: Int): IntArray {
@@ -49,14 +49,14 @@ internal class TreeExplainer(private val graph: TreeGraph) {
             edge != closingEdge && state.holdsAt(tree.edges[edge], atTrail)
         }
         check(reached[node]) { "tree cycle has no selected closing path" }
-        val reason = TreeReason()
+        val reason = ReasonLiterals()
         while (node != from) {
             state.checkFiniteWork()
             val edge = parentEdge[node]
             reason.add(Lit.negate(tree.edges[edge]))
             node = graph.other(edge, node)
         }
-        return reason.toArray()
+        return reason.literals()
     }
 
     private fun blockedAt(state: PropagationState, edge: Int, node: Int, atTrail: Int): Int {
@@ -95,16 +95,4 @@ internal class TreeExplainer(private val graph: TreeGraph) {
             }
         }
     }
-}
-
-internal class TreeReason {
-    private val seen = IntHashSet()
-    private val literals = IntArrayList()
-
-    fun add(literal: Int): TreeReason {
-        if (literal != Lit.NONE && seen.add(literal)) literals.add(literal)
-        return this
-    }
-
-    fun toArray(): IntArray = literals.toIntArray()
 }

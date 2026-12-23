@@ -65,15 +65,6 @@ internal class ModelCut(
 //    fractional variable.
 // 4. Efficacy ranking and orthogonality filtering via `selectNonparallelCuts`.
 internal object ModelCutSeparator {
-    private const val FRAC_TOL = 1e-6
-    private const val MIN_EFFICACY = 1e-4
-    private const val MAX_COSINE = 0.95
-    private const val MAX_MIR_ROWS = 512
-    private const val MAX_PAIR_ROWS = 64
-    private const val MAX_CANDIDATES = 64
-    private const val DEFAULT_MAX_CUTS = 16
-    private const val DEFAULT_WORK_LIMIT = 250_000L
-
     @Suppress("LongParameterList")
     fun separate(
         exactModel: ExactLpModel,
@@ -82,8 +73,8 @@ internal object ModelCutSeparator {
         primal: DoubleArray,
         numericalMode: Boolean,
         globalBoundsOnly: Boolean,
-        maxCuts: Int = DEFAULT_MAX_CUTS,
-        workLimit: Long = DEFAULT_WORK_LIMIT,
+        maxCuts: Int = MODEL_CUT_MAX_CUTS,
+        workLimit: Long = MODEL_CUT_WORK_LIMIT,
         stop: ExecutionControl = ExecutionControl.Never,
         onWork: (Long) -> Unit = {},
     ): List<ModelCut> {
@@ -130,7 +121,7 @@ internal object ModelCutSeparator {
         }
 
         // 3. Pairwise {0, 1/2}-Chvátal-Gomory cuts on integer rows sharing a fractional column.
-        if (candidates.size < MAX_CANDIDATES && charge(1L)) {
+        if (candidates.size < MODEL_CUT_MAX_CANDIDATES && charge(1L)) {
             separateZeroHalfPairs(
                 exactModel, primal, numericalMode, globalBoundsOnly, candidates,
                 charge = ::charge,
@@ -139,7 +130,7 @@ internal object ModelCutSeparator {
 
         if (candidates.isEmpty()) return emptyList()
         candidates.sortByDescending { it.efficacy }
-        return selectNonparallelCuts(candidates, maxCuts, MAX_COSINE, cosine = ::cutCosine)
+        return selectNonparallelCuts(candidates, maxCuts, MODEL_CUT_MAX_COSINE, cosine = ::cutCosine)
     }
 
     private fun toModelCut(cut: Cut, family: CutFamily, primal: DoubleArray, global: Boolean): ModelCut? {
@@ -164,7 +155,7 @@ internal object ModelCutSeparator {
         val norm = sqrt(normSq)
         if (norm <= 0.0) return null
         val efficacy = (lhs - rhs) / norm
-        if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) return null
+        if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) return null
         val exactCoeffs = List(size) { idx ->
             val v = terms.coefficientAt(idx)
             BigFraction.ofLong(if (flip) -v else v)
@@ -230,7 +221,7 @@ internal object ModelCutSeparator {
         }
         val out = ArrayList<RowData>()
         for (r in 0 until m) {
-            if (out.size >= MAX_MIR_ROWS) break
+            if (out.size >= MODEL_CUT_MAX_MIR_ROWS) break
             if (!charge(1L)) break
             if (rowInvalid[r]) continue
             val cols = rowCols[r]
@@ -253,7 +244,7 @@ internal object ModelCutSeparator {
                 if (model.column(col).integral) {
                     val v = if (col in primal.indices) primal[col] else 0.0
                     val f = v - floor(v)
-                    if (f > FRAC_TOL && f < 1.0 - FRAC_TOL) hasFracInt = true
+                    if (f > CUT_FRACTION_TOLERANCE && f < 1.0 - CUT_FRACTION_TOLERANCE) hasFracInt = true
                 } else {
                     pureInt = false
                 }
@@ -282,7 +273,7 @@ internal object ModelCutSeparator {
                 }
             }
             // s_r <= slackHi  =>  -A_r x <= slackHi - b_r
-            if (slackHi.isFinite() && slackHiExact != null && out.size < MAX_MIR_ROWS) {
+            if (slackHi.isFinite() && slackHiExact != null && out.size < MODEL_CUT_MAX_MIR_ROWS) {
                 val negVals = DoubleArray(valArr.size) { -valArr[it] }
                 val geRhs = (slackHi - rhsVal).nextUp()
                 val geExactCoeffs = exactArr?.map { it.negated() }
@@ -316,10 +307,10 @@ internal object ModelCutSeparator {
         val out = LongArray(vals.size)
         for (i in vals.indices) {
             val l = if (!numericalMode && exactVals != null) {
-                exactIntLong(exactVals[i], MAX_EXACT_INT_COEFF) ?: return null
+                exactIntLong(exactVals[i], MODEL_CUT_MAX_INT_COEFF) ?: return null
             } else {
                 val d = vals[i]
-                if (!d.isFinite() || d != floor(d) || abs(d) > MAX_EXACT_INT_COEFF.toDouble()) return null
+                if (!d.isFinite() || d != floor(d) || abs(d) > MODEL_CUT_MAX_INT_COEFF.toDouble()) return null
                 d.toLong()
             }
             out[i] = if (negate) -l else l
@@ -337,12 +328,12 @@ internal object ModelCutSeparator {
     ): Long? {
         val diff = if (!numericalMode) {
             val exact = aExact - bExact
-            exactIntLong(exact, MAX_EXACT_INT_RHS) ?: return null
+            exactIntLong(exact, MODEL_CUT_MAX_INT_RHS) ?: return null
         } else {
             if (!a.isFinite() || !b.isFinite() || a != floor(a) || b != floor(b)) return null
-            if (abs(a) > MAX_EXACT_INT_RHS.toDouble() || abs(b) > MAX_EXACT_INT_RHS.toDouble()) return null
+            if (abs(a) > MODEL_CUT_MAX_INT_RHS.toDouble() || abs(b) > MODEL_CUT_MAX_INT_RHS.toDouble()) return null
             val d = a.toLong() - b.toLong()
-            if (abs(d) > MAX_EXACT_INT_RHS) return null
+            if (abs(d) > MODEL_CUT_MAX_INT_RHS) return null
             d
         }
         return if (negate) -diff else diff
@@ -375,7 +366,7 @@ internal object ModelCutSeparator {
         }
 
         for (row in rows) {
-            if (out.size >= MAX_CANDIDATES || !charge(row.cols.size.toLong())) break
+            if (out.size >= MODEL_CUT_MAX_CANDIDATES || !charge(row.cols.size.toLong())) break
             val k = row.cols.size
             // Shift variables to nonnegative z_j >= 0 using declared/live bounds.
             val shiftUpper = BooleanArray(k)
@@ -440,12 +431,12 @@ internal object ModelCutSeparator {
             // Try divisors from the magnitudes of coefficients on fractional integer variables (up to 4 per row).
             var divisorsTried = 0
             for (pivot in 0 until k) {
-                if (divisorsTried >= 4 || out.size >= MAX_CANDIDATES) break
+                if (divisorsTried >= 4 || out.size >= MODEL_CUT_MAX_CANDIDATES) break
                 val pCol = row.cols[pivot]
                 if (!model.column(pCol).integral) continue
                 val pv = if (pCol in primal.indices) primal[pCol] else 0.0
                 val pf = pv - floor(pv)
-                if (pf <= FRAC_TOL || pf >= 1.0 - FRAC_TOL) continue
+                if (pf <= CUT_FRACTION_TOLERANCE || pf >= 1.0 - CUT_FRACTION_TOLERANCE) continue
                 val d = abs(shiftedCoeff[pivot])
                 if (!d.isFinite() || d <= 1e-9) continue
                 divisorsTried++
@@ -453,7 +444,7 @@ internal object ModelCutSeparator {
 
                 val bScaled = (shiftedRhs / d).nextUp()
                 val floorB = floor(bScaled)
-                if (!floorB.isFinite() || abs(floorB) > MAX_EXACT_INT_RHS.toDouble()) continue
+                if (!floorB.isFinite() || abs(floorB) > MODEL_CUT_MAX_INT_RHS.toDouble()) continue
                 val f0 = bScaled - floorB
                 if (f0 <= 1e-4 || f0 >= 1.0 - 1e-4) continue
                 val oneMinusF0Up = (1.0 - f0).nextUp()
@@ -500,10 +491,10 @@ internal object ModelCutSeparator {
                         break
                     }
                     // For z_j >= 0, tiny nonnegative coefficients may be dropped (weakening <=).
-                    if (alphaZ >= 0.0 && alphaZ <= MIN_MATRIX_COEFF) continue
+                    if (alphaZ >= 0.0 && alphaZ <= MODEL_CUT_MIN_COEFF) continue
                     // Tiny negative coefficients must never be dropped directly (which strengthens <=) nor
                     // injected into the LP matrix as ill-conditioned subnormals; relax into rhs using U_j.
-                    if (alphaZ < 0.0 && alphaZ > -MIN_MATRIX_COEFF) {
+                    if (alphaZ < 0.0 && alphaZ > -MODEL_CUT_MIN_COEFF) {
                         val span = colSpan[i]
                         if (!span.isFinite()) {
                             ok = false
@@ -540,13 +531,15 @@ internal object ModelCutSeparator {
                     normSq += coeffX * coeffX
                 }
                 if (!ok || outCols.isEmpty()) continue
-                if (maxAbs > MAX_MATRIX_COEFF || minAbs < MIN_MATRIX_COEFF || maxAbs / minAbs > MAX_CUT_DYNAMISM) {
+                if (maxAbs > MODEL_CUT_MAX_COEFF || minAbs < MODEL_CUT_MIN_COEFF ||
+                    maxAbs / minAbs > MODEL_CUT_MAX_DYNAMISM
+                ) {
                     continue
                 }
                 val norm = sqrt(normSq)
                 if (norm <= 0.0) continue
                 val efficacy = (lhs - unshiftedRhs) / norm
-                if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) continue
+                if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) continue
 
                 val colArr = outCols.toIntArray()
                 val coeffArr = DoubleArray(outCoeffs.size) { outCoeffs[it] }
@@ -576,7 +569,7 @@ internal object ModelCutSeparator {
         charge: (Long) -> Boolean,
     ) {
         for (row in rows) {
-            if (out.size >= MAX_CANDIDATES || !charge(row.cols.size.toLong())) break
+            if (out.size >= MODEL_CUT_MAX_CANDIDATES || !charge(row.cols.size.toLong())) break
             val exactCoeffs = row.exactCoeffs ?: continue
             val exactRhs = row.exactRhs ?: continue
             val k = row.cols.size
@@ -633,12 +626,12 @@ internal object ModelCutSeparator {
 
             var divisorsTried = 0
             for (pivot in 0 until k) {
-                if (divisorsTried >= 4 || out.size >= MAX_CANDIDATES) break
+                if (divisorsTried >= 4 || out.size >= MODEL_CUT_MAX_CANDIDATES) break
                 val pCol = row.cols[pivot]
                 if (!model.column(pCol).integral) continue
                 val pv = if (pCol in primal.indices) primal[pCol] else 0.0
                 val pf = pv - floor(pv)
-                if (pf <= FRAC_TOL || pf >= 1.0 - FRAC_TOL) continue
+                if (pf <= CUT_FRACTION_TOLERANCE || pf >= 1.0 - CUT_FRACTION_TOLERANCE) continue
                 val rawD = shiftedCoeff[pivot]
                 val d = if (rawD.signum() < 0) rawD.negated() else rawD
                 if (d.isZero || !withinBitBudget(d)) continue
@@ -702,7 +695,7 @@ internal object ModelCutSeparator {
                 val norm = sqrt(normSq)
                 if (!rhsD.isFinite() || norm <= 0.0) continue
                 val efficacy = (lhs - rhsD) / norm
-                if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) continue
+                if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) continue
 
                 val colArr = outCols.toIntArray()
                 val coeffArr = DoubleArray(outDoubles.size) { outDoubles[it] }
@@ -724,7 +717,7 @@ internal object ModelCutSeparator {
         }
     }
 
-    private fun withinBitBudget(value: BigFraction): Boolean = value.maxBitLength() <= MAX_EXACT_CUT_BITS
+    private fun withinBitBudget(value: BigFraction): Boolean = value.maxBitLength() <= MODEL_CUT_MAX_EXACT_BITS
 
     private fun separateZeroHalfPairs(
         model: ExactLpModel,
@@ -736,17 +729,17 @@ internal object ModelCutSeparator {
     ) {
         val rows = extractRows(model, primal, numericalMode, charge)
             .filter { it.pureInteger && it.exactIntCoeffs != null && it.exactIntRhs != null }
-            .take(MAX_PAIR_ROWS)
+            .take(MODEL_CUT_MAX_PAIR_ROWS)
         if (rows.size < 2) return
         val agg = MutableIntLongMap()
         for (i in rows.indices) {
-            if (out.size >= MAX_CANDIDATES) break
+            if (out.size >= MODEL_CUT_MAX_CANDIDATES) break
             val r1 = rows[i]
             val c1 = r1.exactIntCoeffs ?: continue
             val b1 = r1.exactIntRhs ?: continue
             val lo1 = extractIntLowers(model, r1.cols, numericalMode) ?: continue
             for (j in i + 1 until rows.size) {
-                if (out.size >= MAX_CANDIDATES || !charge(1L)) break
+                if (out.size >= MODEL_CUT_MAX_CANDIDATES || !charge(1L)) break
                 val r2 = rows[j]
                 val c2 = r2.exactIntCoeffs ?: continue
                 val b2 = r2.exactIntRhs ?: continue
@@ -760,7 +753,7 @@ internal object ModelCutSeparator {
                     val prod = a * lo1[t]
                     rhsY -= prod
                     val next = agg.getOrDefault(col, 0L) + a
-                    if (abs(next) > MAX_EXACT_INT_COEFF || abs(rhsY) > MAX_EXACT_INT_RHS) {
+                    if (abs(next) > MODEL_CUT_MAX_INT_COEFF || abs(rhsY) > MODEL_CUT_MAX_INT_RHS) {
                         overflow = true
                         break
                     }
@@ -773,7 +766,7 @@ internal object ModelCutSeparator {
                     val prod = a * lo2[t]
                     rhsY -= prod
                     val next = agg.getOrDefault(col, 0L) + a
-                    if (abs(next) > MAX_EXACT_INT_COEFF || abs(rhsY) > MAX_EXACT_INT_RHS) {
+                    if (abs(next) > MODEL_CUT_MAX_INT_COEFF || abs(rhsY) > MODEL_CUT_MAX_INT_RHS) {
                         overflow = true
                         break
                     }
@@ -795,7 +788,7 @@ internal object ModelCutSeparator {
                             return@forEach
                         }
                         val delta = cHalf * lo
-                        if (abs(rhsX) > MAX_EXACT_INT_RHS - abs(delta)) {
+                        if (abs(rhsX) > MODEL_CUT_MAX_INT_RHS - abs(delta)) {
                             overflow = true
                             return@forEach
                         }
@@ -812,7 +805,7 @@ internal object ModelCutSeparator {
                 if (norm <= 0.0) continue
                 val rhsD = rhsX.toDouble()
                 val efficacy = (lhs - rhsD) / norm
-                if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) continue
+                if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) continue
 
                 val colArr = cols.toIntArray()
                 val order = com.eignex.util.arrays.argsortBy(colArr.size) { a, b -> colArr[a].compareTo(colArr[b]) }
@@ -858,24 +851,17 @@ internal object ModelCutSeparator {
         if (lower.strict) return null
         return if (!numericalMode) {
             val ceiled = lower.number.value.ceilLongOrNull() ?: return null
-            if (abs(ceiled) <= MAX_EXACT_INT_COEFF) ceiled else null
+            if (abs(ceiled) <= MODEL_CUT_MAX_INT_COEFF) ceiled else null
         } else {
             val d = lower.number.approximation
             if (!d.isFinite()) return null
             val ceiled = ceil(d)
-            if (!ceiled.isFinite() || abs(ceiled) > MAX_EXACT_INT_COEFF.toDouble()) return null
+            if (!ceiled.isFinite() || abs(ceiled) > MODEL_CUT_MAX_INT_COEFF.toDouble()) return null
             ceiled.toLong()
         }
     }
 
     private fun floorDiv2(value: Long): Long = value shr 1
-
-    private const val MAX_EXACT_INT_COEFF = 1_000_000_000L
-    private const val MAX_EXACT_INT_RHS = 1_000_000_000_000L
-    private const val MAX_EXACT_CUT_BITS = 128
-    private const val MIN_MATRIX_COEFF = 1e-9
-    private const val MAX_MATRIX_COEFF = 1e9
-    private const val MAX_CUT_DYNAMISM = 1e8
 
     private fun cutCosine(a: ModelCut, b: ModelCut): Double {
         var i = 0

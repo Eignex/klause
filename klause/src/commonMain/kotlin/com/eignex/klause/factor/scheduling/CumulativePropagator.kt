@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boolPinnedAt
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
@@ -18,7 +19,6 @@ import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -469,10 +469,7 @@ internal class CumulativePropagator(
     }
 
     // The tasks' bounds, demands and presence as of `atTrail`, with the literals a reason collects.
-    private inner class View(val state: PropagationState, val atTrail: Int, val atLevel: Int) {
-        private val seen = IntHashSet()
-        private val out = IntArrayList()
-
+    private inner class View(val state: PropagationState, val atTrail: Int, val atLevel: Int) : ReasonLiterals() {
         fun est(i: Int): Long = state.domainAt(starts[i], atTrail).min
         fun lst(i: Int): Long = state.domainAt(starts[i], atTrail).max
         fun durMin(i: Int): Long =
@@ -494,10 +491,6 @@ internal class CumulativePropagator(
             val lit = presents[i]
             val v = Lit.variable(lit)
             return state.boolPinnedAt(v, atTrail) && state.boolValues[v] == Lit.isPositive(lit)
-        }
-
-        private fun add(lit: Int) {
-            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
         }
 
         private fun bound(v: Int, lower: Boolean, need: Long) =
@@ -738,8 +731,6 @@ internal class CumulativePropagator(
             for (k in 0 until n) if (k != i && coversPoint(k, peak)) covers(k, peak)
             capLe(capMax())
         }
-
-        fun literals(): IntArray = out.toIntArray()
     }
 
     private companion object {

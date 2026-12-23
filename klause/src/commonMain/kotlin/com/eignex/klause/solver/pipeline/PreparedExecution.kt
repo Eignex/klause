@@ -160,9 +160,15 @@ internal class PreparedOperationBinding(
     val quadraticSense: ObjectiveSense = ObjectiveSense.MINIMIZE,
     val workingLinearObjective: LinearObjective? = null,
     val weightedClauses: WeightedClauseSource? = null,
+    // A caller's score replaces every other objective here. Only a finite search can ask it for values.
+    val callerScored: Boolean = false,
 ) {
     fun supportedBy(source: PreparedSourceStructure): Boolean {
         val execution = source.execution
+        if (callerScored) {
+            return execution is PreparedExecution.FiniteLinear &&
+                execution.ownership.theoryPipeline == ProblemPipeline.FINITE_CP
+        }
         if (weightedClauses != null) {
             if (execution !is PreparedExecution.FiniteLinear || source.sourceModel !== weightedClauses.problem ||
                 execution.model.numIntVars != 0 || execution.model.numRealVars != 0

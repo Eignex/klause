@@ -61,7 +61,9 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOff
         }
         var emitted = 0
         var attempts = 0
-        while (emitted < STRUCTURED_MOVE_CAP && attempts < STRUCTURED_MOVE_CAP * MOVE_ATTEMPT_STRIDE) {
+        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
+            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
+        ) {
             attempts++
             if (state.rng.nextBoolean() && fixed.size >= 2) {
                 val i = fixed[state.rng.nextInt(fixed.size)]
@@ -111,10 +113,5 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOff
             if (backVal != indexRange.first + i) bad++
         }
         return bad
-    }
-
-    companion object {
-        const val STRUCTURED_MOVE_CAP: Int = 4
-        const val MOVE_ATTEMPT_STRIDE: Int = 6
     }
 }

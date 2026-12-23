@@ -127,7 +127,7 @@ internal class PartialImplicationArithmetic(private val stop: ExecutionControl) 
     fun admit(value: BigFraction): Boolean {
         val bits = value.maxBitLength()
         stop.charge(1L + bits / Long.SIZE_BITS)
-        return bits <= MAX_BITS && !(stride.due() && stop())
+        return bits <= MAX_IMPLICATION_BITS && !(stride.due() && stop())
     }
 
     fun affineValue(value: BigFraction, scale: BigFraction, offset: BigFraction): BigFraction? {
@@ -161,9 +161,5 @@ internal class PartialImplicationArithmetic(private val stop: ExecutionControl) 
         }
         if (stop()) return null
         return ExplainedLinearBound(total, strict, SearchAtomPremise.All(premises))
-    }
-
-    private companion object {
-        const val MAX_BITS = 4096
     }
 }

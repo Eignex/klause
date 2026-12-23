@@ -28,7 +28,7 @@ internal class SimplexCostPerturbation(
         pricing: SimplexPhasePricing,
         work: LpWork,
     ): Boolean {
-        if (rounds >= MAX_ROUNDS) return false
+        if (rounds >= PERTURBATION_MAX_ROUNDS) return false
         val numVars = model.numVars
         val products = pricing.columnProducts(pricing.objectiveDuals())
         work.add(numVars.toLong())
@@ -36,8 +36,8 @@ internal class SimplexCostPerturbation(
         val next = DoubleArray(numVars) { current?.get(it) ?: numerical.costD(it) }
         val round = rounds + 1
         val multiplier = roundMultiplier(round)
-        val scale = BASE_SCALE * multiplier
-        val floor = MIN_FLOOR * multiplier
+        val scale = PERTURBATION_BASE_SCALE * multiplier
+        val floor = PERTURBATION_MIN_FLOOR * multiplier
         var shifted = 0
         for (j in 0 until numVars) {
             val side = status[j]
@@ -75,7 +75,7 @@ internal class SimplexCostPerturbation(
         magnitude: Double,
     ): Double {
         if (!reduced.isFinite()) return Double.NaN
-        val healLimit = MAX_HEAL_RATIO * maxOf(1.0, costMag)
+        val healLimit = PERTURBATION_MAX_HEAL_RATIO * maxOf(1.0, costMag)
         return when (side) {
             VarStatus.AT_LOWER -> {
                 val heal = if (reduced < 0.0) -reduced else 0.0
@@ -109,10 +109,6 @@ internal class SimplexCostPerturbation(
     }
 
     private companion object {
-        const val MAX_ROUNDS: Int = 3
-        const val BASE_SCALE: Double = 1e-5
-        const val MIN_FLOOR: Double = 2e-6
-        const val MAX_HEAL_RATIO: Double = 1e-3
         const val ROUND_STRIDE: Long = 1_000_003L
         const val GOLDEN_GAMMA: Long = -7046029254386353131L
         const val MIX_MULTIPLIER_1: Long = -4658895280553007687L

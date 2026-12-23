@@ -24,6 +24,7 @@ import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -501,19 +502,13 @@ class LpPrimalRoundingTest {
             val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1, 2, 1, 2))
             var expired = false
             var childCalls = 0
-            val factory = RecordingLpEngineFactory(object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newPersistentSolver(
-                    model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int, iterationLimit: Int,
-                    workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-                ): PersistentLpSolver {
-                    val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                        refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                    return object : PersistentLpSolver by delegate {
-                        override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                            if (cancelChild && childCalls == 2) expired = true
-                            return delegate.resolveBounds(LpFloatAllowance(allowance?.work ?: 0L, 1)).also {
-                                if (++childCalls == 3) expired = true
-                            }
+            val factory = RecordingLpEngineFactory(persistentEngineFactory { request ->
+                val delegate = request.production()
+                object : PersistentLpSolver by delegate {
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                        if (cancelChild && childCalls == 2) expired = true
+                        return delegate.resolveBounds(LpFloatAllowance(allowance?.work ?: 0L, 1)).also {
+                            if (++childCalls == 3) expired = true
                         }
                     }
                 }
@@ -601,17 +596,11 @@ class LpPrimalRoundingTest {
                 }
                 stopped
             }
-            val factory = RecordingLpEngineFactory(object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newPersistentSolver(
-                    model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int, iterationLimit: Int,
-                    workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-                ): PersistentLpSolver {
-                    val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                        refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                    return object : PersistentLpSolver by delegate {
-                        override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
-                            delegate.resolveBounds(allowance)?.also { ownerPoint = it.primal }
-                    }
+            val factory = RecordingLpEngineFactory(persistentEngineFactory { request ->
+                val delegate = request.production()
+                object : PersistentLpSolver by delegate {
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+                        delegate.resolveBounds(allowance)?.also { ownerPoint = it.primal }
                 }
             })
             LpEngine(problem, objective,

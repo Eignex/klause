@@ -389,4 +389,42 @@ class PbConflictResolventTest {
 
         assertFalse(cp.prefersNativeConflictAnalysis)
     }
+
+    @Test
+    fun `a single component session should prefer native conflict analysis when integer columns exist`() {
+        for (domain in listOf(IntDomain(0, 0), IntDomain(0, 10))) {
+            val native = PropagationSession(Problem(3, 1, arrayOf(domain), arrayOf(
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
+            )), pbLearning = false)
+            val cp = CpSearchComponent(native)
+            val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(3))
+            assertIs<ComponentResult.Consistent>(shared.initialize())
+            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(Lit.make(1, true))))
+
+            assertTrue(cp.prefersNativeConflictAnalysis)
+        }
+    }
+
+    @Test
+    fun `a Boolean objective cutoff should supply a PB row during conflict analysis`() {
+        val native = PropagationSession(Problem(5, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true))),
+        )), nativeSat = false, pbLearning = true)
+        native.holdObjectiveCutoff(longArrayOf(1, 0, 1, 1, 1), LongArray(0))
+        assertIs<PropagationResult.Implied>(native.tightenObjectiveCutoff(bigIntOf(2)))
+        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertEquals(1, learned.backjumpLevel)
+        native.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(native.addLearnedPb(
+            learned.weights, learned.literals, learned.degree, learned.lbd,
+        ))
+        assertEquals(true, native.boolValue(1))
+    }
 }

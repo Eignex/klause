@@ -5,6 +5,7 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -113,11 +114,10 @@ private fun numericalLinearSearch(
                 base, originalDirection(direction), checking, withinRounding = true,
             )
         } else {
-            direction.subList(problem.numRealVars, direction.size).all { it.isZero } &&
-                objective?.let {
-                    problem.provesUnboundedWithinTolerance(it, sample, direction.take(problem.numRealVars), policy,
-                        checking)
-                } == true
+            objective?.let {
+                problem.provesUnboundedWithinTolerance(it, sample, direction.take(problem.numRealVars), policy,
+                    checking, integers = direction.drop(problem.numRealVars))
+            } == true
         }
 
     val publication = SourcePublicationObserver(onAccepted)
@@ -185,10 +185,9 @@ private fun numericalLinearSearch(
 
 internal fun PreparedLinearSource.inwardDeclarationPoint(sample: Sample, stop: ExecutionControl): Sample? {
     val declarations = checkNotNull(workingToleranceDeclarations)
-    val approximations = DoubleArray(sample.numRealVars, sample::approximateRealValue)
-    val coordinates = sample.exactReals?.toMutableList() ?: approximations.mapTo(ArrayList(approximations.size)) {
-        BigFraction.ofDouble(it) ?: return null
-    }
+    val located = if (sample.exactReals == null) sample.exactly() ?: return null else sample
+    val approximations = located.reals
+    val coordinates = checkNotNull(located.exactReals).toMutableList()
     var changed = false
     for ((index, reference) in view.columns.withIndex()) {
         stop.charge(1L)
@@ -206,11 +205,11 @@ internal fun PreparedLinearSource.inwardDeclarationPoint(sample: Sample, stop: E
         } ?: return null
         val dyadic = BigFraction.ofDouble(inward) ?: return null
         if ((lower != null && dyadic < lower) || (upper != null && dyadic > upper)) return null
-        approximations[id] = inward
+        approximations[id] = dyadic.toDouble()
         coordinates[id] = dyadic
         changed = true
     }
-    return if (changed) sample.copy(reals = approximations, exactReals = coordinates) else null
+    return if (changed) located.copy(reals = approximations, exactReals = coordinates) else null
 }
 
 private fun BigFraction.inwardDouble(upper: Boolean): Double? {

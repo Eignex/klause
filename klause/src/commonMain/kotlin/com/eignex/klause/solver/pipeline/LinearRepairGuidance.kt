@@ -19,8 +19,8 @@ internal class LinearRepairGuidance : AutoCloseable {
 
     fun remember(source: SourceProofContext, point: Map<SourceCoordinate, Double>,
         budget: SourceLpBudget, token: ExecutionControl): Boolean {
-        if (closed || hint != null || point.isEmpty() || point.size > MAX_COLUMNS ||
-            source.coordinateCount > MAX_COLUMNS || token()) return false
+        if (closed || hint != null || point.isEmpty() || point.size > REPAIR_GUIDANCE_MAX_COLUMNS ||
+            source.coordinateCount > REPAIR_GUIDANCE_MAX_COLUMNS || token()) return false
         val funding = budget.funding ?: return false
         val work = 1L + 2L * point.size + source.coordinateCount
         val bytes = 256L + 128L * point.size + 64L * source.coordinateCount
@@ -43,9 +43,5 @@ internal class LinearRepairGuidance : AutoCloseable {
     override fun close() {
         closed = true
         hint = null
-    }
-
-    companion object {
-        const val MAX_COLUMNS = 4096
     }
 }

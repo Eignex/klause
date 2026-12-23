@@ -8,12 +8,11 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.toLongExact
-
-internal const val EXACT_INTEGER_DOUBLE_MAX: Long = 9_007_199_254_740_992L
 
 internal fun Linear.finiteRelaxationSupported(): Boolean = hasRealStorage ||
     (if (isImplied) checkNotNull(guardedForm).rows else linearRows).all { it.finiteRelaxationSupported() }
@@ -23,13 +22,13 @@ internal fun LinearRow.finiteRelaxationSupported(): Boolean = relation != Linear
         (!strict && activator == LinearRow.ALWAYS && numericalRow() != null))
 
 internal fun LinearRow.compactRelaxationSupported(): Boolean = when (val c = constants) {
-    is IntegerConstants -> c.bound in -EXACT_INTEGER_DOUBLE_MAX..EXACT_INTEGER_DOUBLE_MAX &&
-        c.maxAbsCoeff <= EXACT_INTEGER_DOUBLE_MAX
+    is IntegerConstants -> c.bound in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER &&
+        c.maxAbsCoeff <= MAX_EXACT_INTEGER
     is IntegralConstants -> c.exactBound.fitsLong() &&
-        c.exactBound.toLongExact() in -EXACT_INTEGER_DOUBLE_MAX..EXACT_INTEGER_DOUBLE_MAX &&
+        c.exactBound.toLongExact() in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER &&
         (0 until size).all {
             c.exactCoeff(it).fitsLong() &&
-                c.exactCoeff(it).toLongExact() in -EXACT_INTEGER_DOUBLE_MAX..EXACT_INTEGER_DOUBLE_MAX
+                c.exactCoeff(it).toLongExact() in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER
         }
     else -> false
 }

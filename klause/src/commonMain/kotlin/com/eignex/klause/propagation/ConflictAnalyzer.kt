@@ -296,44 +296,40 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         }
 
         if (state.integerRowLearning && seedFactorId >= 0) {
-            val clauseSeed = checkNotNull(seedReason)
-            val fallback = runResolution(clauseResolvent, clauseSeed, currentLevel)
-            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            (fallback as? AnalysisResult.Learned)?.let {
-                state.arithmeticLearningTrace?.clause("integer.fallback", it.literals, state)
-            }
-            val row = (fallback as? AnalysisResult.Learned)?.takeIf {
-                state.hasIntegerArithmeticSource(seedFactorId).also { supported ->
-                    if (supported) return@also
-                    // A cutoff row over Boolean and integer terms explains its conflicts, but no row learner takes it.
-                    if (state.factorAt(seedFactorId) is ObjectiveCutoffPropagator) {
-                        state.declineIntegerRow(IntegerLearningDecline.SeedBooleanTerms)
-                    } else {
-                        state.arithmeticLearningTrace?.record("integer.decline.seed-source")
+            if (state.hasIntegerArithmeticSource(seedFactorId)) {
+                val clauseSeed = checkNotNull(seedReason)
+                val fallback = runResolution(clauseResolvent, clauseSeed, currentLevel)
+                if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
+                (fallback as? AnalysisResult.Learned)?.let {
+                    state.arithmeticLearningTrace?.clause("integer.fallback", it.literals, state)
+                }
+                val row = (fallback as? AnalysisResult.Learned)?.let {
+                    if (integerProbe && state.problem.numBoolVars == 0) {
+                        if (state.work > state.workLimit) throw FinitePropagationInterrupted()
+                        if (it.asserting && it.literals.isNotEmpty()) state.integerRowProbeSkips++
+                        lastResolvent = clauseResolvent
+                        return it
                     }
+                    IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
                 }
-            }?.let {
-                if (integerProbe && state.problem.numBoolVars == 0) {
-                    if (state.work > state.workLimit) throw FinitePropagationInterrupted()
-                    if (it.asserting && it.literals.isNotEmpty()) state.integerRowProbeSkips++
+                if (fallback !is AnalysisResult.Learned) {
+                    state.arithmeticLearningTrace?.record("integer.decline.no-clausal-fallback")
+                }
+                if (row != null) {
+                    state.integerRowsDerived++
+                    state.arithmeticLearningTrace?.row("integer.derived", row.row, state)
+                    state.arithmeticLearningTrace?.record("integer.native-target", row.backjumpLevel.toLong())
                     lastResolvent = clauseResolvent
-                    return it
+                    return row
                 }
-                IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
-            }
-            if (fallback !is AnalysisResult.Learned) {
-                state.arithmeticLearningTrace?.record("integer.decline.no-clausal-fallback")
-            }
-            if (row != null) {
-                state.integerRowsDerived++
-                state.arithmeticLearningTrace?.row("integer.derived", row.row, state)
-                state.arithmeticLearningTrace?.record("integer.native-target", row.backjumpLevel.toLong())
-                lastResolvent = clauseResolvent
-                return row
-            }
-            if (rowResolvent == null) {
-                lastResolvent = clauseResolvent
-                return fallback
+                if (rowResolvent == null) {
+                    lastResolvent = clauseResolvent
+                    return fallback
+                }
+            } else if (state.factorAt(seedFactorId) is ObjectiveCutoffPropagator) {
+                state.declineIntegerRow(IntegerLearningDecline.SeedBooleanTerms)
+            } else {
+                state.arithmeticLearningTrace?.record("integer.decline.seed-source")
             }
         }
 

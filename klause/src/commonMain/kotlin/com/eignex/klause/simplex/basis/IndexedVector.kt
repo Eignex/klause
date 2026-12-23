@@ -1,12 +1,10 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.SparseSlices
 import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.math.sqrt
-
-// Smallest normal double; smaller square sums need scaling to retain precision.
-private const val MIN_NORMAL = 2.2250738585072014e-308
 
 // From this share of stored positions, one contiguous pass over the whole array costs less than the indexed
 // loads, and reaches the vectorised kernel. Positions outside the support hold zero, so the norm is the same.

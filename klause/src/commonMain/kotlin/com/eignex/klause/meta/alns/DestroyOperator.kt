@@ -24,17 +24,13 @@ internal fun interface DestroyOperator {
         incumbent: Sample,
         objective: Objective,
         fraction: Double,
+        assumptions: Assumptions,
+        cancellation: ExecutionControl,
     ): FreedVars
 
     fun destroy(
-        rng: Random,
-        problem: BakedProblem,
-        incumbent: Sample,
-        objective: Objective,
-        fraction: Double,
-        assumptions: Assumptions,
-        cancellation: ExecutionControl,
-    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction)
+        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
+    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
 
     companion object {
         val Random: DestroyOperator = RandomDestroy
@@ -62,7 +58,6 @@ internal fun interface DestroyOperator {
     }
 }
 
-private const val SHAW_EXPONENT: Double = 3.0
 private const val RINS_AGREEMENT_TOLERANCE: Double = 1e-6
 private const val FINITE_BOUND_MIN: Long = Long.MIN_VALUE / 2L
 private const val FINITE_BOUND_MAX: Long = Long.MAX_VALUE / 2L
@@ -115,18 +110,15 @@ private fun shawPick(
     boolCount: Int,
     cancellation: ExecutionControl,
 ): FreedVars {
-    val empty = FreedVars(emptyIntArray(), emptyIntArray())
     val n = minOf(count, ranked.size)
-    if (n <= 0) return empty
+    if (n <= 0) return FreedVars.NONE
     var remaining = ranked.size
     val picked = IntArray(n)
-    var freedBools = 0
     for (step in 0 until n) {
-        if (!visitDestroyEntry(cancellation)) return empty
+        if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
         val pos = (rng.nextDouble().pow(SHAW_EXPONENT) * remaining).toInt().coerceIn(0, remaining - 1)
         val id = ranked[pos]
         picked[step] = id
-        if (id < boolCount) freedBools++
         // Shift left to preserve the descending priority order of the remaining tail when small, or swap
         // tail when large to keep O(k * remaining) bounded.
         if (remaining <= 256) {
@@ -136,23 +128,10 @@ private fun shawPick(
         }
         remaining--
     }
-    val bools = IntArray(freedBools)
-    val ints = IntArray(n - freedBools)
-    var bi = 0
-    var ii = 0
-    for (id in picked) {
-        if (id < boolCount) bools[bi++] = id else ints[ii++] = id - boolCount
-    }
-    return if (cancellation()) empty else FreedVars(bools, ints)
+    return if (cancellation()) FreedVars.NONE else FreedVars.split(picked, boolCount)
 }
 
 private object WorstObjectiveDestroy : DestroyOperator {
-    private val empty = FreedVars(emptyIntArray(), emptyIntArray())
-
-    override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
-    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
-
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
@@ -164,8 +143,8 @@ private object WorstObjectiveDestroy : DestroyOperator {
     ): FreedVars {
         val boolCount = problem.numBoolVars
         val total = boolCount + problem.numIntVars
-        if (total == 0 || cancellation()) return empty
-        val slack = objectiveSlack(problem, incumbent, objective, cancellation) ?: return empty
+        if (total == 0 || cancellation()) return FreedVars.NONE
+        val slack = objectiveSlack(problem, incumbent, objective, cancellation) ?: return FreedVars.NONE
         val k = (fraction * total).toInt().coerceIn(1, total)
         val ranked = (0 until total).sortedByDescending { slack[it] }.toIntArray()
         return shawPick(rng, ranked, k, boolCount, cancellation)
@@ -173,12 +152,6 @@ private object WorstObjectiveDestroy : DestroyOperator {
 }
 
 private class RinsDestroy(private val rootLpPoint: SharedRootLpPoint) : DestroyOperator {
-    private val empty = FreedVars(emptyIntArray(), emptyIntArray())
-
-    override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
-    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
-
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
@@ -192,12 +165,12 @@ private class RinsDestroy(private val rootLpPoint: SharedRootLpPoint) : DestroyO
             ?: return AdjacencyDestroy.destroy(rng, problem, incumbent, objective, fraction, assumptions, cancellation)
         val boolCount = problem.numBoolVars
         val total = boolCount + problem.numIntVars
-        if (total == 0 || cancellation()) return empty
+        if (total == 0 || cancellation()) return FreedVars.NONE
         val distances = DoubleArray(total)
         var disagreeCount = 0
         val nBool = minOf(boolCount, lp.boolValues.size)
         for (b in 0 until nBool) {
-            if (!visitDestroyEntry(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
             if (!lp.boolKnown[b]) continue
             val inc = if (incumbent.boolValue(b)) 1.0 else 0.0
             val diff = abs(inc - lp.boolValues[b])
@@ -208,7 +181,7 @@ private class RinsDestroy(private val rootLpPoint: SharedRootLpPoint) : DestroyO
         }
         val nInt = minOf(problem.numIntVars, lp.intValues.size)
         for (i in 0 until nInt) {
-            if (!visitDestroyEntry(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
             if (!lp.intKnown[i]) continue
             val diff = abs(incumbent.intValue(i).toDouble() - lp.intValues[i])
             if (diff >= RINS_AGREEMENT_TOLERANCE) {
@@ -231,12 +204,6 @@ private class RinsDestroy(private val rootLpPoint: SharedRootLpPoint) : DestroyO
 }
 
 private object ObjectiveClusterDestroy : DestroyOperator {
-    private val empty = FreedVars(emptyIntArray(), emptyIntArray())
-
-    override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
-    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
-
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
@@ -248,15 +215,15 @@ private object ObjectiveClusterDestroy : DestroyOperator {
     ): FreedVars {
         val boolCount = problem.numBoolVars
         val total = boolCount + problem.numIntVars
-        if (total == 0 || cancellation()) return empty
-        val slack = objectiveSlack(problem, incumbent, objective, cancellation) ?: return empty
+        if (total == 0 || cancellation()) return FreedVars.NONE
+        val slack = objectiveSlack(problem, incumbent, objective, cancellation) ?: return FreedVars.NONE
         var positiveCount = 0
         for (s in slack) if (s > 0.0) positiveCount++
         if (positiveCount == 0) {
             return AdjacencyDestroy.destroy(rng, problem, incumbent, objective, fraction, assumptions, cancellation)
         }
         val projection = if (problem.numFactors == 0) null else {
-            LocalSearchProblem.adjacencyOccurrences(problem, cancellation) ?: return empty
+            LocalSearchProblem.adjacencyOccurrences(problem, cancellation) ?: return FreedVars.NONE
         }
         val positives = IntArray(positiveCount)
         var p = 0
@@ -269,12 +236,6 @@ private object ObjectiveClusterDestroy : DestroyOperator {
 }
 
 private object RandomDestroy : DestroyOperator {
-    private val empty = FreedVars(emptyIntArray(), emptyIntArray())
-
-    override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
-    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
-
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
@@ -286,15 +247,15 @@ private object RandomDestroy : DestroyOperator {
     ): FreedVars {
         val boolCount = problem.numBoolVars
         val total = boolCount + problem.numIntVars
-        if (total == 0 || cancellation()) return empty
+        if (total == 0 || cancellation()) return FreedVars.NONE
         val count = (fraction * total).toInt().coerceIn(1, total)
         val ids = IntArray(total)
         for (i in ids.indices) {
-            if (!visitDestroyEntry(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
             ids[i] = i
         }
         for (i in ids.lastIndex downTo 1) {
-            if (!visitDestroyEntry(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
             val swap = rng.nextInt(i + 1)
             val id = ids[i]
             ids[i] = ids[swap]
@@ -302,7 +263,7 @@ private object RandomDestroy : DestroyOperator {
         }
         var freedBools = 0
         for (i in 0 until count) {
-            if (!visitDestroyEntry(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
             if (ids[i] < boolCount) freedBools++
         }
         val bools = IntArray(freedBools)
@@ -310,21 +271,15 @@ private object RandomDestroy : DestroyOperator {
         var boolIndex = 0
         var intIndex = 0
         for (i in 0 until count) {
-            if (!visitDestroyEntry(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
             val id = ids[i]
             if (id < boolCount) bools[boolIndex++] = id else ints[intIndex++] = id - boolCount
         }
-        return if (cancellation()) empty else FreedVars(bools, ints)
+        return if (cancellation()) FreedVars.NONE else FreedVars(bools, ints)
     }
 }
 
 private object AdjacencyDestroy : DestroyOperator {
-    private val empty = FreedVars(emptyIntArray(), emptyIntArray())
-
-    override fun destroy(
-        rng: Random, problem: BakedProblem, incumbent: Sample, objective: Objective, fraction: Double,
-    ): FreedVars = destroy(rng, problem, incumbent, objective, fraction, Assumptions.None, ExecutionControl.Never)
-
     override fun destroy(
         rng: Random,
         problem: BakedProblem,
@@ -335,9 +290,9 @@ private object AdjacencyDestroy : DestroyOperator {
         cancellation: ExecutionControl,
     ): FreedVars {
         val total = problem.numBoolVars + problem.numIntVars
-        if (total == 0 || cancellation()) return empty
+        if (total == 0 || cancellation()) return FreedVars.NONE
         val projection = if (problem.numFactors == 0) null else {
-            LocalSearchProblem.adjacencyOccurrences(problem, cancellation) ?: return empty
+            LocalSearchProblem.adjacencyOccurrences(problem, cancellation) ?: return FreedVars.NONE
         }
         return expandCluster(rng, problem, projection, initialSeed = -1, fraction, cancellation)
     }
@@ -352,13 +307,12 @@ internal fun expandCluster(
     fraction: Double,
     cancellation: ExecutionControl,
 ): FreedVars {
-    val empty = FreedVars(emptyIntArray(), emptyIntArray())
     val boolCount = problem.numBoolVars
     val total = boolCount + problem.numIntVars
     val k = (fraction * total).toInt().coerceIn(1, total)
     val remaining = IntArray(total)
     for (v in remaining.indices) {
-        if (!visitDestroyEntry(cancellation)) return empty
+        if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
         remaining[v] = v
     }
     var left = total
@@ -377,13 +331,13 @@ internal fun expandCluster(
     if (initialSeed in 0 until total) enqueue(initialSeed)
 
     for (count in 0 until k) {
-        if (!visitDestroyEntry(cancellation)) return empty
+        if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
         if (queue.isEmpty()) {
             // Discard variables reached by a previous BFS as they are drawn. The first live draw is
             // uniform over the remaining components' variables, and each slot is drawn at most once.
             var seed: Int
             do {
-                if (!visitDestroyEntry(cancellation)) return empty
+                if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
                 val slot = rng.nextInt(left)
                 seed = remaining[slot]
                 remaining[slot] = remaining[--left]
@@ -397,16 +351,16 @@ internal fun expandCluster(
         val graph = projection ?: continue
         val factors = if (v < boolCount) graph.bools[v] else graph.ints[v - boolCount]
         for (fid in factors) {
-            if (!visitDestroyEntry(cancellation)) return empty
+            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
             if (visitedFactors[fid]) continue
             visitedFactors[fid] = true
             val factor = problem.factors[fid]
             for (b in factor.boolVars) {
-                if (!visitDestroyEntry(cancellation)) return empty
+                if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
                 enqueue(b)
             }
             for (i in factor.intVars) {
-                if (!visitDestroyEntry(cancellation)) return empty
+                if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
                 enqueue(boolCount + i)
             }
         }
@@ -416,12 +370,12 @@ internal fun expandCluster(
     var b = 0
     var i = 0
     for (v in freed.indices) {
-        if (!visitDestroyEntry(cancellation)) return empty
+        if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
         if (freed[v]) {
             if (v < boolCount) bools[b++] = v else ints[i++] = v - boolCount
         }
     }
-    return if (cancellation()) empty else FreedVars(bools, ints)
+    return if (cancellation()) FreedVars.NONE else FreedVars(bools, ints)
 }
 
 internal fun visitDestroyEntry(cancellation: ExecutionControl): Boolean {
@@ -435,4 +389,14 @@ internal data class FreedVars(val bools: IntArray, val ints: IntArray) {
     override fun equals(other: Any?): Boolean = other is FreedVars &&
         bools.contentEquals(other.bools) && ints.contentEquals(other.ints)
     override fun hashCode(): Int = 31 * bools.contentHashCode() + ints.contentHashCode()
+
+    companion object {
+        val NONE: FreedVars = FreedVars(emptyIntArray(), emptyIntArray())
+
+        // Separates ids numbered Booleans first, then integers offset by the Boolean count.
+        fun split(ids: IntArray, boolCount: Int): FreedVars = FreedVars(
+            ids.filter { it < boolCount }.toIntArray(),
+            ids.filter { it >= boolCount }.map { it - boolCount }.toIntArray(),
+        )
+    }
 }

@@ -113,7 +113,8 @@ internal class ConnectedDiffnRepair(
             val before = search.work
             val pins = scopeAssumptions ?: params.assumptions.mergedWith(assumptions).mergedWith(selected)
                 .also { scopeAssumptions = it }
-            val complete = search.beginExact(pins, FRAGMENT_DECISIONS, objective.evaluateExact(center), stop, remaining)
+            val complete = search.beginExact(pins, CONNECTED_FRAGMENT_DECISIONS, objective.evaluateExact(center),
+                stop, remaining)
             pay((search.work - before).coerceAtLeast(0L))
             if (!complete) return Step(grant - remaining)
             bound = true
@@ -150,9 +151,5 @@ internal class ConnectedDiffnRepair(
 
     override fun close() {
         handle?.close()
-    }
-
-    private companion object {
-        const val FRAGMENT_DECISIONS = 20_000L
     }
 }

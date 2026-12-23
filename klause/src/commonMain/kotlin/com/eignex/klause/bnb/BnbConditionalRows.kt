@@ -48,9 +48,9 @@ internal class BnbConditionalRows private constructor(val rows: List<Row>) {
                 scale += abs(term)
             }
             return when (op) {
-                LinearOp.LE -> activity > target + ROW_TOL * scale
-                LinearOp.GE -> activity < target - ROW_TOL * scale
-                LinearOp.EQ -> abs(activity - target) > ROW_TOL * scale
+                LinearOp.LE -> activity > target + BNB_ROW_TOLERANCE * scale
+                LinearOp.GE -> activity < target - BNB_ROW_TOLERANCE * scale
+                LinearOp.EQ -> abs(activity - target) > BNB_ROW_TOLERANCE * scale
                 LinearOp.NE -> abs(activity - target) < SIDE_GAP
             }
         }
@@ -65,9 +65,9 @@ internal class BnbConditionalRows private constructor(val rows: List<Row>) {
                 scale += abs(term)
             }
             return when (op) {
-                LinearOp.LE -> rate > ROW_TOL * scale
-                LinearOp.GE -> rate < -ROW_TOL * scale
-                LinearOp.EQ -> abs(rate) > ROW_TOL * scale
+                LinearOp.LE -> rate > BNB_ROW_TOLERANCE * scale
+                LinearOp.GE -> rate < -BNB_ROW_TOLERANCE * scale
+                LinearOp.EQ -> abs(rate) > BNB_ROW_TOLERANCE * scale
                 LinearOp.NE -> false
             }
         }
@@ -92,7 +92,6 @@ internal class BnbConditionalRows private constructor(val rows: List<Row>) {
     }
 
     companion object {
-        private const val ROW_TOL = 1e-7
         private const val SIDE_GAP = 0.5
 
         // Every sum and difference in a big-M row stays within twice this.

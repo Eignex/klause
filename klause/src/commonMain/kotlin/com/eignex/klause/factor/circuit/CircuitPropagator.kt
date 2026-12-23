@@ -11,9 +11,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 
 internal class CircuitPropagator(private val succ: IntArray, private val n: Int) : Propagator {
 
@@ -33,18 +33,11 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
 
     // Clause-form literals, each false in the current state.
     private inner class Reason(val state: PropagationState) {
-        private val seen = IntHashSet()
-        private val literals = IntArrayList()
+        private val cited = ReasonLiterals()
 
-        fun add(lit: Int): Reason {
-            if (lit != Lit.NONE && seen.add(lit)) literals.add(lit)
-            return this
-        }
+        fun add(lit: Int): Reason = apply { cited.add(lit) }
 
-        fun addAll(ant: IntArray?): Reason {
-            ant?.forEach { add(it) }
-            return this
-        }
+        fun addAll(ant: IntArray?): Reason = apply { cited.addAll(ant) }
 
         fun fixed(i: Int): Reason = fixedVar(succ[i])
 
@@ -92,7 +85,7 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
             return this
         }
 
-        fun build(): IntArray? = if (state.currentLevel == 0) null else literals.toIntArray()
+        fun build(): IntArray? = if (state.currentLevel == 0) null else cited.literals()
     }
 
     // Successor variables on a fixed-edge cycle shorter than n, or null.

@@ -61,6 +61,19 @@ class HeldRealCompletionTest {
     }
 
     @Test
+    fun `a point that violates a fractional row over integers should be refuted under a tolerance`() {
+        val row = Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.75)
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(row), numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0),
+            semantics = tolerantReals(emptyArray(), doubleArrayOf(), doubleArrayOf()).semantics)
+        val candidate = Sample(BooleanArray(0), longArrayOf(1L), doubleArrayOf(1.0))
+
+        val completion = HeldRealCompletion(problem, intArrayOf(0)).complete(candidate, ExecutionControl.Never)
+
+        assertEquals(listOf(0), assertIs<Completion.Refuted>(completion).factors.toList())
+    }
+
+    @Test
     fun `a product should be decided at a point that holds every coordinate`() {
         val problem = reals(3, Product.real(0, 1, 2))
 

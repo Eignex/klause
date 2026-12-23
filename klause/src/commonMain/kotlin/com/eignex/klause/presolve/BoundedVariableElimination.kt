@@ -1,9 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -22,13 +20,6 @@ internal class BveResult(
 // N. Eén, A. Biere, "Effective preprocessing in SAT through variable and clause elimination", SAT 2005,
 // https://doi.org/10.1007/11499107_5.
 internal object BoundedVariableElimination {
-
-    // Per-variable bound so a high-degree variable cannot blow up pairwise resolution.
-    private const val RESOLVENT_PRODUCT_CAP = 4_096
-
-    private const val RESOLVENT_WIDTH_CAP = 64
-    private const val PIVOT_WORK_CAP = 65_536
-    private const val CANCEL_POLL_MASK = 0xFF
 
     // Bounded variable elimination directly on PresolveMatrix + MatrixOccurrenceIndex + MatrixChangeCursor.
     // Verifies each candidate Boolean variable appears only in live clean Clause slots (and is not pinned
@@ -56,79 +47,14 @@ internal object BoundedVariableElimination {
         if (control()) return BveResult(changed = false, infeasible = false, interrupted = true)
 
         val savedCursor = cursor.copy()
-        val occ = matrix.occurrences
-        val eligible = BooleanArray(nb) { v -> v !in objectiveBoolVars && occ.boolDegree(v) > 0 }
-        var changed = false
-
-        // Mark any Boolean variable referenced by a live MatrixRow, non-Clause Factor, or non-clean Clause
-        // ineligible, and tombstone tautological clean Clauses.
-        val slotCount = matrix.slotCount
-        for (slot in 0 until slotCount) {
-            control.charge(BVE_WORK_WEIGHT)
-            if ((slot and CANCEL_POLL_MASK) == 0 && control()) {
-                cursor.restoreFrom(savedCursor)
-                return BveResult(changed = changed, infeasible = false, interrupted = true)
-            }
-            if (!matrix.isLive(slot)) continue
-            val row = matrix.rowOrNull(slot)
-            if (row != null) {
-                if (row.activator != LinearRow.ALWAYS && row.activator < nb) eligible[row.activator] = false
-                if (row.hasBools) {
-                    for (k in 0 until row.size) {
-                        val ref = row.refs[k]
-                        if (Term.isBool(ref)) {
-                            val v = Lit.variable(Term.lit(ref))
-                            if (v < nb) eligible[v] = false
-                        }
-                    }
-                }
-                continue
-            }
-            val f = matrix.factorOrNull(slot) ?: continue
-            val clause = f as? Clause
-            var clean = clause != null
-            if (clause != null) {
-                for (lit in clause.literals) {
-                    if (Lit.variable(lit) >= nb) {
-                        clean = false
-                        break
-                    }
-                }
-            }
-            if (!clean) {
-                for (v in f.boolVars) if (v in 0 until nb) eligible[v] = false
-                continue
-            }
-            checkNotNull(clause)
-            if (clause.tautological) {
-                matrix.tombstone(slot, control)
-                changed = true
-            }
-        }
-        if (control()) {
+        val scope = matrix.cleanClauseColumns(objectiveBoolVars, BVE_WORK_WEIGHT, control)
+        var changed = scope.changed
+        if (scope.interrupted) {
             cursor.restoreFrom(savedCursor)
             return BveResult(changed = changed, infeasible = false, interrupted = true)
         }
 
-        // Guard against variables pinned in matrix.columns without a covering unit Clause slot.
-        for (v in 0 until nb) {
-            if (!eligible[v]) continue
-            val pin = matrix.columns.boolValueOrNull(v) ?: continue
-            val expectedLit = Lit.make(v, pin)
-            var hasUnit = false
-            occ.forEachBoolSlot(v, matrix, control) { s ->
-                val c = matrix.factorOrNull(s) as? Clause
-                if (c != null && c.literals.size == 1 && c.literals[0] == expectedLit) {
-                    hasUnit = true
-                    false
-                } else {
-                    true
-                }
-            }
-            if (!hasUnit) eligible[v] = false
-        }
-
-        val order = candidateOrderOnMatrix(matrix, eligible, control)
+        val order = candidateOrderOnMatrix(matrix, scope.eligible, control)
         if (order == null) {
             cursor.restoreFrom(savedCursor)
             return BveResult(changed = changed, infeasible = false, interrupted = true)
@@ -254,7 +180,7 @@ internal object BoundedVariableElimination {
         if (posLits.isEmpty() || negLits.isEmpty()) {
             resolvents = emptyList()
         } else {
-            if (posLits.size.toLong() * negLits.size > RESOLVENT_PRODUCT_CAP) return 0
+            if (posLits.size.toLong() * negLits.size > BVE_RESOLVENT_PRODUCT_CAP) return 0
             val removedVolume = clauses.sumOf { it.size.toLong() }
             var addedVolume = 0L
             val out = ArrayList<IntArray>()
@@ -266,7 +192,7 @@ internal object BoundedVariableElimination {
                     if (work.stopped) return 0
                     if (r == null) continue
                     if (r.isEmpty()) return -1
-                    if (r.size > RESOLVENT_WIDTH_CAP) return 0
+                    if (r.size > BVE_RESOLVENT_WIDTH_CAP) return 0
                     if (seen.add(r.sorted())) {
                         addedVolume += r.size
                         if (addedVolume > removedVolume) return 0
@@ -316,13 +242,13 @@ internal object BoundedVariableElimination {
             private set
 
         fun visit(): Boolean {
-            if (visits >= PIVOT_WORK_CAP) {
+            if (visits >= BVE_PIVOT_WORK_CAP) {
                 stopped = true
                 return false
             }
             visits++
             cancellation.charge(BVE_WORK_WEIGHT)
-            if ((visits and CANCEL_POLL_MASK) == 0 && cancellation()) stopped = true
+            if ((visits and CLAUSE_SCAN_POLL_MASK) == 0 && cancellation()) stopped = true
             return !stopped
         }
     }
@@ -335,6 +261,3 @@ internal object BoundedVariableElimination {
     private fun List<VarElim>.asRebuilds(): SourceRebuilds =
         SourceRebuilds(asReversed().map { RebuildStep.SatisfyClauses(it.v, it.clauses) })
 }
-
-// Work units per candidate, occurrence, literal or clause pair visited, relative to one simplex operation.
-private const val BVE_WORK_WEIGHT = 10L

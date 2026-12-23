@@ -184,12 +184,20 @@ never claims a tighter one.
 
 An objective known only as a scoring function gives the search nothing to propagate. It
 then enumerates feasible models, scores each and excludes it. If the function can supply
-bounds, those are used to skip branches. Floating-point scores can tie when the true
-values differ: `2^60` and `2^60 + 1` round to the same number. A function can therefore
-supply a rational score as well. In [exact mode](08-numbers.md) that score decides which
-solution is better and what is proved, while the rounded one still guides the search.
+bounds, those are used to skip branches.
+
+The function always reads complete solutions of the original model, although the search
+works on the [reduced one](04-presolve.md#undoing-it). Each candidate is restored before it
+is scored. When the function bounds a branch, the ranges it sees are computed from the
+remaining ones through the same undo list, so a substituted `y = 12 - x` has the range that
+`x` leaves it.
 
 ## At a leaf
+
+Propagation works on whole numbers. A row over integers with fractional constants, such as
+`0.5 x > 0.5`, therefore waits for the leaf, where the finished assignment is put into it and
+a violation refutes the leaf like any other conflict. Exact mode evaluates the row exactly
+and numerical mode allows it the model's tolerance.
 
 When all Booleans and integers are decided, a model with real variables still needs values
 for them. This search does not branch on real numbers. The leaf fixes the discrete part

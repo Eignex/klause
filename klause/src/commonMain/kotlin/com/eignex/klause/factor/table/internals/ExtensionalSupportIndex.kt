@@ -2,8 +2,6 @@ package com.eignex.klause.factor.table.internals
 
 import com.eignex.util.arrays.argsortBy
 
-private const val SUPPORT_TRAVERSAL_BATCH = 256
-
 internal class ExtensionalSupportIndex private constructor(val columns: Array<Column>, val retainedBytes: Long) {
     // Sorting reads two rows per comparison. Keep both the row and its value unboxed.
     internal fun interface ColumnValue {
@@ -151,12 +149,10 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
     }
 
     companion object {
-        const val MAX_BYTES = 32L * 1024 * 1024
-
         fun build(
             tuples: LongArray,
             arity: Int,
-            maxBytes: Long = MAX_BYTES,
+            maxBytes: Long = SUPPORT_INDEX_MAX_BYTES,
             poll: () -> Unit = {},
         ): ExtensionalSupportIndex? {
             val columns = ArrayList<Column>(arity)
@@ -174,7 +170,7 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
 
         fun buildColumn(
             count: Int,
-            maxBytes: Long = MAX_BYTES,
+            maxBytes: Long = SUPPORT_INDEX_MAX_BYTES,
             poll: () -> Unit = {},
             value: ColumnValue,
         ): Column? {

@@ -10,8 +10,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 
-private const val SHARED_PREMISE_VISIT_LIMIT = 4096
-
 internal class SharedCpPremiseStack {
     val literals = IntArrayList(4)
     val children = ArrayList<IntArray?>(4)

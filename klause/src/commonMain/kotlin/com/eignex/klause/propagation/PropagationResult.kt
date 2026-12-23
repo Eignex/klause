@@ -121,43 +121,21 @@ sealed interface PropagationResult {
 
         /** This implied set as [Assumptions]; the layouts match, so each array is copied without rebuilding. */
         fun toAssumptions(): Assumptions = Assumptions(
-            boolKeys = boolKeys.copyOf(),
-            boolValues = boolValues.copyOf(),
-            intKeys = intKeys.copyOf(),
-            intValues = intValues.copyOf(),
-            deductions = DeducedRestrictions(
-                intMinKeys = intMinKeys.copyOf(),
-                intMinValues = intMinValues.copyOf(),
-                intMaxKeys = intMaxKeys.copyOf(),
-                intMaxValues = intMaxValues.copyOf(),
-                intHoleVarIds = intHoleVarIds.copyOf(),
-                intHoleValues = intHoleValues.copyOf(),
-                intSetKeys = intSetKeys.copyOf(),
-                intSetOffsets = intSetOffsets.copyOf(),
-                intSetValues = intSetValues.copyOf(),
+            boolKeys, boolValues, intKeys, intValues,
+            DeducedRestrictions(
+                intMinKeys, intMinValues, intMaxKeys, intMaxValues, intHoleVarIds, intHoleValues,
+                intSetKeys, intSetOffsets, intSetValues,
             ),
-        )
+        ).snapshot()
 
         /** Map view. Allocates a `LinkedHashMap` per access; hot paths should use
          *  [forEachBool] / [boolValueOrNull] instead. */
         val bools: Map<Int, Boolean>
-            get() = if (boolKeys.isEmpty()) {
-                emptyMap()
-            } else {
-                LinkedHashMap<Int, Boolean>(boolKeys.size).also { m ->
-                    for (i in boolKeys.indices) m[boolKeys[i]] = boolValues[i]
-                }
-            }
+            get() = pinMap(boolKeys) { boolValues[it] }
 
         /** Map view. See [bools]. */
         val ints: Map<Int, Long>
-            get() = if (intKeys.isEmpty()) {
-                emptyMap()
-            } else {
-                LinkedHashMap<Int, Long>(intKeys.size).also { m ->
-                    for (i in intKeys.indices) m[intKeys[i]] = intValues[i]
-                }
-            }
+            get() = pinMap(intKeys) { intValues[it] }
 
         override fun equals(other: Any?): Boolean {
             if (other !is Implied) return false
@@ -175,23 +153,7 @@ sealed interface PropagationResult {
             return h
         }
 
-        override fun toString(): String = buildString {
-            append("Implied(bools={")
-            for (i in boolKeys.indices) {
-                if (i > 0) append(", ")
-                append(boolKeys[i])
-                append("=")
-                append(boolValues[i])
-            }
-            append("}, ints={")
-            for (i in intKeys.indices) {
-                if (i > 0) append(", ")
-                append(intKeys[i])
-                append("=")
-                append(intValues[i])
-            }
-            append("})")
-        }
+        override fun toString(): String = "Implied(bools=$bools, ints=$ints)"
 
         /**
          * Conjunction with [other]: conflicting assignments or empty narrowed domains return [Unsat], bounds take
@@ -201,58 +163,41 @@ sealed interface PropagationResult {
         fun merge(other: Implied): PropagationResult = ImpliedMerger(this, other).merge()
 
         /** This implied set with int [v]'s lower bound raised to at least [newMin]. */
-        fun withMin(v: Int, newMin: Long): Implied {
-            val mins = MutableIntLongMap()
-            forEachIntMin { k, vv -> mins.put(k, vv) }
+        fun withMin(v: Int, newMin: Long): Implied = edited { mins, _, _ ->
             mins.put(v, maxOf(mins.getOrDefault(v, Long.MIN_VALUE), newMin))
-            val maxes = MutableIntLongMap()
-            forEachIntMax { k, vv -> maxes.put(k, vv) }
-            return build(boolMap(), intMap(), mins, maxes, holeSet(), setMap())
         }
 
         /** This implied set with int [v]'s upper bound lowered to at most [newMax]. */
-        fun withMax(v: Int, newMax: Long): Implied {
-            val mins = MutableIntLongMap()
-            forEachIntMin { k, vv -> mins.put(k, vv) }
-            val maxes = MutableIntLongMap()
-            forEachIntMax { k, vv -> maxes.put(k, vv) }
+        fun withMax(v: Int, newMax: Long): Implied = edited { _, maxes, _ ->
             maxes.put(v, minOf(maxes.getOrDefault(v, Long.MAX_VALUE), newMax))
-            return build(boolMap(), intMap(), mins, maxes, holeSet(), setMap())
         }
 
         /** This implied set with interior [value] excluded from int [v]'s domain (`v ≠ value`). */
-        fun withHole(v: Int, value: Long): Implied {
-            val mins = MutableIntLongMap()
-            forEachIntMin { k, vv -> mins.put(k, vv) }
-            val maxes = MutableIntLongMap()
-            forEachIntMax { k, vv -> maxes.put(k, vv) }
-            val holes = holeSet()
+        fun withHole(v: Int, value: Long): Implied = edited { _, _, holes ->
             holes.getOrPut(v) { LongHashSet() }.add(value)
-            return build(boolMap(), intMap(), mins, maxes, holes, setMap())
         }
 
-        private fun boolMap(): MutableIntObjectMap<Boolean> {
-            val m = MutableIntObjectMap<Boolean>()
-            forEachBool { k, v -> m.put(k, v) }
-            return m
-        }
-
-        private fun intMap(): MutableIntLongMap {
-            val m = MutableIntLongMap()
-            forEachInt { k, v -> m.put(k, v) }
-            return m
-        }
-
-        private fun holeSet(): MutableIntObjectMap<LongHashSet> {
+        private inline fun edited(
+            edit: (
+                mins: MutableIntLongMap,
+                maxes: MutableIntLongMap,
+                holes: MutableIntObjectMap<LongHashSet>,
+            ) -> Unit,
+        ): Implied {
+            val bools = MutableIntObjectMap<Boolean>()
+            forEachBool { k, v -> bools.put(k, v) }
+            val ints = MutableIntLongMap()
+            forEachInt { k, v -> ints.put(k, v) }
+            val mins = MutableIntLongMap()
+            forEachIntMin { k, v -> mins.put(k, v) }
+            val maxes = MutableIntLongMap()
+            forEachIntMax { k, v -> maxes.put(k, v) }
             val holes = MutableIntObjectMap<LongHashSet>()
             forEachIntHole { id, v -> holes.getOrPut(id) { LongHashSet() }.add(v) }
-            return holes
-        }
-
-        private fun setMap(): MutableIntObjectMap<LongArray> {
-            val m = MutableIntObjectMap<LongArray>()
-            forEachIntSet { id, survivors -> m.put(id, survivors) }
-            return m
+            val sets = MutableIntObjectMap<LongArray>()
+            forEachIntSet { id, survivors -> sets.put(id, survivors) }
+            edit(mins, maxes, holes)
+            return build(bools, ints, mins, maxes, holes, sets)
         }
 
         /** Shared [PropagationResult] instances. */
@@ -267,45 +212,22 @@ sealed interface PropagationResult {
             ): Implied {
                 val bKeys = bools.sortedKeys()
                 val iKeys = ints.sortedKeys()
-                val minK = mins.sortedKeys()
-                val maxK = maxes.sortedKeys()
-                val holeK = holes.sortedKeys()
-                val setK = sets.sortedKeys()
-                if (bKeys.isEmpty() && iKeys.isEmpty() && minK.isEmpty() &&
-                    maxK.isEmpty() && holeK.isEmpty() && setK.isEmpty()
-                ) {
-                    return EMPTY
-                }
-                val holeCount = holeK.sumOf { holes.getValue(it).size }
-                val holeIds = IntArray(holeCount)
-                val holeVals = LongArray(holeCount)
-                var hw = 0
-                for (id in holeK) {
-                    for (v in holes.getValue(id).toLongArray().also { it.sort() }) {
-                        holeIds[hw] = id
-                        holeVals[hw] = v
-                        hw++
-                    }
-                }
-                val setOffsets = IntArray(setK.size + 1)
-                for (i in setK.indices) setOffsets[i + 1] = setOffsets[i] + sets.getValue(setK[i]).size
-                val setVals = LongArray(setOffsets[setK.size])
-                var w = 0
-                for (k in setK) for (sv in sets.getValue(k)) setVals[w++] = sv
+                val deduced = DeducedRestrictions.build(mins, maxes, holes, sets)
+                if (bKeys.isEmpty() && iKeys.isEmpty() && deduced.isEmpty) return EMPTY
                 return Implied(
                     boolKeys = bKeys,
                     boolValues = BooleanArray(bKeys.size) { bools.getValue(bKeys[it]) },
                     intKeys = iKeys,
                     intValues = LongArray(iKeys.size) { ints.getOrDefault(iKeys[it], 0L) },
-                    intMinKeys = minK,
-                    intMinValues = LongArray(minK.size) { mins.getOrDefault(minK[it], 0L) },
-                    intMaxKeys = maxK,
-                    intMaxValues = LongArray(maxK.size) { maxes.getOrDefault(maxK[it], 0L) },
-                    intHoleVarIds = if (holeCount == 0) emptyIntArray() else holeIds,
-                    intHoleValues = if (holeCount == 0) emptyLongArray() else holeVals,
-                    intSetKeys = if (setK.isEmpty()) emptyIntArray() else setK,
-                    intSetOffsets = if (setK.isEmpty()) emptyIntArray() else setOffsets,
-                    intSetValues = if (setK.isEmpty()) emptyLongArray() else setVals,
+                    intMinKeys = deduced.intMinKeys,
+                    intMinValues = deduced.intMinValues,
+                    intMaxKeys = deduced.intMaxKeys,
+                    intMaxValues = deduced.intMaxValues,
+                    intHoleVarIds = deduced.intHoleVarIds,
+                    intHoleValues = deduced.intHoleValues,
+                    intSetKeys = deduced.intSetKeys,
+                    intSetOffsets = deduced.intSetOffsets,
+                    intSetValues = deduced.intSetValues,
                 )
             }
 

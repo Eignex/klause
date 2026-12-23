@@ -158,10 +158,6 @@ internal sealed interface SpatialPropagationResult {
  * and certified rational exact mode.
  */
 internal object SpatialPropagator {
-    private const val MAX_PROPAGATION_STEPS = 4096
-    private const val MAX_EXACT_PROPAGATION_STEPS = 128
-    private const val MIN_REL_IMPROVEMENT = 1e-9
-    private const val MIN_EXACT_REL_IMPROVEMENT = 1e-4
 
     fun propagateNumerical(
         graph: SpatialExpressionGraph,
@@ -225,7 +221,7 @@ internal object SpatialPropagator {
         }
 
         var steps = 0
-        while (queue.isNotEmpty() && steps < MAX_PROPAGATION_STEPS && !stop()) {
+        while (queue.isNotEmpty() && steps < SPATIAL_MAX_PROPAGATION_STEPS && !stop()) {
             val col = queue.removeFirst()
             inQueue[col] = false
             steps++
@@ -621,7 +617,7 @@ internal object SpatialPropagator {
         }
 
         var steps = 0
-        while (queue.isNotEmpty() && steps < MAX_EXACT_PROPAGATION_STEPS && !stop()) {
+        while (queue.isNotEmpty() && steps < SPATIAL_MAX_EXACT_PROPAGATION_STEPS && !stop()) {
             val col = queue.removeFirst()
             inQueue[col] = false
             steps++
@@ -927,9 +923,9 @@ internal object SpatialPropagator {
         if ((old.lower <= 0.0 && next.lower > 0.0) || (old.upper >= 0.0 && next.upper < 0.0)) return true
         if (next.isEmpty || (!old.isPoint && next.isPoint)) return true
         val loImproved = (!old.lower.isFinite() && next.lower.isFinite()) ||
-            (next.lower > old.lower && (next.lower - old.lower) > MIN_REL_IMPROVEMENT * maxOf(1.0, abs(old.lower)))
+            (next.lower > old.lower && (next.lower - old.lower) > SPATIAL_MIN_IMPROVEMENT * maxOf(1.0, abs(old.lower)))
         val hiImproved = (!old.upper.isFinite() && next.upper.isFinite()) ||
-            (next.upper < old.upper && (old.upper - next.upper) > MIN_REL_IMPROVEMENT * maxOf(1.0, abs(old.upper)))
+            (next.upper < old.upper && (old.upper - next.upper) > SPATIAL_MIN_IMPROVEMENT * maxOf(1.0, abs(old.upper)))
         return loImproved || hiImproved
     }
 
@@ -948,7 +944,7 @@ internal object SpatialPropagator {
         val oldD = old.toDouble()
         val nextD = next.toDouble()
         if (!oldD.isFinite() || !nextD.isFinite()) return true
-        return abs(nextD - oldD) > MIN_EXACT_REL_IMPROVEMENT * maxOf(1.0, abs(oldD))
+        return abs(nextD - oldD) > SPATIAL_MIN_EXACT_IMPROVEMENT * maxOf(1.0, abs(oldD))
     }
 
     private fun roundExactBoxOutward(box: ExactBox, arithmetic: TranscendentalArithmetic): ExactBox {

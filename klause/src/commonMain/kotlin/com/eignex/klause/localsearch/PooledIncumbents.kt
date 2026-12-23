@@ -7,10 +7,10 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 // Importing is off under assumption pins a foreign assignment may violate; publishing is not, since zero violation
 // means every factor holds. Imports are re-scored by evaluate because the caller's objective view need not agree
 // numerically with the publisher's. Single-threaded: it remembers the last version imported.
-internal class PooledIncumbents<V : Comparable<V>>(
+internal class PooledIncumbents(
     private val exchange: IncumbentExchange<Sample, Double>?,
     private val importEnabled: Boolean,
-    private val evaluate: (Sample) -> V,
+    private val evaluate: (Sample) -> Double,
     private val timing: LocalSearchPhaseTimer? = null,
 ) {
     private val incumbents = exchange?.subscribe()
@@ -21,12 +21,12 @@ internal class PooledIncumbents<V : Comparable<V>>(
     }
 
     // Reads the exchange at most once per call.
-    fun poll(currentBest: V): Adoption<V>? {
+    fun poll(currentBest: Double): Adoption? {
         if (!importEnabled) return null
         val fresh = incumbents?.poll() ?: return null
         val objective = evaluate(fresh.assignment)
         return if (objective < currentBest) Adoption(fresh.assignment, objective) else null
     }
 
-    data class Adoption<V>(val sample: Sample, val objective: V)
+    data class Adoption(val sample: Sample, val objective: Double)
 }

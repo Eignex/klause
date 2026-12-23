@@ -70,7 +70,7 @@ class ObjectiveSeed : MoveSource {
         val cur = state.assignment.intValue(v)
         val d = state.rootDomains[v]
         var step = 1
-        while (step <= OBJ_SEED_MAX_STEP) {
+        while (step <= OBJECTIVE_SEED_MAX_STEP) {
             val up = cur + step
             val down = cur - step
             if (up in d) sink.addChannelingIntSet(state, v, up)
@@ -126,8 +126,5 @@ class ObjectiveSeed : MoveSource {
     companion object {
         /** Catalog id for this source. */
         val ID: MoveSourceId = MoveSourceId("objective-seed")
-
-        // Largest geometric step seeded per leaf var during functional-objective descent.
-        private const val OBJ_SEED_MAX_STEP = 4096
     }
 }

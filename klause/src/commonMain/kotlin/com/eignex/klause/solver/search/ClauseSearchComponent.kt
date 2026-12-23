@@ -32,7 +32,7 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
         var totalLiterals = 0L
         var maxLiteral = -1
         for (clause in clauses) {
-            if ((clauseCount and CANCEL_POLL_MASK) == 0 && context.cancelled()) {
+            if ((clauseCount and CLAUSE_INSTALL_POLL_MASK) == 0 && context.cancelled()) {
                 return@withContext ComponentResult.Indeterminate
             }
             val literals = clause.literals
@@ -53,7 +53,7 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
         if (clauseCount == 0) return@withContext ComponentResult.Consistent
         val denseCapacity = if (
             maxLiteral >= 0 &&
-            maxLiteral < MAX_DENSE_LITERAL &&
+            maxLiteral < MAX_DENSE_CLAUSE_LITERAL &&
             maxLiteral.toLong() <= clauseCount.toLong() * 4L + 1024L
         ) {
             maxLiteral + 1
@@ -70,7 +70,7 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
         store = packed
         var installed = 0
         for (clause in clauses) {
-            if ((installed and CANCEL_POLL_MASK) == 0 && context.cancelled()) {
+            if ((installed and CLAUSE_INSTALL_POLL_MASK) == 0 && context.cancelled()) {
                 return@withContext ComponentResult.Indeterminate
             }
             val literals = clause.literals
@@ -148,10 +148,5 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
         val result = body()
         active = previous
         return result
-    }
-
-    private companion object {
-        const val CANCEL_POLL_MASK = 4095
-        const val MAX_DENSE_LITERAL = 1 shl 24
     }
 }

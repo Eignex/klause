@@ -87,7 +87,7 @@ class RegressionVariableSelector private constructor(
             1.0
         } else {
             val delta = (session.propagationCount - pendingPropCount).coerceAtLeast(0L).toDouble()
-            (delta / (delta + PROP_SQUASH)).coerceIn(0.0, 1.0)
+            (delta / (delta + REGRESSION_PROP_SQUASH)).coerceIn(0.0, 1.0)
         }
         bandit.update(0, DenseVector.wrap(f), reward, 1.0)
         pendingFeatures = null
@@ -161,11 +161,11 @@ class RegressionVariableSelector private constructor(
         conflicts++
         for (v in boolVars) bump(act, lc, v)
         for (v in intVars) bump(act, lc, numBoolVars + v)
-        bumpInc /= ACTIVITY_DECAY
-        if (bumpInc > RESCALE_THRESHOLD) {
-            for (i in act.indices) act[i] /= RESCALE_THRESHOLD
-            maxActivity /= RESCALE_THRESHOLD
-            bumpInc /= RESCALE_THRESHOLD
+        bumpInc /= REGRESSION_ACTIVITY_DECAY
+        if (bumpInc > REGRESSION_RESCALE_THRESHOLD) {
+            for (i in act.indices) act[i] /= REGRESSION_RESCALE_THRESHOLD
+            maxActivity /= REGRESSION_RESCALE_THRESHOLD
+            bumpInc /= REGRESSION_RESCALE_THRESHOLD
         }
     }
 
@@ -197,9 +197,6 @@ class RegressionVariableSelector private constructor(
     companion object {
         /** Number of per-variable features in the LinUCB context vector. */
         const val FEATURE_SIZE: Int = 7
-        private const val PROP_SQUASH = 16.0
-        private const val ACTIVITY_DECAY = 0.95
-        private const val RESCALE_THRESHOLD = 1e100
 
         /**
          * Build a LinUCB-backed variable heuristic. [exploration] scales the upper-confidence term,

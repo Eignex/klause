@@ -100,7 +100,9 @@ internal class InverseInvariant(
         if (n < 2) return
         var emitted = 0
         var attempts = 0
-        while (emitted < STRUCTURED_SWAP_CAP && attempts < STRUCTURED_SWAP_CAP * SWAP_ATTEMPT_STRIDE) {
+        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
+            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
+        ) {
             attempts++
             val i1 = state.rng.nextInt(n)
             val i2 = state.rng.nextInt(n)
@@ -138,7 +140,9 @@ internal class InverseInvariant(
         if (n < 2) return
         var emitted = 0
         var attempts = 0
-        while (emitted < STRUCTURED_SWAP_CAP && attempts < STRUCTURED_SWAP_CAP * SWAP_ATTEMPT_STRIDE) {
+        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
+            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
+        ) {
             attempts++
             val a = state.rng.nextInt(n)
             val paLong = state.assignment.intValue(f[a]) - gOffset
@@ -285,11 +289,6 @@ internal class InverseInvariant(
             if (fVal != i.toLong() + gOffset) bad++
         }
         return bad
-    }
-
-    companion object {
-        const val STRUCTURED_SWAP_CAP: Int = 4
-        const val SWAP_ATTEMPT_STRIDE: Int = 6
     }
 }
 

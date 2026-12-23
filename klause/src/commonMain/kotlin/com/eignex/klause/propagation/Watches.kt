@@ -138,5 +138,3 @@ internal fun PropagationState.dropAtomWatchPosition(factorId: Int, slot: Int, po
     val moved = packWatch(posting[last], slot)
     if (atoms.watchPositions.containsKey(moved)) atoms.watchPositions.put(moved, position)
 }
-
-private const val SCANNED_ATOM_POSTING = 16

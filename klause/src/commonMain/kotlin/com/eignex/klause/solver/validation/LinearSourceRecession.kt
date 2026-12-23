@@ -11,8 +11,8 @@ import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
-import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.numbers.BigFraction
 
 // Whether `direction`, in declaration order, is a ray of the original source through the accepted `base` along
@@ -111,8 +111,6 @@ private class Poll(private val stop: ExecutionControl) {
         return ++visits % RECESSION_POLL_BATCH == 0 && stop()
     }
 }
-
-private const val RECESSION_POLL_BATCH = 64
 
 private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
 

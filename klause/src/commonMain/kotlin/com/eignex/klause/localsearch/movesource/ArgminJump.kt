@@ -102,7 +102,7 @@ class ArgminJump(
         }
         var emittedSatisfied = 0
         for (fid in occurrences) {
-            if (emittedSatisfied >= MAX_SATISFIED_BREAKPOINTS) break
+            if (emittedSatisfied >= ARGMIN_MAX_SATISFIED_BREAKPOINTS) break
             if (state.violated.contains(fid)) continue
             val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
             val before = candidates.size
@@ -114,7 +114,7 @@ class ArgminJump(
         if (cur < d.max) candidates.addChannelingIntSet(state, v, d.higher(cur))
         if (d.min > BOUND_SENTINEL_MIN && d.min != cur) candidates.addChannelingIntSet(state, v, d.min)
         if (d.max < BOUND_SENTINEL_MAX && d.max != cur) candidates.addChannelingIntSet(state, v, d.max)
-        val remaining = minOf(maxValueTries - candidates.size, FALLBACK_RANDOM_TRIES)
+        val remaining = minOf(maxValueTries - candidates.size, ARGMIN_FALLBACK_RANDOM_TRIES)
         if (remaining > 0) {
             repeat(remaining) {
                 val target = state.randomIntValue(v)
@@ -140,7 +140,7 @@ class ArgminJump(
         }
         var emittedSatisfied = 0
         for (fid in occurrences) {
-            if (emittedSatisfied >= MAX_SATISFIED_BREAKPOINTS) break
+            if (emittedSatisfied >= ARGMIN_MAX_SATISFIED_BREAKPOINTS) break
             if (state.violated.contains(fid)) continue
             val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
             val before = candidates.size
@@ -198,8 +198,6 @@ class ArgminJump(
         /** Default cap on domain values evaluated per wide-domain int variable. */
         const val DEFAULT_MAX_VALUE_TRIES: Int = 16
 
-        private const val MAX_SATISFIED_BREAKPOINTS: Int = 8
-        private const val FALLBACK_RANDOM_TRIES: Int = 6
         private const val BOUND_SENTINEL_MIN: Long = Long.MIN_VALUE / 2L
         private const val BOUND_SENTINEL_MAX: Long = Long.MAX_VALUE / 2L
     }

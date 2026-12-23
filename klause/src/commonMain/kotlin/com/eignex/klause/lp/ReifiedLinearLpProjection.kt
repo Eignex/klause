@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -20,81 +21,15 @@ internal fun LinearRow.emitImpliedIntegerLpRelaxation(builder: RelaxationBuilder
     val row = constants as? IntegerConstants ?: return
     if (relation == LinearOp.NE || strict) return
     try {
-        emitImpliedBigMRows(builder, row, activatorLit)
+        val rows = BigMRows.of(
+            builder, this, row, Lit.variable(activatorLit),
+            needUpper = relation != LinearOp.GE, needLower = relation != LinearOp.LE,
+        ) ?: return
+        val positive = Lit.isPositive(activatorLit)
+        rows.upper(row.bound, positive)
+        rows.lower(row.bound, positive)
     } catch (_: CheckedLongOverflowException) {
         return
-    }
-}
-
-private fun LinearRow.emitImpliedBigMRows(
-    builder: RelaxationBuilder,
-    row: IntegerConstants,
-    activatorLit: Int,
-) {
-    val variables = intVars
-    val needUpper = relation == LinearOp.LE || relation == LinearOp.EQ
-    val needLower = relation == LinearOp.GE || relation == LinearOp.EQ
-    var maxStated = needUpper
-    var minStated = needLower
-    for (k in variables.indices) {
-        val c = row.coeff(k)
-        if (c == 0L) continue
-        val v = variables[k]
-        if (maxStated) maxStated = if (c > 0L) builder.statesUpperBound(v) else builder.statesLowerBound(v)
-        if (minStated) minStated = if (c > 0L) builder.statesLowerBound(v) else builder.statesUpperBound(v)
-    }
-    if (!maxStated && !minStated) return
-    var lMin = 0L
-    var lMax = 0L
-    var lMinD = 0L
-    var lMaxD = 0L
-    for (k in variables.indices) {
-        val c = row.coeff(k)
-        val v = variables[k]
-        val dom = builder.liveDomain(v)
-        val dec = builder.rootDomain(v)
-        if (maxStated) {
-            lMax = addExact(lMax, mulExact(c, if (c >= 0L) dom.max else dom.min))
-            lMaxD = addExact(lMaxD, mulExact(c, if (c >= 0L) dec.max else dec.min))
-        }
-        if (minStated) {
-            lMin = addExact(lMin, mulExact(c, if (c >= 0L) dom.min else dom.max))
-            lMinD = addExact(lMinD, mulExact(c, if (c >= 0L) dec.min else dec.max))
-        }
-    }
-    val a = builder.boolColumn(Lit.variable(activatorLit))
-    val positive = Lit.isPositive(activatorLit)
-    val b = row.bound
-
-    fun emit(auxCoeff: Long, rowOp: LinearOp, rhs: Long, global: Boolean, maxSide: Boolean) {
-        val cols = IntArray(variables.size + 1)
-        val vals = LongArray(variables.size + 1)
-        for (k in variables.indices) {
-            cols[k] = builder.intColumn(variables[k])
-            vals[k] = row.coeff(k)
-        }
-        cols[variables.size] = a
-        vals[variables.size] = auxCoeff
-        builder.bigMRow(cols, vals, rowOp, rhs, global, maxSide)
-    }
-
-    if (maxStated) {
-        val mHi = maxOf(0L, subExact(lMax, b))
-        val global = mHi == maxOf(0L, subExact(lMaxD, b))
-        if (positive) {
-            emit(mHi, LinearOp.LE, addExact(b, mHi), global, maxSide = true)
-        } else {
-            emit(subExact(0L, mHi), LinearOp.LE, b, global, maxSide = true)
-        }
-    }
-    if (minStated) {
-        val mLo = maxOf(0L, subExact(b, lMin))
-        val global = mLo == maxOf(0L, subExact(b, lMinD))
-        if (positive) {
-            emit(subExact(0L, mLo), LinearOp.GE, subExact(b, mLo), global, maxSide = false)
-        } else {
-            emit(mLo, LinearOp.GE, b, global, maxSide = false)
-        }
     }
 }
 
@@ -144,8 +79,8 @@ private fun LinearRow.emitPinnedReifiedIntegerRow(
     val variables = intVars
     val premiseLit = Lit.make(activator, pinned)
     val columns = IntArray(variables.size) { builder.intColumn(variables[it]) }
-    if (activeBound in -EXACT_INTEGER_DOUBLE_MAX..EXACT_INTEGER_DOUBLE_MAX &&
-        row.maxAbsCoeff <= EXACT_INTEGER_DOUBLE_MAX
+    if (activeBound in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER &&
+        row.maxAbsCoeff <= MAX_EXACT_INTEGER
     ) {
         val coeffs = LongArray(variables.size) { row.coeff(it) }
         builder.conditionedRow(columns, coeffs, activeOp, activeBound, premiseLit)
@@ -199,103 +134,107 @@ private fun LinearRow.emitExactBinaryEquality(builder: RelaxationBuilder, row: I
     return true
 }
 
-// Big-M indicator rows. `lMin`/`lMax` are the big-M, so each side is emitted only when the activity bound it
-// reads is stated by the model; an invented endpoint makes the slack hold inside the search box only.
-// Dropping one side only weakens the relaxation.
 private fun LinearRow.emitBigMRows(builder: RelaxationBuilder, row: IntegerConstants) {
-    val variables = intVars
-    var maxStated = true
-    var minStated = true
-    for (k in variables.indices) {
-        val c = row.coeff(k)
-        if (c == 0L) continue
-        val v = variables[k]
-        maxStated = maxStated && if (c > 0L) builder.statesUpperBound(v) else builder.statesLowerBound(v)
-        minStated = minStated && if (c > 0L) builder.statesLowerBound(v) else builder.statesUpperBound(v)
-    }
-    if (!maxStated && !minStated) return
-    // An unstated side is never summed: the product at its clamped endpoint could overflow and take the
-    // stated side's row down with it.
-    var lMin = 0L
-    var lMax = 0L
-    var lMinD = 0L
-    var lMaxD = 0L
-    for (k in variables.indices) {
-        val c = row.coeff(k)
-        val v = variables[k]
-        val dom = builder.liveDomain(v)
-        val dec = builder.rootDomain(v)
-        if (maxStated) {
-            lMax = addExact(lMax, mulExact(c, if (c >= 0L) dom.max else dom.min))
-            lMaxD = addExact(lMaxD, mulExact(c, if (c >= 0L) dec.max else dec.min))
-        }
-        if (minStated) {
-            lMin = addExact(lMin, mulExact(c, if (c >= 0L) dom.min else dom.max))
-            lMinD = addExact(lMinD, mulExact(c, if (c >= 0L) dec.min else dec.max))
-        }
-    }
-    val a = builder.boolColumn(activator)
+    val rows = BigMRows.of(builder, this, row, activator, needUpper = true, needLower = true) ?: return
     val b = row.bound
-
-    fun emit(auxCoeff: Long, rowOp: LinearOp, rhs: Long, global: Boolean, maxSide: Boolean) {
-        val cols = IntArray(variables.size + 1)
-        val vals = LongArray(variables.size + 1)
-        for (k in variables.indices) {
-            cols[k] = builder.intColumn(variables[k])
-            vals[k] = row.coeff(k)
-        }
-        cols[variables.size] = a
-        vals[variables.size] = auxCoeff
-        builder.bigMRow(cols, vals, rowOp, rhs, global, maxSide)
-    }
-
     when (relation) {
         LinearOp.LE -> {
-            if (maxStated) {
-                val m1 = maxOf(0L, subExact(lMax, b))
-                emit(m1, LinearOp.LE, addExact(b, m1), m1 == maxOf(0L, subExact(lMaxD, b)), maxSide = true)
-            }
-            if (minStated) {
-                successorOrNull(b)?.let { boundUp ->
-                    val m2 = maxOf(0L, subExact(boundUp, lMin))
-                    emit(m2, LinearOp.GE, boundUp, m2 == maxOf(0L, subExact(boundUp, lMinD)), maxSide = false)
-                }
-            }
+            rows.upper(b, active = true)
+            successorOrNull(b)?.let { rows.lower(it, active = false) }
         }
 
         LinearOp.GE -> {
-            if (minStated) {
-                val m1 = maxOf(0L, subExact(b, lMin))
-                emit(-m1, LinearOp.GE, subExact(b, m1), m1 == maxOf(0L, subExact(b, lMinD)), maxSide = false)
-            }
-            if (maxStated) {
-                predecessorOrNull(b)?.let { boundDown ->
-                    val m2 = maxOf(0L, subExact(lMax, boundDown))
-                    emit(-m2, LinearOp.LE, boundDown, m2 == maxOf(0L, subExact(lMaxD, boundDown)), maxSide = true)
-                }
-            }
+            rows.lower(b, active = true)
+            predecessorOrNull(b)?.let { rows.upper(it, active = false) }
         }
 
-        LinearOp.EQ -> {
-            if (maxStated) {
-                val mHi = maxOf(0L, subExact(lMax, b))
-                emit(mHi, LinearOp.LE, addExact(b, mHi), mHi == maxOf(0L, subExact(lMaxD, b)), maxSide = true)
+        LinearOp.EQ, LinearOp.NE -> {
+            rows.upper(b, active = relation == LinearOp.EQ)
+            rows.lower(b, active = relation == LinearOp.EQ)
+        }
+    }
+}
+
+// Big-M indicator rows for the sum of [row]. The live activity bounds are the big-M, so each side is emitted only when
+// the activity bound it reads is stated by the model; an invented endpoint makes the slack hold inside the search box
+// only. Dropping one side only weakens the relaxation.
+private class BigMRows private constructor(
+    private val builder: RelaxationBuilder,
+    private val variables: IntArray,
+    private val row: IntegerConstants,
+    activator: Int,
+    private val hasUpper: Boolean,
+    private val hasLower: Boolean,
+) {
+    private var liveMin = 0L
+    private var liveMax = 0L
+    private var rootMin = 0L
+    private var rootMax = 0L
+    private val activatorColumn: Int
+
+    init {
+        for (k in variables.indices) {
+            val c = row.coeff(k)
+            val live = builder.liveDomain(variables[k])
+            val root = builder.rootDomain(variables[k])
+            // An unstated side is never summed: the product at its clamped endpoint could overflow and take the
+            // stated side's row down with it.
+            if (hasUpper) {
+                liveMax = addExact(liveMax, mulExact(c, if (c >= 0L) live.max else live.min))
+                rootMax = addExact(rootMax, mulExact(c, if (c >= 0L) root.max else root.min))
             }
-            if (minStated) {
-                val mLo = maxOf(0L, subExact(b, lMin))
-                emit(-mLo, LinearOp.GE, subExact(b, mLo), mLo == maxOf(0L, subExact(b, lMinD)), maxSide = false)
+            if (hasLower) {
+                liveMin = addExact(liveMin, mulExact(c, if (c >= 0L) live.min else live.max))
+                rootMin = addExact(rootMin, mulExact(c, if (c >= 0L) root.min else root.max))
             }
         }
+        activatorColumn = builder.boolColumn(activator)
+    }
 
-        LinearOp.NE -> {
-            if (maxStated) {
-                val mHi = maxOf(0L, subExact(lMax, b))
-                emit(-mHi, LinearOp.LE, b, mHi == maxOf(0L, subExact(lMaxD, b)), maxSide = true)
+    // The sum is at most [bound] when the activator is [active].
+    fun upper(bound: Long, active: Boolean) {
+        if (!hasUpper) return
+        val m = maxOf(0L, subExact(liveMax, bound))
+        val global = m == maxOf(0L, subExact(rootMax, bound))
+        emit(if (active) m else -m, LinearOp.LE, if (active) addExact(bound, m) else bound, global, maxSide = true)
+    }
+
+    // The sum is at least [bound] when the activator is [active].
+    fun lower(bound: Long, active: Boolean) {
+        if (!hasLower) return
+        val m = maxOf(0L, subExact(bound, liveMin))
+        val global = m == maxOf(0L, subExact(bound, rootMin))
+        emit(if (active) -m else m, LinearOp.GE, if (active) subExact(bound, m) else bound, global, maxSide = false)
+    }
+
+    private fun emit(activatorCoeff: Long, op: LinearOp, rhs: Long, global: Boolean, maxSide: Boolean) {
+        val n = variables.size
+        val cols = IntArray(n + 1) { if (it < n) builder.intColumn(variables[it]) else activatorColumn }
+        val vals = LongArray(n + 1) { if (it < n) row.coeff(it) else activatorCoeff }
+        builder.bigMRow(cols, vals, op, rhs, global, maxSide)
+    }
+
+    companion object {
+        // Null when the model states neither needed activity bound.
+        fun of(
+            builder: RelaxationBuilder,
+            source: LinearRow,
+            row: IntegerConstants,
+            activator: Int,
+            needUpper: Boolean,
+            needLower: Boolean,
+        ): BigMRows? {
+            var upper = needUpper
+            var lower = needLower
+            val variables = source.intVars
+            for (k in variables.indices) {
+                val c = row.coeff(k)
+                if (c == 0L) continue
+                val v = variables[k]
+                upper = upper && if (c > 0L) builder.statesUpperBound(v) else builder.statesLowerBound(v)
+                lower = lower && if (c > 0L) builder.statesLowerBound(v) else builder.statesUpperBound(v)
             }
-            if (minStated) {
-                val mLo = maxOf(0L, subExact(b, lMin))
-                emit(mLo, LinearOp.GE, b, mLo == maxOf(0L, subExact(b, lMinD)), maxSide = false)
-            }
+            return if (upper || lower) BigMRows(builder, variables, row, activator, upper, lower) else null
         }
     }
 }

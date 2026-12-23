@@ -734,11 +734,13 @@ internal object Suites {
         vendored("idl-relative-cycle", Category.CSP, Expected.Sat)
         vendored("idl-relative-wheel", Category.UNSAT, Expected.Unsat)
         vendored("idl-relative-min", Category.OPTIMIZATION, Expected.Opt(3))
-        for (name in listOf("wide-array-function", "euclidean-negative", "mixed-floor",
-            "zero-division", "wide-divisibility", "integer-powers")) {
+        for (name in listOf("packet-array", "wide-array-function", "euclidean-negative", "mixed-floor",
+            "zero-division", "wide-divisibility", "integer-powers", "fp-rounding-sat", "fp-arithmetic-sat",
+            "fp-real-interval-sat", "fp-array-dt-uf-sat", "fp-subnormal-div-sat")) {
             vendored(name, Category.CSP, Expected.Sat, license = "Apache-2.0")
         }
-        for (name in listOf("real-function-congruence", "euclidean-conflict")) {
+        for (name in listOf("real-function-congruence", "datatype-cycle", "euclidean-conflict",
+            "fp-nan-unsat", "fp-real-interval-unsat", "fp-bv-congruence-unsat")) {
             vendored(name, Category.UNSAT, Expected.Unsat, license = "Apache-2.0")
         }
     }

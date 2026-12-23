@@ -19,8 +19,8 @@ import kotlin.time.TimeSource
 internal data class LpRefinementLimits(
     val maxRounds: Int = 6,
     val maxAuxiliaries: Int = 2,
-    val maxCoordinates: Int = 4096,
-    val maxEntries: Int = 65536,
+    val maxCoordinates: Int = Int.MAX_VALUE,
+    val maxEntries: Int = Int.MAX_VALUE,
     val maxBits: Int = 4096,
     val maxWork: Long = 1_000_000L,
     val maxAllocation: Long = 32L * 1024 * 1024,
@@ -36,6 +36,27 @@ internal data class LpRefinementLimits(
         require(maxCoordinates >= 0 && maxEntries >= 0 && maxBits >= 24)
         require(maxBasisDimension >= 0 && maxBasisFill >= 0)
         require(maxWork >= 0L && maxAllocation >= 0L && maxPivots >= 0 && time >= Duration.ZERO)
+    }
+
+    fun fundedFor(
+        work: Long? = null,
+        allocation: Long? = null,
+    ): LpRefinementLimits {
+        val workLimit = work?.coerceAtLeast(0L) ?: Long.MAX_VALUE
+        val allocationLimit = allocation?.coerceAtLeast(0L) ?: fundedAllocation(workLimit)
+        return copy(
+            maxWork = workLimit,
+            maxAllocation = allocationLimit,
+        )
+    }
+
+    private fun fundedAllocation(workLimit: Long): Long {
+        val scaled = if (workLimit >= Long.MAX_VALUE / RECONSTRUCTION_BYTES_PER_WORK) {
+            Long.MAX_VALUE
+        } else {
+            workLimit * RECONSTRUCTION_BYTES_PER_WORK
+        }
+        return maxOf(maxAllocation, scaled)
     }
 }
 

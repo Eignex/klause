@@ -179,9 +179,13 @@ they prove. If rounded weights prove too little, there are stronger steps:
 3. Take only the final basis from the engine and solve its equations exactly.
 4. Continue from that basis with an exact simplex.
 
-A later step runs only when the earlier ones fail. If all of them run out of budget, the
-LP result is unknown. The search goes on without it, unless it needed the LP to supply the
-final values.
+A later step runs only when the earlier ones fail. Checking and reconstructing a
+certificate draw from the same counted work budget as the LP solve that produced the
+candidate — whatever work remains at the root, at a search node, or in a standalone
+exact solve — with no separate cap on the size of the model. If the solve itself has no
+work cap, checking runs until it succeeds, exhausts its attempts, or the solve is stopped.
+If all steps fail or run out of budget, the LP result is unknown. The search goes on
+without it, unless it needed the LP to supply the final values.
 
 Each kind of claim needs its own evidence. A bound needs weights and no point. A solution
 needs a point that satisfies every row exactly. An attained optimum needs both, with equal

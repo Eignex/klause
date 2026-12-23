@@ -52,23 +52,8 @@ internal fun Mdd.emitLpRelaxation(builder: RelaxationBuilder) {
     }
     if (!flow.emit(builder, seq, reach, initial)) return
     if (cost >= 0 && !costArcs.isEmpty()) {
-        val k = costArcs.size
-        val cols = IntArray(k + 1)
-        val vals = LongArray(k + 1)
-        for (i in 0 until k) {
-            cols[i] = costArcs[i]
-            vals[i] = costWeight[i]
-        }
-        cols[k] = builder.intColumn(cost)
-        vals[k] = -1L
-        builder.row(cols, vals, LinearOp.EQ, 0L, Contribution.HULL)
+        builder.hullSumRow(costArcs.size, cost, -1L, LinearOp.EQ, { costArcs[it] }, { costWeight[it] })
     }
-}
-
-internal fun Mdd.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? {
-    var result: LpSizeEstimate? = null
-    sequence<Unit> { result = prepareLpHull(this@estimateLpHull, boxes) }.forEach { }
-    return result
 }
 
 internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Mdd, boxes: RootBoxes): LpSizeEstimate? {
@@ -126,6 +111,3 @@ private suspend fun SequenceScope<Unit>.prepareForwardReach(
     if (arcCount == 0L || arcCount > MAX_MDD_ARCS) return null
     return MddReach(reach, arcCount)
 }
-
-// Larger arc sets are skipped: their columns would dominate the LP.
-private const val MAX_MDD_ARCS: Int = 4096

@@ -4,7 +4,7 @@ import com.eignex.klause.solver.objective.FunctionalObjective
 
 internal class AbsResultRepair(private val state: LocalSearchState, private val sink: MoveSink) {
     fun propose(variable: Int, value: Long) {
-        if (sink.absRepairDepth >= MAX_DEPTH) return
+        if (sink.absRepairDepth >= REPAIR_MAX_DEPTH) return
         sink.absRepairDepth++
         try {
             propose(variable, value, 0)
@@ -14,7 +14,7 @@ internal class AbsResultRepair(private val state: LocalSearchState, private val 
     }
 
     private fun propose(variable: Int, value: Long, depth: Int) {
-        if (depth >= MAX_DEPTH || value < 0L || value !in state.rootDomains[variable] ||
+        if (depth >= REPAIR_MAX_DEPTH || value < 0L || value !in state.rootDomains[variable] ||
             !sink.allowsDefinedInt(variable)
         ) return
         val definition = state.invariants?.intDefinition(variable) as? FunctionalObjective.Abs ?: return
@@ -30,9 +30,5 @@ internal class AbsResultRepair(private val state: LocalSearchState, private val 
         }
         candidate(value)
         if (value != 0L) candidate(-value)
-    }
-
-    private companion object {
-        const val MAX_DEPTH = 16
     }
 }

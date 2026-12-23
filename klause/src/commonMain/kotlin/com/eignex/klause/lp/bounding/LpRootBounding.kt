@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.lp.cut.CUT_POOL_MAX_CUTS
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutSeparator
@@ -32,6 +33,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -396,10 +398,9 @@ private fun LpEngine.retainedRootLowerBound(
     if (retainedRootRemainingWork() <= projectionWork + snapshotWork || cancellation.pollStop()) return null
     // Source-range and objective projection scans share the existing whole-model overhead charge.
     if (!pausedProposal && !numericalDeductions) model.alsoCharged(this)
-    val defaults = ReconstructionLimits()
-    val allocation = minOf(defaults.maxAllocation, SPARSE_LP_CHECKING_ALLOCATION)
     val candidateBytes = if (result == null) model.m.toLong() * Double.SIZE_BYTES else 0L
-    if (candidateBytes > allocation) return null
+    val candidateAllocation = solveContext.reconstructionLimits(model, retainedRootRemainingWork()).maxAllocation
+    if (candidateBytes > candidateAllocation) return null
     val proposal = if (pausedProposal) {
         noteNodeOverhead(snapshotWork)
         val copied = propagator.pausedDualProposal(cancellation) ?: return null
@@ -414,15 +415,12 @@ private fun LpEngine.retainedRootLowerBound(
         val cert = FloatDeductionCertificate.of(model, duals, null) ?: return null
         return if (cancellation.pollStop()) null else cert.roundedLowerBound
     }
+    val baseLimits = solveContext.reconstructionLimits(model, remaining)
+    if (candidateBytes > baseLimits.maxAllocation) return null
     val checked = checkRetainedRootBound(
         model,
         duals,
-        defaults.copy(
-            maxCoordinates = model.numVars,
-            maxEntries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n] + model.m,
-            maxWork = remaining,
-            maxAllocation = allocation - candidateBytes,
-        ),
+        baseLimits.copy(maxAllocation = baseLimits.maxAllocation - candidateBytes),
         cancellation,
     ) ?: return null
     if (cancellation.pollStop()) return null
@@ -496,7 +494,7 @@ private fun LpEngine.projectCertifiedLowerBound(relaxation: LpRelaxation, lower:
     val integral = relaxation.model.hasIntegralObjective()
     return when {
         integral && sourceObjectiveRange(relaxation) == null -> Double.NaN
-        integral && abs(projected) >= EXACT_INTEGER_DOUBLE_LIMIT -> projected.nextDown()
+        integral && abs(projected) >= MAX_EXACT_INTEGER_DOUBLE -> projected.nextDown()
         else -> projected
     }
 }
@@ -522,7 +520,7 @@ internal fun LpEngine.harvestRootCuts(
         if (gomory) it.add(CutFamily.GOMORY)
         if (mir) it.add(CutFamily.MIR)
     }
-    fun pool(limit: Int = CutPool.DEFAULT_MAX_CUTS) = CutPool(maxCuts = limit,
+    fun pool(limit: Int = CUT_POOL_MAX_CUTS) = CutPool(maxCuts = limit,
         observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) })
     var pool = pool()
     try {
@@ -535,7 +533,7 @@ internal fun LpEngine.harvestRootCuts(
         val baseRows = relaxation.model.m
         val baseColumns = relaxation.model.n
         if (ordinaryCutSeparation) {
-            pool = pool(minOf(CutPool.DEFAULT_MAX_CUTS, relaxation.model.m))
+            pool = pool(minOf(CUT_POOL_MAX_CUTS, relaxation.model.m))
         }
         var simplex = dualSimplex(relaxation.model, cancellation)
         var ownedSimplex: TableauCutSolver? = simplex
@@ -641,14 +639,4 @@ internal fun LpEngine.harvestRootCuts(
 
 private fun schedulingRootPoolLimit(maxCuts: Int): Int = maxCuts.coerceAtLeast(0)
 
-internal const val GOMORY_CUTS_PER_ROUND: Int = 8
-
 internal fun objectiveCoefficients(model: LpModel): DoubleArray = DoubleArray(model.n) { model.costD(it) }
-
-internal const val CUT_POOL_ROUNDS: Int = 8
-
-// Fewer than the root harvest, since the node solve repeats deeper in the tree.
-internal const val SEARCH_CUT_ROUNDS: Int = 4
-
-// RootRelaxationSize.cost ceiling for per-candidate shave, redundancy and equality probes.
-internal const val LP_HARVEST_MAX_RELAXATION_COST = 250_000L

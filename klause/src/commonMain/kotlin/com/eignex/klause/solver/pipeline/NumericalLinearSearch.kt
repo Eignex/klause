@@ -24,6 +24,7 @@ import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.gapAllowance
 import com.eignex.klause.solver.result.TerminationReason
@@ -314,6 +315,17 @@ internal class NumericalLinearSearch(
         if (satisfactionComplete) return witness.sample
         if (confirmRay(witness, result.direction, stop)) return unbounded
         return null
+    }
+
+    // A ray starts at an integral point, so a fractional vertex of an unbounded relaxation is split until one appears.
+    fun splitUnboundedForBnb(
+        condition: SourceCondition,
+        result: BnbNodeLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): BnbBranch? {
+        val box = box(condition, stop) ?: return null
+        val step = split(result.primal, box) as? NumericalLinearStep.Split ?: return null
+        return splitToBnbBranch(condition, step)
     }
 
     private fun booleanObjectiveOffset(condition: SourceCondition): BigFraction =
@@ -765,8 +777,6 @@ internal class NumericalLinearSearch(
 
     private fun sample(point: DoubleArray, condition: SourceCondition, box: BranchBox): Sample? {
         val model = source.problem
-        val reals = point.copyOfRange(0, model.numRealVars)
-        val exactlyReals = reals.map { BigFraction.ofDouble(it) ?: return null }
         val ints = List(model.numIntVars) { id ->
             val value = BigFraction.ofDouble(round(point[model.numRealVars + id])) ?: return null
             val lower = box.lower[id]
@@ -779,7 +789,7 @@ internal class NumericalLinearSearch(
         val booleans = BooleanArray(model.numBoolVars) { condition.bools.getValue(it) }
         val narrow = ints.all { it.fitsLong() }
         return Sample(booleans, if (narrow) LongArray(ints.size) { ints[it].toLongExact() } else LongArray(0),
-            reals, exactlyReals, if (narrow) null else ints)
+            point.copyOfRange(0, model.numRealVars), exactInts = if (narrow) null else ints).exactly()
     }
 
     private fun confirmRay(witness: NumericalLinearWitness, raw: DoubleArray, stop: ExecutionControl): Boolean {
@@ -793,8 +803,13 @@ internal class NumericalLinearSearch(
             if (denominator > scale) scale = denominator
         }
         val step = if (scale == BIG_ONE) direction else direction.map { it * BigFraction.of(scale, BIG_ONE) }
-        if (stop() || !checkRay(witness.sample, step, stop) || stop()) return false
-        unbounded = NumericalLinearRecession(witness, step)
+        if (stop()) return false
+        val accepted = if (checkRay(witness.sample, step, stop)) step else {
+            // Integer rows are read exactly, and a rounded ratio such as 1/3 levels none of them.
+            raw.integralRay(reals, stop)?.takeIf { !stop() && checkRay(witness.sample, it, stop) } ?: return false
+        }
+        if (stop()) return false
+        unbounded = NumericalLinearRecession(witness, accepted)
         return true
     }
 
@@ -867,5 +882,3 @@ internal class NumericalLinearSearch(
 
     override fun close() = lp.close()
 }
-
-internal const val REPAIR_INTEGRALITY_TOL = 1e-6

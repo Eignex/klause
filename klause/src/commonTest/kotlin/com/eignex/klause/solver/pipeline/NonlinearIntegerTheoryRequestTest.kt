@@ -168,6 +168,24 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     @Test
+    fun `adaptive neighborhoods should reach a witness beyond fifty doublings of their window`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const n Int) (assert (> n 0)) " +
+                "(assert (= (* n n) 1461501637330902918203684832716283019655932542976))",
+            allowIntegers = true,
+        ).integerSource()
+
+        val execution = OpenTheoryPipeline.execute(
+            source.pipelineRequest(),
+            NonlinearIntegerTheoryParams(maximumMoves = 5_000),
+            FiniteEngine.ALNS,
+        )
+
+        val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
+        assertEquals("1208925819614629174706176", witness.intValue(0))
+    }
+
+    @Test
     fun `Boolean invocation assumptions should stay local to the source call`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const n Int) (declare-const p Bool) (assert (= (* n n) 4)) (assert p)",

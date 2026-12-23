@@ -222,21 +222,11 @@ class LpBoundTrailTest {
             LpBuilder().apply { addVar(0, 10, cost = 1) }.build(Sense.MINIMIZE).authoritativeModel(),
         )
         var reject = false
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = RevisedSimplex(model, cancellation, pricing = pricing)
-                return object : PersistentLpSolver by delegate {
-                    override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
-                        !reject && delegate.adopt(state, token)
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+            object : PersistentLpSolver by delegate {
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
+                    !reject && delegate.adopt(state, token)
             }
         }
         LpPropagator(object : LpSearchPolicy {}, solveContext = LpSolveContext(engineFactory = factory)).use { core ->
@@ -442,27 +432,17 @@ class LpBoundTrailTest {
         val primary = IllegalStateException("refresh failure")
         val cleanup = IllegalStateException("cleanup failure")
         var fail = false
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = RevisedSimplex(model, cancellation, pricing = pricing)
-                return object : PersistentLpSolver by delegate {
-                    override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
-                        val accepted = delegate.adopt(state, token)
-                        if (fail) throw primary
-                        return accepted
-                    }
-                    override fun close() {
-                        delegate.close()
-                        if (fail) throw cleanup
-                    }
+        val factory = persistentEngineFactory { request ->
+            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+            object : PersistentLpSolver by delegate {
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
+                    val accepted = delegate.adopt(state, token)
+                    if (fail) throw primary
+                    return accepted
+                }
+                override fun close() {
+                    delegate.close()
+                    if (fail) throw cleanup
                 }
             }
         }

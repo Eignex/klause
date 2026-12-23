@@ -1,6 +1,10 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
+import com.eignex.klause.util.MAX_EXACT_INTEGER
+import com.eignex.klause.util.MIN_NORMAL
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -18,17 +22,6 @@ import kotlin.math.max
 import kotlin.math.nextUp
 import kotlin.math.round
 import kotlin.math.sign
-
-internal const val FLOAT_EVIDENCE_TOLERANCE: Double = 1e-7
-
-// Unit roundoff of binary64: a reduced cost summed from k terms, each a double standing in for an exact cost or
-// coefficient, carries at most about (k + 4)·u·Σ|terms| error.
-internal const val UNIT_ROUNDOFF: Double = 1.1102230246251565e-16
-
-// Duals from a float basis solve carry error relative to the terms they price, beyond the summation's own rounding.
-// Purely relative, so a column priced only by tiny terms keeps a tiny margin; capped by the float tolerance itself.
-// It is sound only multiplied by a finite range: a column whose step only rows limit gets that range implied first.
-private const val DUAL_NOISE: Double = 1e-12
 
 // Exact duals enter the float sums as their nearest doubles, each within an ulp.
 private const val EXACT_DUAL_ROUNDING: Int = 2
@@ -441,11 +434,8 @@ internal class RowView(private val exact: FloatEvidenceModel, keepMembers: Boole
     private fun subnormal(a: Double): Boolean = a != 0.0 && abs(a) < MIN_NORMAL
 }
 
-private const val MIN_NORMAL: Double = 2.2250738585072014e-308
 private const val NONE_CITED: Int = -1
 
-// Exact folds one Farkas ray may take before its check; each scales the ray, so more rarely settle within a Long.
-private const val MAX_EXACT_FOLDS: Int = 8
 private const val CITED_ALL: Int = -2
 
 // An unrounded source projection has the same numeric data as its exact working model. Rounded bounds or shifts
@@ -459,7 +449,7 @@ internal fun LpModel.floatProjectionAuthoritative(): Boolean {
         return shifts.rows.isEmpty() && shifts.columns.isEmpty() && shifts.lowerColumns.isEmpty() &&
             view.exactObjConstant() == exactDouble(view.objConstant)
     }
-    val exactRange = -(1L shl 53)..(1L shl 53)
+    val exactRange = -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER
     return csc.colVal.all { it in exactRange } && rhs.all { it in exactRange } &&
         cost.all { it in exactRange } && loShift.all { it in exactRange } &&
         lower.indices.all { !hasLower[it] || lower[it] in exactRange } &&
@@ -896,8 +886,9 @@ private fun reducedCost(
 // Numerical counterpart of `certifyLpFarkas`: in binary64, ρ·rhs > Σⱼ max(ρ·Aⱼ·zⱼ) by `FLOAT_EVIDENCE_TOLERANCE`
 // times the terms' size. An open side the ray meets is priced at the bound another row implies, and that row is
 // folded in so the column cancels, first in binary64, then exactly on the integral ray. The integral ray is rechecked
-// against the box alone at the sides an infeasibility clause cites; when that fails, the empty ray refutes without a
-// citable combination.
+// against the box alone at the sides an infeasibility clause cites. When that fails, the empty ray refutes without a
+// citable combination, provided `ray` itself still refutes once the rounding of its column sums is charged. That charge
+// waits until then because an open column the exact fold cancels can miss zero by the rounding of the multipliers.
 @Suppress("ReturnCount")
 internal fun floatFarkasRay(
     model: LpModel,
@@ -927,12 +918,15 @@ internal fun floatFarkasRay(
     foldOpenColumns(view, oriented, rows, open)
     if (cancellation()) return null
     onScanWork?.invoke(2L * rowWork)
-    val rounded = roundDuals(model, oriented)?.mult ?: return LongArray(0)
-    val folded = foldExactly(model, view, rows, rounded, open, cancellation, onScanWork)
+    val folded = roundDuals(model, oriented)?.mult
+        ?.let { foldExactly(model, view, rows, it, open, cancellation, onScanWork) }
     if (cancellation()) return null
-    if (folded == null) return LongArray(0)
-    val refutes = refutesInBox(model, view, folded, onScanWork)
-    return if (cancellation()) null else if (refutes) folded else LongArray(0)
+    val citable = folded != null && refutesInBox(model, view, folded, onScanWork)
+    if (cancellation()) return null
+    if (citable) return folded
+    repeat(CHARGED_CHECK_SCANS) { model.reportFarkasScan(onScanWork) }
+    val refutes = refutesUnderRounding(view, normalized, rows)
+    return if (refutes && !cancellation()) LongArray(0) else null
 }
 
 // Whether `ray` refutes `model` under the margin of `floatFarkasRay`, decided in binary64 alone. No later check on an
@@ -947,10 +941,13 @@ internal fun floatRayRefutes(
     val normalized = normalizedRay(ray) ?: return false
     val view = FloatEvidenceModel(model)
     val rows = lazy { RowView(view) }
+    return refutesUnderRounding(view, normalized, rows) && !cancellation()
+}
+
+private fun refutesUnderRounding(view: FloatEvidenceModel, normalized: DoubleArray, rows: Lazy<RowView>): Boolean {
     val rounding = ExactDoubleArithmetic()
-    val refutes = farkasSign(view, normalized, rows, rounding) != null ||
+    return farkasSign(view, normalized, rows, rounding) != null ||
         farkasSign(view, wholeMultiples(normalized), rows, rounding) != null
-    return refutes && !cancellation()
 }
 
 // `ray` over its smallest multiplier, with the ones that come out next to a whole number rounded to it. A multiplier
@@ -970,10 +967,6 @@ private fun wholeMultiples(ray: DoubleArray): DoubleArray {
     }
 }
 
-// Multipliers of a ray with largest magnitude one that count as zero beside the rest.
-private const val RAY_NOISE: Double = 1e-12
-private const val WHOLE_MULTIPLE_TOLERANCE: Double = 1e-9
-
 // `ray` scaled to a largest magnitude of one; null when it is zero or not finite.
 private fun normalizedRay(ray: DoubleArray): DoubleArray? {
     var largest = 0.0
@@ -987,9 +980,13 @@ private fun normalizedRay(ray: DoubleArray): DoubleArray? {
 private fun LpModel.farkasScanWork(): Long =
     (doubleView?.colPtr ?: csc.colPtr)[n].toLong() + numVars + m
 
-// Row initialization, pricing, open-column collection and floating folding, and the final box check.
+// `refutesUnderRounding` prices up to two rays, and each reads every column for its sum and again for its error.
+private const val CHARGED_CHECK_SCANS: Int = 4
+
+// Row initialization, pricing, open-column collection and floating folding, the final box check and the charged check.
 // Each exact fold can scan the model and rescale the row weights once.
-internal fun LpModel.farkasWorkBound(): Long = (5L + MAX_EXACT_FOLDS) * (farkasScanWork() + m)
+internal fun LpModel.farkasWorkBound(): Long =
+    (5L + CHARGED_CHECK_SCANS + MAX_EXACT_FARKAS_FOLDS) * (farkasScanWork() + m)
 
 private fun LpModel.reportFarkasScan(onScanWork: ((Long) -> Unit)?) {
     onScanWork?.invoke(farkasScanWork())
@@ -1030,7 +1027,7 @@ private fun foldExactly(
 ): LongArray? {
     var current = ray
     val accumulator = Int128()
-    repeat(MAX_EXACT_FOLDS) {
+    repeat(MAX_EXACT_FARKAS_FOLDS) {
         if (cancellation()) return null
         model.reportFarkasScan(onScanWork)
         var column = -1
@@ -1064,7 +1061,8 @@ private fun foldExactly(
 }
 
 // Whether the integral `ray` refutes the box with the Farkas margin, each column taken at the side the exact sign of
-// its combination meets; a nonzero combination meeting an open side refutes nothing.
+// its combination meets; a nonzero combination meeting an open side refutes nothing. A combination read in binary64
+// is charged the rounding of its sum, since the ray it admits backs a learned clause.
 @Suppress("ReturnCount")
 internal fun refutesInBox(
     model: LpModel,
@@ -1080,6 +1078,7 @@ internal fun refutesInBox(
         magnitude += abs(ray[i] * view.rhs(i))
     }
     var most = 0.0
+    var mostError = 0.0
     val accumulator = Int128()
     for (j in 0 until view.numVars) {
         var r = 0.0
@@ -1102,7 +1101,8 @@ internal fun refutesInBox(
         }
         if (!supported) continue
         // Binary64 decides a sign beyond its rounding; inside it the exact combination decides.
-        val exact = if (abs(r) > (terms + 4) * UNIT_ROUNDOFF * size) null
+        val error = (terms + 4) * UNIT_ROUNDOFF * size
+        val exact = if (abs(r) > error) null
         else model.integerRayColumnCombination(j, ray, accumulator)
         val sign = exact?.signum() ?: if (r > 0.0) 1 else -1
         if (sign == 0) continue
@@ -1110,9 +1110,10 @@ internal fun refutesInBox(
         val side = if (sign > 0) view.upper(j) else view.lower(j)
         if (!side.isFinite()) return false
         most += r * side
+        if (exact == null) mostError += error * abs(side)
         magnitude += abs(r * side)
     }
-    return activity - most > FLOAT_EVIDENCE_TOLERANCE * magnitude
+    return activity - most > FLOAT_EVIDENCE_TOLERANCE * magnitude + mostError
 }
 
 // +1 when ρ·rhs exceeds every ρ·A·z in the box by the margin, -1 when it falls below every one, else null; open sides
@@ -1178,9 +1179,6 @@ private fun farkasSign(
     }
 }
 
-// Largest binary64 magnitude that still resolves fractional bits; above 2^52 every representable double is an integer.
-private const val INTEGRAL_DOUBLE_LIMIT: Double = 4503599627370496.0
-private const val MAX_INTEGRAL_OBJECTIVE_ROWS: Int = 8
 private val EMPTY_INTEGRAL_ROWS = IntArray(0)
 
 private fun exactFloatInteger(value: Double): Boolean =
@@ -1396,13 +1394,6 @@ private fun equalityIntegralObjective(
     }
     return null
 }
-
-// Slack below a numerical bound before any integral rounding: float noise of this size is not an objective step.
-private const val INTEGRAL_SLACK: Double = 1e-6
-private const val INTEGRAL_SLACK_RELATIVE: Double = 1e-9
-
-// Duals this far below the largest carry no information a binary64 basis solve can resolve.
-private const val NEGLIGIBLE_DUAL: Double = 1e-15
 
 // For `LpSolveContext.numericalDeductions`: whether `direction` improves the objective without leaving the box. It
 // moves no column toward a finite bound, and c·d is negative beyond the rounding of its binary64 sum.

@@ -105,6 +105,16 @@ internal data class SpatialBnbGraphBuild(
         return Sample(bools, ints, reals)
     }
 
+    // Discrete columns at their nearest integers, with operator results recomputed from them.
+    fun roundedPoint(point: DoubleArray, stop: ExecutionControl): DoubleArray? {
+        val rounded = point.copyOf(graph.numColumns)
+        for (column in rounded.indices) {
+            if (!rounded[column].isFinite()) return null
+            if (graph.columns[column].kind != BnbColumnKind.REAL) rounded[column] = round(rounded[column])
+        }
+        return graph.repairForwardNumerical(rounded, stop)
+    }
+
     fun fromSample(sample: Sample, basePoint: DoubleArray): DoubleArray {
         val out = basePoint.copyOf(graph.numColumns)
         for (b in 0 until minOf(sourceBoolCount, sample.numBoolVars)) {
@@ -1078,6 +1088,8 @@ internal fun optimizeNumericalNonlinearInteger(
         val point = search.incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
         val value = goal.exactValue
         val result = when {
+            search.unbounded && point != null && value != null ->
+                OpenTheoryOptimum.Unbounded(point, value, search.stats, semantics = semantics)
             search.complete && point == null -> OpenTheoryOptimum.Infeasible(search.stats, semantics = semantics)
             search.complete && point != null && value != null -> OpenTheoryOptimum.Optimal(
                 point, value, search.stats, semantics = semantics,
@@ -1131,6 +1143,8 @@ private class NumericalIntegerSearch(
     val reason: TerminationReason,
     val stats: SolveStats,
     val scope: QuadraticNativeScope,
+    // Whether a checked ray improves the objective forever from an accepted source point.
+    val unbounded: Boolean = false,
 )
 
 @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
@@ -1189,7 +1203,9 @@ private fun searchNumericalNonlinearInteger(
             val bakedFinite = if (identityCp) cp.problem.bake(stop) else null
             val discreteFormula = (projection.discreteWitnessFormula ?: projection.formula.formula)
                 .takeUnless { it is PolynomialRealFormula.Constant && it.value }
-            fun checkSource(sample: Sample, checkStop: ExecutionControl): SpatialWitnessOutcome {
+
+            // Why the source refuses the point, or null when it is feasible.
+            fun refusal(sample: Sample, checkStop: ExecutionControl): SpatialWitnessOutcome? {
                 if (cpCheck != null) {
                     val cpInts = LongArray(cp.problem.numIntVars) { sample.intValue(cp.sourceId(it)) }
                     val cpSample = Sample(
@@ -1218,20 +1234,44 @@ private fun searchNumericalNonlinearInteger(
                     if (checkStop()) return SpatialWitnessOutcome.Rejected
                     if (!holds) return SpatialWitnessOutcome.Refuted
                 }
-                realScope.verify(source, sample, tol, checkStop, integerRows = true).failure()?.let { return it }
+                return realScope.verify(source, sample, tol, checkStop, integerRows = true).failure()
+            }
+            fun checkSource(sample: Sample, checkStop: ExecutionControl): SpatialWitnessOutcome {
+                refusal(sample, checkStop)?.let { return it }
                 val outcome = goal?.accept(sample) ?: SpatialWitnessOutcome.Accepted(0.0, null, sample)
                 if (outcome is SpatialWitnessOutcome.Accepted) incumbent = sample
                 return outcome
             }
+            fun guarded(check: () -> SpatialWitnessOutcome): SpatialWitnessOutcome = try {
+                check()
+            } catch (_: PolynomialInterrupted) {
+                SpatialWitnessOutcome.Rejected
+            } catch (failure: PolynomialResourceLimit) {
+                scope.decline(failure.resource)
+                SpatialWitnessOutcome.Rejected
+            }
             val checker = SpatialWitnessChecker { point, _, checkStop ->
                 val sample = build.toSample(point)
-                try {
-                    if (sample == null) SpatialWitnessOutcome.Rejected else checkSource(sample, checkStop)
-                } catch (_: PolynomialInterrupted) {
-                    SpatialWitnessOutcome.Rejected
-                } catch (failure: PolynomialResourceLimit) {
-                    scope.decline(failure.resource)
-                    SpatialWitnessOutcome.Rejected
+                if (sample == null) SpatialWitnessOutcome.Rejected else guarded { checkSource(sample, checkStop) }
+            }
+            val rays = goal?.let {
+                NumericalSourceRays(source, if (it.maximize) it.objective.negated() else it.objective, tol) { id ->
+                    backtrack.assumptions.intValueOrNull(id) != null
+                }
+            }?.takeIf { it.mayDescend }
+            // The relaxation's own ray need not follow a product, so one is sought from the node's rounded point.
+            val rayChecker = rays?.let { directions ->
+                { primal: DoubleArray, _: DoubleArray, checkStop: ExecutionControl ->
+                    val anchor = build.roundedPoint(primal, checkStop)?.let(build::toSample)
+                    if (anchor == null || !directions.admits(anchor)) null else {
+                        val outcome = guarded {
+                            refusal(anchor, checkStop) ?: if (directions.descendFrom(anchor, checkStop)) {
+                                checkSource(anchor, checkStop)
+                                SpatialWitnessOutcome.Accepted(0.0, null, anchor)
+                            } else SpatialWitnessOutcome.Rejected
+                        }
+                        (outcome as? SpatialWitnessOutcome.Accepted)?.witness
+                    }
                 }
             }
             runNumericalSpatialBnb(
@@ -1250,7 +1290,7 @@ private fun searchNumericalNonlinearInteger(
                     discreteSource = source.numRealVars == 0,
                 ),
                 witnessChecker = checker,
-                checkUnboundedRay = null,
+                checkUnboundedRay = rayChecker,
                 extraPrimalProposals = null,
                 stop = stop,
             )
@@ -1278,5 +1318,6 @@ private fun searchNumericalNonlinearInteger(
     }
     return NumericalIntegerSearch(
         incumbent, closed && refutesNumerically && !stop(), dualBound, reason, sink.snapshot(), scope,
+        unbounded = terminal is BnbTerminal.Unbounded && !stop(),
     )
 }

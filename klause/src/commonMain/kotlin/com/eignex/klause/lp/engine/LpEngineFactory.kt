@@ -149,12 +149,23 @@ internal data class LpSolveContext(
     val onQuery: ((LpQueryObservation) -> Unit)? = null,
     // Deductions consume float results within tolerances. The finite pipeline selects this mode from source semantics.
     val numericalDeductions: Boolean = false,
-    val refinementLimits: LpRefinementLimits = LpRefinementLimits(),
+    val refinementLimits: LpRefinementLimits? = null,
     val exactContinuationLimits: ExactContinuationLimits? = null,
-    val reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
+    val reconstructionLimits: ReconstructionLimits? = null,
     val basisLimits: ExactBasisLimits = ExactBasisLimits(),
 ) {
     val continuationLimits get() = exactContinuationLimits ?: ExactContinuationLimits()
+
+    fun refinementLimits(
+        work: Long? = null,
+        allocation: Long? = null,
+    ): LpRefinementLimits = refinementLimits ?: LpRefinementLimits().fundedFor(work, allocation)
+
+    fun reconstructionLimits(
+        model: LpModel,
+        work: Long? = null,
+        allocation: Long? = null,
+    ): ReconstructionLimits = reconstructionLimits ?: ReconstructionLimits().sizedFor(model, work, allocation)
 
     companion object {
         val Production = LpSolveContext()

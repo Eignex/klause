@@ -66,16 +66,13 @@ private fun verifyFiniteWitness(
     }
     val evaluated = if (claimed != null) objective?.evaluate(sample) else null
     return if (claimed != null && evaluated != null &&
-        abs(claimed - evaluated) > OBJECTIVE_TOLERANCE * maxOf(1.0, abs(evaluated))
+        abs(claimed - evaluated) > OBJECTIVE_CLAIM_TOLERANCE * maxOf(1.0, abs(evaluated))
     ) {
         Verification.Rejected("objective is $evaluated, not the claimed $claimed")
     } else {
         Verification.Accepted(candidate)
     }
 }
-
-// Relative slack between an arm's claimed objective and the one re-evaluated from its assignment.
-private const val OBJECTIVE_TOLERANCE = 1e-6
 
 private fun checkSourceObligations(
     problem: BakedProblem,

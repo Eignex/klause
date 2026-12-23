@@ -70,7 +70,7 @@ internal class PrimalSimplexPhases(
         while (control.iterationsRemain(progress)) {
             monitor.checkpoint(progress)
             val iteration = progress.primalIterations++
-            if (iteration % CANCEL_POLL == 0 && control.cancellation()) {
+            if (iteration % SIMPLEX_CANCEL_POLL == 0 && control.cancellation()) {
                 observations.termination = LpFloatTermination.CANCELLED
                 return PrimalPhaseResult.FAILED
             }
@@ -321,7 +321,9 @@ internal class PrimalSimplexPhases(
         while (control.iterationsRemain(progress)) {
             monitor.checkpoint(progress)
             val iteration = progress.primalIterations++
-            if (iteration % CANCEL_POLL == 0 && control.cancellation()) return stopped(LpFloatTermination.CANCELLED)
+            if (iteration % SIMPLEX_CANCEL_POLL == 0 && control.cancellation()) {
+                return stopped(LpFloatTermination.CANCELLED)
+            }
             if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
             // Floating Bland ordering is a bounded anti-cycling heuristic, not a termination proof.
             val bland = progress.primalDegenerate >= blandStall
@@ -693,14 +695,5 @@ internal class PrimalSimplexPhases(
         reducedCosts[leaving] = -step
         reducedCosts[entering] = 0.0
         return true
-    }
-
-    private companion object {
-        const val BLAND_STALL_BASE: Int = 50
-        const val PRIMAL_VALUE_REFRESH_INTERVAL: Int = 8
-        const val PRIMAL_DUAL_REFRESH_INTERVAL: Int = 8
-        const val PIVOT_RELATIVE_ERROR: Double = 1e-7
-        const val ROUNDING_MARGIN: Double = 1.0e-14
-        const val CANCEL_POLL: Int = 32
     }
 }

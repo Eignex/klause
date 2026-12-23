@@ -118,7 +118,7 @@ internal class ElementInvariant(
         val idxVal = state.assignment.intValue(idx)
         val resultVal = state.assignment.intValue(result)
         var attempts = 0
-        for (i in 0 until minOf(arr.size, MAX_EXTRA_POSITIONS)) {
+        for (i in 0 until minOf(arr.size, ELEMENT_MAX_EXTRA_POSITIONS)) {
             val position = state.intPayload[factorId]
             state.intPayload[factorId] = if (position + 1 == arr.size) 0 else position + 1
             if (position == firstMatch) continue
@@ -128,13 +128,8 @@ internal class ElementInvariant(
             if (value != resultVal || target == idxVal || target !in state.rootDomains[idx]) continue
             alternatives.addElementIndexSet(state, idx, target)
             attempts++
-            if (attempts >= MAX_EXTRA_REPAIRS) return
+            if (attempts >= ELEMENT_MAX_EXTRA_REPAIRS) return
         }
-    }
-
-    private companion object {
-        const val MAX_EXTRA_POSITIONS = 32
-        const val MAX_EXTRA_REPAIRS = 2
     }
 }
 

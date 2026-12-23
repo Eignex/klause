@@ -7,9 +7,11 @@ import com.eignex.util.numbers.BigFraction
 import java.io.IOException
 import java.io.OutputStream
 import java.io.PrintStream
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 
 class ArithmeticPublicationTest {
     @Test
@@ -54,6 +56,27 @@ class ArithmeticPublicationTest {
 
         assertEquals(false, accepted)
         assertEquals(1, emitted)
+        assertEquals(1L, publication.solutions)
+    }
+
+    @Test
+    fun `an interrupted rendering should keep the earlier publication`() {
+        val received = mutableListOf<String>()
+        val output = object : ForwardingOutput(SmtLibOutput()) {
+            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
+                received += rendered
+                return true
+            }
+        }
+        val publication = ArithmeticPublication(output)
+        publication.publish(SourceValue.Rational(BigFraction.ofLong(2)), acceptedVersion = 1L) { "x=2" }
+
+        val accepted = publication.publish(SourceValue.Rational(BigFraction.ONE), acceptedVersion = 2L) {
+            throw CancellationException("deadline")
+        }
+
+        assertFalse(accepted)
+        assertEquals(listOf("x=2"), received)
         assertEquals(1L, publication.solutions)
     }
 

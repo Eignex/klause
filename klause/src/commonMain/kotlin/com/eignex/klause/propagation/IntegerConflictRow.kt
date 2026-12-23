@@ -1,11 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.LinearPropagator
-import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
-import com.eignex.klause.factor.arithmetic.internals.floorDivLong
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -29,6 +28,46 @@ import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
+
+internal val BOOL_ZERO = IntDomain(0L, 0L)
+internal val BOOL_ONE = IntDomain(1L, 1L)
+internal val BOOL_UNASSIGNED = IntDomain(0L, 1L)
+
+internal fun isBoolRowVar(variable: Int): Boolean = variable < 0
+
+internal fun boolRowVar(boolVar: Int): Int = boolVar.inv()
+
+internal fun rowBoolVar(variable: Int): Int = variable.inv()
+
+internal fun PropagationState.rowDomain(variable: Int, trail: Int? = null): IntDomain =
+    if (variable >= 0) {
+        if (trail == null) intDomains[variable] else domainAt(variable, trail)
+    } else {
+        val boolVar = rowBoolVar(variable)
+        when {
+            trail == null -> when (boolValues[boolVar]) {
+                true -> BOOL_ONE
+                false -> BOOL_ZERO
+                null -> BOOL_UNASSIGNED
+            }
+            boolAssignedAt(boolVar) && (booleanReasons.levelAt(boolVar) == 0 || boolPinnedAt(boolVar, trail)) ->
+                if (boolValueAt(boolVar)) BOOL_ONE else BOOL_ZERO
+            else -> BOOL_UNASSIGNED
+        }
+    }
+
+internal fun PropagationState.rowRootDomain(variable: Int): IntDomain =
+    if (variable >= 0) rootDomains[variable] else BOOL_UNASSIGNED
+
+internal fun PropagationState.rowDeclaredDomainOrNull(variable: Int): IntDomain? =
+    if (variable >= 0) problem.intDomainOrNull(variable) else BOOL_UNASSIGNED
+
+internal fun PropagationState.rowValueInDomainAt(
+    variable: Int,
+    value: Long,
+    trail: Int,
+    domain: IntDomain,
+): Boolean = if (variable >= 0) inDomainAt(variable, value, trail, domain) else value in domain.min..domain.max
 
 internal class IntegerConflictRow private constructor(
     val variables: IntArray,
@@ -70,7 +109,7 @@ internal class IntegerConflictRow private constructor(
         var remaining = Long.MAX_VALUE
         for (index in variables.indices) {
             if (budget == null) state.work++ else budget.spend()
-            val domain = state.rootDomains[variables[index]]
+            val domain = state.rowRootDomain(variables[index])
             val coefficient = compact[index]
             val first = mulExactOrNull(coefficient, domain.min) ?: return false
             val second = mulExactOrNull(coefficient, domain.max) ?: return false
@@ -144,7 +183,7 @@ internal class IntegerConflictRow private constructor(
             val tightens = if (coefficient > BIG_ZERO) next < bigIntOf(domain.max) else next > bigIntOf(domain.min)
             // Admission certifies a raw bound assertion, without relying on sparse snapping.
             if (tightens && next.fitsLong() &&
-                state.inDomainAt(variables[index], next.toLongExact(), trail, domain)) return true
+                state.rowValueInDomainAt(variables[index], next.toLongExact(), trail, domain)) return true
         }
         return false
     }
@@ -175,10 +214,10 @@ internal class IntegerConflictRow private constructor(
             val coefficient = coefficients[index].toLongExact()
             if (residual == Long.MIN_VALUE && coefficient == -1L) return null
             visit(state, budget)
-            val next = if (coefficient > 0) floorDivLong(residual, coefficient) else ceilDivLong(residual, coefficient)
+            val next = if (coefficient > 0) residual.floorDiv(coefficient) else ceilDivLong(residual, coefficient)
             val domain = domains[index]
             val tightens = if (coefficient > 0) next < domain.max else next > domain.min
-            if (tightens && state.inDomainAt(variables[index], next, trail, domain)) return true
+            if (tightens && state.rowValueInDomainAt(variables[index], next, trail, domain)) return true
         }
         return false
     }
@@ -252,7 +291,7 @@ internal class IntegerConflictRow private constructor(
                         hasTerm = true
                         continue
                     }
-                    val live = state.intDomains[v]
+                    val live = state.rowDomain(v)
                     if (hasTerm && live.min == live.max) continue
                     val aMagnitude = scaled(a.abs(), left, state, budget)
                     val bMagnitude = scaled(b.abs(), right, state, budget)
@@ -350,7 +389,7 @@ internal class IntegerConflictRow private constructor(
                         hasTerm = true
                         continue
                     }
-                    val live = state.intDomains[v]
+                    val live = state.rowDomain(v)
                     if (hasTerm && live.min == live.max) continue
                     if (a == Long.MIN_VALUE || b == Long.MIN_VALUE) return null
                     if (charging && left != 1L) wordScalar(state, budget)
@@ -674,7 +713,7 @@ internal class IntegerConflictRow private constructor(
             }
             if (divisor == 1L) return fromWords(kept, keptCoefficients, size, bound, guard)
             budget?.scalarWords()
-            return fromWords(kept, keptCoefficients, size, floorDivLong(bound, divisor), guard)
+            return fromWords(kept, keptCoefficients, size, bound.floorDiv(divisor), guard)
         }
 
         // [normalizedSorted] in words, as [sourceWords] returns.
@@ -700,7 +739,7 @@ internal class IntegerConflictRow private constructor(
                 coefficients[it] / divisor
             }
             budget?.scalarWords()
-            return fromWords(variables, normalized, size, floorDivLong(bound, divisor), guard)
+            return fromWords(variables, normalized, size, bound.floorDiv(divisor), guard)
         }
 
         private fun fromWords(variables: IntArray, coefficients: LongArray, size: Int, bound: Long,
@@ -747,7 +786,7 @@ internal class IntegerConflictRow private constructor(
         }
 
         private fun domain(state: PropagationState, variable: Int, trail: Int?): IntDomain =
-            if (trail == null) state.intDomains[variable] else state.domainAt(variable, trail)
+            state.rowDomain(variable, trail)
 
         private fun scalar(state: PropagationState, budget: ArithmeticLearningBudget?, left: BigInt, right: BigInt) {
             if (budget == null) state.checkIntegerScalarWork(left, right) else budget.scalar(left, right)

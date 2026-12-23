@@ -2,13 +2,13 @@ package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
@@ -135,18 +135,14 @@ internal fun explainBoundsHall(
         if (a > b) continue
         val inside = others.indices.filter { lo[it] >= a && hi[it] <= b }
         if (inside.size.toLong() < b - a + 1) continue
-        val seen = IntHashSet()
-        val out = IntArrayList()
-        fun add(lit: Int) {
-            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
-        }
+        val reason = ReasonLiterals()
         for (k in inside) {
-            add(state.boundLiteral(others[k], true, a, atTrail, atLevel))
-            add(state.boundLiteral(others[k], false, b, atTrail, atLevel))
+            reason.add(state.boundLiteral(others[k], true, a, atTrail, atLevel))
+            reason.add(state.boundLiteral(others[k], false, b, atTrail, atLevel))
         }
-        add(state.boundLiteral(x, lower, if (lower) a else b, atTrail, atLevel))
-        premises.forEach { add(it) }
-        return out.toIntArray()
+        reason.add(state.boundLiteral(x, lower, if (lower) a else b, atTrail, atLevel))
+        reason.addAll(premises)
+        return reason.literals()
     }
     // The bound came from a Hall interval when it was moved, so one is always found above; every variable's
     // bounds then still imply it.

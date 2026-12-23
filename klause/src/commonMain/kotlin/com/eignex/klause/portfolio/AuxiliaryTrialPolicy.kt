@@ -70,7 +70,3 @@ internal enum class TrialSettlement(val trialExit: String? = null) {
     SearchTime("trial-search-time"),
     PreparationTime("trial-preparation-time"),
 }
-
-private const val AUXILIARY_SEARCH_WORK_ALLOWANCES = 12
-private const val AUXILIARY_SEARCH_TIME_ALLOWANCES = 4
-private const val AUXILIARY_PREPARATION_ALLOWANCES = 12

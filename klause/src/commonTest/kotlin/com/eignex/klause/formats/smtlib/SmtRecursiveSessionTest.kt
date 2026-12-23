@@ -31,6 +31,50 @@ class SmtRecursiveSessionTest {
     }
 
     @Test
+    fun `an inconsistent recursive call in the first match case is refuted`() {
+        val source = """
+            (declare-datatype D ((a) (b)))
+            (define-fun-rec f ((n Int) (d D)) Bool
+                (match d ((a (not (f 0 a))) (b true))))
+            (check-sat)
+        """.trimIndent()
+
+        val result = solveSmtRecursiveSession(source, ::solve)
+
+        assertEquals("unsat", result.status)
+    }
+
+    @Test
+    fun `recursive matches retain parametric nullary constructor ranks`() {
+        val source = """
+            (declare-datatype Option (par (T) ((none) (some (value T)))))
+            (define-fun-rec f ((n Int) (d (Option Int))) Bool
+                (match d ((none (not (f 0 (as none (Option Int))))) ((some x) true))))
+            (check-sat)
+        """.trimIndent()
+
+        val result = solveSmtRecursiveSession(source, ::solve)
+
+        assertEquals("unsat", result.status)
+    }
+
+    @Test
+    fun `nested match bindings and annotations preserve recursive call arguments`() {
+        val source = """
+            (declare-datatype D ((a) (box (value Int))))
+            (define-fun-rec f ((n Int) (d D)) Bool
+                (let ((saved d))
+                    (match saved ((a true) ((box n)
+                        (! (let ((answer (f n (box n)))) (not answer)) :weight 1))))))
+            (check-sat)
+        """.trimIndent()
+
+        val result = solveSmtRecursiveSession(source, ::solve)
+
+        assertEquals("unsat", result.status)
+    }
+
+    @Test
     fun `a universally decreasing recursive definition has a total checked witness`() {
         val source = """
             (define-fun-rec f ((x Int)) Int (ite (<= x 0) 0 (+ 1 (f (- x 1)))))
@@ -106,6 +150,35 @@ class SmtRecursiveSessionTest {
             val text = snapshot.commands.joinToString("\n") { it.smtText() }
             snapshot.spendShare(required = 1000L) ?: solve(text)
         }, ExecutionControl.Never)
+
+        assertEquals("sat", result.status)
+    }
+
+    @Test
+    fun `recursive match catch all binders shadow parameters even when matching another datatype constructor`() {
+        val source = """
+            (declare-datatype A ((a1) (a2)))
+            (declare-datatype B ((b)))
+            (define-fun-rec f ((b A)) A (match a1 ((b b))))
+            (assert (= (f a2) a1))
+            (check-sat)
+        """.trimIndent()
+
+        val result = solveSmtRecursiveSession(source, ::solve)
+
+        assertEquals("sat", result.status)
+    }
+
+    @Test
+    fun `recursive match substitution avoids renaming catch all variables to declared constructors`() {
+        val source = """
+            (declare-datatype A ((a) (klause-recursive-bound-0)))
+            (define-fun-rec f ((x A)) A (match a ((y y))))
+            (assert (= (f a) a))
+            (check-sat)
+        """.trimIndent()
+
+        val result = solveSmtRecursiveSession(source, ::solve)
 
         assertEquals("sat", result.status)
     }

@@ -9,9 +9,9 @@ internal class LpWorkBudget(private val minOps: Long, private val maxOps: Long, 
 
     fun observe(reachedOptimum: Boolean, degenerateColumns: Int, columns: Int, sizeBudget: Long) {
         if (columns <= 0) return
-        val degenerate = degenerateColumns >= DEGENERATE_SHARE * columns
+        val degenerate = degenerateColumns >= WORK_BUDGET_DEGENERATE_SHARE * columns
         // Proportional to the tied share, so a mildly degenerate basis is barely punished.
-        val shrink = (SHRINK_SCALE * degenerateColumns) / columns
+        val shrink = (WORK_BUDGET_SHRINK_SCALE * degenerateColumns) / columns
         next = when {
             !reachedOptimum && !degenerate -> next * 2
             !reachedOptimum -> next / maxOf(1, shrink)
@@ -23,11 +23,5 @@ internal class LpWorkBudget(private val minOps: Long, private val maxOps: Long, 
 
     fun observeWorkStop() {
         next += minOf(next, maxOps - next)
-    }
-
-    companion object {
-        const val DEGENERATE_SHARE: Double = 0.3
-
-        const val SHRINK_SCALE: Int = 10
     }
 }

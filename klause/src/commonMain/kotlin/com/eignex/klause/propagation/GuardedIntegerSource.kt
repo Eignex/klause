@@ -5,45 +5,94 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.arithmetic.ReifiedLinearPropagator
+import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.arithmetic.ReifiedPseudoBooleanPropagator
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.CardinalityPropagator
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
+import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
+import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
+import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.ElementPropagator
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.subExact
+import com.eignex.util.numbers.unaryMinus
 
 internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean =
     factorId in 0 until totalFactorCount && when (val factor = factorAt(factorId)) {
         is LinearPropagator, is ReifiedLinearPropagator, is ImpliedLinearPropagator,
         is ElementPropagator, is LinearIntervalPropagator -> true
+        IndexedPseudoBooleanPropagator, is ExactPseudoBooleanPropagator,
+        is ReifiedPseudoBooleanPropagator, is CardinalityPropagator,
+        is PseudoBooleanPropagator -> factorId < baseFactorCount
         is LearnedIntegerPropagator -> integerRowReuse && !factor.outsidePublicationSubtree
-        is ObjectiveCutoffPropagator -> factor.linear != null
+        is ObjectiveCutoffPropagator -> factor.bound != null
         else -> false
     }
+
+internal fun PropagationState.hasBooleanClauseReason(factorId: Int): Boolean =
+    factorId in 0 until baseFactorCount && when (val factor = factorAt(factorId)) {
+        IndexedPresolveClausePropagator -> true
+        is ClausePropagator -> factor.allLiteralsBool(problem.numBoolVars)
+        else -> false
+    }
+
+internal class IntegerBoundsRow(
+    val identity: Any,
+    val variables: IntArray,
+    val coefficients: Array<BigInt>,
+    val lower: BigInt?,
+    val upper: BigInt?,
+)
 
 internal class IntegerSourceRow private constructor(
     val linear: LinearPropagator?,
     private val retained: IntegerConflictRow?,
     private val interval: LinearIntervalPropagator?,
+    private val bounds: IntegerBoundsRow?,
     val guard: Int,
 ) {
-    constructor(linear: LinearPropagator, guard: Int = Lit.NONE) : this(linear, null, null, guard)
-    constructor(row: IntegerConflictRow) : this(null, row, null, row.guard)
-    constructor(interval: LinearIntervalPropagator) : this(null, null, interval, Lit.NONE)
+    constructor(linear: LinearPropagator, guard: Int = Lit.NONE) : this(linear, null, null, null, guard)
+    constructor(row: IntegerConflictRow) : this(null, row, null, null, row.guard)
+    constructor(interval: LinearIntervalPropagator) : this(null, null, interval, null, Lit.NONE)
+    constructor(bounds: IntegerBoundsRow, guard: Int = Lit.NONE) : this(null, null, null, bounds, guard)
 
-    val identity: Any get() = linear ?: interval ?: checkNotNull(retained)
+    val identity: Any get() = linear ?: interval ?: bounds?.identity ?: checkNotNull(retained)
     private val op: LinearOp get() = linear?.op ?: LinearOp.LE
-    val hasUpper: Boolean get() = if (interval != null) interval.interval.upper != null else
-        op == LinearOp.LE || op == LinearOp.EQ
-    val hasLower: Boolean get() = if (interval != null) interval.interval.lower != null else
-        op == LinearOp.GE || op == LinearOp.EQ
-    val variables: IntArray get() = linear?.vars ?: interval?.vars ?: checkNotNull(retained).variables
+    val hasUpper: Boolean
+        get() = when {
+            interval != null -> interval.interval.upper != null
+            bounds != null -> bounds.upper != null
+            else -> op == LinearOp.LE || op == LinearOp.EQ
+        }
+    val hasLower: Boolean
+        get() = when {
+            interval != null -> interval.interval.lower != null
+            bounds != null -> bounds.lower != null
+            else -> op == LinearOp.GE || op == LinearOp.EQ
+        }
+    val variables: IntArray
+        get() = linear?.vars ?: interval?.vars ?: bounds?.variables ?: checkNotNull(retained).variables
 
     fun row(useLo: Boolean, budget: ArithmeticLearningBudget? = null): IntegerConflictRow? = when {
         retained != null -> retained.takeIf { useLo }
+        bounds != null -> (if (useLo) bounds.upper else bounds.lower)?.let {
+            IntegerConflictRow.source(bounds.variables, bounds.coefficients, it, useLo, guard, budget)
+        }
         interval != null -> {
             val bound = if (useLo) interval.interval.upper else interval.interval.lower
             bound?.let {
@@ -91,8 +140,13 @@ internal class GuardedIntegerSource(
         budget.spend()
         if (factorId >= state.baseFactorCount && factorId < state.totalFactorCount) {
             (state.factorAt(factorId) as? ObjectiveCutoffPropagator)?.let { cutoff ->
+                if (state.declineCutoffReasons) {
+                    state.cutoffReasonDeclined = true
+                    return decline("cutoff-binding", factorId)
+                }
                 cutoff.linear?.let { return IntegerSourceRow(it) }
-                return decline("objective-cutoff-boolean-terms", factorId)
+                cutoff.toIntegerConflictRow(budget)?.let { return IntegerSourceRow(it) }
+                return decline("objective-cutoff-unbound", factorId)
             }
             if (!state.integerRowReuse) return decline("retained-reuse-disabled", factorId)
             val retained = state.factorAt(factorId) as? LearnedIntegerPropagator
@@ -255,8 +309,128 @@ internal class GuardedIntegerSource(
                 IntegerSourceRow(LinearPropagator(intArrayOf(), variables, longArrayOf(1, -1), variables,
                     LinearOp.EQ, 0), guard)
             }
+            is PseudoBoolean -> discoverPseudoBoolean(original, original.literals, original.constants, original.op,
+                guard = Lit.NONE, factorId = factorId)
+            is ReifiedPseudoBoolean -> discoverReifiedPseudoBoolean(original, trail, factorId)
+            is Cardinality -> discoverCardinality(original, factorId)
+            is Clause -> if (forBoundReason) {
+                discoverClause(original, original.literals, factorId)
+            } else {
+                decline("source-kind", factorId)
+            }
             else -> decline("source-kind", factorId)
         }
+    }
+
+    private fun discoverPseudoBoolean(
+        identity: Any,
+        literals: IntArray,
+        constants: IntegralConstants,
+        op: PbOp,
+        guard: Int,
+        factorId: Int,
+        adjustedBound: BigInt = constants.exactBound,
+    ): IntegerSourceRow? {
+        val n = literals.size
+        if (n == 0) return decline("empty-pb", factorId)
+        budget.spend(work = n.toLong(), bytes = n.toLong() * 48L + 80L)
+        val variables = IntArray(n)
+        val coefficients = Array(n) { BIG_ZERO }
+        var negShift = BIG_ZERO
+        for (k in 0 until n) {
+            budget.spend()
+            // Reversing ascending Boolean ids yields ascending negative row coordinates, avoiding a sort.
+            val src = n - 1 - k
+            val lit = literals[src]
+            val boolVar = Lit.variable(lit)
+            if (boolVar !in 0 until state.problem.numBoolVars) return decline("non-boolean-pb", factorId)
+            val weight = constants.exactCoeff(src)
+            variables[k] = boolRowVar(boolVar)
+            if (Lit.isPositive(lit)) {
+                coefficients[k] = weight
+            } else {
+                budget.scalar(weight, BIG_ONE)
+                coefficients[k] = -weight
+                budget.scalar(negShift, weight)
+                negShift += weight
+            }
+        }
+        budget.scalar(adjustedBound, negShift)
+        val rhs = adjustedBound - negShift
+        val lower = if (op == PbOp.GE || op == PbOp.EQ) rhs else null
+        val upper = if (op == PbOp.LE || op == PbOp.EQ) rhs else null
+        return IntegerSourceRow(IntegerBoundsRow(identity, variables, coefficients, lower, upper), guard)
+    }
+
+    private fun discoverReifiedPseudoBoolean(
+        original: ReifiedPseudoBoolean,
+        trail: Int,
+        factorId: Int,
+    ): IntegerSourceRow? {
+        val aux = original.auxBoolVar
+        if (aux !in 0 until state.problem.numBoolVars) return decline("non-boolean-pb", factorId)
+        val truth = state.boolValues[aux] ?: return decline("guard-unassigned", factorId)
+        val guard = Lit.make(aux, truth)
+        if (!state.integerGuardTrueAt(guard, trail)) return decline("guard-history", factorId)
+        val op = if (truth) original.op else when (original.op) {
+            PbOp.LE -> PbOp.GE
+            PbOp.GE -> PbOp.LE
+            PbOp.EQ -> return decline("disequality", factorId)
+        }
+        val rawBound = original.constants.exactBound
+        if (!truth) budget.scalar(rawBound, BIG_ONE)
+        val bound = if (truth) rawBound else when (original.op) {
+            PbOp.LE -> rawBound + BIG_ONE
+            PbOp.GE -> rawBound - BIG_ONE
+            PbOp.EQ -> rawBound
+        }
+        return discoverPseudoBoolean(original, original.literals, original.constants, op, guard, factorId, bound)
+    }
+
+    private fun discoverCardinality(original: Cardinality, factorId: Int): IntegerSourceRow? {
+        val literals = original.literals
+        val n = literals.size
+        if (n == 0) return decline("empty-cardinality", factorId)
+        budget.spend(work = n.toLong(), bytes = n.toLong() * 32L + 80L)
+        val variables = IntArray(n)
+        val coefficients = Array(n) { BIG_ONE }
+        var negCount = 0L
+        for (k in 0 until n) {
+            budget.spend()
+            val lit = literals[n - 1 - k]
+            val boolVar = Lit.variable(lit)
+            if (boolVar !in 0 until state.problem.numBoolVars) return decline("non-boolean-cardinality", factorId)
+            variables[k] = boolRowVar(boolVar)
+            if (!Lit.isPositive(lit)) {
+                coefficients[k] = -BIG_ONE
+                negCount++
+            }
+        }
+        val lower = if (original.min > 0) bigIntOf(original.min.toLong() - negCount) else null
+        val upper = if (original.max < n) bigIntOf(original.max.toLong() - negCount) else null
+        if (lower == null && upper == null) return decline("trivial-cardinality", factorId)
+        return IntegerSourceRow(IntegerBoundsRow(original, variables, coefficients, lower, upper))
+    }
+
+    private fun discoverClause(identity: Any, literals: IntArray, factorId: Int): IntegerSourceRow? {
+        val n = literals.size
+        if (n == 0) return decline("empty-clause", factorId)
+        budget.spend(work = n.toLong(), bytes = n.toLong() * 32L + 80L)
+        val variables = IntArray(n)
+        val coefficients = Array(n) { BIG_ONE }
+        var negCount = 0L
+        for (k in 0 until n) {
+            budget.spend()
+            val lit = literals[n - 1 - k]
+            val boolVar = Lit.variable(lit)
+            if (boolVar !in 0 until state.problem.numBoolVars) return decline("non-boolean-clause", factorId)
+            variables[k] = boolRowVar(boolVar)
+            if (!Lit.isPositive(lit)) {
+                coefficients[k] = -BIG_ONE
+                negCount++
+            }
+        }
+        return IntegerSourceRow(IntegerBoundsRow(identity, variables, coefficients, bigIntOf(1L - negCount), null))
     }
 }
 

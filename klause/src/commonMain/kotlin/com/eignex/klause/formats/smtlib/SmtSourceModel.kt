@@ -1,6 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.real.ExactRealValue
+import com.eignex.klause.lowering.FloatingPointBits
+import com.eignex.klause.lowering.FloatingPointFormat
+import com.eignex.klause.lowering.RoundingModeValue
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.pipeline.SourceWitnessValidator
 import com.eignex.klause.util.ExecutionControl
@@ -26,6 +29,21 @@ sealed interface SmtSort {
             require(width > 0)
         }
     }
+
+    /** IEEE 754 floating-point values with [exponentBits] exponent bits and [significandBits] significand bits. */
+    data class FloatingPoint(
+        /** Exponent bit width (strictly greater than 1). */
+        val exponentBits: kotlin.Int,
+        /** Significand bit width including the hidden bit (strictly greater than 1). */
+        val significandBits: kotlin.Int,
+    ) : SmtSort {
+        init {
+            require(exponentBits > 1 && significandBits > 1)
+        }
+    }
+
+    /** IEEE 754 rounding mode sort. */
+    data object RoundingMode : SmtSort
 
     /** Extensional arrays. */
     data class Array(
@@ -93,6 +111,31 @@ sealed interface SmtValue {
         }
     }
 
+    /** An IEEE 754 floating-point value in `(fp sign exp sig)` form (MSB-first bit strings). */
+    data class FloatingPoint(
+        /** Sign bit (`true` for negative). */
+        val sign: kotlin.Boolean,
+        /** Exponent bits in most-significant-bit order (length `eb > 1`). */
+        val exponentBits: String,
+        /** Stored trailing significand bits in most-significant-bit order (length `sb - 1 >= 1`). */
+        val significandBits: String,
+    ) : SmtValue {
+        init {
+            require(exponentBits.length > 1 && exponentBits.all { it == '0' || it == '1' })
+            require(significandBits.isNotEmpty() && significandBits.all { it == '0' || it == '1' })
+        }
+    }
+
+    /** An IEEE 754 rounding mode constant (`RNE`, `RNA`, `RTP`, `RTN`, or `RTZ`). */
+    data class RoundingMode(
+        /** Short SMT-LIB rounding mode symbol. */
+        val mode: String,
+    ) : SmtValue {
+        init {
+            require(RoundingModeValue.fromName(mode) != null)
+        }
+    }
+
     /** A value of a free source sort. */
     data class Uninterpreted(
         /** Declared free sort. */
@@ -110,6 +153,58 @@ sealed interface SmtValue {
         /** Result for tuples absent from [entries]. */
         val default: SmtValue,
     ) : SmtValue
+
+    /** A constructor application for a composite source value. */
+    data class Application(
+        /** Source constructor symbol. */
+        val constructor: String,
+        /** Constructor field values. */
+        val arguments: List<SmtValue>,
+    ) : SmtValue {
+        override fun equals(other: Any?): kotlin.Boolean {
+            if (this === other) return true
+            if (other !is Application) return false
+            val left = ArrayDeque<SmtValue>()
+            val right = ArrayDeque<SmtValue>()
+            left.addLast(this)
+            right.addLast(other)
+            while (left.isNotEmpty()) {
+                val a = left.removeLast()
+                val b = right.removeLast()
+                if (a === b) continue
+                if (a is Application && b is Application) {
+                    if (a.constructor != b.constructor || a.arguments.size != b.arguments.size) return false
+                    for (i in a.arguments.lastIndex downTo 0) {
+                        left.addLast(a.arguments[i])
+                        right.addLast(b.arguments[i])
+                    }
+                } else if (a != b) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        override fun hashCode(): Int {
+            var result = 1
+            val work = ArrayDeque<SmtValue>()
+            work.addLast(this)
+            while (work.isNotEmpty()) {
+                when (val node = work.removeLast()) {
+                    is Application -> {
+                        result = 31 * result + node.constructor.hashCode()
+                        result = 31 * result + node.arguments.size
+                        for (i in node.arguments.lastIndex downTo 0) {
+                            work.addLast(node.arguments[i])
+                        }
+                    }
+
+                    else -> result = 31 * result + node.hashCode()
+                }
+            }
+            return result
+        }
+    }
 
     /** A total extensional array represented by a default and finite updates. */
     data class Array(
@@ -194,6 +289,41 @@ fun interface SmtReconstruction {
             names.asReversed().joinToString("") { if (values.boolean(it)) "1" else "0" },
         )
     }
+
+    /** Packed IEEE 754 floating-point Boolean coordinates in least-significant-bit order. */
+    data class FloatingPoint(
+        /** Exponent bit width (`eb > 1`). */
+        val exponentBits: Int,
+        /** Significand bit width including the hidden bit (`sb > 1`). */
+        val significandBits: Int,
+        /** Retained Boolean names in least-significant-bit order (`eb + sb` bits). */
+        val names: List<String>,
+    ) : SmtReconstruction {
+        init {
+            require(exponentBits > 1 && significandBits > 1)
+            require(names.size == exponentBits + significandBits)
+        }
+        override fun reconstruct(values: SmtModelValues): SmtValue {
+            val bits = FloatingPointBits.fromLsbBooleanList(
+                FloatingPointFormat(exponentBits, significandBits),
+                names.map { values.boolean(it) },
+            )
+            val (_, expStr, sigStr) = bits.toMsbBitStrings()
+            return SmtValue.FloatingPoint(bits.sign, expStr, sigStr)
+        }
+    }
+
+    /** Three-bit rounding mode Boolean coordinates in least-significant-bit order. */
+    data class RoundingMode(
+        /** Three retained Boolean names in least-significant-bit order. */
+        val names: List<String>,
+    ) : SmtReconstruction {
+        init {
+            require(names.size == 3)
+        }
+        override fun reconstruct(values: SmtModelValues): SmtValue =
+            SmtValue.RoundingMode(RoundingModeValue.fromLsbBits(names.map { values.boolean(it) }).shortName)
+    }
 }
 
 /** An original declaration and its private encoding recipe. */
@@ -272,7 +402,9 @@ internal fun <T> withSmtModelValues(
     val active = HashSet<String>()
     val sourceCancellation = cancellation
     val nativeReal = exactReal
-    val values = object : SmtModelValues {
+    val values = object : SmtModelValues, SmtSortCardinalities {
+        override fun cardinality(sort: SmtSort, cap: Int): Int? =
+            problem.originalSource?.typed?.datatypes?.cardinality(sort, cap, sourceCancellation)
         override val cancellation: ExecutionControl = sourceCancellation
         override fun checkpoint(units: Long) {
             require(units >= 0)
@@ -384,6 +516,8 @@ fun SmtSort.toSmtLib(): String {
                 SmtSort.Int -> append("Int")
                 SmtSort.Real -> append("Real")
                 is SmtSort.BitVector -> append("(_ BitVec ${item.width})")
+                is SmtSort.FloatingPoint -> append("(_ FloatingPoint ${item.exponentBits} ${item.significandBits})")
+                SmtSort.RoundingMode -> append("RoundingMode")
                 is SmtSort.Array -> {
                     append("(Array ")
                     work.addLast(")")
@@ -420,7 +554,20 @@ fun SmtValue.toSmtLib(): String {
                     append(if (item.value.startsWith('-')) "(- ${item.value.drop(1)})" else item.value)
                 is SmtValue.Real -> append(item.term)
                 is SmtValue.BitVector -> append("#b${item.bits}")
+                is SmtValue.FloatingPoint -> {
+                    val signBit = if (item.sign) "1" else "0"
+                    append("(fp #b$signBit #b${item.exponentBits} #b${item.significandBits})")
+                }
+                is SmtValue.RoundingMode -> append(item.mode)
                 is SmtValue.Uninterpreted -> append("(as ${item.identity} ${item.sort.toSmtLib()})")
+                is SmtValue.Application -> if (item.arguments.isEmpty()) append(item.constructor) else {
+                    append('(').append(item.constructor)
+                    work.addLast(")")
+                    for (argument in item.arguments.asReversed()) {
+                        work.addLast(argument)
+                        work.addLast(" ")
+                    }
+                }
                 is SmtValue.Array -> {
                     repeat(item.entries.size) { append("(store ") }
                     append("((as const ${item.sort.toSmtLib()}) ")

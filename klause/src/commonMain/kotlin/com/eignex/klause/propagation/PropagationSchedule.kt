@@ -51,15 +51,15 @@ internal class PropagationSchedule {
 
     fun remove(queue: IntArrayDeque, family: (Int) -> FactorFamily): Int {
         selectionWork = 1L
-        if (bypasses == MAX_BYPASSES || queue.size == 1) {
-            if (bypasses == MAX_BYPASSES) forced++
+        if (bypasses == PROPAGATION_SCHEDULE_MAX_BYPASSES || queue.size == 1) {
+            if (bypasses == PROPAGATION_SCHEDULE_MAX_BYPASSES) forced++
             return take(queue, 0)
         }
         var selected = 0
         var cheapest = costs[family(queue[0]).ordinal]
         // Cheap heads offer little work to amortize speculative prefix inspection.
-        if (cheapest <= MAX_SELECTION_WORK) return take(queue, 0)
-        for (i in 1 until minOf(queue.size, LOOKAHEAD)) {
+        if (cheapest <= PROPAGATION_SCHEDULE_MAX_SELECTION_WORK) return take(queue, 0)
+        for (i in 1 until minOf(queue.size, PROPAGATION_SCHEDULE_LOOKAHEAD)) {
             selectionWork++
             val cost = costs[family(queue[i]).ordinal]
             if (cost < cheapest) {
@@ -88,10 +88,4 @@ internal class PropagationSchedule {
     )
 
     internal val capacityBytes: Long get() = costs.size.toLong() * Long.SIZE_BYTES
-
-    private companion object {
-        const val LOOKAHEAD = 8
-        const val MAX_SELECTION_WORK = 2 * LOOKAHEAD - 1
-        const val MAX_BYPASSES = 8
-    }
 }

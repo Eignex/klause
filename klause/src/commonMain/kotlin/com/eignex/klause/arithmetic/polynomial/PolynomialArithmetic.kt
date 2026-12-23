@@ -27,7 +27,6 @@ internal data class PolynomialLimits(
 
     companion object {
         const val AUTOMATIC_MATRIX_CELLS = -1L
-        private const val OPTIONAL_MATRIX_CELLS = 262_144L
     }
 }
 
@@ -123,7 +122,7 @@ internal class PolynomialArithmetic(
         for (a in leftTerms) {
             for (b in rightTerms) {
                 accumulateProduct(merged, a, b)
-                if (++batch == PREPARATION_BATCH) {
+                if (++batch == POLYNOMIAL_PREPARATION_BATCH) {
                     batch = 0
                     yield(null)
                 }
@@ -414,7 +413,7 @@ internal class PolynomialArithmetic(
                     matrix.retireColumnEntry(row, column)
                     if (matrix.implicit) {
                         step()
-                        if ((row - column) % PREPARATION_BATCH == 0) yield(null)
+                        if ((row - column) % POLYNOMIAL_PREPARATION_BATCH == 0) yield(null)
                         if (unchanged && eliminated.isZero) continue
                     }
                     for (entry in column + 1..matrix.lastIndex) {
@@ -636,7 +635,3 @@ private class PolynomialEliminationMatrix(
         if (entries.size == 0) changes.remove(source)
     }
 }
-
-internal const val DENSE_COEFFICIENT_SLOTS = 65_536
-private const val DENSE_MATRIX_SIDE = 128
-private const val PREPARATION_BATCH = 256

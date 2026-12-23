@@ -261,8 +261,8 @@ internal class ExactLinearInvariant(
             }
             val needAny = (op == LinearOp.NE && want) || (op == LinearOp.EQ && !want)
             val m = boolLits.size
-            val sampledBools = m > REPAIR_SAMPLE_CAP
-            repeat(if (sampledBools) REPAIR_SAMPLE_CAP else m) { k ->
+            val sampledBools = m > LINEAR_REPAIR_SAMPLE_CAP
+            repeat(if (sampledBools) LINEAR_REPAIR_SAMPLE_CAP else m) { k ->
                 val idx = if (sampledBools) state.rng.nextInt(m) else k
                 val lit = boolLits[idx]
                 val v = Lit.variable(lit)
@@ -277,8 +277,8 @@ internal class ExactLinearInvariant(
         // is scored exactly before it is taken, so a target that lands one value off costs a candidate, not a fact.
         val exactSum = if (longCoeffs == null) sum.value.toBigInt() else null
         val n = vars.size
-        val sampled = n > REPAIR_SAMPLE_CAP
-        repeat(if (sampled) REPAIR_SAMPLE_CAP else n) { k ->
+        val sampled = n > LINEAR_REPAIR_SAMPLE_CAP
+        repeat(if (sampled) LINEAR_REPAIR_SAMPLE_CAP else n) { k ->
             val i = if (sampled) state.rng.nextInt(n) else k
             val v = vars[i]
             val c = coeffs[i]
@@ -355,8 +355,8 @@ internal class ExactLinearInvariant(
         if (endpoint == null) return
         if (boolLits.isNotEmpty()) {
             val m = boolLits.size
-            val sampledBools = m > REPAIR_SAMPLE_CAP
-            repeat(if (sampledBools) REPAIR_SAMPLE_CAP else m) { k ->
+            val sampledBools = m > LINEAR_REPAIR_SAMPLE_CAP
+            repeat(if (sampledBools) LINEAR_REPAIR_SAMPLE_CAP else m) { k ->
                 val idx = if (sampledBools) state.rng.nextInt(m) else k
                 val lit = boolLits[idx]
                 val v = Lit.variable(lit)
@@ -367,8 +367,8 @@ internal class ExactLinearInvariant(
                 if (stepPositive == below) sink.addBoolFlip(v)
             }
         }
-        val sampled = vars.size > REPAIR_SAMPLE_CAP
-        repeat(if (sampled) REPAIR_SAMPLE_CAP else vars.size) { position ->
+        val sampled = vars.size > LINEAR_REPAIR_SAMPLE_CAP
+        repeat(if (sampled) LINEAR_REPAIR_SAMPLE_CAP else vars.size) { position ->
             val index = if (sampled) state.rng.nextInt(vars.size) else position
             val coefficient = coeffs[index]
             if (coefficient == BIG_ZERO) return@repeat
@@ -468,8 +468,6 @@ internal class ExactLinearInvariant(
     }
 
     private companion object {
-        const val REPAIR_SAMPLE_CAP: Int = 256
-
         fun saturated(value: BigInt): Long = when {
             value.magnitudeBitLength() < Long.SIZE_BITS -> value.toLong()
             value.signum() > 0 -> Long.MAX_VALUE

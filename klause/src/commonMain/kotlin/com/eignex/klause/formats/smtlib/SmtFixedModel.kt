@@ -2,6 +2,12 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.real.ExactRealFunction
 import com.eignex.klause.arithmetic.real.ExactRealValue
+import com.eignex.klause.lowering.FloatingPointBits
+import com.eignex.klause.lowering.FloatingPointFormat
+import com.eignex.klause.lowering.FloatingPointMath
+import com.eignex.klause.lowering.RoundingModeValue
+import com.eignex.klause.lowering.bigIntToMsbBits
+import com.eignex.klause.lowering.parseMsbBits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -14,6 +20,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
+import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
@@ -29,6 +36,8 @@ internal class SmtFixedModel(
         val parameters: List<String>, val declaration: SmtSourceDeclaration, val body: SExpr,
     )
     private val definitions = LinkedHashMap<String, Definition>()
+    private val constructors = HashSet<String>()
+    private val selectors = HashMap<String, List<Pair<String, Int>>>()
     private val authorities = HashMap<SmtValue.Real, ExactRealValue>()
     private val queryValues = ArrayList<SmtValue>()
     private var queryWork = 0L
@@ -79,6 +88,8 @@ internal class SmtFixedModel(
                                 }, sourceScope.sourceSort(signature.items[2])), bodies[index])
                     }
                 }
+                "declare-datatype" -> datatype(command.items[2])
+                "declare-datatypes" -> (command.items[2] as SExpr.SList).items.forEach(::datatype)
             }
         }
     }
@@ -115,6 +126,7 @@ internal class SmtFixedModel(
         while (work.isNotEmpty()) {
             when (val value = work.removeLast()) {
                 is SmtValue.Uninterpreted -> put(symbol(value.identity), value.sort)
+                is SmtValue.Application -> work.addAll(value.arguments)
                 is SmtValue.Array -> {
                     work += value.default
                     value.entries.forEach { (index, element) ->
@@ -203,6 +215,7 @@ internal class SmtFixedModel(
                         when {
                             local != null -> stack += local
                             name in definitions -> apply(expression, emptyList(), result)
+                            name in constructors -> stack += constructorValue(name, emptyList(), result)
                             name in declaredNames -> stack += function(name, emptyList(), result)
                             name == "pi" -> stack += real(arithmetic.pi())
                             else -> stack += function(name, emptyList(), result)
@@ -222,6 +235,10 @@ internal class SmtFixedModel(
                         }
                         "ite" -> {
                             work += FixedFrame.Choose(expression.items[2], expression.items[3], frame.locals)
+                            work += FixedFrame.Evaluate(expression.items[1], frame.locals)
+                        }
+                        "match" -> {
+                            work += FixedFrame.Match(expression.items[2] as SExpr.SList, frame.locals)
                             work += FixedFrame.Evaluate(expression.items[1], frame.locals)
                         }
                         "!" -> work += FixedFrame.Evaluate(expression.items[1], frame.locals)
@@ -246,6 +263,33 @@ internal class SmtFixedModel(
                     if (boolean(stack.removeLast())) frame.yes else frame.no, frame.locals)
                 is FixedFrame.Apply -> apply(frame.head, take(frame.count), frame.result)
                 is FixedFrame.Coerce -> stack.addLast(coerce(stack.removeLast(), frame.sort))
+                is FixedFrame.Match -> {
+                    val value = stack.removeLast() as SmtValue.Application
+                    val scrutineeConstructors = sourceScope.datatypes.instance(valueSort(value))
+                        ?.constructors?.map { symbol(it.name) }?.toSet() ?: constructors
+                    var selected = false
+                    for (case in frame.cases.items) {
+                        val pair = case as SExpr.SList
+                        val pattern = pair.items[0]
+                        val constructor = if (pattern is SExpr.Atom) symbol(pattern.text)
+                        else (pattern as SExpr.SList).head()
+                        val locals = when {
+                            constructor == constructorSymbol(value.constructor) -> {
+                                val names = (pattern as? SExpr.SList)?.items?.drop(1).orEmpty().map {
+                                    symbol((it as SExpr.Atom).text)
+                                }
+                                frame.locals + names.zip(value.arguments)
+                            }
+                            pattern is SExpr.Atom && constructor !in scrutineeConstructors ->
+                                if (pattern.text == "_") frame.locals else frame.locals + (constructor to value)
+                            else -> continue
+                        }
+                        work += FixedFrame.Evaluate(pair.items[1], locals)
+                        selected = true
+                        break
+                    }
+                    if (!selected) unavailable("datatype match has no applicable case")
+                }
             }
         }
         return stack.single()
@@ -262,6 +306,8 @@ internal class SmtFixedModel(
                 val qualification = expected ?: sourceScope.sourceSort(head.items[2])
                 if (selected is SExpr.SList) return indexed(selected, args)
                 val name = symbol((selected as SExpr.Atom).text)
+                if (name in constructors) return constructorValue(name, args, qualification)
+                if (name in selectors) return selectorValue(name, args.single(), qualification)
                 return if (name in declaredNames) function(name, args, qualification)
                 else operation(selected, args, expected).let {
                     if (qualification == SmtSort.Real && it is SmtValue.Integer) real(exact(it)) else it
@@ -271,6 +317,8 @@ internal class SmtFixedModel(
         }
         val name = symbol((head as SExpr.Atom).text)
         if (name in declaredNames) return function(name, args, expected)
+        if (name in constructors) return constructorValue(name, args, expected)
+        if (name in selectors) return selectorValue(name, args.single(), expected)
         fun bool(value: Boolean) = SmtValue.Boolean(value)
         fun equality(a: SmtValue, b: SmtValue): Boolean = values.equal(a, b)
             ?: unavailable("model equality is not certified")
@@ -333,6 +381,9 @@ internal class SmtFixedModel(
         if (name.startsWith("bv") || name in setOf("concat", "ubv_to_int", "sbv_to_int", "bv2nat", "bv2int")) {
             return bitVector(name, emptyList(), args)
         }
+        if (name == "fp" || name.startsWith("fp.")) {
+            return floatingPoint(name, emptyList(), args)
+        }
         return function(name, args, null)
     }
 
@@ -344,6 +395,39 @@ internal class SmtFixedModel(
             if (remainder.signum() < 0) remainder += b.abs()
             SmtValue.Integer((if (name == "mod") remainder else (a - remainder) / b).toString())
         }
+    }
+
+    private fun constructorValue(name: String, args: List<SmtValue>, qualification: SmtSort?): SmtValue {
+        val registry = sourceScope.datatypes
+        val selected = registry.resolve(name, args.map(::valueSort), qualification)
+            ?: unavailable("constructor rank is not determined")
+        val fields = args.indices.map {
+            checkpoint()
+            coerce(args[it], selected.arguments[it])
+        }
+        return SmtValue.Application(registry.constructorName(selected.instance, selected.constructor), fields)
+    }
+
+    private fun constructorSymbol(text: String): String = when (val identifier = SExprReader(text).readAll().single()) {
+        is SExpr.Atom -> symbol(identifier.text)
+        is SExpr.SList -> symbol((identifier.items[1] as SExpr.Atom).text)
+    }
+
+    private fun selectorValue(name: String, argument: SmtValue, qualification: SmtSort?): SmtValue {
+        val registry = sourceScope.datatypes
+        val argumentSort = valueSort(argument)
+        val operator = registry.resolve(name, listOf(argumentSort), qualification)
+            ?.takeIf { it.selector != null } ?: unavailable("selector rank is not determined")
+        val constructor = operator.instance.constructors[operator.constructor]
+        if (argument is SmtValue.Application && constructorSymbol(argument.constructor) == symbol(constructor.name)) {
+            return argument.arguments[requireNotNull(operator.selector)]
+        }
+        val key = smtSelectorInterpretationKey(name, argumentSort, operator.result)
+        val retainedTable = retainedFunction(key)
+        val interpretation = retainedTable ?: smtUnobservedSelectorInterpretation(
+            registry, name, argumentSort, operator.result, values)
+            ?: unavailable("the retained model has no total '$name' interpretation at this rank")
+        return table(interpretation, listOf(argument))
     }
 
     private fun function(name: String, args: List<SmtValue>, result: SmtSort?): SmtValue {
@@ -389,8 +473,18 @@ internal class SmtFixedModel(
         is SmtValue.Integer -> SmtSort.Int
         is SmtValue.Real -> SmtSort.Real
         is SmtValue.BitVector -> SmtSort.BitVector(value.bits.length)
+        is SmtValue.FloatingPoint -> SmtSort.FloatingPoint(value.exponentBits.length, value.significandBits.length + 1)
+        is SmtValue.RoundingMode -> SmtSort.RoundingMode
         is SmtValue.Array -> value.sort
         is SmtValue.Uninterpreted -> value.sort
+        is SmtValue.Application -> {
+            val identifier = SExprReader(value.constructor).readAll().single()
+            if (identifier is SExpr.SList && identifier.syntaxHead() == "as")
+                sourceScope.sourceSort(identifier.items[2])
+            else sourceScope.datatypes.resolve(symbol((identifier as SExpr.Atom).text),
+                value.arguments.map(::valueSort))
+                ?.result ?: unavailable("constructor result sort is not determined")
+        }
         is SmtValue.Function -> unavailable("functions cannot be first-order arguments")
     }
 
@@ -398,6 +492,11 @@ internal class SmtFixedModel(
         checkpoint()
         return when (sort) {
             is SmtSort.Array -> familyPoint(sort.element, second)?.let { SmtValue.Array(sort, it, emptyList()) }
+            is SmtSort.Uninterpreted -> {
+                val registry = originalSource?.typed?.datatypes
+                if (registry?.instance(sort) != null) registry.modelPoint(sort, second, values)
+                else smtPolymorphicPoint(sort, second, values)
+            }
             else -> smtPolymorphicPoint(sort, second, values)
         }
     }
@@ -468,11 +567,17 @@ internal class SmtFixedModel(
         literalValue((selected as SExpr.Atom).text)?.let { return it }
         val name = symbol(selected.text)
         if (name.startsWith('@')) return SmtValue.Uninterpreted(sort, selected.text)
+        if (name in constructors) return constructorValue(name, emptyList(), sort)
         return function(name, emptyList(), sort)
     }
 
     private fun indexed(identifier: SExpr.SList, args: List<SmtValue>): SmtValue {
         val name = symbol((identifier.items[1] as SExpr.Atom).text)
+        if (name == "is") {
+            val constructor = symbol((identifier.items[2] as SExpr.Atom).text)
+            val value = args.single() as SmtValue.Application
+            return SmtValue.Boolean(constructorSymbol(value.constructor) == constructor)
+        }
         if (name.startsWith("bv") && args.isEmpty()) {
             val width = (identifier.items[2] as SExpr.Atom).text.toInt()
             var value = parseBigInt(name.drop(2))
@@ -484,6 +589,23 @@ internal class SmtFixedModel(
                 value /= two
             }
             return SmtValue.BitVector(bits.concatToString())
+        }
+        if (name in setOf("+zero", "-zero", "+oo", "-oo", "NaN") && args.isEmpty()) {
+            val eb = (identifier.items[2] as SExpr.Atom).text.toInt()
+            val sb = (identifier.items[3] as SExpr.Atom).text.toInt()
+            val fmt = FloatingPointFormat(eb, sb)
+            val bits = when (name) {
+                "+zero" -> FloatingPointMath.zero(fmt, false)
+                "-zero" -> FloatingPointMath.zero(fmt, true)
+                "+oo" -> FloatingPointMath.inf(fmt, false)
+                "-oo" -> FloatingPointMath.inf(fmt, true)
+                else -> FloatingPointMath.nan(fmt)
+            }
+            return toSmtFpValue(bits)
+        }
+        if (name in setOf("to_fp", "to_fp_unsigned", "fp.to_ubv", "fp.to_sbv")) {
+            val indices = identifier.items.drop(2).map { (it as SExpr.Atom).text.toInt() }
+            return floatingPoint(name, indices, args)
         }
         if (name == "divisible") {
             val divisor = parseBigInt((identifier.items[2] as SExpr.Atom).text)
@@ -536,7 +658,183 @@ internal class SmtFixedModel(
         SmtSort.Int -> SmtValue.Integer(text)
         SmtSort.Real -> real(exactLiteral(text))
         is SmtSort.BitVector -> if (text.startsWith("#b")) SmtValue.BitVector(text.drop(2)) else hex(text.drop(2))
+        SmtSort.RoundingMode -> SmtValue.RoundingMode(RoundingModeValue.fromName(symbol(text))!!.shortName)
         else -> null
+    }
+
+    private fun floatingPoint(name: String, indices: List<Int>, args: List<SmtValue>): SmtValue {
+        fun fp(v: SmtValue): FloatingPointBits {
+            val f = v as? SmtValue.FloatingPoint ?: unavailable("expected a floating-point model value")
+            return FloatingPointBits.fromMsbStrings(f.sign, f.exponentBits, f.significandBits)
+        }
+        fun rm(v: SmtValue): RoundingModeValue {
+            val r = v as? SmtValue.RoundingMode ?: unavailable("expected a rounding-mode model value")
+            return RoundingModeValue.fromName(r.mode) ?: unavailable("invalid rounding mode '${r.mode}'")
+        }
+        fun retainedBool(key: String, fallback: Boolean): Boolean = try {
+            values.boolean(key)
+        } catch (_: RuntimeException) {
+            fallback
+        }
+        fun retainedReal(key: String): SmtValue.Real? = try {
+            SmtValue.Real(values.real(key))
+        } catch (_: RuntimeException) {
+            null
+        }
+        return when (name) {
+            "fp" -> {
+                val s = (args[0] as SmtValue.BitVector).bits == "1"
+                val e = (args[1] as SmtValue.BitVector).bits
+                val m = (args[2] as SmtValue.BitVector).bits
+                toSmtFpValue(FloatingPointBits.fromMsbStrings(s, e, m))
+            }
+            "fp.abs" -> toSmtFpValue(FloatingPointMath.abs(fp(args[0])))
+            "fp.neg" -> toSmtFpValue(FloatingPointMath.neg(fp(args[0])))
+            "fp.add" -> toSmtFpValue(FloatingPointMath.fpAdd(rm(args[0]), fp(args[1]), fp(args[2])))
+            "fp.sub" -> toSmtFpValue(FloatingPointMath.fpSub(rm(args[0]), fp(args[1]), fp(args[2])))
+            "fp.mul" -> toSmtFpValue(FloatingPointMath.fpMul(rm(args[0]), fp(args[1]), fp(args[2])))
+            "fp.div" -> toSmtFpValue(FloatingPointMath.fpDiv(rm(args[0]), fp(args[1]), fp(args[2])))
+            "fp.fma" -> toSmtFpValue(FloatingPointMath.fpFma(rm(args[0]), fp(args[1]), fp(args[2]), fp(args[3])))
+            "fp.sqrt" -> toSmtFpValue(FloatingPointMath.fpSqrt(rm(args[0]), fp(args[1])))
+            "fp.rem" -> toSmtFpValue(FloatingPointMath.fpRem(fp(args[0]), fp(args[1])))
+            "fp.roundToIntegral" -> toSmtFpValue(FloatingPointMath.fpRoundToIntegral(rm(args[0]), fp(args[1])))
+            "fp.min", "fp.max" -> {
+                val a = fp(args[0])
+                val b = fp(args[1])
+                val isMin = name == "fp.min"
+                val pn = retainedBool(
+                    if (isMin) smtFpMinZeroKey(a.format.eb, a.format.sb, true)
+                    else smtFpMaxZeroKey(a.format.eb, a.format.sb, true),
+                    isMin,
+                )
+                val np = retainedBool(
+                    if (isMin) smtFpMinZeroKey(a.format.eb, a.format.sb, false)
+                    else smtFpMaxZeroKey(a.format.eb, a.format.sb, false),
+                    isMin,
+                )
+                toSmtFpValue(
+                    if (isMin) FloatingPointMath.fpMin(a, b, pn, np) else FloatingPointMath.fpMax(a, b, pn, np),
+                )
+            }
+            "fp.eq", "fp.leq", "fp.lt", "fp.geq", "fp.gt" -> {
+                val fps = args.map(::fp)
+                SmtValue.Boolean((1 until fps.size).all { i ->
+                    when (name) {
+                        "fp.eq" -> FloatingPointMath.fpEq(fps[i - 1], fps[i])
+                        "fp.leq" -> FloatingPointMath.fpLeq(fps[i - 1], fps[i])
+                        "fp.lt" -> FloatingPointMath.fpLt(fps[i - 1], fps[i])
+                        "fp.geq" -> FloatingPointMath.fpGeq(fps[i - 1], fps[i])
+                        else -> FloatingPointMath.fpGt(fps[i - 1], fps[i])
+                    }
+                })
+            }
+            "fp.isNormal", "fp.isSubnormal", "fp.isZero", "fp.isInfinite",
+            "fp.isNaN", "fp.isNegative", "fp.isPositive" -> {
+                val x = fp(args[0])
+                SmtValue.Boolean(
+                    when (name) {
+                        "fp.isNormal" -> x.isNormal
+                        "fp.isSubnormal" -> x.isSubnormal
+                        "fp.isZero" -> x.isZero
+                        "fp.isInfinite" -> x.isInfinite
+                        "fp.isNaN" -> x.isNaN
+                        "fp.isNegative" -> x.isNegative
+                        else -> x.isPositive
+                    },
+                )
+            }
+            "fp.to_real" -> {
+                val x = fp(args[0])
+                if (x.isFinite) {
+                    val frac = x.toExactRational()
+                        ?: unavailable("fp.to_real value exceeds representable rational size")
+                    real(arithmetic.rational(frac))
+                } else {
+                    val kind = if (x.isNaN) "nan" else if (x.sign) "neginf" else "posinf"
+                    retainedReal(smtFpToRealSpecialKey(x.format.eb, x.format.sb, kind))
+                        ?: real(arithmetic.rational(BigFraction.ZERO))
+                }
+            }
+            "to_fp" -> {
+                val fmt = FloatingPointFormat(indices[0], indices[1])
+                if (args.size == 1) {
+                    val word = (args[0] as SmtValue.BitVector).bits
+                    val sign = word[0] == '1'
+                    val exp = word.substring(1, 1 + fmt.eb)
+                    val sig = word.substring(1 + fmt.eb)
+                    toSmtFpValue(FloatingPointBits.fromMsbStrings(sign, exp, sig))
+                } else {
+                    val mode = rm(args[0])
+                    when (val src = args[1]) {
+                        is SmtValue.FloatingPoint -> toSmtFpValue(FloatingPointMath.fpToFp(fmt, mode, fp(src)))
+                        is SmtValue.BitVector -> {
+                            val u = parseMsbBits(src.bits)
+                            val signed = if (src.bits[0] == '1') u - (BIG_ONE shl src.bits.length) else u
+                            toSmtFpValue(FloatingPointMath.bvToFp(fmt, mode, signed))
+                        }
+                        is SmtValue.Integer, is SmtValue.Real -> {
+                            val ex = exact(src)
+                            val frac = ex.rational
+                            if (frac != null) {
+                                toSmtFpValue(FloatingPointMath.realToFp(fmt, mode, frac))
+                            } else {
+                                encloseRealToFp(fmt, mode, ex)
+                            }
+                        }
+                        else -> unavailable("unsupported to_fp operand")
+                    }
+                }
+            }
+            "to_fp_unsigned" -> {
+                val fmt = FloatingPointFormat(indices[0], indices[1])
+                val mode = rm(args[0])
+                val word = (args[1] as SmtValue.BitVector).bits
+                toSmtFpValue(FloatingPointMath.bvToFp(fmt, mode, parseMsbBits(word)))
+            }
+            "fp.to_ubv", "fp.to_sbv" -> {
+                val width = indices[0]
+                val signed = name == "fp.to_sbv"
+                val mode = rm(args[0])
+                val x = fp(args[1])
+                val exactInt = if (signed) FloatingPointMath.fpToSbv(mode, x, width)
+                else FloatingPointMath.fpToUbv(mode, x, width)
+                if (exactInt != null) {
+                    SmtValue.BitVector(bigIntToMsbBits(exactInt, width))
+                } else {
+                    val key = smtFpToBvTableKey(signed, x.format.eb, x.format.sb, width)
+                    val retainedTable = retainedFunction(key)
+                    if (retainedTable != null) {
+                        table(retainedTable, listOf(SmtValue.RoundingMode(mode.shortName), toSmtFpValue(x)))
+                    } else {
+                        SmtValue.BitVector("0".repeat(width))
+                    }
+                }
+            }
+            else -> unavailable("unsupported floating-point operator '$name'")
+        }
+    }
+
+    private fun encloseRealToFp(
+        fmt: FloatingPointFormat,
+        mode: RoundingModeValue,
+        ex: ExactRealValue,
+    ): SmtValue.FloatingPoint {
+        var terms = 4
+        while (true) {
+            checkpoint(terms.toLong())
+            val interval = arithmetic.enclose(ex, terms)
+            val lo = FloatingPointMath.realToFp(fmt, mode, interval.lower)
+            val hi = FloatingPointMath.realToFp(fmt, mode, interval.upper)
+            if (lo == hi) return toSmtFpValue(lo)
+            if (terms > Int.MAX_VALUE / 2) unavailable("to_fp real rounding precision exceeds Int term count")
+            terms *= 2
+        }
+    }
+
+    private fun toSmtFpValue(bits: FloatingPointBits): SmtValue.FloatingPoint {
+        val canonical = bits.canonicalize()
+        val (_, expStr, sigStr) = canonical.toMsbBitStrings()
+        return SmtValue.FloatingPoint(canonical.sign, expStr, sigStr)
     }
     private fun real(value: ExactRealValue): SmtValue.Real = SmtValue.Real(smtSymbolicTerm(value, control)).also {
         authorities[it] = value
@@ -597,13 +895,31 @@ internal class SmtFixedModel(
         }
         return real(arithmetic.power(exact(args[0]), exponent.toString().toInt()))
     }
+    private fun datatype(expression: SExpr) {
+        val body = expression as SExpr.SList
+        val declarations = if (body.head() == "par") (body.items[2] as SExpr.SList).items else body.items
+        for (item in declarations) {
+            val constructor = item as SExpr.SList
+            val name = symbol((constructor.items[0] as SExpr.Atom).text)
+            constructors += name
+            constructor.items.drop(1).forEachIndexed { index, field ->
+                val selector = symbol(((field as SExpr.SList).items[0] as SExpr.Atom).text)
+                selectors[selector] = selectors[selector].orEmpty() + (name to index)
+            }
+        }
+    }
     private fun accepts(sort: SmtSort, value: SmtValue): Boolean = when (sort) {
         SmtSort.Bool -> value is SmtValue.Boolean
         SmtSort.Int -> value is SmtValue.Integer
         SmtSort.Real -> numeric(value)
         is SmtSort.BitVector -> value is SmtValue.BitVector && value.bits.length == sort.width
+        is SmtSort.FloatingPoint -> value is SmtValue.FloatingPoint &&
+            value.exponentBits.length == sort.exponentBits &&
+            value.significandBits.length == sort.significandBits - 1
+        SmtSort.RoundingMode -> value is SmtValue.RoundingMode
         is SmtSort.Array -> value is SmtValue.Array && value.sort == sort
-        is SmtSort.Uninterpreted -> value is SmtValue.Uninterpreted && value.sort == sort
+        is SmtSort.Uninterpreted -> (value is SmtValue.Uninterpreted && value.sort == sort) ||
+            (value is SmtValue.Application && valueSort(value) == sort)
     }
     private fun hex(text: String): SmtValue.BitVector = SmtValue.BitVector(buildString {
         for (digit in text) append(digit.digitToInt(16).toString(2).padStart(4, '0'))
@@ -630,5 +946,6 @@ private sealed interface FixedFrame {
     data class Apply(val head: SExpr, val count: Int, val result: SmtSort?) : FixedFrame
     data class Choose(val yes: SExpr, val no: SExpr, val locals: Map<String, SmtValue>) : FixedFrame
     data class Let(val names: List<String>, val body: SExpr, val locals: Map<String, SmtValue>) : FixedFrame
+    data class Match(val cases: SExpr.SList, val locals: Map<String, SmtValue>) : FixedFrame
     data class Coerce(val sort: SmtSort) : FixedFrame
 }

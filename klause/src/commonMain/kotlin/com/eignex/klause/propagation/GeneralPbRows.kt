@@ -54,7 +54,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
     val activePostingCount: Long get() = activePostings
     val hasPending: Boolean get() = pendingChecks.size > 0
 
-    fun overCap(cap: Int): Boolean = activePostings > cap.toLong().coerceAtLeast(1L) * 2L
+    fun overCap(cap: Int): Boolean = activePostings > cap.toLong().coerceAtLeast(1L) * PB_POSTING_CAP_PER_CLAUSE
 
     fun addRow(factorId: Int, propagator: WatchedPseudoBooleanPropagator): Int {
         val learnedIdx = factorId - state.baseFactorCount
@@ -402,9 +402,9 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
     // Retires worst-first non-permanent, unreferenced general-lane PB rows down to half the posting cap.
     fun reduce(cap: Int, tiered: Boolean, glueThreshold: Int, midThreshold: Int): Int {
         if (activeCount == 0) return 0
-        val postingCap = cap.toLong().coerceAtLeast(1L) * 2L
+        val postingCap = cap.toLong().coerceAtLeast(1L) * PB_POSTING_CAP_PER_CLAUSE
         if (activePostings <= postingCap) return 0
-        val targetPostings = (postingCap / 2L).coerceAtLeast(1L)
+        val targetPostings = (postingCap / PB_POSTING_REDUCE_DIVISOR).coerceAtLeast(1L)
         val idleCandidates = IntArrayList()
         val overflowCandidates = IntArrayList()
         val coreCandidates = IntArrayList()
@@ -688,13 +688,12 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
 
     private fun stopRequested(cancellation: ExecutionControl, count: Int): Boolean {
         if (cancellation === ExecutionControl.Never) return false
-        val due = cancellation.stopPolling?.due(1) ?: ((count and CANCEL_POLL_MASK) == 0)
+        val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CANCEL_POLL_MASK) == 0)
         return due && cancellation()
     }
 
     internal companion object {
         private const val RETIRED_UNDO = Int.MIN_VALUE
-        private const val CANCEL_POLL_MASK = 0xFFF
         private const val OBJECT_BYTES = 128L
         private const val ENTRY_BYTES = 72L
 
@@ -713,7 +712,7 @@ internal class GeneralPbRows(private val state: PropagationState) : Trailed {
             if (descending) return weights.copyOf() to literals.copyOf()
             var heavyCount = 0
             for (i in 0 until n) if (weights[i] > minW) heavyCount++
-            if (heavyCount * 4 <= n) {
+            if (heavyCount * PB_HEAVY_SORT_RATIO <= n) {
                 val sortedW = LongArray(n)
                 val sortedL = IntArray(n)
                 val heavyIdx = IntArray(heavyCount)

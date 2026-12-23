@@ -13,6 +13,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
+import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -29,6 +30,7 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.portfolio.isLinearBnbModel
+import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -41,7 +43,9 @@ import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -59,8 +63,8 @@ class BnbEngineTest {
     @Test
     fun `pseudocost store retains history past 128 visits and falls back to global average`() {
         val store = PseudocostStore(reliabilityThreshold = 4)
-        assertEquals(PseudocostStore.DEFAULT_PSEUDOCOST, store.globalAvgDown())
-        assertEquals(PseudocostStore.DEFAULT_PSEUDOCOST, store.globalAvgUp())
+        assertEquals(DEFAULT_PSEUDOCOST, store.globalAvgDown())
+        assertEquals(DEFAULT_PSEUDOCOST, store.globalAvgUp())
 
         repeat(200) {
             store.observe(column = 0, upper = true, deltaObjective = 2.0, fraction = 0.5)
@@ -1198,6 +1202,49 @@ class BnbEngineTest {
                 "Expected Optimal after RC fixing propagated all fractional columns, got $result",
             )
             assertEquals(2.0, opt.objective, 1e-6)
+        }
+    }
+
+    @Test
+    fun `reduced cost fixing interrupted while pinning should leave the node undecided`() {
+        // min 100 x0 + 100 x1 + x2 s.t. 3 x0 + 3 x1 + 3 x2 >= 1: a cutoff of 3 fixes both x0 and x1 to 0.
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0L, 255L) },
+            factors = arrayOf(Linear(longArrayOf(3L, 3L, 3L), intArrayOf(0, 1, 2), LinearOp.GE, 1L)),
+        ).bake()
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        var interrupted: () -> Boolean = { false }
+        val stop = ExecutionControl { interrupted() }
+        val opened = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = LinearObjective(intCoefficients = longArrayOf(100L, 100L, 1L)),
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(numerical = true),
+            sink = SolveStatsSink("bnb", LpRoute.NODE),
+            boundSupplier = { 3.0 },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = stop,
+        )
+        assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter.use { adapter ->
+            val state = adapter.session.explanationState
+            val watched = List(2) { v -> IntArray(128) { state.atomVarLe(v, it.toLong()) }[15] }
+            val root = BnbNode(
+                id = 1L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
+                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
+                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
+                parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
+            )
+            adapter.syncToNode(root, stop)
+            val relaxed = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, stop))
+            interrupted = { watched.any { state.atoms.truth[state.atomIdOf(it)] == 1 } }
+
+            val outcome = adapter.applyReducedCostFixing(root, relaxed, cutoff = 3.0, stop)
+
+            assertIs<BnbPropagationOutcome.Indeterminate>(outcome)
         }
     }
 

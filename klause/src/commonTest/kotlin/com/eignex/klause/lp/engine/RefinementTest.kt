@@ -261,25 +261,5 @@ class RefinementTest {
     }
 
     private fun persistentDecorator(wrap: (PersistentLpSolver) -> PersistentLpSolver) =
-        object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver = wrap(
-                ProductionLpEngineFactory.newPersistentSolver(
-                    model,
-                    cancellation,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                ),
-            )
-        }
+        persistentEngineFactory { wrap(it.production()) }
 }

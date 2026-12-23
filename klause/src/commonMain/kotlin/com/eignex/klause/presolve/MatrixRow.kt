@@ -3,6 +3,9 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.util.VELTKAMP_SPLIT
+import com.eignex.klause.util.ceilDivOrNull
+import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -671,14 +674,11 @@ internal sealed class MatrixRow(
     }
 }
 
-private const val DEKKER_SPLIT = 134217729.0 // 2^27 + 1
-private const val SAFE_INT_DOUBLE_LIMIT = 4.5e15 // Well within 2^53 where binary64 resolves every integer exactly.
-
 private fun isPowerOfTwo(value: Double): Boolean =
     value.isFinite() && value != 0.0 && (value.toRawBits() and 0x000F_FFFF_FFFF_FFFFL) == 0L
 
 // Pure binary64 exactness check for q = b / a without touching exact rational arithmetic.
-private fun isExactDoubleDivision(b: Double, a: Double, q: Double): Boolean {
+internal fun isExactDoubleDivision(b: Double, a: Double, q: Double): Boolean {
     if (b == 0.0) return q == 0.0
     if (!q.isFinite() || !a.isFinite() || !b.isFinite()) return false
     if (isPowerOfTwo(a)) return q * a == b
@@ -687,10 +687,10 @@ private fun isExactDoubleDivision(b: Double, a: Double, q: Double): Boolean {
     if (absQ < 1e-140 || absQ > 1e140 || absA < 1e-140 || absA > 1e140) return false
     val p = q * a
     if (p != b) return false
-    val cq = DEKKER_SPLIT * q
+    val cq = VELTKAMP_SPLIT * q
     val qHi = cq - (cq - q)
     val qLo = q - qHi
-    val ca = DEKKER_SPLIT * a
+    val ca = VELTKAMP_SPLIT * a
     val aHi = ca - (ca - a)
     val aLo = a - aHi
     val err = ((qHi * aHi - p) + qHi * aLo + qLo * aHi) + qLo * aLo
@@ -717,15 +717,6 @@ private fun exactBinary64Quotient(num: Double, den: Double): Double? {
     if (!d.isFinite()) return null
     val roundTrip = BigFraction.ofDouble(d) ?: return null
     return if (roundTrip == frac) MatrixColumns.normalizeZero(d) else null
-}
-
-private fun floorDivLong(a: Long, b: Long): Long? =
-    if (a == Long.MIN_VALUE && b == -1L) null else a.floorDiv(b)
-
-private fun ceilDivLong(a: Long, b: Long): Long? {
-    if (a == Long.MIN_VALUE && b == -1L) return null
-    val q = a.floorDiv(b)
-    return if (a % b != 0L) (if (q == Long.MAX_VALUE) null else q + 1L) else q
 }
 
 private fun complementRow(row: MatrixRow): MatrixRow = when (row) {
@@ -1306,9 +1297,9 @@ private fun foldSingleIntLong(
             row.lower
         }
         if (a > 0L) {
-            newLo = ceilDivLong(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            newLo = ceilDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
         } else {
-            newHi = floorDivLong(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            newHi = floorDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
         }
     }
     if (row.hasUpper) {
@@ -1318,10 +1309,10 @@ private fun foldSingleIntLong(
             row.upper
         }
         if (a > 0L) {
-            val cand = floorDivLong(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            val cand = floorDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
             newHi = if (newHi == null) cand else minOf(newHi, cand)
         } else {
-            val cand = ceilDivLong(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            val cand = ceilDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
             newLo = if (newLo == null) cand else maxOf(newLo, cand)
         }
     }

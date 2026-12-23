@@ -108,15 +108,17 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
     }
 
     private fun enumerable(state: PropagationState): Boolean {
-        val dividends = state.intDomains[relation.dividend].spanOrNull(MAX_PAIRS.toLong()) ?: return false
-        val divisors = relation.divisor?.let { state.intDomains[it].spanOrNull(MAX_PAIRS.toLong()) ?: return false }
-        return dividends.size.toLong() * (divisors?.size ?: 1) <= MAX_PAIRS
+        val dividends = state.intDomains[relation.dividend].spanOrNull(DIV_MOD_MAX_PAIRS.toLong()) ?: return false
+        val divisors = relation.divisor?.let {
+            state.intDomains[it].spanOrNull(DIV_MOD_MAX_PAIRS.toLong()) ?: return false
+        }
+        return dividends.size.toLong() * (divisors?.size ?: 1) <= DIV_MOD_MAX_PAIRS
     }
 
     private fun filterTuples(state: PropagationState, factorId: Int, reason: IntArray?): Boolean {
         val cached = state.refPayload[factorId] as? DivModSupports
         val supports = if (cached != null && cached.covers(state)) cached else {
-            val available = MAX_CACHED_CELLS - state.divModSupportCells + (cached?.storageCells ?: 0)
+            val available = DIV_MOD_MAX_CACHED_CELLS - state.divModSupportCells + (cached?.storageCells ?: 0)
             DivModSupports(relation, state, available).also {
                 if (it.retained) {
                     state.refPayload[factorId] = it
@@ -124,7 +126,7 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
                 }
             }
         }
-        return supports.filter(state, reason, MAX_PAIRS)
+        return supports.filter(state, reason, DIV_MOD_MAX_PAIRS)
     }
 
     private fun divideBound(numerator: BigInt, denominator: BigInt, roundUp: Boolean): BigInt {
@@ -145,10 +147,5 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         if (lower > bigIntOf(domain.max) || upper < bigIntOf(domain.min)) return false
         if (lower > bigIntOf(domain.min) && !state.tightenIntMin(variable, lower.toLongExact(), reason)) return false
         return upper >= bigIntOf(domain.max) || state.tightenIntMax(variable, upper.toLongExact(), reason)
-    }
-
-    private companion object {
-        const val MAX_PAIRS = 4096
-        const val MAX_CACHED_CELLS = 1 shl 20
     }
 }

@@ -21,6 +21,7 @@ import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntDisjointSet
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -178,7 +179,7 @@ internal object ExactFeasibilityCapture {
         val prefix = "com.eignex.klause.lp.engine."
         val settingsType = Class.forName(prefix + "LpReplaySettings")
         val kind = Class.forName(prefix + "LpReplaySolverKind").enumConstants.single { it.toString() == "PERSISTENT" }
-        val refactor = Class.forName(prefix + "RevisedSimplexKt").getDeclaredField("DEFAULT_REFACTOR_UPDATE_LIMIT")
+        val refactor = Class.forName(prefix + "LpEngineTuningKt").getDeclaredField("DEFAULT_REFACTOR_UPDATE_LIMIT")
             .getInt(null)
         val settings = settingsType.constructors.single { it.parameterCount == 9 }.newInstance(
             "complete-dimension-state", 3L, kind, false, 0, 0, 0L, refactor, false,
@@ -295,12 +296,7 @@ internal object ExactFeasibilityCapture {
             val column = requireNotNull(call(model, "column", j))
             call(requireNotNull(call(column, "getBounds")), "getFixed") == true
         }
-        val parent = IntArray(n + m) { it }
-        fun root(node: Int): Int {
-            var current = node
-            while (current != parent[current]) current = parent[current]
-            return current
-        }
+        val sets = IntDisjointSet(n + m)
         val degrees = IntArray(m)
         for (j in 0 until n) {
             if (fixed[j]) continue
@@ -310,10 +306,10 @@ internal object ExactFeasibilityCapture {
                 if (call(requireNotNull(call(item, "getNumber")), "getValue").toString() == "0") continue
                 val row = call(item, "getRow") as Int
                 degrees[row]++
-                parent[root(n + row)] = root(j)
+                sets.union(n + row, j)
             }
         }
-        val grouped = (0 until m).filter { degrees[it] > 0 }.groupBy { root(n + it) }
+        val grouped = (0 until m).filter { degrees[it] > 0 }.groupBy { sets.find(n + it) }
         val constantRows = (0 until m).filter { degrees[it] == 0 }
         return buildJsonObject {
             put("fixedStructuralColumns", JsonArray((0 until n).filter { fixed[it] }.map(::JsonPrimitive)))
@@ -322,7 +318,7 @@ internal object ExactFeasibilityCapture {
             put("rowUnfixedDegrees", JsonArray(degrees.map(::JsonPrimitive)))
             put("components", buildJsonArray {
                 for ((key, rows) in grouped) {
-                    val columns = (0 until n).filter { !fixed[it] && root(it) == key }
+                    val columns = (0 until n).filter { !fixed[it] && sets.find(it) == key }
                     add(buildJsonObject {
                         put("rows", JsonArray(rows.map(::JsonPrimitive)))
                         put("columns", JsonArray(columns.map(::JsonPrimitive)))

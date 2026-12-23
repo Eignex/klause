@@ -314,7 +314,7 @@ internal class LpScopedSolver(
         continuationLimits: ExactContinuationLimits = this.continuationLimits,
         fullContinuation: Boolean = true,
         observer: LpCertificationObserver? = null,
-        refinementLimits: LpRefinementLimits = context.refinementLimits,
+        refinementLimits: LpRefinementLimits? = null,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         completeUnbounded: Boolean = true,
@@ -367,8 +367,10 @@ internal class LpScopedSolver(
             observation?.finish("UNBOUNDED")
             return null
         }
+        val working = requireNotNull(state.ownerWorkingModel())
+        val certWork = solveCertificationWork(workLimit, lastMetrics.workOps, token)
         val certified = certifyLpResult(
-            requireNotNull(state.ownerWorkingModel()),
+            working,
             attempt.first,
             attempt.second,
             token,
@@ -383,14 +385,14 @@ internal class LpScopedSolver(
             refinement = LpRefinementRequest(
                 this,
                 refinementCache,
-                refinementLimits,
+                refinementLimits ?: context.refinementLimits(certWork),
                 workLimit,
                 iterationLimit,
                 preparationWork,
                 lastMetrics,
                 onBasisVerification = context.onRefinementBasisVerification,
             ),
-            reconstructionLimits = context.reconstructionLimits,
+            reconstructionLimits = context.reconstructionLimits(working, certWork),
             basisLimits = context.basisLimits,
             boundTarget = boundTarget,
         )
@@ -410,7 +412,7 @@ internal class LpScopedSolver(
         continuationLimits: ExactContinuationLimits = this.continuationLimits,
         fullContinuation: Boolean = true,
         observer: LpCertificationObserver? = null,
-        refinementLimits: LpRefinementLimits = context.refinementLimits,
+        refinementLimits: LpRefinementLimits? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -456,8 +458,11 @@ internal class LpScopedSolver(
         if (claim == LpClaim.BOUND && floatRes != null && partialBoundDimensionDeclined()) {
             return solveDirectPartialBound(attempt.first, floatRes, strictMarginColumn, counterResults, observer, token)
         }
+        val working = requireNotNull(state.ownerWorkingModel())
+        val certWork = solveCertificationWork(workLimit, lastMetrics.workOps, token)
+        val limits = context.reconstructionLimits(working, certWork)
         val certified = certifyLpResult(
-            requireNotNull(state.ownerWorkingModel()),
+            working,
             attempt.first,
             floatRes,
             token,
@@ -472,14 +477,14 @@ internal class LpScopedSolver(
             refinement = LpRefinementRequest(
                 this,
                 refinementCache,
-                refinementLimits,
+                refinementLimits ?: context.refinementLimits(certWork),
                 workLimit,
                 iterationLimit,
                 preparationWork,
                 lastMetrics,
                 onBasisVerification = context.onRefinementBasisVerification,
             ),
-            reconstructionLimits = context.reconstructionLimits,
+            reconstructionLimits = limits,
             basisLimits = context.basisLimits,
             boundTarget = BigFraction.ZERO,
         )
@@ -491,8 +496,8 @@ internal class LpScopedSolver(
             certified.reconstruction?.decline == ReconstructionDecline.DIMENSION
         ) {
             partialBoundDimensionDeclinedRevision = state.matrixRevision
-            partialBoundDimensionDeclinedCoords = context.reconstructionLimits.maxCoordinates
-            partialBoundDimensionDeclinedEntries = context.reconstructionLimits.maxEntries
+            partialBoundDimensionDeclinedCoords = limits.maxCoordinates
+            partialBoundDimensionDeclinedEntries = limits.maxEntries
         }
         rememberPartialResult(state.model, strictMarginColumn, certified)
         lastResult = certified
@@ -511,11 +516,13 @@ internal class LpScopedSolver(
         return lastPartialResult
     }
 
-    private fun partialBoundDimensionDeclined(): Boolean =
-        context.certificationPolicy === ProductionLpCertificationPolicy &&
+    private fun partialBoundDimensionDeclined(): Boolean {
+        val explicit = context.reconstructionLimits ?: return false
+        return context.certificationPolicy === ProductionLpCertificationPolicy &&
             state.matrixRevision == partialBoundDimensionDeclinedRevision &&
-            context.reconstructionLimits.maxCoordinates <= partialBoundDimensionDeclinedCoords &&
-            context.reconstructionLimits.maxEntries <= partialBoundDimensionDeclinedEntries
+            explicit.maxCoordinates <= partialBoundDimensionDeclinedCoords &&
+            explicit.maxEntries <= partialBoundDimensionDeclinedEntries
+    }
 
     private fun solveDirectPartialBound(
         solver: LpSolver,
@@ -551,8 +558,10 @@ internal class LpScopedSolver(
             clearPartialCache()
             return null
         }
+        val certWork = solveCertificationWork(workLimit, lastMetrics.workOps, token)
         val bound = certifyLpBoundAtTarget(
-            working, floatRes, direct, BigFraction.ZERO, context.reconstructionLimits, token, observer,
+            working, floatRes, direct, BigFraction.ZERO,
+            context.reconstructionLimits(working, certWork), token, observer,
             context.certificationPolicy,
         )
         if (token()) {

@@ -9,9 +9,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.selectedFactorProjections
+import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
@@ -42,16 +44,24 @@ internal class HeldRealCompletion(
 ) : CandidateCompletion {
     constructor(problem: Problem, held: IntArray) : this(problem, { held })
 
+    private val discreteRows = DiscreteFloatRows(problem)
+
     override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
-        withHeld(cancellation) { completeHolding(candidate, it, cancellation) }
+        withHeld(candidate, cancellation) { completeHolding(candidate, it, cancellation) }
 
     fun nearest(candidate: Sample, cancellation: ExecutionControl): Completion =
-        withHeld(cancellation) { nearestTo(candidate, it, cancellation) }
+        withHeld(candidate, cancellation) { nearestTo(candidate, it, cancellation) }
 
-    private inline fun withHeld(cancellation: ExecutionControl, complete: (IntArray) -> Completion): Completion {
+    private inline fun withHeld(
+        candidate: Sample,
+        cancellation: ExecutionControl,
+        complete: (IntArray) -> Completion,
+    ): Completion {
+        val discrete = discreteRows.decide(candidate, cancellation)
+        if (discrete !is Completion.Witness) return discrete
         var charged = 0L
         val held = held(cancellation.counting { charged += it })
-        val work = if (charged == 0L) 0L else LeafRealCompletion.movesFor(charged.toDouble())
+        val work = discrete.work + if (charged == 0L) 0L else LeafRealCompletion.movesFor(charged.toDouble())
         return if (held == null) Completion.Undecided(work) else complete(held).after(work)
     }
 
@@ -294,16 +304,4 @@ private fun curveOf(factor: Factor): Curve? = when (factor) {
         else Curve(base.id.index, base.id.index, factor.exponent, result.id.index)
     }
     else -> null
-}
-
-// The point read as exact coordinates, or null when one is not finite. An exact zero has no sign.
-private fun Sample.exactly(): Sample? {
-    val values = DoubleArray(numRealVars) { approximateRealValue(it) + 0.0 }
-    return copy(reals = values, exactReals = values.map { BigFraction.ofDouble(it) ?: return null })
-}
-
-private fun Completion.after(earlier: Long): Completion = when (this) {
-    is Completion.Witness -> Completion.Witness(sample, earlier + work)
-    is Completion.Refuted -> Completion.Refuted(factors, earlier + work)
-    is Completion.Undecided -> Completion.Undecided(earlier + work)
 }

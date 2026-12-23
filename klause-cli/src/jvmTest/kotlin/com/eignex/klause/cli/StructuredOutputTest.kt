@@ -182,6 +182,22 @@ class StructuredOutputTest {
     }
 
     @Test
+    fun `json output reports the source semantics of an exact solve`() {
+        val fzn = File.createTempFile("json-exact", ".fzn").apply {
+            writeText("var 1..5: x :: output_var;\nsolve maximize x;\n")
+            deleteOnExit()
+        }
+        val out = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-o", "json", "-e", "cp", fzn.absolutePath)))
+        }.trim()
+
+        assertTrue(out.startsWith("{") && out.endsWith("}"), out)
+        assertTrue("\"status\": \"optimal\"" in out, out)
+        assertTrue("\"sourceSemantics\": {" in out, out)
+        assertTrue("\"absolute-tolerance\": 0" in out, out)
+    }
+
+    @Test
     fun `invalid output mode and non-auto output on smtlib scripts exit two`() {
         val cnf = File.createTempFile("bad-out", ".cnf").apply {
             writeText("p cnf 1 1\n1 0\n")

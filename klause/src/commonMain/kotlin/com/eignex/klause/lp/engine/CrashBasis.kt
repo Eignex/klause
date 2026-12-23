@@ -347,5 +347,3 @@ internal fun forwardFeasibilityCrashBasis(
     }
     return result(Basis(headings, status, status.none { it == VarStatus.FIXED }))
 }
-
-private const val MIN_CRASH_PIVOT_RATIO = 1e-7

@@ -135,8 +135,10 @@ internal class SparseRegularPropagator(
             it.clear()
         } ?: Scratch(seq.size, numStates)
         val result = filter(state, scratch)
-        if (scratch.fwdOffsets.size <= MAX_RETAINED && scratch.seen.size <= MAX_RETAINED &&
-            scratch.fwdStates.size <= MAX_RETAINED && csr.outSym.size <= MAX_RETAINED
+        if (scratch.fwdOffsets.size <= SPARSE_REGULAR_MAX_RETAINED &&
+            scratch.seen.size <= SPARSE_REGULAR_MAX_RETAINED &&
+            scratch.fwdStates.size <= SPARSE_REGULAR_MAX_RETAINED &&
+            csr.outSym.size <= SPARSE_REGULAR_MAX_RETAINED
         ) state.sparseRegularScratch = scratch
         return result
     }
@@ -242,9 +244,5 @@ internal class SparseRegularPropagator(
             nextBwd = tmp
         }
         return true
-    }
-
-    private companion object {
-        const val MAX_RETAINED = 1 shl 16
     }
 }

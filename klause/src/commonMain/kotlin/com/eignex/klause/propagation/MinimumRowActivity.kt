@@ -5,43 +5,31 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
-// The least activity Σ c(i)·b(i) of a word-safe learned row `Σ c(i)·x(i) ≤ bound`, where b(i) is the bound of x(i)
-// that minimizes its term. Every write is trailed, so undo restores the activity together with the bounds it sums.
-// It starts from the root bounds and unsynced; the first fire sums the live bounds on the trail, and an undo past that
-// fire leaves it unsynced again instead of summing bounds tighter than the restored ones. Root bounds keep every
-// partial sum within a word, as [LearnedIntegerPropagator] verifies at admission.
-internal class LearnedRowActivity(
+// The least activity Σ c(i)·b(i) of a word-safe row `Σ c(i)·x(i) ≤ bound`, where b(i) is the bound of x(i) that
+// minimizes its term. Every write is trailed, so undo restores the activity together with the bounds it sums.
+// It starts from baseline bounds; while unsynced, the first fire sums the live bounds on the trail, and an undo past
+// that fire leaves it unsynced again instead of summing bounds tighter than the restored ones. Baseline bounds must
+// keep every partial sum within a word. The widest baseline term bounds every live term, so slack at least [widest]
+// leaves nothing to tighten.
+internal open class MinimumRowActivity(
     private val state: PropagationState,
     private val coeffs: LongArray,
     private val vars: IntArray,
+    private val seen: LongArray,
+    initialMinimum: Long,
+    private val widest: Long,
+    initialSynced: Boolean,
 ) : Trailed {
-    private val seen = LongArray(vars.size)
-
     // The activity of the bounds last summed; exact for the live bounds once [synced].
-    var minimum = 0L
+    var minimum = initialMinimum
         private set
 
-    var synced = false
+    var synced = initialSynced
         private set
-
-    // The widest root term bounds every live term, so slack at least this wide leaves nothing to tighten.
-    private var widest = 0L
 
     private val priorTerm = IntArrayList()
     private val priorBound = LongArrayList()
     private val priorMinimum = LongArrayList()
-
-    init {
-        state.work += vars.size.toLong()
-        for (index in vars.indices) {
-            val domain = state.rootDomains[vars[index]]
-            val coefficient = coeffs[index]
-            seen[index] = minimizingBound(coefficient, domain.min, domain.max)
-            minimum += coefficient * seen[index]
-            val width = (if (coefficient < 0L) -coefficient else coefficient) * (domain.max - domain.min)
-            if (width > widest) widest = width
-        }
-    }
 
     // Whether no bound of the row can tighten at [bound] with the summed activity.
     fun slackCovers(bound: Long): Boolean {
@@ -52,8 +40,20 @@ internal class LearnedRowActivity(
 
     // Sum term [term] at its live minimizing bound; false when that bound did not move.
     fun advance(term: Int): Boolean {
-        val domain = state.intDomains[vars[term]]
-        return move(term, minimizingBound(coeffs[term], domain.min, domain.max))
+        val variable = vars[term]
+        val coefficient = coeffs[term]
+        val bound = if (variable >= 0) {
+            val domain = state.intDomains[variable]
+            minimizingBound(coefficient, domain.min, domain.max)
+        } else {
+            val b = rowBoolVar(variable)
+            if (state.boolAssignedAt(b)) {
+                if (state.boolValueAt(b)) 1L else 0L
+            } else {
+                if (coefficient > 0L) 0L else 1L
+            }
+        }
+        return move(term, bound)
     }
 
     // Sum every term at its live bound. An interrupted sync stays unsynced with each moved term summed exactly.
@@ -84,7 +84,7 @@ internal class LearnedRowActivity(
         state.logReversible(this)
     }
 
-    override fun restore() {
+    final override fun restore() {
         val last = priorTerm.size - 1
         val term = priorTerm[last]
         if (term == SYNC) synced = false else seen[term] = priorBound[last]
@@ -94,7 +94,7 @@ internal class LearnedRowActivity(
         priorMinimum.truncateTo(last)
     }
 
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
+    open fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
         sample.owned(this, 2L * Long.SIZE_BYTES + 1L, protected)
         sample.owned(seen, seen.size.toLong() * Long.SIZE_BYTES, protected)
         val terms = priorTerm.borrowBackingArray()
@@ -108,6 +108,23 @@ internal class LearnedRowActivity(
     companion object {
         private const val SYNC = -1
 
-        private fun minimizingBound(coefficient: Long, min: Long, max: Long): Long = if (coefficient > 0L) min else max
+        // The unsynced activity over root bounds, whose word fit [LearnedIntegerPropagator] verifies at admission.
+        fun overRoot(state: PropagationState, coeffs: LongArray, vars: IntArray): MinimumRowActivity {
+            val seen = LongArray(vars.size)
+            var minimum = 0L
+            var widest = 0L
+            state.work += vars.size.toLong()
+            for (index in vars.indices) {
+                val domain = state.rowRootDomain(vars[index])
+                val coefficient = coeffs[index]
+                seen[index] = minimizingBound(coefficient, domain.min, domain.max)
+                minimum += coefficient * seen[index]
+                val width = (if (coefficient < 0L) -coefficient else coefficient) * (domain.max - domain.min)
+                if (width > widest) widest = width
+            }
+            return MinimumRowActivity(state, coeffs, vars, seen, minimum, widest, initialSynced = false)
+        }
     }
 }
+
+internal fun minimizingBound(coefficient: Long, min: Long, max: Long): Long = if (coefficient > 0L) min else max

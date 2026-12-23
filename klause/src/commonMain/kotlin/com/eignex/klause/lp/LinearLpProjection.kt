@@ -84,14 +84,7 @@ private fun Linear.tryEmitLinearRange(
         val lower = iv.lower ?: return false
         val upper = iv.upper ?: return false
         if (lower >= upper || iv.lowerStrict || iv.upperStrict || boolLits.any { !Lit.isPositive(it) }) return false
-        val columns = IntArray(size) { index ->
-            val reference = ref(index)
-            when {
-                Term.isBool(reference) -> builder.boolColumn(Lit.variable(Term.lit(reference)))
-                Term.isInt(reference) -> builder.intColumn(Term.intVar(reference))
-                else -> builder.realColumn(Term.realVar(reference)).also { if (it < 0) return false }
-            }
-        }
+        val columns = rangeColumns(builder) ?: return false
         val rows = (linearForm ?: checkNotNull(guardedForm)).rows
         if (rows.all { it.compactRelaxationSupported() }) {
             builder.integerRange(columns, s.coefficients.toLongArray(), lower, upper, activatorLit)
@@ -106,16 +99,19 @@ private fun Linear.tryEmitLinearRange(
         val lower = iv.lower ?: return false
         val upper = iv.upper ?: return false
         if (lower >= upper || iv.lowerStrict || iv.upperStrict || boolLits.any { !Lit.isPositive(it) }) return false
-        val columns = IntArray(size) { index ->
-            val reference = ref(index)
-            when {
-                Term.isBool(reference) -> builder.boolColumn(Lit.variable(Term.lit(reference)))
-                Term.isInt(reference) -> builder.intColumn(Term.intVar(reference))
-                else -> builder.realColumn(Term.realVar(reference)).also { if (it < 0) return false }
-            }
-        }
+        val columns = rangeColumns(builder) ?: return false
         val range = numericalRangeOf(iv) ?: return false
         builder.exactRange(columns, range, activatorLit)
+    }
+}
+
+// Null when the builder has no column for a real term.
+private fun Linear.rangeColumns(builder: ExactRelaxationBuilder): IntArray? = IntArray(size) { index ->
+    val reference = ref(index)
+    when {
+        Term.isBool(reference) -> builder.boolColumn(Lit.variable(Term.lit(reference)))
+        Term.isInt(reference) -> builder.intColumn(Term.intVar(reference))
+        else -> builder.realColumn(Term.realVar(reference)).also { if (it < 0) return null }
     }
 }
 

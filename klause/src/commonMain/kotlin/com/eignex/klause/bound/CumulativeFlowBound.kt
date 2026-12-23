@@ -22,7 +22,7 @@ import com.eignex.util.numbers.subExact
 // nogood cites only live start bounds.
 internal class CumulativeFlowBound(
     problem: Problem,
-    private val views: List<SchedulingView> = schedulingViews(problem).filter { it.starts.size in 2..MAX_TASKS },
+    private val views: List<SchedulingView> = schedulingViews(problem).filter { it.starts.size in 2..FLOW_MAX_TASKS },
 ) : SchedulingFeasibilityBound {
 
     val applicable: Boolean get() = views.isNotEmpty()
@@ -136,10 +136,6 @@ internal class CumulativeFlowBound(
             lits.add(session.boundLeLit(view.starts[i], dom.max, positive = false))
         }
         return lits.toIntArray()
-    }
-
-    internal companion object {
-        internal const val MAX_TASKS: Int = 512
     }
 }
 

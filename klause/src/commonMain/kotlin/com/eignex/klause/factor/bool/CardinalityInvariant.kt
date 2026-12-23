@@ -119,7 +119,7 @@ internal class CardinalityInvariant(
         }
         if (nT == 0 || nF == 0) return
         val total = nT * nF
-        if (total <= PAIR_PROPOSAL_CAP) {
+        if (total <= BOOL_PAIR_PROPOSAL_CAP) {
             for (i in 0 until nT) {
                 for (j in 0 until nF) {
                     sink.addCompound(
@@ -132,7 +132,7 @@ internal class CardinalityInvariant(
             }
         } else {
             val rng = state.rng
-            repeat(PAIR_PROPOSAL_CAP) {
+            repeat(BOOL_PAIR_PROPOSAL_CAP) {
                 val a = trueLits[rng.nextInt(nT)]
                 val b = falseLits[rng.nextInt(nF)]
                 sink.addCompound(
@@ -172,9 +172,5 @@ internal class CardinalityInvariant(
             oldN,
             newN,
         ) { sum, cap -> cardDegree(sum, cap) }
-    }
-
-    companion object {
-        const val PAIR_PROPOSAL_CAP: Int = 32
     }
 }

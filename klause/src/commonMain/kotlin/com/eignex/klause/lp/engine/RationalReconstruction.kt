@@ -29,8 +29,8 @@ import kotlin.math.floor
 @Suppress("ReturnCount")
 internal fun reconstructRational(
     value: Double,
-    maxDenominator: Long = DEFAULT_MAX_DENOMINATOR,
-    tolerance: Double = DEFAULT_TOLERANCE,
+    maxDenominator: Long = RECONSTRUCTION_MAX_DENOMINATOR,
+    tolerance: Double = RECONSTRUCTION_TOLERANCE,
     onStep: (() -> Unit)? = null,
 ): Rational? {
     if (!value.isFinite() || maxDenominator < 1L || !tolerance.isFinite() || tolerance < 0.0) return null
@@ -47,7 +47,7 @@ internal fun reconstructRational(
     var den = 1L
     var rest = magnitude - floor(magnitude)
 
-    repeat(MAX_TERMS) {
+    repeat(RECONSTRUCTION_MAX_TERMS) {
         onStep?.invoke()
         if (abs(num.toDouble() / den.toDouble() - magnitude) <= tolerance) {
             return Rational(if (negative) -num else num, den)
@@ -84,8 +84,8 @@ private fun mulAdd(a: Long, b: Long, c: Long): Long? {
 @Suppress("ReturnCount")
 internal fun reconstructIntegerVector(
     values: DoubleArray,
-    maxDenominator: Long = DEFAULT_MAX_DENOMINATOR,
-    tolerance: Double = DEFAULT_TOLERANCE,
+    maxDenominator: Long = RECONSTRUCTION_MAX_DENOMINATOR,
+    tolerance: Double = RECONSTRUCTION_TOLERANCE,
 ): LongArray? {
     val parts = arrayOfNulls<Rational>(values.size)
     var common = 1L
@@ -114,16 +114,6 @@ private fun lcm(a: Long, b: Long): Long? {
     return if (acc.fitsLong()) acc.toLong() else null
 }
 
-// Denominators above this are not plausibly what a float was rounded from: well above the small determinants of a
-// sparse simplex basis, far below where the common denominator would overflow.
-private const val DEFAULT_MAX_DENOMINATOR = 1L shl 40
-
-// A float carries about sixteen digits; this leaves margin for the arithmetic that produced it.
-private const val DEFAULT_TOLERANCE = 1e-9
-
-// Convergent denominators grow at least as fast as the Fibonacci numbers, which pass 2⁴⁰ by the sixtieth.
-private const val MAX_TERMS = 64
-
 // Denominator bound for rational reconstruction of a refined iterate, following Gleixner, Steffy and Wolter,
 // "Iterative Refinement for Linear Programming", INFORMS J. Comput. 28(3), 2016,
 // https://doi.org/10.1287/ijoc.2016.0692.
@@ -146,8 +136,6 @@ internal fun reconstructionDenominator(
 
 internal fun nextReconstructionRound(round: Int): Int = (round.toLong() * 6L / 5L + 1L)
     .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-
-internal val RECONSTRUCTION_FLOOR: BigInt = BIG_ONE shl 24
 
 internal fun reconstructExactVector(
     values: List<BigFraction>,

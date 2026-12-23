@@ -110,39 +110,17 @@ internal class MatrixChangeLog(
     fun hasPendingRealCols(cursor: MatrixChangeCursor): Boolean =
         cursor.realColPos < 0 || cursor.realColPos < realColLog.size
 
-    fun drainSlots(
-        cursor: MatrixChangeCursor,
-        slotCount: Int,
-        include: (Int) -> Boolean,
-    ): IntArray {
-        val head = slotLog.size
-        if (cursor.slotPos < 0) {
-            val out = IntArrayList(slotCount)
-            for (slot in 0 until slotCount) {
-                if (include(slot)) out.add(slot)
-            }
-            cursor.slotPos = head
-            return out.toIntArray()
-        }
-        val start = cursor.slotPos
-        if (start >= head) return EMPTY_INT_ARRAY
-        val stamp = nextSlotStamp(slotCount)
-        val out = IntArrayList(head - start)
-        for (i in start until head) {
-            val slot = slotLog[i]
-            if (slot < slotCount && slotStamp[slot] != stamp && include(slot)) {
-                slotStamp[slot] = stamp
-                out.add(slot)
-            }
-        }
-        cursor.slotPos = head
-        return out.toIntArray()
-    }
+    fun drainSlots(cursor: MatrixChangeCursor, slotCount: Int, include: (Int) -> Boolean): IntArray =
+        drainSlotLog(cursor, slotCount, include, include)
 
-    fun drainSlotIds(
+    fun drainSlotIds(cursor: MatrixChangeCursor, slotCount: Int, includeOnFirstVisit: (Int) -> Boolean): IntArray =
+        drainSlotLog(cursor, slotCount, includeOnFirstVisit) { true }
+
+    private inline fun drainSlotLog(
         cursor: MatrixChangeCursor,
         slotCount: Int,
         includeOnFirstVisit: (Int) -> Boolean,
+        includeChanged: (Int) -> Boolean,
     ): IntArray {
         val head = slotLog.size
         if (cursor.slotPos < 0) {
@@ -159,7 +137,7 @@ internal class MatrixChangeLog(
         val out = IntArrayList(head - start)
         for (i in start until head) {
             val slot = slotLog[i]
-            if (slot < slotCount && slotStamp[slot] != stamp) {
+            if (slot < slotCount && slotStamp[slot] != stamp && includeChanged(slot)) {
                 slotStamp[slot] = stamp
                 out.add(slot)
             }
@@ -168,34 +146,18 @@ internal class MatrixChangeLog(
         return out.toIntArray()
     }
 
-    fun drainBoolCols(cursor: MatrixChangeCursor): IntArray {
-        val head = boolColLog.size
-        if (cursor.boolColPos < 0) {
-            cursor.boolColPos = head
-            return IntArray(numBoolVars) { it }
-        }
-        return drainCols(boolColLog, cursor.boolColPos, head).also { cursor.boolColPos = head }
-    }
+    fun drainBoolCols(cursor: MatrixChangeCursor): IntArray =
+        drainCols(boolColLog, cursor.boolColPos, numBoolVars).also { cursor.boolColPos = boolColLog.size }
 
-    fun drainIntCols(cursor: MatrixChangeCursor): IntArray {
-        val head = intColLog.size
-        if (cursor.intColPos < 0) {
-            cursor.intColPos = head
-            return IntArray(numIntVars) { it }
-        }
-        return drainCols(intColLog, cursor.intColPos, head).also { cursor.intColPos = head }
-    }
+    fun drainIntCols(cursor: MatrixChangeCursor): IntArray =
+        drainCols(intColLog, cursor.intColPos, numIntVars).also { cursor.intColPos = intColLog.size }
 
-    fun drainRealCols(cursor: MatrixChangeCursor): IntArray {
-        val head = realColLog.size
-        if (cursor.realColPos < 0) {
-            cursor.realColPos = head
-            return IntArray(numRealVars) { it }
-        }
-        return drainCols(realColLog, cursor.realColPos, head).also { cursor.realColPos = head }
-    }
+    fun drainRealCols(cursor: MatrixChangeCursor): IntArray =
+        drainCols(realColLog, cursor.realColPos, numRealVars).also { cursor.realColPos = realColLog.size }
 
-    private fun drainCols(log: IntArrayList, start: Int, head: Int): IntArray {
+    private fun drainCols(log: IntArrayList, start: Int, columnCount: Int): IntArray {
+        if (start < 0) return IntArray(columnCount) { it }
+        val head = log.size
         if (start >= head) return EMPTY_INT_ARRAY
         val stamp = nextColStamp()
         val out = IntArrayList(head - start)

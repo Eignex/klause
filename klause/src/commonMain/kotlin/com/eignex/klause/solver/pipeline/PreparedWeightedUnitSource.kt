@@ -14,6 +14,7 @@ import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.util.arrays.emptyIntArray
 
 internal class PreparedWeightedUnitSource(
@@ -52,7 +53,7 @@ internal class PreparedWeightedUnitSource(
 
 internal fun WeightedClauseSource.prepareUnitCosts(cancellation: ExecutionControl): PreparedWeightedUnitSource? {
     // The local-search linear path compares incumbent values as doubles.
-    var exactHeadroom = (1L shl 53) - fixedCost
+    var exactHeadroom = MAX_EXACT_INTEGER - fixedCost
     val first = softWeights.firstOrNull()
     var uniform = true
     for (index in softWeights.indices) {

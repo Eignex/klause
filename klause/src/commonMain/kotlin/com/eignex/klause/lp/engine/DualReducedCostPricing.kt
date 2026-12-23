@@ -144,9 +144,4 @@ internal class DualReducedCostPricing(
             values[column] = value
         }
     }
-
-    private companion object {
-        const val PIVOT_RELATIVE_ERROR = 1e-7
-        const val ROUNDING_MARGIN = 1.0e-14
-    }
 }

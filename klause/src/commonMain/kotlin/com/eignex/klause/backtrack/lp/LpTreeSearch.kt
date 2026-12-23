@@ -344,9 +344,6 @@ internal fun rootCrashWorkLimit(nodeWorkLimit: Long): Long = if (nodeWorkLimit =
     maxOf(1L, minOf(nodeWorkLimit / 8L, ROOT_CRASH_WORK_LIMIT))
 }
 
-private const val LB_TREE_BUDGET = 256L
-private const val ROOT_CRASH_WORK_LIMIT = 100_000L
-
 private val CRASH_WORK_ONLY_SOLVER = object : LpSolver {
     override val infeasibleRay: DoubleArray? = null
     override fun solve(warm: Basis?) = null

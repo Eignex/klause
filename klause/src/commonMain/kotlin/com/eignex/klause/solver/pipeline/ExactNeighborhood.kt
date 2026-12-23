@@ -204,6 +204,9 @@ internal class ExactNeighborhood(
                     radius += radius
                     stalls++
                 }
+                // The receiver may hold a solution back until its check is affordable, and a check left to the
+                // deadline is cut short. Offering at doubling gaps lets a stalled search get it checked in time.
+                if (objective != null && (round and (round - 1)) == 0L) incumbent?.let { onIncumbent(it, value) }
             }
             sink.ls.recordWork(moves, 0, stalls)
             if (total == 0) return true

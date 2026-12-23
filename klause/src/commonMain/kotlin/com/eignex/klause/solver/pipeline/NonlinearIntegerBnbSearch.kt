@@ -44,6 +44,7 @@ import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.collections.IntArrayList
@@ -705,8 +706,8 @@ private class NonlinearIntegerBnbAdapter(
         val fl = floor(value)
         val frac = value - fl
         return value.isFinite() &&
-            frac > BRANCH_TOL && frac < 1.0 - BRANCH_TOL &&
-            fl >= columnLower(col) - BRANCH_TOL && fl + 1.0 <= columnUpper(col) + BRANCH_TOL &&
+            frac > NONLINEAR_BRANCH_TOL && frac < 1.0 - NONLINEAR_BRANCH_TOL &&
+            fl >= columnLower(col) - NONLINEAR_BRANCH_TOL && fl + 1.0 <= columnUpper(col) + NONLINEAR_BRANCH_TOL &&
             fl >= Long.MIN_VALUE.toDouble() && fl < Long.MAX_VALUE.toDouble()
     }
 
@@ -742,18 +743,12 @@ private class NonlinearIntegerBnbAdapter(
         activeQueries.clear()
         boundsInvocation.close()
     }
-
-    companion object {
-        private const val BRANCH_TOL = 1e-6
-    }
 }
-
-private const val EXACT_DOUBLE_INT_LIMIT = 1L shl 52
 
 private fun fractionalDouble(guide: Double, exactFloor: BigInt): Double {
     if (!exactFloor.fitsLong()) return 0.0
     val fl = exactFloor.toLongExact()
-    if (fl <= -EXACT_DOUBLE_INT_LIMIT || fl >= EXACT_DOUBLE_INT_LIMIT) return 0.0
+    if (fl <= -INTEGRAL_DOUBLE_LIMIT.toLong() || fl >= INTEGRAL_DOUBLE_LIMIT.toLong()) return 0.0
     val flDouble = fl.toDouble()
     return if (guide.isFinite() && guide > flDouble + 1e-5 && guide < flDouble + 1.0 - 1e-5) {
         guide

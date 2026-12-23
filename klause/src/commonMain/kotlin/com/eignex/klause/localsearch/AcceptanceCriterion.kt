@@ -6,8 +6,8 @@ import kotlin.math.exp
 import kotlin.random.Random
 
 /**
- * Decides whether a reached local optimum replaces the incumbent it is compared against, in
- * [IteratedLocalSearchRestart] and ALNS.
+ * Decides whether a reached local optimum replaces the incumbent it is compared against in
+ * [IteratedLocalSearchRestart].
  */
 sealed interface AcceptanceCriterion {
     /** True iff a candidate at [newObjective] should replace the incumbent at [incumbentObjective]. */

@@ -77,9 +77,11 @@ class CpSearchComponent(
         session.releaseRetainedState()
     }
     private var sourceChecks = session.projection.selection?.originalChecks
+    private var enforcingPeers: Set<Int> = emptySet()
 
     internal fun useEnforcingPeers(factorIds: Set<Int>) {
         check(sharedContext == null)
+        enforcingPeers = factorIds
         if (sourceChecks == null || factorIds.isEmpty()) return
         val selection = session.projection.selection ?: return
         sourceChecks = SelectedProjectionChecks(selection, factorIds)
@@ -87,8 +89,11 @@ class CpSearchComponent(
 
     internal var conflictStats: ConflictAnalysisStatsSink? = null
 
+    private val singleComponent: Boolean
+        get() = (sharedContext as? SearchSession)?.hasPeerComponents == false
+
     override val prefersNativeConflictAnalysis: Boolean
-        get() = session.problem.numIntVars == 0 || when (val learned = lastConflict?.learnedClause) {
+        get() = session.problem.numIntVars == 0 || singleComponent || when (val learned = lastConflict?.learnedClause) {
             is ConflictAnalyzer.AnalysisResult.LearnedPb -> usableMixedPb(learned)
             is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> usableIntegerRow(learned)
             else -> false
@@ -143,6 +148,15 @@ class CpSearchComponent(
             }
             for (variable in learned.row.variables) {
                 if (context.cancelled()) return IntegerRowUnusable.Cancelled
+                if (isBoolRowVar(variable)) {
+                    val boolVar = rowBoolVar(variable)
+                    if (context.boolValue(boolVar) != null &&
+                        !context.supportsNativeBooleanAnalysis(boolVar, this, session.problem.numBoolVars)
+                    ) {
+                        return IntegerRowUnusable.BoundPremiseUnavailable
+                    }
+                    continue
+                }
                 val source = sourceIntId(variable)
                 boundPremiseUnusable(context.atomPremiseVisit(context.intLowerBoundPremise(source), maxNodes = 128))
                     ?.let { return it }
@@ -650,7 +664,8 @@ class CpSearchComponent(
      * by the under-propagated state.
      */
     override fun check(context: com.eignex.klause.solver.search.SearchContext): ComponentCheck =
-        if (session.fixpointCancelled) ComponentCheck.Indeterminate else session.checkSelectedProjection(sourceChecks)
+        if (session.fixpointCancelled) ComponentCheck.Indeterminate
+        else session.checkSelectedProjection(sourceChecks, enforcingPeers)
 
     // The clause a consumed model is excluded by, given the model and its native assignment, for a search whose
     // objective rules out more than the model itself; null, or a null clause, excludes its exact assignment.

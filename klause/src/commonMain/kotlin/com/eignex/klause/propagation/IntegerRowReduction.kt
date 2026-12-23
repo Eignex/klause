@@ -1,6 +1,6 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -36,7 +36,7 @@ internal fun IntegerConflictRow.reduced(
     for (index in variables.indices) {
         if (budget == null) state.checkFiniteWork() else budget.spend()
         // Only declared domains are unconditional premises; live branch bounds cannot enter a retained cut.
-        val declared = state.problem.intDomainOrNull(variables[index]) ?: return null
+        val declared = state.rowDeclaredDomainOrNull(variables[index]) ?: return null
         val coefficient = coefficients[index]
         val origin = if (coefficient > BIG_ZERO) declared.max else declared.min
         if (budget == null) state.checkIntegerScalarWork(coefficient, BIG_ONE) else budget.scalar(coefficient, BIG_ONE)
@@ -84,7 +84,7 @@ internal fun IntegerConflictRow.reduced(
     var nextBound = -nextDegree
     val nextCoefficients = Array(variables.size) { index ->
         val coefficient = coefficients[index]
-        val declared = checkNotNull(state.problem.intDomainOrNull(variables[index]))
+        val declared = checkNotNull(state.rowDeclaredDomainOrNull(variables[index]))
         val origin = if (coefficient > BIG_ZERO) declared.max else declared.min
         budget?.scalar(coefficient, divisor)
         val weight = minOf(coefficient.abs(), degree)
@@ -132,8 +132,8 @@ internal fun IntegerConflictRow.dividedAtPivot(
     var degree = -bound
     for (index in variables.indices) {
         budget?.spend()
-        val declared = state.problem.intDomainOrNull(variables[index]) ?: return null
-        val live = state.intDomains[variables[index]]
+        val declared = state.rowDeclaredDomainOrNull(variables[index]) ?: return null
+        val live = state.rowDomain(variables[index])
         val coefficient = coefficients[index]
         val positive = coefficient > BIG_ZERO
         origins[index] = bigIntOf(if (positive) declared.max else declared.min)
@@ -191,8 +191,8 @@ private fun IntegerConflictRow.dividedWords(
     var degree = -exactBound
     for (index in 0 until size) {
         if (build) budget?.spend() else budget?.poll()
-        val declared = state.problem.intDomainOrNull(variables[index]) ?: return null
-        val live = state.intDomains[variables[index]]
+        val declared = state.rowDeclaredDomainOrNull(variables[index]) ?: return null
+        val live = state.rowDomain(variables[index])
         val coefficient = words[index]
         val positive = coefficient > 0L
         origins[index] = if (positive) declared.max else declared.min

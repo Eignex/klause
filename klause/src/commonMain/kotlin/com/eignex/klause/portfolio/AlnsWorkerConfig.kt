@@ -3,7 +3,6 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.localsearch.AcceptanceCriterion
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LeafRealCompletion
@@ -11,7 +10,6 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
-import com.eignex.klause.localsearch.schedule.Geometric
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -31,8 +29,6 @@ import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
-import kotlin.math.abs
-import kotlin.math.ln
 import kotlin.random.Random
 
 // Hybrid ALNS arm: each destroyed neighbourhood is repaired by a bounded backtrack LCG+LP solve under the
@@ -148,7 +144,6 @@ internal class AlnsWorkerConfig private constructor(
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
             pooledIncumbents = matchedPools?.solutions,
-            acceptanceFor = acceptanceFactory(),
             literalSweep = definitionalSweep,
             connectedRepairLp = connectedRepairLp?.takeIf {
                 objective != null && problem.numRealVars == 0 &&
@@ -193,7 +188,6 @@ internal class AlnsWorkerConfig private constructor(
             }),
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
-            acceptanceFor = acceptanceFactory(),
             rng = Random(seed),
             weighted = context,
         ).also { it.incumbentToleranceCheck = toleranceCheck }
@@ -242,7 +236,6 @@ internal class AlnsWorkerConfig private constructor(
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
             pooledIncumbents = pools?.solutions,
-            acceptanceFor = acceptanceFactory(),
             literalSweep = definitionalSweep,
             rng = Random(seed + index),
             scored = scored,
@@ -312,18 +305,6 @@ internal class AlnsWorkerConfig private constructor(
         },
     ).also {
         it.family = ArmFamily.Lns
-    }
-
-    // The start temperature makes a move saInitialWorsening worse than the first incumbent accept with ~50%
-    // probability.
-    private fun acceptanceFactory(): (Double) -> AcceptanceCriterion = if (profile.saInitialWorsening <= 0.0) {
-        { AcceptanceCriterion.Improving }
-    } else {
-        { initialObjective ->
-            val start = (profile.saInitialWorsening * abs(initialObjective) / ln(2.0)).coerceAtLeast(1.0)
-            val schedule = Geometric(initialTemperature = start, coolingRate = profile.saCooling)
-            AcceptanceCriterion.SimulatedAnnealing(schedule)
-        }
     }
 
     companion object {

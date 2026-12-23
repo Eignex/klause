@@ -221,9 +221,6 @@ internal class TableInvariant(
     }
 }
 
-private const val TABLE_STRUCTURED_JUMP_CAP: Int = 4
-private const val TABLE_JUMP_ATTEMPT_STRIDE: Int = 4
-
 @Suppress("LongParameterList") // per-column rescan needs the full table view plus the interval bounds
 internal fun tableRescanForChange(
     s: TableLsState,

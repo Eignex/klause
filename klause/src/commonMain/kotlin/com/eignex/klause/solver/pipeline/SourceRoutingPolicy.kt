@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
@@ -34,6 +35,6 @@ internal fun Problem.requiresExactObjectiveRoute(objective: LinearObjective?, st
         lower += exactCoefficient * if (coefficient > 0) lo else hi
         upper += exactCoefficient * if (coefficient > 0) hi else lo
     }
-    val limit = bigIntOf(1L shl 53)
+    val limit = bigIntOf(MAX_EXACT_INTEGER)
     return lower < -limit || upper > limit
 }

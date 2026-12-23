@@ -103,7 +103,7 @@ internal class CompactFrontierRefutations(
             retain(bounds, proof)
             return
         }
-        if (entries.size == MAX_ENTRIES) evict()
+        if (entries.size == FRONTIER_REFUTATION_MAX_ENTRIES) evict()
         pending = Pending(bounds, origin, proof)
         firstProducers++
     }
@@ -218,7 +218,7 @@ internal class CompactFrontierRefutations(
     }
 
     private fun pay(units: Long, bytes: Long = 0L): Boolean {
-        if (stop() || units >= funding.availableWork / 8L || units > MAX_WORK - work ||
+        if (stop() || units >= funding.availableWork / 8L || units > FRONTIER_REFUTATION_MAX_WORK - work ||
             bytes > funding.remainingAllocation / 8L
         ) return false
         budget.observe(conflictCertification = units)
@@ -254,10 +254,5 @@ internal class CompactFrontierRefutations(
     fun clear() {
         while (entries.isNotEmpty()) evict()
         pending = null
-    }
-
-    private companion object {
-        const val MAX_ENTRIES = 32
-        const val MAX_WORK = 160_000L
     }
 }

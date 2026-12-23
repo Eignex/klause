@@ -48,13 +48,6 @@ private fun Element.emitRealLpRelaxation(builder: RelaxationBuilder) {
     }
 }
 
-internal fun Element.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? {
-    if (isReal) return null
-    var result: LpSizeEstimate? = null
-    sequence<Unit> { result = prepareLpHull(this@estimateLpHull, boxes) }.forEach { }
-    return result
-}
-
 internal suspend fun SequenceScope<Unit>.prepareLpHull(
     factor: Element,
     boxes: RootBoxes,
@@ -101,7 +94,7 @@ private fun Element.retainedChoices(domain: IntDomain): LongArray? {
     var value = maxOf(lo, domain.min)
     if (value !in domain) value = domain.higher(value)
     while (value <= hi) {
-        if (retained.size == MAX_CHOICES) return null
+        if (retained.size == MAX_ELEMENT_CHOICES) return null
         retained.add(value)
         if (value == domain.max) break
         value = domain.higher(value)
@@ -177,5 +170,3 @@ private fun Element.emitResultBigM(builder: RelaxationBuilder, selCols: IntArray
         builder.row(intArrayOf(arrCol, resCol, y), longArrayOf(1L, -1L, m), LinearOp.LE, m, Contribution.HULL)
     }
 }
-
-private const val MAX_CHOICES: Int = 1024

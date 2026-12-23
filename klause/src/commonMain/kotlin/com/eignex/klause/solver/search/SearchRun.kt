@@ -927,10 +927,6 @@ class SearchRun internal constructor(
         Budget,
         Restart,
     }
-
-    private companion object {
-        const val MAX_NODE_BACKJUMPS = 64
-    }
 }
 
 /** Charges successful shared decisions to an optional solve-wide allowance. */

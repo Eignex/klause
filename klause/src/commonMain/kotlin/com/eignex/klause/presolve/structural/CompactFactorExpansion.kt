@@ -51,7 +51,7 @@ internal object CompactFactorExpansion {
 
         fun visit(): Boolean {
             if (scan.poll()) return false
-            scan.charge(EXPANSION_WORK_WEIGHT)
+            scan.charge(COMPACT_EXPANSION_WORK_WEIGHT)
             return !scan.poll()
         }
 
@@ -357,9 +357,4 @@ internal object CompactFactorExpansion {
         )
         return BuildStatus.READY
     }
-
-    private const val EXPANSION_WORK_WEIGHT = 4L
-    private const val MAX_EXPANDED_BINS = 64
-    private const val COMPLEMENT_EXPAND_CAP = 65_536L
-    private const val DENSE_REGULAR_CAP = 65_536L
 }

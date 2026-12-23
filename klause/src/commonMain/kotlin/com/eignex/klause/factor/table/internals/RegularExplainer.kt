@@ -183,14 +183,12 @@ internal class RegularExplainer(
 
         fun literals(): IntArray {
             val result = scratch.out.toIntArray()
-            if ((n + 1L) * (numStates + 1L) <= MAX_RETAINED_CELLS && result.size <= MAX_RETAINED_CELLS) {
+            if ((n + 1L) * (numStates + 1L) <= REGULAR_MAX_RETAINED_CELLS &&
+                result.size <= REGULAR_MAX_RETAINED_CELLS
+            ) {
                 state.regularCutScratch = scratch
             }
             return result
         }
-    }
-
-    private companion object {
-        const val MAX_RETAINED_CELLS = 1 shl 16
     }
 }

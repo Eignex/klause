@@ -24,12 +24,12 @@ internal class HighDemandUnarySubset(
         for (i in starts.indices) {
             state.checkFiniteWork()
             val domain = state.intDomains[starts[i]]
-            if (domain.min < -TIME_LIMIT || domain.max > TIME_LIMIT) return true
+            if (domain.min < -HIGH_DEMAND_TIME_LIMIT || domain.max > HIGH_DEMAND_TIME_LIMIT) return true
             first = minOf(first, domain.min)
             last = maxOf(last, domain.max + durations[i])
         }
         // The window caps endpoint shaving; the time magnitudes leave headroom for reversed envelopes.
-        if (last - first > WINDOW_LIMIT) return true
+        if (last - first > HIGH_DEMAND_WINDOW_LIMIT) return true
         return unary.propagate(state, factorId)
     }
 
@@ -40,8 +40,6 @@ internal class HighDemandUnarySubset(
 
     companion object {
         const val REASON_TAG = 5
-        const val WINDOW_LIMIT = 4096L
-        const val TIME_LIMIT = 1L shl 40
     }
 }
 
@@ -52,7 +50,7 @@ internal fun Cumulative.highDemandUnarySubset(): HighDemandUnarySubset? {
     // Two selected tasks exceed capacity whenever they overlap; zero-duration tasks occupy no time.
     val tasks = starts.indices.filter { durations[it] > 0 && resources[it] > capacity / 2 }
     if (tasks.size !in 3..32 || tasks.size == n ||
-        tasks.any { resources[it] > capacity || durations[it] > HighDemandUnarySubset.WINDOW_LIMIT }
+        tasks.any { resources[it] > capacity || durations[it] > HIGH_DEMAND_WINDOW_LIMIT }
     ) return null
     return HighDemandUnarySubset(
         tasks.map { starts[it] }.toIntArray(), tasks.map { durations[it] }.toLongArray(), tasks.toIntArray(),

@@ -84,6 +84,8 @@ nonlinear real arithmetic use `BacktrackSolver.source(...)` or
 routing described in [chapter 4](04-presolve.md#closing-open-bounds-and-choosing-a-route)
 and return exact values, including integers of any size and irrational numbers. They solve
 and optimize, and do not offer sessions or enumeration, which depend on the finite engine.
+They also accept a scoring function as the objective. That search is finite, so a model
+that needs an arithmetic theory is answered "unknown" as unsupported.
 
 Applications that read files use the same setup step as the command line: parse a
 document, prepare it for an operation, and execute it, with a separate budget for each
@@ -156,8 +158,11 @@ settled the problem before they start.
 **Numbers.** `--exact` sets the tolerances to zero and selects [exact
 arithmetic](08-numbers.md). It is the thing to try when a numerical solve ends undecided
 or when the last digit matters. Other flags replace the format's tolerance and the ranges
-of undeclared variables. In the default output, answers obtained that way are labeled with
-the interpretation used. The `json`, `human` and `status` outputs do not carry the label.
+of undeclared variables. Every output labels an answer obtained that way with the
+interpretation used, so a program reading the result can tell it from an answer to the file
+as written. In the default output, a conclusion that need not hold for the format's own
+ranges is also stated in a comment instead of the usual closing line. The `json`, `human`
+and `status` outputs give the verdict beside the label.
 
 **Limits.** `-t` sets a time limit. `--param node-limit=N` limits search effort instead,
 and together with `--reproducible`, a fixed seed and a single core it makes runs

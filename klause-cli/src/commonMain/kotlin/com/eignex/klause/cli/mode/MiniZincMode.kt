@@ -148,6 +148,9 @@ internal class MiniZincOutput(
     } == true
     private val declarationScopeChanged = integerScopeChanged || realScopeChanged
 
+    // Every point of the declared ranges is then inside the caller's, so a refutation holds for both.
+    private val declarationScopeCovered = sourceSemantics?.coversDeclaredRanges() == true
+
     override fun begin(optimize: Boolean, maximize: Boolean) {
         if (integerScopeChanged) {
             val bounds = checkNotNull(sourceSemantics?.effective?.undeclaredIntegers)
@@ -210,13 +213,19 @@ internal class MiniZincOutput(
     }
 
     override fun onComplete(verdict: Verdict) {
-        if (integerScopeChanged) {
-            println("% klause-source-claim: caller integer bounds; no default-source proof")
+        val qualified = declarationScopeChanged && !(verdict == Verdict.UNSATISFIABLE && declarationScopeCovered)
+        if (qualified) {
+            val conclusion = when (verdict) {
+                Verdict.OPTIMAL -> "optimal under "
+                Verdict.UNBOUNDED -> "unbounded under "
+                Verdict.UNSATISFIABLE -> "unsatisfiable under "
+                Verdict.SATISFIABLE, Verdict.BEST_FOUND, Verdict.UNKNOWN -> ""
+            }
+            for ((changed, kind) in listOf(integerScopeChanged to "integer", realScopeChanged to "real")) {
+                if (changed) println("% klause-source-claim: ${conclusion}caller $kind bounds; no default-source proof")
+            }
         }
-        if (realScopeChanged) {
-            println("% klause-source-claim: caller real bounds; no default-source proof")
-        }
-        when (flatZincSourceVerdict(verdict, declarationScopeChanged)) {
+        when (flatZincSourceVerdict(verdict, qualified)) {
             Verdict.SATISFIABLE, Verdict.OPTIMAL -> println("==========")
 
             // Incumbents already streamed; printing `==========` would falsely claim optimality.
@@ -265,6 +274,17 @@ internal class MiniZincOutput(
         printStatPairs("%%%mzn-stat:", portfolioStatPairs(stats))
         println("%%%mzn-stat-end")
     }
+}
+
+private fun EffectiveSourceSemantics.coversDeclaredRanges(): Boolean {
+    fun <T : Comparable<T>> covers(lower: T?, upper: T?, declaredLower: T?, declaredUpper: T?): Boolean =
+        (lower == null || (declaredLower != null && lower <= declaredLower)) &&
+            (upper == null || (declaredUpper != null && upper >= declaredUpper))
+    val integers = declared.undeclaredIntegers
+    val reals = declared.undeclaredReals
+    return covers(
+        effective.undeclaredIntegers?.lower, effective.undeclaredIntegers?.upper, integers?.lower, integers?.upper,
+    ) && covers(effective.undeclaredReals?.lower, effective.undeclaredReals?.upper, reals?.lower, reals?.upper)
 }
 
 internal fun flatZincSourceVerdict(verdict: Verdict, approximation: Boolean): Verdict = if (!approximation) {

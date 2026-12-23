@@ -82,7 +82,7 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
     val activePostingCount: Long get() = activePostings
 
     fun overCap(cap: Int): Boolean =
-        activePostings > cap.toLong().coerceAtLeast(1L) * 2L || activeCount > cap
+        activePostings > cap.toLong().coerceAtLeast(1L) * PB_POSTING_CAP_PER_CLAUSE || activeCount > cap
 
     fun addRow(
         weights: LongArray,
@@ -113,7 +113,7 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
             // Partition terms heavier than `minW` ahead of the tail so mostly-uniform rows avoid O(n log n) sorting.
             var heavyCount = 0
             for (i in 0 until n) if (weights[i] > minW) heavyCount++
-            if (heavyCount * 4 <= n) {
+            if (heavyCount * PB_HEAVY_SORT_RATIO <= n) {
                 sortedLits = IntArray(n)
                 sortedWeights = LongArray(n)
                 val heavyIdx = IntArray(heavyCount)
@@ -615,13 +615,13 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
         retiredPerMille: Int,
     ): Int {
         if (activeCount == 0) return 0
-        val postingCap = cap.toLong().coerceAtLeast(1L) * 2L
+        val postingCap = cap.toLong().coerceAtLeast(1L) * PB_POSTING_CAP_PER_CLAUSE
         val overPosting = activePostings > postingCap || activeCount > cap
         if (!overPosting && retiredPerMille == 0) {
             if (retiredCount > 0 && retiredCount * 2 >= rows.size) compactAtRoot()
             return 0
         }
-        val targetPostings = if (overPosting) (postingCap / 2L).coerceAtLeast(1L) else postingCap
+        val targetPostings = if (overPosting) (postingCap / PB_POSTING_REDUCE_DIVISOR).coerceAtLeast(1L) else postingCap
         val targetCount = if (overPosting) (cap / 2).coerceAtLeast(1) else cap
         val idleCandidates = IntArrayList()
         val overflowCandidates = IntArrayList()
@@ -872,14 +872,13 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
 
     private fun stopRequested(cancellation: ExecutionControl, count: Int): Boolean {
         if (cancellation === ExecutionControl.Never) return false
-        val due = cancellation.stopPolling?.due(1) ?: ((count and CANCEL_POLL_MASK) == 0)
+        val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CANCEL_POLL_MASK) == 0)
         return due && cancellation()
     }
 
     internal companion object {
         const val NATIVE_PB_FACTOR_BASE = -10
         private const val RETIRED_UNDO = Int.MIN_VALUE
-        private const val CANCEL_POLL_MASK = 0xFFF
         private const val OBJECT_BYTES = 128L
         private const val ROW_BYTES = 96L
 

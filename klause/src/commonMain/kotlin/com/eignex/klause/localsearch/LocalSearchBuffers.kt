@@ -7,8 +7,6 @@ import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntSwapSet
 import com.eignex.util.collections.cooperative.prepareIntSwapSet
 
-internal const val INITIALIZATION_BATCH: Int = 256
-
 internal class LocalSearchBuffers(
     val assignment: Assignment,
     val violated: IntSwapSet,

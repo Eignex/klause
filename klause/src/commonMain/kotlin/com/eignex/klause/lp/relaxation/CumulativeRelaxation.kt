@@ -162,7 +162,7 @@ internal class CumulativeRelaxation(
         val ranked = ArrayList<Pair<Int, IntArrayList>>(MAX_MAKESPAN_VARS + 1)
         val order = compareByDescending<Pair<Int, IntArrayList>> { it.second.size }.thenBy { it.first }
         cover.forEach { m, idxs ->
-            if (idxs.size >= MIN_COVER && problem.statesLowerBound(m)) {
+            if (idxs.size >= MIN_MAKESPAN_COVER && problem.statesLowerBound(m)) {
                 ranked.add(m to idxs)
                 ranked.sortWith(order)
                 if (ranked.size > MAX_MAKESPAN_VARS) ranked.removeAt(ranked.lastIndex)
@@ -203,7 +203,7 @@ internal class CumulativeRelaxation(
                     // Variable durations: M ≥ startᵢ + durᵢ is not a 2-var linear link. Optional tasks:
                     // the link is conditional on presence. Both are skipped (drops energy, sound).
                     if (f.durationVars.isNotEmpty() || f.presents.isNotEmpty()) continue
-                    if (f.starts.size > MAX_TASKS) continue
+                    if (f.starts.size > MAX_CUMULATIVE_ROW_TASKS) continue
                     // Capacity ceiling and demand floor must be the model's own, not search-box endpoints.
                     val cap = declaredCapacityOf(problem, f) ?: continue
                     val res = minimumResourcesOf(problem, f) ?: continue
@@ -221,7 +221,7 @@ internal class CumulativeRelaxation(
     // A variable width is not a constant duration, so variable-size diffn is skipped.
     private fun addDiffnScheds(f: Diffn, out: ArrayList<Sched>) {
         if (f.widthVars != null || f.heightVars != null) return
-        if (f.xs.size > MAX_TASKS) return
+        if (f.xs.size > MAX_CUMULATIVE_ROW_TASKS) return
         val yExtent = perpendicularExtent(f.ys, f.heights)
         if (yExtent > 0L) out.add(Sched(f.xs, f.widths, f.heights.copyOf(), yExtent))
         val xExtent = perpendicularExtent(f.xs, f.widths)
@@ -251,16 +251,6 @@ internal class CumulativeRelaxation(
         } catch (_: CheckedLongOverflowException) {
             0L
         }
-    }
-
-    internal companion object {
-        internal const val MAX_TASKS: Int = 1024
-
-        // Tasks a makespan variable must dominate before its row is worth emitting.
-        private const val MIN_COVER: Int = 2
-
-        // Rows per scheduling factor, for the highest-coverage makespan variables.
-        internal const val MAX_MAKESPAN_VARS: Int = 4
     }
 }
 

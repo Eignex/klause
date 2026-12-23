@@ -13,6 +13,8 @@ import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.ir.BoundOverride
+import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -749,10 +751,12 @@ class SourceExecutionTest {
 
     private fun executeFlatZinc(
         source: String, overrides: SemanticOverrides, nodeBudget: NodeBudget? = null,
+        objective: LinearObjective? = null,
     ): SourceExecutionResult {
         val program = parseFlatZinc(source, semanticOverrides = overrides)
         val invocation = program.prepareSourceExecution(SourceSetupRequest(program.sourceAttachment(),
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+            if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
+            FiniteEngine.BACKTRACK, objective))
         return SourceSetup.execute(SourceExecutionRequest(invocation, theory = TheoryParams(nodeBudget = nodeBudget)))
     }
 
@@ -830,6 +834,32 @@ class SourceExecutionTest {
         val result = assertIs<SourceExecutionResult.Linear>(executeMps(source, SemanticOverrides()))
 
         assertEquals(LinearSourceConclusion.UNBOUNDED, result.linearSource?.conclusion)
+    }
+
+    @Test
+    fun `numerical FlatZinc should report an open integer objective only when it has no limit`() {
+        val open = SemanticOverrides(
+            undeclaredIntegers = BoundsOverride(lower = BoundOverride.Open, upper = BoundOverride.Open),
+        )
+        val variables = "var int: x; var int: y; var -3..5: z;"
+        val constraints = mapOf(
+            "free" to "",
+            "integral steps" to "constraint int_lin_eq([3, -7], [x, y], 0);",
+            "fractional vertex" to "constraint int_lin_eq([5, -3], [x, y], 1);",
+            "infeasible sibling" to "constraint int_lin_eq([5, 2], [z, y], 1);",
+            "excluded value" to "constraint int_ne(x, 5);",
+            "limited" to "constraint int_lin_eq([3, -7], [x, y], 0); constraint int_lin_le([-1], [y], 4);",
+        )
+
+        val verdicts = constraints.mapValues { (_, constraint) ->
+            val execution = executeFlatZinc("$variables $constraint solve satisfy;", open, NodeBudget(64),
+                LinearObjective(intCoefficients = longArrayOf(1L, 0L, 0L)))
+            val linear = assertIs<SourceExecutionResult.Linear>(execution).result
+            assertIs<OpenTheoryExecution.Optimize>(linear).result is OpenTheoryOptimum.Unbounded
+        }
+
+        assertEquals(mapOf("free" to true, "integral steps" to true, "fractional vertex" to true,
+            "infeasible sibling" to true, "excluded value" to true, "limited" to false), verdicts)
     }
 
     @Test

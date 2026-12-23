@@ -11,8 +11,9 @@ internal class RealAbsInvariant(private val operand: Int, private val result: In
     private fun degree(input: Double, output: Double, cap: Int): Int {
         val residual = abs(abs(input) - output)
         if (!residual.isFinite()) return cap
-        if (residual <= TOLERANCE) return 0
-        return compressViolation(maxOf(1L, ceil(residual / UNIT).coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()), cap)
+        if (residual <= REAL_RESIDUAL_TOLERANCE) return 0
+        val units = ceil(residual / REAL_RESIDUAL_UNIT).coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
+        return compressViolation(maxOf(1L, units), cap)
     }
 
     private fun score(state: LocalSearchState, changed: Int = -1, value: Double = 0.0): Int = degree(
@@ -46,10 +47,5 @@ internal class RealAbsInvariant(private val operand: Int, private val result: In
             if (output != 0.0) propose(operand, -output)
         }
         if (operand == result && input < 0.0) propose(operand, 0.0)
-    }
-
-    private companion object {
-        const val TOLERANCE = 1e-9
-        const val UNIT = 1e-6
     }
 }

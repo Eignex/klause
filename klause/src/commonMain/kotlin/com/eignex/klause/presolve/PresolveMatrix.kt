@@ -345,45 +345,51 @@ internal class PresolveMatrix internal constructor(
 
     fun addBoolColumn(control: ExecutionControl = ExecutionControl.Never): Int = appendBoolColumns(1, control)
 
-    fun tightenIntLower(v: Int, newLower: Long, control: ExecutionControl = ExecutionControl.Never): Boolean {
+    private inline fun editIntColumn(v: Int, control: ExecutionControl, edit: () -> Boolean): Boolean {
         control.charge(1L)
-        if (!columns.tightenIntLower(v, newLower, activeTransaction)) return false
+        if (!edit()) return false
         changeLog.recordIntCol(v)
         modified = true
         return true
     }
 
-    fun tightenIntUpper(v: Int, newUpper: Long, control: ExecutionControl = ExecutionControl.Never): Boolean {
+    private inline fun editRealColumn(r: Int, control: ExecutionControl, edit: () -> Boolean): Boolean {
         control.charge(1L)
-        if (!columns.tightenIntUpper(v, newUpper, activeTransaction)) return false
-        changeLog.recordIntCol(v)
+        if (!edit()) return false
+        changeLog.recordRealCol(r)
         modified = true
         return true
     }
 
-    fun excludeIntValue(v: Int, value: Long, control: ExecutionControl = ExecutionControl.Never): IntExcludeResult {
+    private inline fun recordExclusion(
+        v: Int,
+        control: ExecutionControl,
+        exclude: () -> IntExcludeResult,
+    ): IntExcludeResult {
         control.charge(1L)
-        val result = columns.excludeIntValue(v, value, activeTransaction)
+        val result = exclude()
         if (result == IntExcludeResult.EXCLUDED || result == IntExcludeResult.INFEASIBLE) {
             changeLog.recordIntCol(v)
             modified = true
         }
         return result
     }
+
+    fun tightenIntLower(v: Int, newLower: Long, control: ExecutionControl = ExecutionControl.Never): Boolean =
+        editIntColumn(v, control) { columns.tightenIntLower(v, newLower, activeTransaction) }
+
+    fun tightenIntUpper(v: Int, newUpper: Long, control: ExecutionControl = ExecutionControl.Never): Boolean =
+        editIntColumn(v, control) { columns.tightenIntUpper(v, newUpper, activeTransaction) }
+
+    fun excludeIntValue(v: Int, value: Long, control: ExecutionControl = ExecutionControl.Never): IntExcludeResult =
+        recordExclusion(v, control) { columns.excludeIntValue(v, value, activeTransaction) }
 
     fun excludeIntValues(
         v: Int,
         values: LongArray,
         control: ExecutionControl = ExecutionControl.Never,
-    ): IntExcludeResult {
-        control.charge(1L)
-        val result = columns.excludeIntValues(v, values, activeTransaction)
-        if (result == IntExcludeResult.EXCLUDED || result == IntExcludeResult.INFEASIBLE) {
-            changeLog.recordIntCol(v)
-            modified = true
-        }
-        return result
-    }
+    ): IntExcludeResult =
+        recordExclusion(v, control) { columns.excludeIntValues(v, values, activeTransaction) }
 
     internal fun syncFiniteIntDomain(
         v: Int,
@@ -400,42 +406,20 @@ internal class PresolveMatrix internal constructor(
         v: Int,
         domain: IntDomain,
         control: ExecutionControl = ExecutionControl.Never,
-    ): Boolean {
-        control.charge(1L)
-        if (!columns.syncFiniteIntDomain(v, domain, activeTransaction)) return false
-        changeLog.recordIntCol(v)
-        modified = true
-        return true
-    }
+    ): Boolean = editIntColumn(v, control) { columns.syncFiniteIntDomain(v, domain, activeTransaction) }
 
     fun widenIntColumn(
         v: Int,
         newLower: Long,
         newUpper: Long,
         control: ExecutionControl = ExecutionControl.Never,
-    ): Boolean {
-        control.charge(1L)
-        if (!columns.widenIntDomain(v, newLower, newUpper, activeTransaction)) return false
-        changeLog.recordIntCol(v)
-        modified = true
-        return true
-    }
+    ): Boolean = editIntColumn(v, control) { columns.widenIntDomain(v, newLower, newUpper, activeTransaction) }
 
-    fun tightenRealLower(r: Int, newLower: Double, control: ExecutionControl = ExecutionControl.Never): Boolean {
-        control.charge(1L)
-        if (!columns.tightenRealLower(r, newLower, activeTransaction)) return false
-        changeLog.recordRealCol(r)
-        modified = true
-        return true
-    }
+    fun tightenRealLower(r: Int, newLower: Double, control: ExecutionControl = ExecutionControl.Never): Boolean =
+        editRealColumn(r, control) { columns.tightenRealLower(r, newLower, activeTransaction) }
 
-    fun tightenRealUpper(r: Int, newUpper: Double, control: ExecutionControl = ExecutionControl.Never): Boolean {
-        control.charge(1L)
-        if (!columns.tightenRealUpper(r, newUpper, activeTransaction)) return false
-        changeLog.recordRealCol(r)
-        modified = true
-        return true
-    }
+    fun tightenRealUpper(r: Int, newUpper: Double, control: ExecutionControl = ExecutionControl.Never): Boolean =
+        editRealColumn(r, control) { columns.tightenRealUpper(r, newUpper, activeTransaction) }
 
     // Adds a MatrixRow, folding unconditional 0/1-var rows directly into column bounds when foldSingleVar is true.
     // Returns the allocated slot id, or -1 if the row was folded/tombstoned immediately.

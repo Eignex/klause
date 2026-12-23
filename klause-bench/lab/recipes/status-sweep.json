@@ -1,6 +1,6 @@
 {
   "name": "status-sweep",
-  "description": "Per-commit SDK sweep v4: frozen sweep-v3 cohort plus 30 compact Mittelmann LP, MILP-path, QP, QPLIB, MINLP, and NLP cases, solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
+  "description": "Per-commit SDK sweep v6: frozen sweep-v5 cohort plus 8 IEEE 754 floating-point SMT cases across QF_FP, QF_BVFP, QF_FPLRA and combined logics, solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
   "base": {},
   "priority": 100,
   "repository": "Eignex/klause",
@@ -9,7 +9,7 @@
     "sourceValidation": true,
     "request": {
       "parameters": {
-        "selections": "[{\"set\":\"sweep-v4\"}]",
+        "selections": "[{\"set\":\"sweep-v6\"}]",
         "timeout-ms": "10000",
         "solver-seeds": "1",
         "compiler-seed": "1",
@@ -23,7 +23,7 @@
         "measurement": "none",
         "exact": "false",
         "complete-assignment": "true",
-        "comparison-series": "sdk-v4"
+        "comparison-series": "sdk-v6"
       }
     },
     "referenceFilters": {}

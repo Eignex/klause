@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.BOOL_FNS
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.REL
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.RelParts
@@ -35,7 +36,7 @@ import com.eignex.util.numbers.unaryMinus
 internal fun Compiler.Builder.sum(e: XmlElement) {
     // Terms may be plain variables or expressions (e.g. `ne(x,0)` counting occurrences);
     // each expression is reified/linearized into an int var carrying its value.
-    val tokens = requireNotNull(e.child("list")).textContent.splitWs()
+    val tokens = requireNotNull(e.child("list")).textContent.splitWhitespace()
     val termVars = tokens.flatMap { tok -> expandNames(tok).map { termVar(it, shareIndicators = true) } }
         .toIntArray()
     if (termVars.isEmpty()) throw UnsupportedXcsp3Exception("sum: empty <list>")
@@ -48,7 +49,7 @@ internal fun Compiler.Builder.sum(e: XmlElement) {
         return
     }
     // A variable coefficient is multiplied by its matching term before the condition reads the sum.
-    val coeffVars = requireNotNull(coeffsText).splitWs()
+    val coeffVars = requireNotNull(coeffsText).splitWhitespace()
         .flatMap { tok -> expandNames(tok).map { termVar(it) } }.toIntArray()
     require(coeffVars.size == termVars.size) { "sum: <coeffs> length != term count" }
     val products = termVars.indices.map { i ->

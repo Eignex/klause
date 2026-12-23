@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.AbsStorage
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
@@ -10,6 +11,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
+import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -19,14 +21,14 @@ import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
-import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 
 // direction moves only reals, so integrality holds along the ray. Reads the factors, not an LP built from
@@ -38,48 +40,71 @@ internal fun Problem.provesUnbounded(objective: LinearObjective, point: Sample, 
     if (reals.size != numRealVars || direction.size != numRealVars) return false
     if (point.numIntVars != numIntVars || point.numBoolVars != numBoolVars) return false
     if (reals.indices.any { !within(reals[it], realLower[it], realUpper[it]) }) return false
-    if (!descends(objective, direction)) return false
-    return factors.all { factor ->
-        factor.variables.reals.all { direction[it].isZero } || keeps(factor, point, direction)
+    val ray = SourceRay(direction)
+    if (!descends(objective, ray)) return false
+    return factors.all { factor -> !ray.moves(factor) || keeps(factor, point, ray) }
+}
+
+// A step along a ray: a rational rate for every real and an integral one for every integer. Booleans never move, and an
+// empty integer part keeps every integer fixed.
+private class SourceRay(val reals: List<BigFraction>, val integers: List<BigFraction> = emptyList()) {
+    fun integer(id: Int): BigFraction = if (integers.isEmpty()) BigFraction.ZERO else integers[id]
+
+    fun rate(reference: Int): BigFraction = when {
+        Term.isReal(reference) -> reals[Term.realVar(reference)]
+        Term.isInt(reference) -> integer(Term.intVar(reference))
+        else -> BigFraction.ZERO
     }
+
+    fun moves(factor: Factor): Boolean = factor.variables.reals.any { !reals[it].isZero } ||
+        (integers.isNotEmpty() && factor.intVars.any { !integers[it].isZero })
 }
 
 // point must hold every relation within the absolute slack alone, and moving along direction must never grow a
 // residual: a row's activity moves only toward its bound side, an absolute value keeps its operand's sign along
 // the ray, a finite membership does not move. A non-strict row slope within the rounding of its binary64 sum reads as
 // level. A relation this check cannot read is read exactly. A float point without exact coordinates is read at its
-// binary64 values.
+// binary64 values. Integers move by the integral steps in `integers`, and a relation over integers alone is always read
+// exactly, so its slope gets no rounding.
 internal fun Problem.provesUnboundedWithinTolerance(
     objective: LinearObjective,
     point: Sample,
     direction: List<BigFraction>,
     policy: SourceTolerance,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    integers: List<BigFraction> = emptyList(),
 ): Boolean {
     if (policy.isExact) return false
-    val reals = point.exactReals ?: point.reals.map { BigFraction.ofDouble(it) ?: return false }
-    val located = if (point.exactReals == null) point.copy(exactReals = reals) else point
+    if (integers.isNotEmpty() && (integers.size != numIntVars || integers.any { !it.isInteger })) return false
+    val located = if (point.exactReals == null) point.exactly() ?: return false else point
+    val reals = checkNotNull(located.exactReals)
     if (reals.size != numRealVars || direction.size != numRealVars) return false
     if (point.numIntVars != numIntVars || point.numBoolVars != numBoolVars) return false
-    if (!descends(objective, direction)) return false
+    val ray = SourceRay(direction, integers)
+    if (!descends(objective, ray)) return false
     val scope = RealToleranceScope.of(this)
     val base = scope.verify(this, located, SourceTolerance(policy.absolute), cancellation, integerRows = true)
     if (base !is Verification.Accepted) return false
     val slack = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
     return factors.all { factor ->
         when {
-            factor.variables.reals.all { direction[it].isZero } -> true
+            !ray.moves(factor) -> true
             factor is ArrayMinMax && factor.isReal -> factor.keepsExtremum(
-                reals, direction, if (scope.isExact(factor.result)) BigFraction.ZERO else slack,
+                reals::get, direction::get, if (scope.isExact(factor.result)) BigFraction.ZERO else slack,
             )
-            else -> keepsWithinTolerance(factor, located, direction)
+            else -> keepsWithinTolerance(factor, located, ray)
         }
     }
 }
 
-// Also requires the direction to move no real toward a declared bound.
-private fun Problem.descends(objective: LinearObjective, direction: List<BigFraction>): Boolean {
-    if (direction.all { it.isZero }) return false
+// Also requires the direction to move no coordinate toward a declared bound.
+private fun Problem.descends(objective: LinearObjective, ray: SourceRay): Boolean {
+    val direction = ray.reals
+    if (direction.all { it.isZero } && ray.integers.all { it.isZero }) return false
+    for (i in ray.integers.indices) {
+        val sign = ray.integers[i].signum()
+        if ((sign < 0 && intBounds.hasLower(i)) || (sign > 0 && intBounds.hasUpper(i))) return false
+    }
     for (r in 0 until numRealVars) {
         if (direction[r].signum() < 0 && realLower[r] != Double.NEGATIVE_INFINITY) return false
         if (direction[r].signum() > 0 && realUpper[r] != Double.POSITIVE_INFINITY) return false
@@ -89,26 +114,35 @@ private fun Problem.descends(objective: LinearObjective, direction: List<BigFrac
         val coefficient = BigFraction.ofDouble(objective.realCoefficientValues[r]) ?: return false
         descent += coefficient * direction[r]
     }
+    for (i in 0 until minOf(objective.intCoefficientValues.size, ray.integers.size)) {
+        descent += BigFraction.ofLong(objective.intCoefficientValues[i]) * ray.integers[i]
+    }
     return descent.signum() < 0
 }
 
-private fun keepsWithinTolerance(factor: Factor, point: Sample, direction: List<BigFraction>): Boolean {
-    val reals = checkNotNull(point.exactReals)
+private fun Sample.exactValue(reference: Int): BigFraction = when {
+    Term.isReal(reference) -> checkNotNull(exactReals)[Term.realVar(reference)]
+    Term.isInt(reference) -> BigFraction.of(exactIntValue(Term.intVar(reference)), BIG_ONE)
+    Lit.evaluate(Term.lit(reference), boolValue(Lit.variable(Term.lit(reference)))) -> BigFraction.ONE
+    else -> BigFraction.ZERO
+}
+
+private fun keepsWithinTolerance(factor: Factor, point: Sample, ray: SourceRay): Boolean {
     return when (factor) {
-        is Linear -> factor.keepsLinear(point, direction, sided = false)
+        is Linear -> factor.keepsLinear(point, ray, sided = false)
         is Abs -> {
-            if (!factor.isReal) return false
-            val operand = reals[factor.operand]
-            val slope = direction[factor.operand]
+            val coordinates = factor.storage as? AbsStorage.Coordinates ?: return false
+            val operand = point.exactValue(coordinates.operandRef)
+            val slope = ray.rate(coordinates.operandRef)
             val sign = when {
                 operand.signum() >= 0 && slope.signum() >= 0 -> BigFraction.ONE
                 operand.signum() <= 0 && slope.signum() <= 0 -> BigFraction.MINUS_ONE
                 else -> return false
             }
-            direction[factor.result] == sign * slope
+            ray.rate(coordinates.resultRef) == sign * slope
         }
-        is RealFiniteDomain -> direction[factor.variable].isZero
-        else -> keeps(factor, point, direction)
+        is RealFiniteDomain -> ray.reals[factor.variable].isZero
+        else -> keeps(factor, point, ray)
     }
 }
 
@@ -118,24 +152,24 @@ private fun within(value: BigFraction, lower: Double, upper: Double): Boolean {
     return (lo == null || value >= lo) && (hi == null || value <= hi)
 }
 
-private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): Boolean {
+private fun keeps(factor: Factor, point: Sample, ray: SourceRay): Boolean {
     val reals = checkNotNull(point.exactReals)
+    val direction = ray.reals
     return when (factor) {
-        is AllDifferent -> factor.isAffine && factor.keeps(point, direction)
-        is Linear -> factor.keepsLinear(point, direction, sided = true)
+        is AllDifferent -> factor.isAffine && factor.keeps(point, ray)
+        is Linear -> factor.keepsLinear(point, ray, sided = true)
 
         is Power -> {
-            val base = factor.base as? Power.Coordinate.Real ?: return false
-            val result = factor.result as Power.Coordinate.Real
+            val base = factor.base.reference()
+            val result = factor.result.reference()
             when (factor.exponent) {
-                0 -> reals[result.id.index] == BigFraction.ONE && direction[result.id.index].isZero
-                1 -> reals[result.id.index] == reals[base.id.index] &&
-                    direction[result.id.index] == direction[base.id.index]
+                0 -> point.exactValue(result) == BigFraction.ONE && ray.rate(result).isZero
+                1 -> point.exactValue(result) == point.exactValue(base) && ray.rate(result) == ray.rate(base)
                 else -> false
             }
         }
 
-        is Product -> if (factor.isInteger) false else {
+        is Product -> {
             val choices = factor.finiteChoices
             if (choices != null) {
                 if (!direction[choices.operand].isZero) return false
@@ -150,16 +184,19 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
                 }
                 if (!admitted) return false
             }
-            val a = if (Term.isInt(factor.aRef)) BigFraction.of(point.exactIntValue(factor.a), BIG_ONE)
-            else reals[factor.a]
-            val b = reals[factor.b]
-            val da = if (Term.isInt(factor.aRef)) BigFraction.ZERO else direction[factor.a]
-            val db = direction[factor.b]
-            a * b == reals[factor.result] && (da * db).isZero &&
-                direction[factor.result] == da * b + a * db
+            val a = point.exactValue(factor.aRef)
+            val b = point.exactValue(factor.bRef)
+            val da = ray.rate(factor.aRef)
+            val db = ray.rate(factor.bRef)
+            a * b == point.exactValue(factor.resultRef) && (da * db).isZero &&
+                ray.rate(factor.resultRef) == da * b + a * db
         }
 
-        is ArrayMinMax -> factor.isReal && factor.keepsExtremum(reals, direction, BigFraction.ZERO)
+        is ArrayMinMax -> if (factor.isReal) {
+            factor.keepsExtremum(reals::get, direction::get, BigFraction.ZERO)
+        } else {
+            factor.keepsExtremum({ point.exactValue(Term.ofIntVar(it)) }, ray::integer, BigFraction.ZERO)
+        }
 
         is Element -> {
             if (!factor.isReal) return false
@@ -167,21 +204,32 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
             val selected = if (factor.arrIsVars) reals[factor.realEntries[position]]
             else BigFraction.ofDouble(factor.realConstants[position]) ?: return false
             val slope = if (factor.arrIsVars) direction[factor.realEntries[position]] else BigFraction.ZERO
-            reals[factor.result] == selected && direction[factor.result] == slope
+            // The selected entry changes with the index.
+            ray.integer(factor.idx).isZero &&
+                reals[factor.result] == selected && direction[factor.result] == slope
         }
 
-        else -> false
+        else -> when (val form = factor.linearForm) {
+            is LinearForm.Conjunction -> form.rows.all { it.keeps(point, ray) }
+            is LinearForm.Disjunction -> form.rows.any { it.keeps(point, ray) }
+            is LinearForm.Relaxation, null -> false
+        }
     }
+}
+
+private fun Power.Coordinate.reference(): Int = when (this) {
+    is Power.Coordinate.Integer -> Term.ofIntVar(id.index)
+    is Power.Coordinate.Real -> Term.ofRealVar(id.index)
 }
 
 // Every operand stays on the envelope side within the slack, and one keeps the same slope as the result.
 private fun ArrayMinMax.keepsExtremum(
-    reals: List<BigFraction>,
-    direction: List<BigFraction>,
+    valueOf: (Int) -> BigFraction,
+    rateOf: (Int) -> BigFraction,
     slack: BigFraction,
 ): Boolean {
-    val value = reals[result]
-    val slope = direction[result]
+    val value = valueOf(result)
+    val slope = rateOf(result)
     val lowerSlack = slack.negated()
     var attaining = false
     realConstant?.let {
@@ -192,8 +240,8 @@ private fun ArrayMinMax.keepsExtremum(
         if (rate == 0 && offset <= slack) attaining = true
     }
     for (operand in xs) {
-        val offset = if (max) value - reals[operand] else reals[operand] - value
-        val rate = if (max) slope.compareTo(direction[operand]) else direction[operand].compareTo(slope)
+        val offset = if (max) value - valueOf(operand) else valueOf(operand) - value
+        val rate = if (max) slope.compareTo(rateOf(operand)) else rateOf(operand).compareTo(slope)
         if (rate < 0 || offset < lowerSlack) return false
         if (rate == 0 && offset <= slack) attaining = true
     }
@@ -209,16 +257,22 @@ private fun rowKeeps(
     bound: Double,
     strict: Boolean,
     point: Sample,
-    direction: List<BigFraction>,
+    ray: SourceRay,
     sided: Boolean = true,
 ): Boolean {
     val reals = checkNotNull(point.exactReals)
+    val direction = ray.reals
     var activity = BigFraction.ZERO
     var slope = BigFraction.ZERO
     var magnitude = BigFraction.ZERO
+    var movingIntegers = 0
     for (i in intVars.indices) {
         val coefficient = intCoefficients.exactAt(i) ?: return false
-        activity += coefficient * BigFraction.ofLong(point.intValue(intVars[i]))
+        val rate = coefficient * ray.integer(intVars[i])
+        activity += coefficient * BigFraction.of(point.exactIntValue(intVars[i]), BIG_ONE)
+        slope += rate
+        magnitude += rate.magnitude()
+        if (!rate.isZero) movingIntegers++
     }
     for (j in realVars.indices) {
         val coefficient = realCoefficients.exactAt(j) ?: return false
@@ -235,8 +289,8 @@ private fun rowKeeps(
     val rhs = BigFraction.ofDouble(bound) ?: return false
     val side = activity.compareTo(rhs)
     // Unsided, a non-strict row is read for its movement alone; strict rows and disequalities hold exactly.
-    val free = !sided && !strict
-    val sign = if (free) slope.roundedSign(magnitude, realCoefficients.sourceSize) else slope.signum()
+    val free = !sided && !strict && realVars.isNotEmpty()
+    val sign = if (free) slope.roundedSign(magnitude, movingIntegers + realCoefficients.sourceSize) else slope.signum()
     return when (op) {
         LinearOp.LE -> (free || (if (strict) side < 0 else side <= 0)) && sign <= 0
         LinearOp.GE -> (free || (if (strict) side > 0 else side >= 0)) && sign >= 0
@@ -255,12 +309,12 @@ private fun BigFraction.roundedSign(magnitude: BigFraction, terms: Int): Int {
 
 private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
 
-private fun Linear.keepsLinear(point: Sample, direction: List<BigFraction>, sided: Boolean): Boolean {
+private fun Linear.keepsLinear(point: Sample, ray: SourceRay, sided: Boolean): Boolean {
     if (isImplied && !Lit.evaluate(activatorLit, point.boolValue(Lit.variable(activatorLit)))) return true
     val rows = (linearForm ?: checkNotNull(guardedForm)).rows
     return rows.all { row ->
         when (val c = row.constants) {
-            is IntegralConstants -> row.keeps(point, direction, sided)
+            is IntegralConstants -> row.keeps(point, ray, sided)
             is RealConstants -> {
                 if (boolLits.isNotEmpty()) return false
                 val truth = row.activator == LinearRow.ALWAYS || point.boolValue(row.activator)
@@ -269,59 +323,51 @@ private fun Linear.keepsLinear(point: Sample, direction: List<BigFraction>, side
                 val rowSided = sided || (row.activator != LinearRow.ALWAYS && !truth)
                 rowKeeps(
                     vars, c.intCoefficients, realVars, c.realCoefficients,
-                    op, c.bound, strictSide, point, direction, rowSided,
+                    op, c.bound, strictSide, point, ray, rowSided,
                 )
             }
         }
     }
 }
 
-private fun LinearRow.keeps(point: Sample, direction: List<BigFraction>, sided: Boolean = true): Boolean {
+private fun LinearRow.keeps(point: Sample, ray: SourceRay, sided: Boolean = true): Boolean {
     val constants = constants as? IntegralConstants ?: return false
     var activity = BigFraction.ZERO
     var movement = BigFraction.ZERO
     var magnitude = BigFraction.ZERO
     var moving = 0
-    val reals = point.exactReals ?: return false
+    var overReals = false
+    if (point.exactReals == null) return false
     for (index in 0 until size) {
         val coefficient = BigFraction.of(constants.exactCoeff(index), BIG_ONE)
         val reference = ref(index)
-        when {
-            Term.isBool(reference) -> {
-                val lit = Term.lit(reference)
-                if (Lit.evaluate(lit, point.boolValue(Lit.variable(lit)))) activity += coefficient
-            }
-            Term.isInt(reference) -> {
-                activity += coefficient * BigFraction.of(point.exactIntValue(Term.intVar(reference)), BIG_ONE)
-            }
-            else -> {
-                val id = Term.realVar(reference)
-                val rate = coefficient * direction[id]
-                activity += coefficient * reals[id]
-                movement += rate
-                magnitude += rate.magnitude()
-                moving++
-            }
-        }
+        val rate = coefficient * ray.rate(reference)
+        activity += coefficient * point.exactValue(reference)
+        movement += rate
+        magnitude += rate.magnitude()
+        if (Term.isReal(reference) || !rate.isZero) moving++
+        overReals = overReals || Term.isReal(reference)
     }
     val bound = BigFraction.of(constants.exactBound, BIG_ONE)
     val truth = activator == LinearRow.ALWAYS || point.boolValue(activator)
     val comparison = if (truth) relation else relation.complemented()
     val strictSide = if (truth) strict else !strict
-    val free = !sided && !strictSide
+    val free = !sided && !strictSide && overReals
     val sign = if (free) movement.roundedSign(magnitude, moving) else movement.signum()
     return when (comparison) {
         LinearOp.LE -> (free || (if (strictSide) activity < bound else activity <= bound)) && sign <= 0
         LinearOp.GE -> (free || (if (strictSide) activity > bound else activity >= bound)) && sign >= 0
         LinearOp.EQ -> (free || activity == bound) && sign == 0
-        LinearOp.NE -> activity != bound && movement.isZero
+        // An integer row that moves away from the excluded value never meets it.
+        LinearOp.NE -> activity != bound &&
+            (movement.isZero || (!overReals && movement.signum() == activity.compareTo(bound)))
     }
 }
 
-private fun AllDifferent.keeps(point: Sample, direction: List<BigFraction>): Boolean {
+private fun AllDifferent.keeps(point: Sample, ray: SourceRay): Boolean {
     val reals = point.exactReals ?: return false
     val values = operands.map { it.value(point::exactIntValue, point::boolValue, reals::get) }
-    val rates = operands.map { it.value({ BIG_ZERO }, { false }, direction::get) - it.constant }
+    val rates = operands.map { it.value({ id -> ray.integer(id).num }, { false }, ray.reals::get) - it.constant }
     val wanted = activator == LinearRow.ALWAYS || point.boolValue(activator)
     for (first in values.indices) {
         for (second in first + 1 until values.size) {

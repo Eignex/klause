@@ -14,6 +14,8 @@ import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyDoubleArray
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.Bits
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -300,6 +302,21 @@ class BakedProblem private constructor(
             rootDomainRefutation = base.rootDomainsRefuted,
         )
 
+        // Holds columns no factor reads at one value, so a search that decides every column spends nothing on them.
+        fun withPinnedColumns(base: BakedProblem, bools: IntArray, ints: IntArray): BakedProblem {
+            val root = base.rootDeductions as? PropagationResult.Implied ?: return base
+            val domains = base.rootIntDomains()
+            for (variable in ints) domains[variable] = IntDomain(domains[variable].min, domains[variable].min)
+            val ids = bools.filter { root.boolValueOrNull(it) == null }.toIntArray()
+            val pins = PropagationResult.Implied(
+                ids.sortedArray(), BooleanArray(ids.size), emptyIntArray(), emptyLongArray(),
+            )
+            return fromPresolvedRoot(
+                base, domains, base.factors.asList(), root.merge(pins), base.cancellation,
+                impliedFactorMask = base.impliedFactorMask,
+            )
+        }
+
         // Only for presolve's established root state: domains carry integer deductions and the result
         // carries captured Boolean pins or a root conflict, including after their defining factors drop.
         fun fromPresolvedRoot(
@@ -311,6 +328,7 @@ class BakedProblem private constructor(
             realLower: DoubleArray = base.realLower,
             realUpper: DoubleArray = base.realUpper,
             numBoolVars: Int = base.numBoolVars,
+            impliedFactorMask: BooleanArray? = null,
         ): BakedProblem = BakedProblem(
             numBoolVars = numBoolVars,
             numIntVars = base.numIntVars,
@@ -318,7 +336,7 @@ class BakedProblem private constructor(
             alreadyFolded = true,
             factors = factors.toTypedArray(),
             seedDeductions = PropagationResult.Implied.EMPTY,
-            impliedFactorMask = null,
+            impliedFactorMask = impliedFactorMask,
             hasSymmetryBreaking = base.hasSymmetryBreaking,
             numRealVars = base.numRealVars,
             realLower = realLower,

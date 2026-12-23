@@ -37,6 +37,9 @@ internal class ComparisonClauseFoldResult(
 // would turn into a literal: kept reified, it stays a Boolean clause that search branches on and conflict
 // analysis learns from, instead of holding the column in the integer lane.
 //
+// An indicator that only implies its comparison (`b ⇒ (c·x ⟨op⟩ k)`) folds the same way under `foldImplied`, but
+// reconstruction then never returns the solutions that leave it false while the comparison holds.
+//
 // Not solution-set preserving: dropped indicators are left unconstrained, so a complete enumerator would
 // over-count.
 internal object ComparisonClauseFold {
@@ -49,6 +52,7 @@ internal object ComparisonClauseFold {
         keepBinary: Boolean = false,
         objectiveIntVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
+        foldImplied: Boolean = true,
     ): ComparisonClauseFoldResult {
         if (matrix.infeasible || matrix.numBoolVars == 0 || matrix.numIntVars == 0) {
             matrix.syncCursor(cursor)
@@ -89,7 +93,7 @@ internal object ComparisonClauseFold {
                     return
                 }
                 val implied = matrix.factorOrNull(slot) as? Linear
-                if (implied != null && implied.isImpliedIntegerRow) {
+                if (foldImplied && implied != null && implied.isImpliedIntegerRow) {
                     collectPeerClause(implied.activatorBoolVar)
                 }
             }
@@ -163,9 +167,9 @@ internal object ComparisonClauseFold {
                 }
                 val clause = matrix.factorOrNull(clauseSlot) as? Clause ?: continue
                 if (clause.literals.size < 2) continue
-                scan.charge(FOLD_WORK_WEIGHT * (1L + clause.literals.size))
+                scan.charge(COMPARISON_FOLD_WORK_WEIGHT * (1L + clause.literals.size))
                 val folded = foldMatrixClause(
-                    matrix, clauseSlot, clause, objectiveBoolVars, substitutable, scan,
+                    matrix, clauseSlot, clause, objectiveBoolVars, substitutable, foldImplied, scan,
                 ) ?: continue
                 if (scan.poll()) {
                     interrupted = true
@@ -196,6 +200,7 @@ internal object ComparisonClauseFold {
         clause: Clause,
         objectiveBoolVars: Set<Int>,
         substitutable: Lazy<BooleanArray?>?,
+        foldImplied: Boolean,
         scan: ExecutionControl,
     ): Triple<ComparisonClause, IntArray, List<RebuildStep>>? {
         val columns = matrix.columns
@@ -225,6 +230,7 @@ internal object ComparisonClauseFold {
                 lifted = if (Lit.isPositive(lit)) comp else negate(comp) ?: return null
                 rebuildComp = comp
             } else {
+                if (!foldImplied) return null
                 val implied = matrix.factorOrNull(defSlot) as? Linear ?: return null
                 if (!implied.isImpliedIntegerRow || implied.activatorLit != lit) return null
                 comp = singleVarImpliedComparison(implied, columns) ?: return null
@@ -345,6 +351,4 @@ internal object ComparisonClauseFold {
             LinearOp.NE -> Triple(v, LinearOp.EQ, c)
         }
     }
-
-    private const val FOLD_WORK_WEIGHT = 10L
 }

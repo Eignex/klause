@@ -1,6 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
@@ -25,7 +27,7 @@ import kotlin.math.roundToLong
 internal fun integerDualLowerBoundCeil(
     model: LpModel,
     y: DoubleArray,
-    scaleBits: Int = DEFAULT_SCALE_BITS,
+    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
     observer: LpCertificationObserver? = null,
 ): Long? = if (model.hasIntegralObjective()) {
     integerCertify(model, y, scaleBits, observer)?.objectiveBoundCeil(0L)
@@ -40,7 +42,7 @@ internal fun integerDualLowerBoundCeil(
 internal fun rationalizedDualLowerBoundCeil(
     model: LpModel,
     y: DoubleArray,
-    scaleBits: Int = DEFAULT_SCALE_BITS,
+    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
     observer: LpCertificationObserver? = null,
 ): Long? {
     val r = rationalizeToIntegerModel(
@@ -50,19 +52,14 @@ internal fun rationalizedDualLowerBoundCeil(
         requireExactObjectiveConstant = true,
     ) ?: return null
     val scaled = integerCertify(r.model, y, scaleBits, observer)?.objectiveBoundCeil(0L) ?: return null
-    return if (model.hasIntegralObjective()) ceilDivPositive(scaled, r.scale) else null
-}
-
-private fun ceilDivPositive(a: Long, d: Long): Long {
-    val q = a / d
-    return if (a % d > 0L) q + 1L else q
+    return if (model.hasIntegralObjective()) ceilDivLong(scaled, r.scale) else null
 }
 
 internal class RoundedDuals(val scaleBits: Int, val scale: Long, val mult: LongArray)
 
 // Null when a dual is non-finite or its scaled value escapes the range where `roundToLong` is exact.
 internal fun roundDuals(
-    model: LpModel, y: DoubleArray, scaleBits: Int = DEFAULT_SCALE_BITS, inspect: (() -> Unit)? = null,
+    model: LpModel, y: DoubleArray, scaleBits: Int = DEFAULT_DUAL_SCALE_BITS, inspect: (() -> Unit)? = null,
 ): RoundedDuals? {
     val m = model.m
     if (y.size != m) return null
@@ -73,7 +70,7 @@ internal fun roundDuals(
     for (i in 0 until m) {
         inspect?.invoke()
         val s = y[i] * scaleD
-        if (!s.isFinite() || abs(s) >= MAX_EXACT_INT) return null
+        if (!s.isFinite() || abs(s) >= MAX_EXACT_INTEGER_DOUBLE) return null
         mult[i] = s.roundToLong()
     }
     return RoundedDuals(k, scale, mult)
@@ -81,7 +78,7 @@ internal fun roundDuals(
 
 internal fun dualRoundingScaleBits(
     y: DoubleArray,
-    scaleBits: Int = DEFAULT_SCALE_BITS,
+    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
     inspect: (() -> Unit)? = null,
 ): Int? {
     var maxY = 0.0
@@ -93,7 +90,7 @@ internal fun dualRoundingScaleBits(
     }
     val k = chooseScale(maxY, scaleBits)
     val scaled = maxY * (1L shl k).toDouble()
-    return k.takeIf { scaled.isFinite() && scaled < MAX_EXACT_INT }
+    return k.takeIf { scaled.isFinite() && scaled < MAX_EXACT_INTEGER_DOUBLE }
 }
 
 // Every quantity is a valid deduction for any integer multipliers, so rounding the duals only weakens it.
@@ -214,7 +211,7 @@ internal class IntegerCertificate(
 internal fun integerCertify(
     model: LpModel,
     y: DoubleArray,
-    scaleBits: Int = DEFAULT_SCALE_BITS,
+    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
     observer: LpCertificationObserver? = null,
 ): IntegerCertificate? = integerCertifyUnchecked(model, y, scaleBits).also { certificate ->
     observer?.let {
@@ -373,7 +370,7 @@ internal enum class FarkasRoute { RECONSTRUCTED, EXACT_BASIS, ROUNDED, NONE }
 internal fun integerFarkasRay(
     model: LpModel,
     ray: DoubleArray,
-    scaleBits: Int = DEFAULT_SCALE_BITS,
+    scaleBits: Int = DEFAULT_DUAL_SCALE_BITS,
     basis: Basis? = null,
     basisRow: Int = -1,
     onRoute: ((FarkasRoute) -> Unit)? = null,
@@ -497,9 +494,9 @@ private fun farkasCertifies(model: LpModel, rho: LongArray): Boolean {
 
 // Caps `scaleBits` so maxY·2ᵏ stays exactly representable and within `Int128.ceilDivPow2`'s shift range.
 private fun chooseScale(maxY: Double, scaleBits: Int): Int {
-    if (maxY <= 0.0) return scaleBits.coerceIn(0, MAX_SCALE_BITS)
+    if (maxY <= 0.0) return scaleBits.coerceIn(0, MAX_DUAL_SCALE_BITS)
     val headroom = MULTIPLIER_BITS - ceil(log2(maxY)).toInt()
-    return scaleBits.coerceAtMost(headroom).coerceIn(0, MAX_SCALE_BITS)
+    return scaleBits.coerceAtMost(headroom).coerceIn(0, MAX_DUAL_SCALE_BITS)
 }
 
 // Farkas and feasibility certificates never read the objective, so they tolerate an inexact objective constant;
@@ -593,7 +590,7 @@ private fun commonScale(
     val dv = checkNotNull(model.doubleView)
     // Implicit logical columns absorb the row scale, so fractional logical costs cannot enter this route.
     if ((model.n until model.numVars).any { scaledInteger(dv.cost[it], 1.0) == null }) return null
-    var exactRange = 0..MAX_SCALE_BITS
+    var exactRange = 0..MAX_DUAL_SCALE_BITS
     for (value in rhs) exactRange = exactRange.meet(scaleRange(value))
     for (value in logicalLowers) exactRange = exactRange.meet(scaleRange(value))
     for (value in logicalUppers) exactRange = exactRange.meet(scaleRange(value))
@@ -614,7 +611,7 @@ private fun commonScale(
 private fun scaledInteger(value: Double, scale: Double): Long? {
     val scaled = value * scale
     // Multiplication by an in-range power of two is exact; an integral result cannot have underflowed.
-    if (!scaled.isFinite() || scaled != floor(scaled) || abs(scaled) >= MAX_EXACT_INT) return null
+    if (!scaled.isFinite() || scaled != floor(scaled) || abs(scaled) >= MAX_EXACT_INTEGER_DOUBLE) return null
     if (value != 0.0 && scaled == 0.0) return null
     return scaled.toLong()
 }
@@ -624,10 +621,10 @@ private fun scaledInteger(value: BigFraction, bits: Int): Long? {
     return (value.num * (BIG_ONE shl bits) / value.den).toLongExact()
 }
 
-// The exponents k at which value·2ᵏ is an integer below MAX_EXACT_INT in magnitude: from the power of two in the
-// denominator up to the headroom the numerator leaves. A denominator with an odd factor admits none.
+// The exponents k at which value·2ᵏ is an integer below MAX_EXACT_INTEGER_DOUBLE in magnitude: from the power of two in
+// the denominator up to the headroom the numerator leaves. A denominator with an odd factor admits none.
 private fun scaleRange(value: BigFraction): IntRange {
-    if (value.isZero) return 0..MAX_SCALE_BITS
+    if (value.isZero) return 0..MAX_DUAL_SCALE_BITS
     val need = value.denominatorBitLength() - 1
     val denominator = value.denominatorLongOrNull()
     if (denominator != null) {
@@ -640,16 +637,7 @@ private fun scaleRange(value: BigFraction): IntRange {
 
 private fun IntRange.meet(other: IntRange): IntRange = maxOf(first, other.first)..minOf(last, other.last)
 
-// Fine enough to keep rounding loss negligible; `chooseScale` caps it.
-internal const val DEFAULT_SCALE_BITS = 40
-
-// Must satisfy `Int128.ceilDivPow2`'s 0..62 and `1L shl k`.
-private const val MAX_SCALE_BITS = 40
-
 // Scaled multipliers stay below 2⁵² so they remain exact Doubles.
 private const val MULTIPLIER_BITS = 52
-
-// 2⁵³: integers below it round-trip exactly through Double.
-private const val MAX_EXACT_INT: Double = 9.007199254740992E15
 
 private const val EXACT_INT_BITS = 53

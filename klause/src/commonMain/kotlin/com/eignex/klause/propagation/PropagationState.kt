@@ -40,15 +40,6 @@ internal const val NO_CARVE: Long = Long.MIN_VALUE
 // Lit ids are non-negative, so -1 is a safe sentinel; the watcher always fires.
 internal const val NO_BLOCKER: Int = -1
 
-// Power of two minus one so the poll gate is a single `and`.
-private const val CANCEL_POLL_MASK: Int = 1023
-
-// Fires a runToFixpoint must exceed before its cancellation poll engages, so only a runaway fixpoint (an O(span)
-// bound crawl) pays for it. A multiple of CANCEL_POLL_MASK + 1 so the aligned poll lands on it. A floor counts
-// fires while a deadline is spent in work, so atom-allocating fires can overrun it; BacktrackParams has a per-run
-// override.
-internal const val PROPAGATION_CANCEL_FLOOR: Int = 1 shl 20
-
 /**
  * Mutable working state passed to [Propagator.propagate]: pinned bools, tightened int domains and a decision level
  * per pinned variable. Decisions bump the level; implied pins inherit the deepest level among the variables the
@@ -180,6 +171,25 @@ class PropagationState private constructor(
         prepared?.dirtyInts ?: propagationDeque(problem.numIntVars)
 
     internal val intEvents: IntEventMachinery = prepared?.intEvents ?: (IntEventMachinery(projection, incremental))
+
+    // Learned rows with Boolean terms subscribe by falsified literal so [advise] updates activity without queuing.
+    internal var boolRowAdvisors: IntEventOverflow? = null
+
+    internal fun subscribeBoolLearnedRow(falseLit: Int, fid: Int, row: LearnedIntegerPropagator, term: Int): Long {
+        var added = 0L
+        val index = boolRowAdvisors ?: IntEventOverflow().also {
+            boolRowAdvisors = it
+            added += 12L
+        }
+        return added + index.subscribe(falseLit, fid, row, term)
+    }
+
+    internal fun remapBoolLearnedRows(remap: IntArray, base: Int): Long {
+        val previous = boolRowAdvisors ?: return 0L
+        val (replacement, cost) = previous.remap(remap, base)
+        boolRowAdvisors = replacement
+        return cost
+    }
 
     internal fun propEnq(fid: Int) = enqueue(factorQueue, fid)
 
@@ -547,12 +557,13 @@ class PropagationState private constructor(
         }
     }
     internal var admittedPbRows = 0L
-    internal val hasPbRowSource: Boolean
-        get() = admittedPbRows > 0L || basePbRowSource ||
-            nativeEngine?.objectiveCutoff?.bound != null ||
+    private val hasBooleanObjectiveCutoff: Boolean
+        get() = nativeEngine?.objectiveCutoff?.bound != null ||
             (objectiveCutoffIndex >= 0 &&
-                (learned.store[objectiveCutoffIndex] as? ObjectiveCutoffPropagator)
-                    ?.let { it.intVars.isEmpty() && it.bound != null } == true)
+                (learned.store[objectiveCutoffIndex] as? ObjectiveCutoffPropagator)?.let {
+                    it.booleanOnly && it.bound != null
+                } == true)
+    internal val hasPbRowSource: Boolean get() = admittedPbRows > 0L || basePbRowSource || hasBooleanObjectiveCutoff
 
     private val nonBoolWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
         projection.nonBoolWatcherBoolOccurrences
@@ -1440,7 +1451,7 @@ class PropagationState private constructor(
             // Only a runaway fixpoint (an O(span) bound crawl, millions of fires) needs the deadline inside
             // propagation; normal per-node fixpoints and resumable slicing stay below the fire floor.
             if (pollable) {
-                if (fireCount >= floor && (fireCount and CANCEL_POLL_MASK) == 0 && cancellation()) {
+                if (fireCount >= floor && (fireCount and PROPAGATION_CANCEL_POLL_MASK) == 0 && cancellation()) {
                     if (!cancelIsPause) runCancelled = true
                     return null
                 }
@@ -1569,8 +1580,20 @@ class PropagationState private constructor(
             work += list.size
             for (i in 0 until list.size) enqueue(queue, list[i])
         }
-        val index = if (staged) watches else initializedWatches ?: return true
         val falseLit = Lit.make(v, !pins.valueAt(v))
+        boolRowAdvisors?.let { advisors ->
+            val posting = advisors[falseLit]
+            work += advisors.lookupWork
+            if (posting != null) {
+                for (i in 0 until posting.size) {
+                    work++
+                    val row = posting.advisor(i) ?: continue
+                    if (row.advise(this, posting.term(i))) enqueue(queue, posting.factor(i))
+                    visit()
+                }
+            }
+        }
+        val index = if (staged) watches else initializedWatches ?: return true
         index.forEach(falseLit, { if (!staged) work += it }) { factor, blocker ->
             if (staged) work++
             // A true blocker proves the clause satisfied without dereferencing it.

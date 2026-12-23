@@ -19,8 +19,6 @@ import com.eignex.util.numbers.mulExact
 internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSeparator {
     override val family: CutFamily = CutFamily.ASSIGNMENT_OBJECTIVE
 
-    private val tol = 1e-6
-
     override fun separate(ctx: CutContext): List<Cut> {
         val cuts = ArrayList<Cut>()
         for (vars in allDifferentGroups(ctx.problem)) {
@@ -41,7 +39,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
                 coeffs.add(c)
                 lpLhs += c.toDouble() * ctx.primalOf(col)
             }
-            if (lpLhs < assignmentMin - tol) {
+            if (lpLhs < assignmentMin - CUT_VIOLATION_TOLERANCE) {
                 // The assignment enumerated the live value sets hole-aware, so globality needs full
                 // domain equality with the declared sets, not just matching intervals.
                 val global = liveDomainsAreDeclared(ctx, vars)
@@ -64,7 +62,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
         var optionCount = 0
         for (v in vars) {
             // Abort before enumerating a domain wider than the cap.
-            val span = session.intDomain(v).spanOrNull(MAX_VALUES.toLong()) ?: return null
+            val span = session.intDomain(v).spanOrNull(MAX_ASSIGNMENT_VALUES.toLong()) ?: return null
             optionCount += span.size
             span.forEach { value ->
                 if (!valueIndex.containsKey(value)) {
@@ -73,7 +71,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
                 }
             }
         }
-        if (values.size > MAX_VALUES || values.size < vars.size) return null
+        if (values.size > MAX_ASSIGNMENT_VALUES || values.size < vars.size) return null
         return try {
             val assign = MinCostAssignment(vars.size, values.size, optionCount)
             for (i in vars.indices) {
@@ -87,9 +85,5 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
         } catch (_: CheckedLongOverflowException) {
             null
         }
-    }
-
-    private companion object {
-        const val MAX_VALUES: Int = 512
     }
 }

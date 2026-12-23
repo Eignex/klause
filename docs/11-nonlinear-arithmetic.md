@@ -202,6 +202,13 @@ care here. With the constraint `x*x = 2*y*y`, `x` can grow forever over the real
 only integer solution is `x = y = 0`. An unbounded relaxation therefore proves nothing
 about the integer problem by itself.
 
+In numerical mode the box search looks for a straight ray from a solution. Minimize `z` with
+`x*y = z` over unbounded integers. At `x = 1`, `y = 0`, `z = 0`, holding `x` fixed makes the
+product linear, and lowering `y` and `z` together by 1 keeps it true forever. A small
+floating-point LP proposes the direction, and whole-number steps along it are then checked
+against the constraints. A curve gets no such answer: maximizing `z` with `x*x = z` ends with
+the best solution found.
+
 ## What each method may claim
 
 | Method | A solution is | "No solution" requires | "Optimal" requires |

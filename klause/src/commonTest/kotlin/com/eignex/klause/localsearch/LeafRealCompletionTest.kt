@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.tolerantAcceptance
 import com.eignex.klause.backtrack.tolerantReals
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.mps.Mps
@@ -111,6 +112,28 @@ class LeafRealCompletionTest {
             .complete(Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(1.0, 0.0)), ExecutionControl.Never)
 
         assertEquals(setOf(0, 1), assertIs<Completion.Refuted>(completion).factors.toSet())
+    }
+
+    @Test
+    fun `a candidate that violates a fractional row over integers should be refuted by that row`() {
+        val rows = listOf(
+            Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.5, strict = true),
+            Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.75),
+        )
+        for (row in rows) {
+            for (cost in listOf(0.0, 1.0)) {
+                val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(Abs.real(0, 1), row), numRealVars = 2,
+                    realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(10.0, 10.0))
+                val objective = LinearObjective(realCoefficients = doubleArrayOf(cost, 0.0))
+                val completion = LeafRealCompletion(source, objective)
+
+                val violating = completion.complete(candidate(1, 0.0), ExecutionControl.Never)
+                val satisfying = completion.complete(candidate(2, 0.0), ExecutionControl.Never)
+
+                assertEquals(listOf(1), assertIs<Completion.Refuted>(violating).factors.toList())
+                assertIs<Completion.Witness>(satisfying)
+            }
+        }
     }
 
     @Test

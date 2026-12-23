@@ -126,6 +126,13 @@ Objectives get similar care. A variable in the objective is protected unless the
 can be rewritten exactly along with the constraints. Any scaling or constant shift is
 recorded so that bounds and costs can be reported in the original units.
 
+An objective known only as a [scoring function](05-search.md#optimizing) offers nothing to
+protect, because any solution may turn out to be the best. Presolve then keeps to
+reductions that can restore every solution: the first two rows of the table. An explicit
+request does not override this either. Substitution stays available because each value the
+search could give the unused `y` would restore the same solution, so `y` is held at a
+single value and every solution is scored once.
+
 ## Undoing it
 
 The user asked about the original variables, so every reduction that removes something
@@ -158,9 +165,11 @@ infeasible, and whether it is depends on which reductions run.
 
 The slack still matters where floating-point error enters. Bound tightening rounds outward
 and widens by the slack. Rounded decimals need more care when rows are combined: `x = 0.1`,
-`y = 0.2` and `x + y = 0.3` agree on paper and contradict each other in binary. The search
-for dependent equalities eliminates exactly, so under a tolerance it covers integer rows
-only. Parallel rows are contradictory only when they cross by more than their slack.
+`y = 0.2` and `x + y = 0.3` agree on paper and contradict each other in binary. Under a
+tolerance, the search for dependent equalities keeps exact elimination for integer rows and
+runs a floating-point elimination on rows over real variables, dropping an equality whose
+residual stays within its slack and refuting one whose residual exceeds the combined slack.
+Parallel rows are contradictory only when they cross by more than their slack.
 
 The last limit runs the other way. A row reads its slack on its own scale, so replacing it
 with a bound, or with a multiple of another row, can loosen it. The reduced model could

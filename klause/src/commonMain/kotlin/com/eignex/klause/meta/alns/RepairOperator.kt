@@ -7,10 +7,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.incumbent.IncumbentSource
-import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import kotlin.random.Random
@@ -48,7 +45,7 @@ internal data class RepairContext(
     val recordRepairResult: ((MinimizeResult) -> Unit)? = null,
     val weightedObjective: WeightedClauseObjective? = null,
     // Value of incumbent when only a caller's score knows it.
-    val incumbentScore: ObjectiveScore? = null,
+    val incumbentScore: Double? = null,
 ) {
     fun evaluate(sample: Sample): Double = weightedObjective?.evaluate(sample) ?: objective.evaluate(sample)
 }
@@ -90,16 +87,13 @@ internal class BacktrackRepair(val label: String = "standard", val maxDecisions:
         }
         val engine = context.backtrack ?: return null
         val base = context.backtrackParams ?: return null
-        val incumbent = context.incumbentScore ?: ObjectiveScore.binary64(context.evaluate(context.incumbent))
-        val cutoff = incumbent.upperValue
-        // The cutoff rounds an exact score up, and the incumbent beside it carries the score itself.
-        val held = incumbent.exact?.let { VerifiedIncumbent(context.incumbent, it, version = 1L) }
+        val incumbentObjective = context.incumbentScore ?: context.evaluate(context.incumbent)
         val pinned = base
             .withAssumptions(context.pinAssumptions)
             .copy(
                 maxDecisions = maxDecisions,
-                objectiveBoundSupplier = { cutoff },
-                sharedIncumbents = held?.let { IncumbentSource { it } },
+                objectiveBoundSupplier = { incumbentObjective },
+                sharedIncumbents = null,
                 cancellation = base.cancellation or context.params.cancellation,
             )
         val result = engine.minimize(context.objective, pinned)

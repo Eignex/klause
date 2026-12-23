@@ -27,14 +27,11 @@ import com.eignex.klause.lp.engine.EngineConstruction
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.ClauseExchange
@@ -96,44 +93,26 @@ internal class UnresolvedRealLeafFixture(val withIncumbent: Boolean) {
     var persistentOpened = 0
     var persistentClosed = 0
     var visited = 0
-    val factory = RecordingLpEngineFactory(object : LpEngineFactory by ProductionLpEngineFactory {
-        override fun newPersistentSolver(
-            model: LpModel,
-            cancellation: ExecutionControl,
-            refactorUpdateLimit: Int,
-            iterationLimit: Int,
-            workLimit: Long,
-            trackDegeneracy: Boolean,
-            pricing: LpPricingOptions,
-        ): PersistentLpSolver {
-            val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                model,
-                cancellation,
-                refactorUpdateLimit,
-                iterationLimit,
-                workLimit,
-                trackDegeneracy,
-                pricing,
-            )
-            val leaf = iterationLimit == 0 && workLimit == 0L
-            persistentOpened++
-            if (leaf) opened++
-            return object : PersistentLpSolver by delegate {
-                override fun solve(warm: Basis?): FloatLpResult? {
-                    if (leaf) visited++
-                    return delegate.solve(warm)
-                }
+    val factory = RecordingLpEngineFactory(persistentEngineFactory { request ->
+        val delegate = request.production()
+        val leaf = request.iterationLimit == 0 && request.workLimit == 0L
+        persistentOpened++
+        if (leaf) opened++
+        object : PersistentLpSolver by delegate {
+            override fun solve(warm: Basis?): FloatLpResult? {
+                if (leaf) visited++
+                return delegate.solve(warm)
+            }
 
-                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                    if (leaf) visited++
-                    return delegate.resolveBounds(allowance)
-                }
+            override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                if (leaf) visited++
+                return delegate.resolveBounds(allowance)
+            }
 
-                override fun close() {
-                    persistentClosed++
-                    if (leaf) closed++
-                    delegate.close()
-                }
+            override fun close() {
+                persistentClosed++
+                if (leaf) closed++
+                delegate.close()
             }
         }
     })
@@ -720,6 +699,20 @@ class ResumableMinimizeTest {
         }
 
         assertEquals(listOf(0.0), offers)
+    }
+
+    @Test
+    fun `an initial candidate that violates a fractional row over integers should not be adopted`() {
+        val row = Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.75)
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(row)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
+
+        val result = ResumableMinimize(
+            BacktrackSolver(problem), objective, BacktrackParams(randomSeed = 0L), pausable = false,
+            initialCandidate = Sample(BooleanArray(0), longArrayOf(1L)),
+        ).use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
+
+        assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }
 
     // The cutoff row alone fixes no item here: only the knapsack row, which the relaxation reads, rules out

@@ -2,13 +2,6 @@ package com.eignex.klause.util
 
 import kotlin.math.abs
 
-// The equilibration passes the LP engine runs by default.
-internal const val DEFAULT_EQUILIBRATION_PASSES = 4
-
-// Every nonzero magnitude inside [0.2, 5] leaves a matrix unscaled.
-internal const val NO_SCALING_MIN_MAGNITUDE: Double = 0.2
-internal const val NO_SCALING_MAX_MAGNITUDE: Double = 5.0
-
 internal const val MIN_SCALE_EXPONENT = -1022
 internal const val MAX_SCALE_EXPONENT = 1022
 
@@ -81,7 +74,7 @@ internal fun withinNoScalingWindow(minimumMagnitude: Double, maximumMagnitude: D
 // `round(log2(magnitude))` with ties up, from the bits alone so every platform's math library agrees: the binary
 // exponent, plus one once the significand reaches `sqrt(2)`, where its own logarithm reaches one half. A zero
 // magnitude reads `NO_MAGNITUDE` and a non-finite one `NON_FINITE`.
-private fun roundedBinaryLog(magnitude: Double): Int {
+internal fun roundedBinaryLog(magnitude: Double): Int {
     if (magnitude == 0.0) return NO_MAGNITUDE
     if (!magnitude.isFinite()) return NON_FINITE
     var bits = magnitude.toRawBits()

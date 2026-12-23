@@ -1,11 +1,14 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkReservation
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class ReconstructionAuthorityTest {
     @Test
@@ -127,5 +130,82 @@ class ReconstructionAuthorityTest {
         }
 
         assertEquals(ReconstructionDecline.DIMENSION, stopped.reason)
+    }
+
+    @Test
+    fun `a model above 4096 coordinates should certify a bound under default limits`() {
+        val columns = 4097
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val minusOne = ExactLpNumber.of(-1L)
+        val minusThree = ExactLpNumber.of(-3L)
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, minusThree))) + List(columns - 1) { emptyList() },
+            listOf(minusOne),
+            listOf(ExactLpColumn(ExactLpBounds(), integral = false)) +
+                List(columns) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false) },
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(one) + List(columns) { zero }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val limits = LpSolveContext.Production.reconstructionLimits(model)
+
+        val checked = certifyLpBoundOnly(model, doubleArrayOf(-1.0 / 3.0), limits, ExecutionControl.Never)
+
+        assertEquals(BigFraction.of(1L, 3L), assertNotNull(checked.bound).value)
+    }
+
+    @Test
+    fun `bound certification should follow remaining solve and execution quota budgets`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val minusOne = ExactLpNumber.of(-1L)
+        val minusThree = ExactLpNumber.of(-3L)
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, minusThree))),
+            listOf(minusOne),
+            listOf(
+                ExactLpColumn(ExactLpBounds(), integral = false),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+            ),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(one, zero)),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val duals = doubleArrayOf(-1.0 / 3.0)
+        fun quota(remaining: Long): ExecutionControl = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = false
+            override val admission: ArithmeticWorkSource = object : ArithmeticWorkSource {
+                override val quotaRemaining: Long = remaining
+                override val exhausted: Boolean = false
+                override fun reserve(maximum: Int): WorkReservation? = null
+            }
+        }
+
+        val exhaustedQuota = quota(0L)
+        val starvedByQuota = certifyLpBoundOnly(
+            model,
+            duals,
+            LpSolveContext.Production.reconstructionLimits(model, solveCertificationWork(0L, 0L, exhaustedQuota)),
+            exhaustedQuota,
+        )
+        assertNull(starvedByQuota.bound)
+
+        val fundedQuota = quota(50_000L)
+        val starvedBySolve = certifyLpBoundOnly(
+            model,
+            duals,
+            LpSolveContext.Production.reconstructionLimits(model, solveCertificationWork(100L, 100L, fundedQuota)),
+            fundedQuota,
+        )
+        assertNull(starvedBySolve.bound)
+
+        val certified = certifyLpBoundOnly(
+            model,
+            duals,
+            LpSolveContext.Production.reconstructionLimits(model, solveCertificationWork(0L, 0L, fundedQuota)),
+            fundedQuota,
+        )
+        assertEquals(BigFraction.of(1L, 3L), assertNotNull(certified.bound).value)
     }
 }

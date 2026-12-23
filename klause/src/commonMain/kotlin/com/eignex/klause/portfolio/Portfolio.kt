@@ -42,7 +42,6 @@ import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.parallelRun
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
@@ -544,12 +543,8 @@ class Portfolio(
         onImprovement: ((AttributedImprovement) -> Unit)? = null,
     ): PortfolioMinimizeHandle {
         val linear = exactLinearObjective
-        val scored = scorer?.takeIf { it.exact }
-        return when {
-            linear != null -> openMinimize(cancellation, onImprovement, PortfolioIncumbents.exact(linear))
-            scored != null -> openMinimize(cancellation, onImprovement, PortfolioIncumbents.scored(scored))
-            else -> openMinimize(cancellation, onImprovement, PortfolioIncumbents.floating())
-        }
+        return if (linear == null) openMinimize(cancellation, onImprovement, PortfolioIncumbents.floating())
+        else openMinimize(cancellation, onImprovement, PortfolioIncumbents.exact(linear))
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -646,14 +641,14 @@ class Portfolio(
         // Offer `claim`'s arm's candidate. Re-deriving a whole assignment can cost far more than the search took to
         // find it, and on a model whose incumbents come a millisecond apart a check on each one leaves the arm
         // verifying instead of searching. So the best candidate waits, and is checked once checks have taken no more
-        // than `CHECK_SHARE` of the arm's time; whatever still waits is checked as the segment ends.
+        // than `CANDIDATE_CHECK_SHARE` of the arm's time; whatever still waits is checked as the segment ends.
         fun accept(claim: PortfolioClaim, r: MinimizeResult.WithSample) {
             if (claim.fault != null) return
             val value = incumbents.valueOf(r) ?: return
             if (!incumbents.isImproving(value)) return
             val waiting = pending[claim.arm]
             if (waiting == null || incumbents.improves(value, waiting.objective)) {
-                pending[claim.arm] = Candidate(r.reporting(incumbents.reportedExact(value)), value)
+                pending[claim.arm] = Candidate(r, value)
             }
             if (incumbent.current() == null || run.workScheduled || claim.checkDue()) check(claim)
         }
@@ -815,13 +810,10 @@ class Portfolio(
                         incumbent.current() == null
                     ) MinimizeResult.Infeasible(stats = completed.stats) else completed
                     is MinimizeResult.BestFound -> if (completed.reason == TerminationReason.SearchExhausted) {
-                        val exact = completed.exactObjective
-                        val gapBound = if (exact != null) PortfolioReduction.exactGapBound(exact, runGapFloor)
-                        else PortfolioReduction.gapBound(optimalityGap, completed.objective,
-                            completed.objective, armBound ?: Double.NEGATIVE_INFINITY)
                         MinimizeResult.Optimal(completed.sample, completed.objective, completed.stats,
                             evidence = completed.evidence, semantics = completed.semantics,
-                            gapBound = gapBound, exactObjective = exact)
+                            gapBound = PortfolioReduction.gapBound(optimalityGap, completed.objective,
+                                completed.objective, armBound ?: Double.NEGATIVE_INFINITY))
                     } else completed
                     else -> completed
                 }
@@ -1020,7 +1012,6 @@ class Portfolio(
                 // ExecutionControl or retirement stopped a still-open search: keep the incumbent or report Unknown.
                 val current = incumbent.current()
                 val standing = incumbents.projected(current)
-                val exact = current?.let { incumbents.reportedExact(it.objective) }
                 val stopped = when {
                     solutionsRejected -> TerminationReason.SolutionsRejected
                     run.allRetired -> PortfolioReduction.unsettledReason(stopReasons)
@@ -1032,12 +1023,11 @@ class Portfolio(
                 val reason = PortfolioReduction.standingReason(stopped, standing != null)
                 val shared = sharedObjectiveBound?.current() ?: Double.NEGATIVE_INFINITY
                 val proved = minOf(maxOf(exhaustionBound, shared), gapFloor)
-                val gapBound = if (exact != null) PortfolioReduction.exactGapBound(exact, gapFloor) else standing?.let {
+                val gapBound = standing?.let {
                     PortfolioReduction.gapBound(optimalityGap, it.objective, incumbents.bound(current), proved)
                 }
-                return qualify(PortfolioReduction.terminal(
-                    standing, dirty = !exhausted, reason, folded, gapBound, exactObjective = exact,
-                )).also { terminal = it }
+                return qualify(PortfolioReduction.terminal(standing, dirty = !exhausted, reason, folded, gapBound))
+                    .also { terminal = it }
             }
 
             override fun close() {
@@ -1598,7 +1588,7 @@ class Portfolio(
     // arm would chop a proof into pieces too short to finish. Each probe takes its probe-weighted share, so the
     // probes together never take more than half the run.
     private fun remainingShare(claim: PortfolioClaim): Double =
-        if (claim.probing) REMAINING_SHARE * claim.probeFraction else REMAINING_SHARE / familyCount
+        if (claim.probing) SEGMENT_REMAINING_SHARE * claim.probeFraction else SEGMENT_REMAINING_SHARE / familyCount
 
     private fun until(millis: Long): ExecutionControl =
         ExecutionControl.until(runTimeSource.markNow() + millis.milliseconds)
@@ -1670,9 +1660,6 @@ internal fun Throwable.suppressPortfolioFailure(secondary: Throwable) {
     }
 }
 
-// The share of the time a run has left that its arms' next segments may take together; see `Portfolio.segmentToken`.
-private const val REMAINING_SHARE = 0.5
-
 private fun ExecutionControl.alsoStoppedBy(flag: AtomicBoolean): ExecutionControl =
     withStopFlag( flag)
 
@@ -1693,25 +1680,15 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     constructionNanos = constructionNanos,
 )
 
-private const val MIN_TURN_WORK = 512L
-
 // A linear objective's value can be derived again from its coefficients. A caller's score can only be asked for again.
-private fun scoreVerifier(scorer: ObjectiveScorer): CandidateVerifier<Sample, Double?> = CandidateVerifier {
+internal fun scoreVerifier(scorer: ObjectiveScorer): CandidateVerifier<Sample, Double?> = CandidateVerifier {
     // A point claimed without a value answers satisfaction, which no score refuses.
     val claimed = it.objective ?: return@CandidateVerifier Verification.Accepted(it)
-    when (val score = scorer.incumbentScore(it.assignment)?.value) {
+    when (val score = scorer.incumbentScore(it.assignment)) {
         null -> Verification.Rejected("the objective does not admit the reported point")
         claimed -> Verification.Accepted(it)
         else -> Verification.Rejected("objective is $score, not the claimed $claimed")
     }
-}
-
-// This result with the exact value the pool holds for its point, which its engine need not have reported.
-private fun MinimizeResult.WithSample.reporting(exact: BigFraction?): MinimizeResult.WithSample = when {
-    exact == null || exact == exactObjective -> this
-    this is MinimizeResult.BestFound -> copy(exactObjective = exact)
-    this is MinimizeResult.Optimal -> copy(exactObjective = exact)
-    else -> this
 }
 
 internal interface PortfolioMinimizeHandle : SlicePausableSearch {

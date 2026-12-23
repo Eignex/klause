@@ -10,9 +10,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-internal const val COMPANION_SLICE_WORK = 5_000L
-internal const val COMPANION_WORK_PER_MS = 5L
-
 internal fun companionWorkAllowance(millis: Long): Long {
     val bounded = millis.coerceAtLeast(1L)
     return if (bounded > Long.MAX_VALUE / COMPANION_WORK_PER_MS) Long.MAX_VALUE else bounded * COMPANION_WORK_PER_MS

@@ -70,7 +70,8 @@ slack the proof did not have. It is still reported as optimal. An unboundedness 
 more: a feasible point and a direction that keeps every constraint satisfied however far
 one goes, checked against the source coefficients. A tiny violation is harmless at one
 point and is not harmless when multiplied forever. In numerical mode, a drift no larger
-than rounding error is treated as zero.
+than rounding error is treated as zero in constraints over real variables. A FlatZinc
+constraint over integers alone must hold exactly at every whole-number step.
 
 ## Bounds without solutions
 

@@ -15,8 +15,6 @@ import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -69,17 +67,38 @@ internal class ObjectiveCutoffPropagator(
 
     val integerOnly: Boolean get() = boolVars.isEmpty()
 
+    internal val booleanOnly: Boolean get() = intVars.isEmpty()
+
     // Loads an all-Boolean cutoff `Σ weights(k)·vars(k) ≤ bound` into [target].
-    internal fun loadArithmeticReason(target: PbAccumulator, budget: ArithmeticLearningBudget): Boolean {
-        if (intVars.isNotEmpty()) return false
-        val current = bound ?: return false
+    internal fun loadPbReason(target: PbAccumulator, budget: ArithmeticLearningBudget): Boolean {
+        if (!booleanOnly) return false
+        val limit = bound ?: return false
         val terms = row.terms
-        val ok = if (current.fitsLong()) {
-            target.loadCutoffLe(terms.vars, terms.weights, current.toLongExact())
+        val ok = if (limit.fitsLong()) {
+            target.loadCutoffLe(terms.vars, terms.weights, limit.toLongExact())
         } else {
-            target.loadCutoffLeWide(terms.vars, terms.weights, current)
+            target.loadCutoffLeWide(terms.vars, terms.weights, limit)
         }
         return ok && target.hasSafeActivity()
+    }
+
+    internal fun toIntegerConflictRow(budget: ArithmeticLearningBudget? = null): IntegerConflictRow? {
+        val limit = bound ?: return null
+        val total = boolVars.size + intVars.size
+        budget?.spend(work = total.toLong(), bytes = total.toLong() * 48L)
+        val variables = IntArray(total)
+        val coeffs = Array(total) { BIG_ZERO }
+        val boolCount = boolVars.size
+        for (k in 0 until boolCount) {
+            val src = boolCount - 1 - k
+            variables[k] = boolRowVar(boolVars[src])
+            coeffs[k] = bigIntOf(weights[src])
+        }
+        for (j in intVars.indices) {
+            variables[boolVars.size + j] = intVars[j]
+            coeffs[boolVars.size + j] = bigIntOf(coefficients[j])
+        }
+        return IntegerConflictRow.source(variables, coeffs, limit, useLo = true, budget = budget)
     }
 
     internal val activeBoolVars: IntArray get() = residual?.terms?.vars ?: boolVars
@@ -600,94 +619,29 @@ private class CutoffRowTerms(
     fun intSlotOf(term: Int): Int = if (term < 0) term else intSlot?.get(term) ?: term
 }
 
-// Trailed incremental least activity Σ c(j)·b(j) of a word-safe cutoff view's integer terms, plus their descending
-// baseline width order so propagation stops once slack covers the remaining terms and skips any fixed prefix.
+// The least activity of a word-safe cutoff view's integer terms, plus their descending baseline width order so
+// propagation stops once slack covers the remaining terms and skips any fixed prefix.
 private class CutoffIntActivity private constructor(
-    private val state: PropagationState,
-    private val coeffs: LongArray,
-    private val vars: IntArray,
-    private val seen: LongArray,
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    seen: LongArray,
     initialMinimum: Long,
     initialSynced: Boolean,
     val byWidth: IntArray,
     val widths: LongArray,
-) : Trailed {
-    var minimum = initialMinimum
-        private set
-
-    var synced = initialSynced
-        private set
-
-    val widest: Long = widths[0]
-
+) : MinimumRowActivity(state, coeffs, vars, seen, initialMinimum, widths[0], initialSynced) {
     val fixedPrefix = RevInt(state, 0)
 
-    private val priorTerm = IntArrayList()
-    private val priorBound = LongArrayList()
-    private val priorMinimum = LongArrayList()
-
-    fun slackCovers(bound: Long): Boolean {
-        val slack = bound - minimum
-        return minimum <= bound && (slack >= widest || ((bound xor minimum) and (bound xor slack)) < 0L)
-    }
-
-    fun advance(term: Int): Boolean {
-        val domain = state.intDomains[vars[term]]
-        return move(term, minimizingBound(coeffs[term], domain.min, domain.max))
-    }
-
-    fun sync() {
-        for (term in vars.indices) {
-            state.checkFiniteWork()
-            advance(term)
-        }
-        if (synced) return
-        log(SYNC, 0L)
-        synced = true
-    }
-
-    private fun move(term: Int, bound: Long): Boolean {
-        val previous = seen[term]
-        if (previous == bound) return false
-        log(term, previous)
-        seen[term] = bound
-        minimum += coeffs[term] * (bound - previous)
-        return true
-    }
-
-    private fun log(term: Int, bound: Long) {
-        if (!state.undoLogging) return
-        priorTerm.add(term)
-        priorBound.add(bound)
-        priorMinimum.add(minimum)
-        state.logReversible(this)
-    }
-
-    override fun restore() {
-        val last = priorTerm.size - 1
-        val term = priorTerm[last]
-        if (term == SYNC) synced = false else seen[term] = priorBound[last]
-        minimum = priorMinimum[last]
-        priorTerm.truncateTo(last)
-        priorBound.truncateTo(last)
-        priorMinimum.truncateTo(last)
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
+    override fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
         sample.owned(this, ACTIVITY_FIELD_BYTES, protected)
-        longs(sample, seen, protected)
+        super.sharingMemory(sample, protected)
         ints(sample, byWidth, protected)
         longs(sample, widths, protected)
-        ints(sample, priorTerm.borrowBackingArray(), protected)
-        longs(sample, priorBound.borrowBackingArray(), protected)
-        longs(sample, priorMinimum.borrowBackingArray(), protected)
     }
 
     companion object {
-        private const val SYNC = -1
         private const val ACTIVITY_FIELD_BYTES = 80L
-
-        private fun minimizingBound(coefficient: Long, min: Long, max: Long): Long = if (coefficient > 0L) min else max
 
         fun createOrNull(
             state: PropagationState,

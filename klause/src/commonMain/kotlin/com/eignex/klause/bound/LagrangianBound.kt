@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.MinCostAssignment
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.constructionIntArray
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.util.arrays.emptyIntArray
@@ -25,8 +26,9 @@ import kotlin.math.ceil
 
 // Dualizes the linear rows linking pairwise variable-disjoint all-different blocks and solves each block as an
 // exact min-cost assignment, capturing the all-different structure the LP relaxes loosely. Other factors are
-// dropped, which only loosens the bound. Multipliers are integers over the denominator Q, so every evaluated
-// `L(λ)` is exact Long arithmetic and only the step uses floating point; overflow makes the bound unavailable.
+// dropped, which only loosens the bound. Multipliers are integers over the denominator Q = LAGRANGIAN_SCALE,
+// so every evaluated `L(λ)` is exact Long arithmetic and only the step uses floating point; overflow makes the bound
+// unavailable.
 internal class LagrangianBound(
     private val problem: Problem,
     private val objective: LinearObjective?,
@@ -133,10 +135,10 @@ internal class LagrangianBound(
         var total = 0
         for (f in problem.factors) {
             if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(null)
-            if (f !is AllDifferent || f.isAffine || f.vars.size !in 2..MAX_VARS) continue
+            if (f !is AllDifferent || f.isAffine || f.vars.size !in 2..LAGRANGIAN_MAX_BLOCK_VARS) continue
             // Excepted values may repeat and optional positions need not hold, so treating either as hard is unsound.
             if (f.exceptSet.isNotEmpty() || f.presents.isNotEmpty()) continue
-            if (total + f.vars.size > MAX_TOTAL_VARS) continue
+            if (total + f.vars.size > LAGRANGIAN_MAX_TOTAL_VARS) continue
             if (f.vars.any { it in used }) continue
             chosen.add(f.vars.copyOf())
             for (v in f.vars) used.add(v)
@@ -167,7 +169,7 @@ internal class LagrangianBound(
             val index = blockValueIndex[j]
             val list = blockValueList[j]
             for (pos in blockStart[j] until blockStart[j + 1]) {
-                val span = session.intDomain(vars[pos]).spanOrNull(MAX_VALUES.toLong()) ?: return null
+                val span = session.intDomain(vars[pos]).spanOrNull(LAGRANGIAN_MAX_BLOCK_VALUES.toLong()) ?: return null
                 options += span.size
                 span.forEach { value ->
                     if (!index.containsKey(value)) {
@@ -181,11 +183,11 @@ internal class LagrangianBound(
                 return LagrangianResult(
                     prune = true,
                     boundNumerator = 0L,
-                    denominator = Q,
+                    denominator = LAGRANGIAN_SCALE,
                     multipliers = startMultipliers,
                 )
             }
-            if (list.size > MAX_VALUES) return null
+            if (list.size > LAGRANGIAN_MAX_BLOCK_VALUES) return null
             maxEdgePairs = maxOf(maxEdgePairs, size + list.size + options)
         }
 
@@ -199,20 +201,22 @@ internal class LagrangianBound(
             val edges = MinCostAssignment.Edges(maxEdgePairs)
             repeat(steps) {
                 val eval = evaluate(session, blockValueIndex, blockValueList, edges, p)
-                if (!eval.feasible) return LagrangianResult(true, 0L, Q, p)
+                if (!eval.feasible) return LagrangianResult(true, 0L, LAGRANGIAN_SCALE, p)
                 // L = (Σ_blocks M_block − Σ_r p_r·b_r + Q·rest) / Q.
                 var num = eval.cost
                 for (r in 0 until multiplierCount) num = subExact(num, mulExact(p[r], linkRhs[r]))
-                num = addExact(num, mulExact(Q, rest))
+                num = addExact(num, mulExact(LAGRANGIAN_SCALE, rest))
                 if (num > bestNum) bestNum = num
-                if (ceilDivLocal(num, Q) >= incumbentCeil(incumbent)) return LagrangianResult(true, num, Q, p)
+                if (ceilDivLong(num, LAGRANGIAN_SCALE) >= incumbentCeil(incumbent)) {
+                    return LagrangianResult(true, num, LAGRANGIAN_SCALE, p)
+                }
                 if (!incumbent.isFinite() || multiplierCount == 0) return@repeat
                 if (!subgradientStep(eval.values, p, num, incumbent, prevDir)) return@repeat
             }
         } catch (_: CheckedLongOverflowException) {
             if (bestNum == Long.MIN_VALUE) return null
         }
-        return if (bestNum == Long.MIN_VALUE) null else LagrangianResult(false, bestNum, Q, p)
+        return if (bestNum == Long.MIN_VALUE) null else LagrangianResult(false, bestNum, LAGRANGIAN_SCALE, p)
     }
 
     // Adjusted coefficients `Wᵢ = Q·cᵢ + Σ_r p_r·a_ri`; infeasible as soon as any block is.
@@ -231,7 +235,7 @@ internal class LagrangianBound(
             val assign = MinCostAssignment(size, blockValueList[j].size, edges)
             for (idx in 0 until size) {
                 val varId = vars[lo + idx]
-                var w = mulExact(Q, intCoef[varId])
+                var w = mulExact(LAGRANGIAN_SCALE, intCoef[varId])
                 for (r in 0 until multiplierCount) {
                     val a = coeffOf(r, varId)
                     if (a != 0L) w = addExact(w, mulExact(p[r], a))
@@ -264,7 +268,7 @@ internal class LagrangianBound(
             }
             g[r] = gr
         }
-        return p.deflectedSubgradientStep(g, num, incumbent, prevDir, Q, linkSign)
+        return p.deflectedSubgradientStep(g, num, incumbent, prevDir, LAGRANGIAN_SCALE, linkSign)
     }
 
     private fun coeffOf(r: Int, varId: Int): Long {
@@ -304,19 +308,4 @@ internal class LagrangianBound(
 
     private fun incumbentCeil(incumbent: Double): Long =
         if (incumbent.isFinite()) ceil(incumbent).toLong() else Long.MAX_VALUE
-
-    private companion object {
-        // A power of two keeps the scaling exact and small.
-        const val Q: Long = 128L
-        const val MAX_VARS: Int = 64
-        const val MAX_VALUES: Int = 512
-
-        const val MAX_TOTAL_VARS: Int = 256
-    }
-}
-
-private fun ceilDivLocal(a: Long, b: Long): Long {
-    val q = a / b
-    val r = a % b
-    return if (r > 0L) q + 1 else q
 }

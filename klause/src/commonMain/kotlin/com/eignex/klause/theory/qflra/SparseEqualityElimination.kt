@@ -300,7 +300,3 @@ internal class IntMinHeap {
 }
 
 internal fun sortLogWeight(count: Int): Long = (1 + Int.SIZE_BITS - count.countLeadingZeroBits()).toLong()
-
-internal const val MAX_REPAIR_COLUMNS = 10000
-internal const val MAX_REPAIR_ENTRIES = 65536L
-private const val MAX_REPAIR_ELIMINATION_WORK = 262144L

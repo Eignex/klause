@@ -65,7 +65,7 @@ internal open class SuccessorCycleInvariant(
         while (emitted < cap && attempts < cap * stride) {
             attempts++
             val i = state.rng.nextInt(len - 1)
-            val maxSeg = minOf(MAX_REVERSAL_SEGMENT, len - 1 - i)
+            val maxSeg = minOf(CIRCUIT_MAX_REVERSAL_SEGMENT, len - 1 - i)
             if (maxSeg < 2) continue
             val j = i + 2 + state.rng.nextInt(maxSeg - 1)
             val parts = reversalCompound(state, order, i, j) ?: continue
@@ -95,10 +95,5 @@ internal open class SuccessorCycleInvariant(
         if (to.toLong() !in state.rootDomains[v]) return false
         parts.add(Move.IntSet(v, to.toLong()))
         return true
-    }
-
-    protected companion object {
-        // Keeps a reversal a cheap local move rather than a near-global rewrite.
-        const val MAX_REVERSAL_SEGMENT: Int = 12
     }
 }

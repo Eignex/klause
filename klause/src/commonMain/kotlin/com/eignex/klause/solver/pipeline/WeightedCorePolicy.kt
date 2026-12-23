@@ -14,9 +14,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 
-private const val WEIGHTED_CORE_COLUMNS = 16_384
-private const val WEIGHTED_CORE_FACTORS = 16_384
-private const val WEIGHTED_CORE_ENTRIES = 2_000_000L
 private const val WEIGHTED_CORE_SCALAR_MAGNITUDE = 9_007_199_254_740_991L
 
 internal fun weightedCoreDefaultScenario(

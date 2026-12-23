@@ -5,7 +5,8 @@ import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.solver.result.SharingChannel
-import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES
+import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_WORK
 import com.eignex.klause.util.SharingMemorySnapshot
 import com.eignex.klause.util.SharingMemoryStatus
 import com.eignex.util.arrays.emptyIntArray
@@ -31,16 +32,16 @@ import com.eignex.util.hash.fibonacciHash
 // in modern SAT solvers", IJCAI 2009, https://www.ijcai.org/Proceedings/09/Papers/074.pdf.
 internal class SharedClausePool(
     private val lock: Mutex = Mutex(concurrent = false),
-    private val cap: Int = DEFAULT_CAP,
+    private val cap: Int = SHARED_CLAUSE_POOL_CAP,
     internal val measureMemory: Boolean = false,
-    internal val memorySampleWork: Long = SharingMemoryObservation.DEFAULT_WORK,
-    internal val memorySampleScratchEntries: Int = SharingMemoryObservation.DEFAULT_SCRATCH_ENTRIES,
+    internal val memorySampleWork: Long = SHARING_MEMORY_DEFAULT_WORK,
+    internal val memorySampleScratchEntries: Int = SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES,
     // The pool carries the glue export filter so every arm of one portfolio shares it.
-    val shareMaxLbd: Int = PoolClauseExchange.DEFAULT_MAX_LBD,
-    val shareMaxLen: Int = PoolClauseExchange.DEFAULT_MAX_LEN,
+    val shareMaxLbd: Int = CLAUSE_SHARE_MAX_LBD,
+    val shareMaxLen: Int = CLAUSE_SHARE_MAX_LEN,
     internal val softLimitBytes: Long? = null,
-    internal val reclamationWork: Long = DEFAULT_RECLAMATION_WORK,
-    internal val reclamationScratchEntries: Int = DEFAULT_RECLAMATION_SCRATCH,
+    internal val reclamationWork: Long = CLAUSE_RECLAMATION_WORK,
+    internal val reclamationScratchEntries: Int = CLAUSE_RECLAMATION_SCRATCH,
     private val booleanOnly: Boolean = false,
 ) {
     private var store = Store(0, booleanOnly)
@@ -427,10 +428,6 @@ internal class SharedClausePool(
     internal class Drained(val clauses: List<SharedClause>, val origins: IntArray, val cursor: Long)
 
     internal companion object {
-        const val DEFAULT_CAP = 50_000
-        private const val DEFAULT_RECLAMATION_WORK = 4_000_000L
-        private const val DEFAULT_RECLAMATION_SCRATCH = 2_000_000
-
         const val NO_ORIGIN = -1
 
         private fun cursorOf(generation: Int, index: Int): Long = (generation.toLong() shl 32) or index.toLong()
@@ -682,10 +679,5 @@ internal class PoolClauseExchange(
     private inline fun metered(crossinline block: () -> Unit) {
         val m = meter
         if (m == null) block() else m.timed(SharingChannel.Clauses) { block() }
-    }
-
-    internal companion object {
-        const val DEFAULT_MAX_LBD = 6
-        const val DEFAULT_MAX_LEN = 12
     }
 }

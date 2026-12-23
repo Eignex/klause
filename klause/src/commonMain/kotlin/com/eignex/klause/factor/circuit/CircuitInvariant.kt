@@ -16,14 +16,14 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
             val v = succ[i]
             val cur = state.assignment.intValue(v)
             val d = state.rootDomains[v]
-            if (d.valueCount <= MAX_TARGETS) {
+            if (d.valueCount <= CIRCUIT_REPAIR_TARGETS) {
                 d.values.forEach { target ->
                     if (target != cur && target != i.toLong()) sink.addChannelingIntSet(state, v, target)
                 }
             } else {
                 if (cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
                 if (cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
-                repeat(MAX_TARGETS) {
+                repeat(CIRCUIT_REPAIR_TARGETS) {
                     val target = d.randomValue(state.rng)
                     if (target != cur && target != i.toLong()) sink.addChannelingIntSet(state, v, target)
                 }
@@ -42,7 +42,9 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
         }
         var emitted = 0
         var attempts = 0
-        while (emitted < MAX_SWAP_CANDIDATES && attempts < MAX_SWAP_CANDIDATES * STRUCTURED_ATTEMPT_STRIDE) {
+        while (emitted < CIRCUIT_MAX_SWAP_CANDIDATES &&
+            attempts < CIRCUIT_MAX_SWAP_CANDIDATES * CIRCUIT_MOVE_ATTEMPT_STRIDE
+        ) {
             attempts++
             val v = state.rng.nextInt(n)
             val p = predOf[v]
@@ -92,10 +94,10 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
         if (cycleId < 2) return
         var swapsAdded = 0
         for (i in 0 until n) {
-            if (swapsAdded >= MAX_SWAP_CANDIDATES) break
+            if (swapsAdded >= CIRCUIT_MAX_SWAP_CANDIDATES) break
             if (cycleOf[i] < 0) continue
             for (j in i + 1 until n) {
-                if (swapsAdded >= MAX_SWAP_CANDIDATES) break
+                if (swapsAdded >= CIRCUIT_MAX_SWAP_CANDIDATES) break
                 if (cycleOf[j] < 0 || cycleOf[j] == cycleOf[i]) continue
                 val si = effective[i]
                 val sj = effective[j]
@@ -111,10 +113,4 @@ internal class CircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearc
 
     // A successor value as a node index, or -1 when it names no node; a wide value must not truncate into one.
     private fun nodeOf(value: Long): Int = if (value in 0L until n.toLong()) value.toInt() else -1
-
-    private companion object {
-        const val MAX_TARGETS: Int = 4
-        const val MAX_SWAP_CANDIDATES: Int = 4
-        const val STRUCTURED_ATTEMPT_STRIDE: Int = 6
-    }
 }

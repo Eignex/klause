@@ -97,6 +97,7 @@ import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
@@ -116,7 +117,6 @@ import com.eignex.util.numbers.toLongExact
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 // Paused occurs only in pausable mode.
@@ -126,12 +126,8 @@ internal sealed interface StepEvent {
     data object Paused : StepEvent
 }
 
-// Caps admitting a pooled or previous candidate (pin check and real completion), composed with the run's own
-// token: it bounds a run with budget to spare whose completion runs away.
-private val LP_VERIFY_BUDGET = 100.milliseconds
-
 // Every integer of at most this magnitude converts to a double exactly.
-private val EXACT_DOUBLE_INTEGER: BigInt = bigIntOf(1L shl 53)
+private val EXACT_DOUBLE_INTEGER: BigInt = bigIntOf(MAX_EXACT_INTEGER)
 
 // Branch-and-bound minimization over the shared SearchRun. Owns the incumbent, the LP-relaxation family (built
 // once, so warm starts roll across slices), objective-bound propagation and the stats sink lifecycle.
@@ -1594,9 +1590,9 @@ internal class ResumableMinimize(
         return recordIfImproving(accepted, objective.evaluate(accepted), startingWitness = !rebindable)
     }
 
-    // A sample whose discrete part an engine already propagated outside this run's assumptions: only those pins and
-    // the real completion remain. A checked ray is kept in unboundedLeaf. Null, with the reason given to onDecline,
-    // when either refuses it or the token stops it.
+    // A sample whose discrete part an engine already propagated outside this run's assumptions: only those pins, the
+    // rows propagation leaves to a check, and the real completion remain. A checked ray is kept in unboundedLeaf. Null,
+    // with the reason given to onDecline, when any refuses it or the token stops it.
     private fun engineLeaf(sample: Sample, token: ExecutionControl, onDecline: (String) -> Unit = {}): Sample? {
         fun decline(outcome: String): Sample? {
             onDecline(if (token()) "CANCELLED" else outcome)
@@ -1608,6 +1604,9 @@ internal class ResumableMinimize(
             return decline("INVALID_COORDINATES")
         }
         if (checkPointRestrictions(sample, currentAssumptions, token) != null) return decline("PINS_REJECTED")
+        if (session.projection.discreteFloatRows.violatedBy(sample, token)?.isEmpty() != true) {
+            return decline("ROWS_REJECTED")
+        }
         val leaf = if (problem.numRealVars == 0)
             sample else {
             val real = completeLeaf(sample, token)

@@ -270,24 +270,6 @@ internal class CpToLpRelaxation(
             (factor is Element && factor.isReal) ||
             (factor is Product && (factor.kind == Product.Kind.MIXED || factor.finiteChoices?.hasGuards == true))
 
-    // Per-hull dense-tableau caps, shared with LpAutoConfig's size guard so it estimates each enabled hull
-    // against the same thresholds the builders skip at.
-    internal companion object {
-        // Gating on candidate arcs (LP columns) rather than nodes lets large sparse routing graphs through.
-        const val MAX_CIRCUIT_ARCS: Int = 1024
-
-        // Widest knapsack row Boolean RLT multiplies out; each adds O(width) product columns.
-        const val MAX_RLT_ROW: Int = 8
-
-        const val MAX_RLT_COLUMNS: Int = 256
-
-        // Latest deadline − earliest start.
-        const val MAX_TI_HORIZON: Int = 512
-
-        // `x_{i,t}` columns per time-indexed Cumulative.
-        const val MAX_TI_COLS: Int = 4096
-    }
-
     fun build(
         session: PropagationSession,
         extraCuts: List<Cut> = emptyList(),

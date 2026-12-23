@@ -14,7 +14,7 @@ import com.eignex.util.collections.IntIntMap
 internal class ClauseInvariant private constructor(private val clause: Clause? = null) : Invariant {
 
     private val litIndexByVar: IntIntMap? = clause?.takeIf {
-        !it.tautological && it.literals.size > LINEAR_SCAN_LIMIT
+        !it.tautological && it.literals.size > CLAUSE_LINEAR_SCAN_LIMIT
     }?.literals?.let { literals ->
         IntIntMap.build(
             keys = IntArray(literals.size) { Lit.variable(literals[it]) },
@@ -36,12 +36,15 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
         (second.toLong() shl 32) or (first.toLong() and 0xFFFFFFFFL)
 
     companion object {
-        private const val LINEAR_SCAN_LIMIT = 4
         private val small = ClauseInvariant()
 
         // Small clauses need only the immutable model data and the state's packed watch slots.
         fun of(clause: Clause): ClauseInvariant =
-            if (clause.literals.size <= LINEAR_SCAN_LIMIT || clause.tautological) small else ClauseInvariant(clause)
+            if (clause.literals.size <= CLAUSE_LINEAR_SCAN_LIMIT || clause.tautological) {
+                small
+            } else {
+                ClauseInvariant(clause)
+            }
 
         // Retains the clause directly so wrappers such as Reified never read state.problem.factors[factorId].
         fun owned(clause: Clause): ClauseInvariant = ClauseInvariant(clause)

@@ -25,16 +25,16 @@ internal class EnvelopeCompletion(
     private val sink: MoveSink,
     private val factorId: Int,
 ) {
-    private var remainingTerms = TERM_CAP
-    private var remainingVisits = VISIT_CAP
+    private var remainingTerms = ENVELOPE_TERM_CAP
+    private var remainingVisits = ENVELOPE_VISIT_CAP
 
     fun complete(geometry: List<Move.IntSet>): List<Move.IntSet> {
-        val targets = IntArray(TARGET_CAP)
+        val targets = IntArray(ENVELOPE_TARGET_CAP)
         var count = 0
         var visits = 0
         for (part in geometry) {
             for (id in state.projection.intOccurrences[part.varId]) {
-                if (visits++ == DISCOVERY_CAP || count == TARGET_CAP || !visit()) break
+                if (visits++ == ENVELOPE_DISCOVERY_CAP || count == ENVELOPE_TARGET_CAP || !visit()) break
                 val row = state.problem.factors[id] as? Linear ?: continue
                 if (!row.isPlainIntegerRow || row.op != LinearOp.LE) continue
                 val constants = row.integerConstants ?: continue
@@ -45,10 +45,10 @@ internal class EnvelopeCompletion(
                     if (state.projection.intOccurrences[v].binarySearchInt(factorId) >= 0) continue
                     if ((0 until count).any { targets[it] == v }) continue
                     targets[count++] = v
-                    if (count == TARGET_CAP) break
+                    if (count == ENVELOPE_TARGET_CAP) break
                 }
             }
-            if (count == TARGET_CAP || visits >= DISCOVERY_CAP) break
+            if (count == ENVELOPE_TARGET_CAP || visits >= ENVELOPE_DISCOVERY_CAP) break
         }
         val parts = ArrayList(geometry)
         for (i in 0 until count) {
@@ -113,12 +113,5 @@ internal class EnvelopeCompletion(
         if (remainingVisits == 0) return false
         remainingVisits--
         return true
-    }
-
-    private companion object {
-        const val TARGET_CAP = 2
-        const val DISCOVERY_CAP = 128
-        const val TERM_CAP = 16_384
-        const val VISIT_CAP = 16_384
     }
 }

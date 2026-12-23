@@ -46,12 +46,6 @@ internal fun Regular.emitLpRelaxation(builder: RelaxationBuilder) {
     flow.emit(builder, seq, reach, q0)
 }
 
-internal fun Regular.estimateLpHull(boxes: RootBoxes): LpSizeEstimate? {
-    var result: LpSizeEstimate? = null
-    sequence<Unit> { result = prepareLpHull(this@estimateLpHull, boxes) }.forEach { }
-    return result
-}
-
 internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Regular, boxes: RootBoxes): LpSizeEstimate? {
     val seq = factor.seq
 
@@ -111,6 +105,3 @@ private suspend fun SequenceScope<Unit>.prepareForwardReach(
     if (arcCount == 0L || arcCount > MAX_REGULAR_ARCS) return null
     return RegularReach(reach, arcCount)
 }
-
-// Larger arc sets are skipped: their columns would dominate the LP.
-private const val MAX_REGULAR_ARCS: Int = 4096

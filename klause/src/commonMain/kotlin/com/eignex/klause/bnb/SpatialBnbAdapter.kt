@@ -31,12 +31,14 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.lowerBoundDouble
+import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -223,8 +225,10 @@ internal class SpatialBnbAdapter(
         // 1. Sync optional CP PropagationSession via LCA.
         val cp = session
         if (cp != null) {
-            if (!syncCpSession(cp, node, stop)) {
-                return BnbPropagationOutcome.Infeasible()
+            when (syncCpSession(cp, node, stop)) {
+                true -> Unit
+                false -> return BnbPropagationOutcome.Infeasible()
+                null -> return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
             }
             if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
         }
@@ -286,8 +290,10 @@ internal class SpatialBnbAdapter(
         // 5. Push FBBT-tightened discrete bounds back to CP and all tightened bounds to LP before building cuts.
         val extraBounds = collectTightenedBounds(cp)
         if (cp != null && extraBounds.isNotEmpty()) {
-            if (!applyBoundsToCp(cp, extraBounds)) {
-                return BnbPropagationOutcome.Infeasible()
+            when (applyBoundsToCp(cp, extraBounds)) {
+                true -> Unit
+                false -> return BnbPropagationOutcome.Infeasible()
+                null -> return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
             }
         }
         if (extraBounds.isNotEmpty()) {
@@ -467,8 +473,12 @@ internal class SpatialBnbAdapter(
                     )
                     val exactBound: BigFraction? = tight?.let { BigFraction.ofDouble(it) }
                         ?: certifyLpBoundOnly(
-                            workingModel, floatRes.duals, solveContext.reconstructionLimits, stop,
+                            workingModel,
+                            floatRes.duals,
+                            solveContext.reconstructionLimits(workingModel, solveCertificationWork(0L, 0L, stop)),
+                            stop,
                             observer = observer,
+                            policy = solveContext.certificationPolicy,
                         ).bound?.value
                     if (exactBound != null) {
                         return BnbNodeLpResult.Optimal(
@@ -717,7 +727,8 @@ internal class SpatialBnbAdapter(
             if (graph.columns[col].kind == BnbColumnKind.REAL) {
                 point[col] = if (box.isBounded) box.midpoint() else 0.0
             } else {
-                if (!box.isPoint || abs(box.lower) > MAX_EXACT_INTEGER) return null
+                // Doubles hold every integer up to this magnitude, so a point box names one value.
+                if (!box.isPoint || abs(box.lower) > MAX_EXACT_INTEGER_DOUBLE) return null
                 point[col] = box.lower
             }
         }
@@ -1948,7 +1959,8 @@ internal class SpatialBnbAdapter(
         return changes
     }
 
-    private fun syncCpSession(cp: PropagationSession, node: BnbNode, stop: ExecutionControl): Boolean {
+    // Whether the session holds [node]'s path without a conflict, or null when propagation was interrupted.
+    private fun syncCpSession(cp: PropagationSession, node: BnbNode, stop: ExecutionControl): Boolean? {
         val targetPath = node.pathFromRoot()
         var lcaIdx = 0
         val maxCommon = minOf(cpSyncedPath.size, targetPath.size)
@@ -1962,12 +1974,13 @@ internal class SpatialBnbAdapter(
             cpNodeLevels.removeAtSwap(cpNodeLevels.size - 1)
         }
         for (i in lcaIdx until targetPath.size) {
-            if (stop()) return true
+            if (stop()) return null
             val step = targetPath[i]
-            if (!applyBoundsToCp(cp, step.boundChanges)) {
+            val applied = applyBoundsToCp(cp, step.boundChanges)
+            if (applied != true) {
                 val revertLevel = if (cpNodeLevels.isEmpty()) rootCpLevel else cpNodeLevels[cpNodeLevels.size - 1]
                 cp.popToLevel(revertLevel)
-                return false
+                return applied
             }
             cpSyncedPath.add(step)
             cpNodeLevels.add(cp.decisionLevel)
@@ -1975,7 +1988,9 @@ internal class SpatialBnbAdapter(
         return true
     }
 
-    private fun applyBoundsToCp(cp: PropagationSession, changes: List<BnbBoundChange>): Boolean {
+    // Whether every change stands without a conflict, or null once an interrupted pin leaves the session partial: its
+    // unfinished domain mutation admits no further pin.
+    private fun applyBoundsToCp(cp: PropagationSession, changes: List<BnbBoundChange>): Boolean? {
         for (change in changes) {
             val spec = graph.columns[change.column]
             val boundVal = change.bound.value
@@ -2041,6 +2056,7 @@ internal class SpatialBnbAdapter(
                 }
             }
             if (res is PropagationResult.Unsat) return false
+            if (cp.fixpointCancelled) return null
         }
         return true
     }
@@ -2206,14 +2222,9 @@ internal class SpatialBnbAdapter(
         return delta.takeIf { it.isFinite() }
     }
 
-    private fun BigFraction.fitsSpatialLp(): Boolean = maxBitLength() <= MAX_LP_BITS
+    private fun BigFraction.fitsSpatialLp(): Boolean = maxBitLength() <= SPATIAL_MAX_LP_BITS
 
     companion object {
-        private const val MAX_LP_BITS = 4096
-
-        // Doubles hold every integer up to this magnitude, so a point box names one value.
-        private const val MAX_EXACT_INTEGER = 9007199254740992.0
-
         @Suppress("LongParameterList")
         fun open(
             graph: SpatialExpressionGraph,

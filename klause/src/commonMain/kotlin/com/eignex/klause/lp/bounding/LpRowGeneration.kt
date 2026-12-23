@@ -68,7 +68,7 @@ internal class LpRowGeneration(
 
     // A basic solution has at most n tight rows with nonbasic logicals, so one batch can hold a whole active set. Each
     // round rebuilds and rescans at full-model extent, so the batch doubles per round to keep rounds logarithmic.
-    private var batch = maxOf(MIN_BATCH, n)
+    private var batch = maxOf(MIN_ROW_GENERATION_BATCH, n)
     private var spent = 0L
     private var pivots = 0L
     private val sharedPivots: Long =
@@ -215,7 +215,7 @@ internal class LpRowGeneration(
             if (installed[i]) continue
             val slack = model.rhsD(i) - activity[i]
             val violation = maxOf(slackLower[i] - slack, slack - slackUpper[i])
-            if (violation > VIOLATION_TOLERANCE * maxOf(1.0, abs(model.rhsD(i)))) {
+            if (violation > ROW_GENERATION_VIOLATION_TOLERANCE * maxOf(1.0, abs(model.rhsD(i)))) {
                 violated.add(i)
                 efficacy[i] = if (rowNorm[i] > 0.0) violation / rowNorm[i] else Double.POSITIVE_INFINITY
             }
@@ -285,9 +285,6 @@ internal class LpRowGeneration(
     }
 
     companion object {
-        private const val MIN_BATCH = 16
-        private const val VIOLATION_TOLERANCE = 1e-6
-
         /**
          * The rows a working set may omit, or null when the relaxation is not row-heavy. Only inequality rows of a
          * single source factor whose logical has no cost are omissible; cut, cross-factor, equality and costed rows

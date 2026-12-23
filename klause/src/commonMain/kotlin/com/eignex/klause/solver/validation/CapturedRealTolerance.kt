@@ -29,12 +29,9 @@ import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
 
 internal fun Factor.hasCapturedLinearTolerance(): Boolean = this is Linear
-
-private val STRICT_REAL_MARGIN = BigFraction.of(1L, 1_000_000L)
 
 // A positive tolerance uses MiniZinc's float_lt_EPS margin independently of its feasibility slack.
 internal fun SourceTolerance?.strictMargin(): BigFraction =
@@ -295,8 +292,5 @@ internal fun Factor.hasToleranceReading(): Boolean = toleranceReading() != null
 
 // Whether an active row reads the slack: a strict row and a disequality hold exactly.
 internal val LinearRow.readsSlack: Boolean get() = !strict && relation != LinearOp.NE
-
-// Exact powers of a witness stay within this many bits.
-internal const val EXACT_WITNESS_POWER_BITS = 1L shl 16
 
 private fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this

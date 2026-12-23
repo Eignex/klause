@@ -5,6 +5,7 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 
 /** Source-independent finite model data consumed by the solver pipeline. */
 class FiniteSolveShape(
@@ -32,8 +33,20 @@ class FiniteSolveShape(
         objective = linearObjective,
         maximize = maximize,
     ),
+    /**
+     * Score the caller minimizes over samples of [problem], in place of [linearObjective]. It needs [preparedPlan]
+     * from source setup.
+     */
+    val callerObjective: Objective? = null,
 ) {
     private var invocation: PreparedSourceInvocation? = null
+
+    init {
+        require(callerObjective == null ||
+            (optimize && !maximize && linearObjective == null && localSearchObjective == null)) {
+            "a caller's score is minimized on its own"
+        }
+    }
 
     /** Canonical setup binding when this shape was selected from source metadata. */
     val sourceInvocation: PreparedSourceInvocation? get() = invocation

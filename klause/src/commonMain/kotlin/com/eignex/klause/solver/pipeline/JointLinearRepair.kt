@@ -549,9 +549,9 @@ internal class JointLinearRepair(
             Long.MAX_VALUE
         } else {
             cancellation.deadline()?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds }
-                ?.coerceIn(1, QUERY_SLICE_MILLIS) ?: QUERY_SLICE_MILLIS
+                ?.coerceIn(1, REPAIR_QUERY_SLICE_MILLIS) ?: REPAIR_QUERY_SLICE_MILLIS
         }
-        val result = active.runSlice(ExecutionControl.Never, millis, QUERY_SLICE_WORK) { _, _ -> }
+        val result = active.runSlice(ExecutionControl.Never, millis, REPAIR_QUERY_SLICE_WORK) { _, _ -> }
         val snapshot = result ?: active.snapshot(TerminationReason.BudgetExhausted)
         val sample = snapshot.incumbent?.takeUnless { it === publishedQueryIncumbent }?.takeIf {
             condition.cutoff == null || requireNotNull(objective).evaluateExact(it) < condition.cutoff
@@ -674,7 +674,7 @@ internal class JointLinearRepair(
         cancellation: ExecutionControl): ExactNeighborhoodCondition? {
         if (anchor != null || preparedCenter != null || condition.cutoff != null) return null
         val entries = condition.bools.size.toLong() + condition.lower.size + condition.upper.size
-        if (entries > MAX_REFUTATION_ENTRIES || stop() || cancellation()) return null
+        if (entries > REPAIR_MAX_REFUTATION_ENTRIES || stop() || cancellation()) return null
         // Metadata work spends the owner ledger without renewing a numerical query grant.
         val scan = 1L + entries
         if (funding.remainingWork <= scan || funding.remainingAllocation <= 64L) return null
@@ -686,15 +686,15 @@ internal class JointLinearRepair(
             for (value in values.values) {
                 if (stop() || cancellation() || funding.exhausted) return null
                 val bits = value.numeratorBitLength().toLong() + value.denominatorBitLength()
-                if (bits > MAX_REFUTATION_SCALAR_BITS) return null
-                work += MAX_REFUTED_CONDITIONS * (1L + bits * bits / 64L)
+                if (bits > REPAIR_MAX_REFUTATION_SCALAR_BITS) return null
+                work += REPAIR_MAX_REFUTED_CONDITIONS * (1L + bits * bits / 64L)
                 bytes += 64L + (bits + 7L) / 8L
                 if (work >= funding.remainingWork || bytes >= funding.remainingAllocation ||
-                    bytes > MAX_REFUTATION_BYTES) return null
+                    bytes > REPAIR_MAX_REFUTATION_BYTES) return null
             }
         }
         if (work >= funding.remainingWork || bytes >= funding.remainingAllocation ||
-            bytes > MAX_REFUTATION_BYTES) return null
+            bytes > REPAIR_MAX_REFUTATION_BYTES) return null
         budget.observe(preparation = work)
         funding.charge(0L, bytes)
         if (stop() || cancellation() || funding.exhausted) return null
@@ -708,7 +708,7 @@ internal class JointLinearRepair(
         budget.observe(preparation = 1L)
         funding.charge(0L, 64L)
         if (stop() || cancellation() || funding.exhausted) return
-        if (refutedConditions.size == MAX_REFUTED_CONDITIONS) refutedConditions.removeFirst()
+        if (refutedConditions.size == REPAIR_MAX_REFUTED_CONDITIONS) refutedConditions.removeFirst()
         refutedConditions.addLast(key)
     }
 
@@ -793,10 +793,3 @@ internal class JointLinearRepair(
         resources.close()
     }
 }
-
-private const val QUERY_SLICE_MILLIS = 10L
-private const val QUERY_SLICE_WORK = 64L
-private const val MAX_REFUTED_CONDITIONS = 4
-private const val MAX_REFUTATION_ENTRIES = 4096
-private const val MAX_REFUTATION_SCALAR_BITS = 4096
-private const val MAX_REFUTATION_BYTES = 1_048_576L

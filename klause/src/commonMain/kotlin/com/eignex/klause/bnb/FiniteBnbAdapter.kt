@@ -45,6 +45,7 @@ import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundDouble
+import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -497,7 +498,7 @@ internal class FiniteBnbAdapter(
         val boundOnly = certifyLpBoundOnly(
             workingModel,
             res.duals,
-            solveContext.reconstructionLimits,
+            solveContext.reconstructionLimits(workingModel, solveCertificationWork(0L, 0L, stop)),
             stop,
             observer,
             solveContext.certificationPolicy,
@@ -562,14 +563,14 @@ internal class FiniteBnbAdapter(
                         }
                     }
                 }
-                for (cut in structural.take(MAX_CUTS_PER_ROUND / 2)) {
+                for (cut in structural.take(MAX_ROOT_CUTS_PER_ROUND / 2)) {
                     cutToScopedRow(cut, nextCutRowId++)?.let(scopedRows::add)
                 }
             }
 
             // 2. Unified ModelCutSeparator (integer tableau Gomory + MIR, row c-MIR, {0, 1/2} pairs).
             if (!cutStop() && totalCutWork < ROOT_CUT_WORK_LIMIT) {
-                val remainingSlots = (MAX_CUTS_PER_ROUND - scopedRows.size).coerceAtLeast(4)
+                val remainingSlots = (MAX_ROOT_CUTS_PER_ROUND - scopedRows.size).coerceAtLeast(4)
                 val modelCuts = ModelCutSeparator.separate(
                     exactModel = exactModel,
                     lpModel = workingModel,
@@ -578,7 +579,7 @@ internal class FiniteBnbAdapter(
                     numericalMode = numericalMode,
                     globalBoundsOnly = true,
                     maxCuts = remainingSlots,
-                    workLimit = (ROOT_CUT_WORK_LIMIT - totalCutWork).coerceAtMost(ROOT_ROUND_WORK_LIMIT),
+                    workLimit = (ROOT_CUT_WORK_LIMIT - totalCutWork).coerceAtMost(ROOT_CUT_ROUND_WORK_LIMIT),
                     stop = cutStop,
                     onWork = { w -> totalCutWork += w },
                 )
@@ -586,7 +587,7 @@ internal class FiniteBnbAdapter(
                 for (mc in modelCuts) {
                     if (mc.integerCut != null && !cutPool.add(mc.integerCut)) continue
                     scopedRows.add(mc.toScopedRow(nextCutRowId++))
-                    if (scopedRows.size >= MAX_CUTS_PER_ROUND) break
+                    if (scopedRows.size >= MAX_ROOT_CUTS_PER_ROUND) break
                 }
             }
 
@@ -614,7 +615,7 @@ internal class FiniteBnbAdapter(
                     val gain = nextRes.objective - prevObj
                     current = nextRes
                     val scale = maxOf(1.0, abs(prevObj))
-                    if (gain <= TAILING_OFF_REL * scale) {
+                    if (gain <= CUT_TAILING_OFF_RELATIVE * scale) {
                         stalledRounds++
                         if (stalledRounds >= 2) break
                     } else {
@@ -663,20 +664,22 @@ internal class FiniteBnbAdapter(
         val unroundedBound = cert.lowerBound + objectiveConstant
         if (!unroundedBound.isFinite()) return BnbPropagationOutcome.Consistent()
         val gap = cutoff - unroundedBound
-        if (gap < -RC_FIX_TOL) return BnbPropagationOutcome.Infeasible()
+        if (gap < -REDUCED_COST_FIXING_TOLERANCE) return BnbPropagationOutcome.Infeasible()
         val safeGap = maxOf(0.0, gap)
         val n = minOf(workingModel.n, relaxation.colVarId.size)
         val tightened = ArrayList<BnbBoundChange>()
         val savedLevel = session.decisionLevel
 
         for (col in 0 until n) {
+            // An interrupted pin leaves an unfinished domain mutation, which admits no further pin.
+            if (session.fixpointCancelled) break
             val v = relaxation.colVarId[col]
             if (v < 0 || relaxation.colRealId[col] >= 0) continue
             val rc = cert.reducedCost(col)
-            if (!rc.isFinite() || abs(rc) <= RC_FIX_TOL) continue
+            if (!rc.isFinite() || abs(rc) <= REDUCED_COST_FIXING_TOLERANCE) continue
             val moveLimit = safeGap / abs(rc)
             if (!moveLimit.isFinite()) continue
-            val intMove = floor(moveLimit.nextUp() + RC_FIX_SAFETY).toLong()
+            val intMove = floor(moveLimit.nextUp() + REDUCED_COST_FIXING_SAFETY).toLong()
             if (intMove < 0L) continue
             if (relaxation.colIsBool[col]) {
                 if (session.boolValue(v) != null) continue
@@ -720,6 +723,10 @@ internal class FiniteBnbAdapter(
                     }
                 }
             }
+        }
+        if (session.fixpointCancelled) {
+            session.popToLevel(savedLevel)
+            return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
         }
         if (tightened.isNotEmpty()) {
             when (driver.applyNodeEdits(tightened, emptyList(), stop)) {
@@ -796,7 +803,7 @@ internal class FiniteBnbAdapter(
                 is LeafOutcome.Feasible -> {
                     val fixedLeaf = allDiscreteFixed() && outcome.optimalCompletion
                     val numLpOptimal = numericalMode && outcome.optimalCompletion && result.objective.isFinite() &&
-                        outcome.check.objective <= result.objective + INTEGRALITY_TOL
+                        outcome.check.objective <= result.objective + BNB_INTEGRALITY_TOLERANCE
                     return outcome.check.copy(canCloseLeaf = fixedLeaf || numLpOptimal)
                 }
                 LeafOutcome.Paused -> return BnbIncumbentCheck.Paused
@@ -813,7 +820,7 @@ internal class FiniteBnbAdapter(
         }
 
         // Fractional LP point: periodically run a fast LP-guided rounding dive to find strong incumbents early.
-        if (!stop() && (node.depth <= 4 || (roundingAttempts++ % ROUNDING_CADENCE == 0L))) {
+        if (!stop() && (node.depth <= 4 || (roundingAttempts++ % ROUNDING_HEURISTIC_CADENCE == 0L))) {
             val rounded = tryRoundingHeuristic(result.primal, stop)
             if (rounded != null) {
                 return rounded
@@ -875,7 +882,7 @@ internal class FiniteBnbAdapter(
             if (columnKind(col) == BnbColumnKind.REAL) continue
             val v = primal[col]
             if (!v.isFinite()) return false
-            if (abs(v - round(v)) > INTEGRALITY_TOL) return false
+            if (abs(v - round(v)) > BNB_INTEGRALITY_TOLERANCE) return false
         }
         return true
     }
@@ -1229,19 +1236,6 @@ internal class FiniteBnbAdapter(
     }
 
     companion object {
-        private const val INTEGRALITY_TOL = 1e-6
-        private const val RC_FIX_TOL = 1e-7
-        private const val RC_FIX_SAFETY = 1e-6
-        private const val ROUNDING_CADENCE = 8L
-        private const val DEFAULT_ROOT_CUT_ROUNDS = 6
-        private const val AGGRESSIVE_ROOT_CUT_ROUNDS = 10
-        private const val MAX_CUTS_PER_ROUND = 24
-        private const val MAX_ROOT_CUTS = 128
-        private const val ROOT_CUT_WORK_LIMIT = 2_000_000L
-        private const val ROOT_ROUND_WORK_LIMIT = 400_000L
-        private const val ROOT_CUT_SLICE_FRACTION = 0.4
-        private const val TAILING_OFF_REL = 1e-5
-
         // Attempt to open a `FiniteBnbAdapter` for `problem` + `objective`. Distinguishes proven root
         // infeasibility from models whose LP relaxation cannot be emitted.
         @Suppress("LongParameterList")

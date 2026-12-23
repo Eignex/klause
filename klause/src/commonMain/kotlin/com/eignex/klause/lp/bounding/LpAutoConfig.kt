@@ -1,6 +1,6 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.bound.CumulativeEnergeticBound
+import com.eignex.klause.bound.ENERGETIC_MAX_TASKS
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -31,9 +31,11 @@ import com.eignex.klause.lp.lpHullFamily
 import com.eignex.klause.lp.prepareLpHull
 import com.eignex.klause.lp.prepareRootBoxes
 import com.eignex.klause.lp.prepareStatesBothBounds
-import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.CumulativeRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
+import com.eignex.klause.lp.relaxation.MAX_CIRCUIT_ARCS
+import com.eignex.klause.lp.relaxation.MAX_TI_COLS
+import com.eignex.klause.lp.relaxation.MAX_TI_HORIZON
 import com.eignex.klause.lp.relaxation.prepareCandidateArcCount
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.rootDomainOf
@@ -192,7 +194,7 @@ object LpAutoConfig {
                     completionCuts = completionCuts || f.starts.size >= 2
                     // The scan skips factors above its own task cap.
                     val t = f.starts.size.toLong()
-                    if (t <= CumulativeEnergeticBound.MAX_TASKS) energeticOps += t * t * t
+                    if (t <= ENERGETIC_MAX_TASKS) energeticOps += t * t * t
                 }
 
                 is PseudoBoolean -> {
@@ -479,9 +481,9 @@ object LpAutoConfig {
             // The build declines an open-sided successor.
             if (!prepareStatesBothBounds(problem, succ)) continue
             val arcs = prepareCandidateArcCount(
-                succ, selfLoops, CpToLpRelaxation.MAX_CIRCUIT_ARCS, problem::rootDomainOf,
+                succ, selfLoops, MAX_CIRCUIT_ARCS, problem::rootDomainOf,
             )
-            if (arcs == 0 || arcs > CpToLpRelaxation.MAX_CIRCUIT_ARCS) continue
+            if (arcs == 0 || arcs > MAX_CIRCUIT_ARCS) continue
             any = true
             cols += arcs
             rows += 3L * n // out-degree + channel + in-degree rows (upper bound)
@@ -539,7 +541,7 @@ object LpAutoConfig {
                 c += dom.max - dom.min + 1
             }
             val horizon = t1 - t0
-            if (!ok || horizon <= 0 || horizon > CpToLpRelaxation.MAX_TI_HORIZON || c > CpToLpRelaxation.MAX_TI_COLS) {
+            if (!ok || horizon <= 0 || horizon > MAX_TI_HORIZON || c > MAX_TI_COLS) {
                 continue
             }
             any = true

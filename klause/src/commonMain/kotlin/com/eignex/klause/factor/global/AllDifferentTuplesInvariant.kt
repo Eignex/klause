@@ -78,7 +78,7 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
                     sink.addChannelingIntSet(state, variable, domain.lower(current))
                     emitted++
                 }
-                if (emitted >= REPAIR_CAP) return
+                if (emitted >= ALL_DIFFERENT_TUPLES_REPAIR_CAP) return
             }
             if (emitted > 0) return
         }
@@ -103,8 +103,4 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
         val counts: MutableMap<TupleValues, Int>,
         var excess: Int = 0,
     )
-
-    private companion object {
-        const val REPAIR_CAP = 4
-    }
 }

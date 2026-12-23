@@ -181,11 +181,6 @@ internal object AffineSingletons {
     }
 
     private val INT_RANGE = Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
-    private const val RESIDUE_DOMAIN_SPAN_CAP = 1024
-    private const val WIDE_FILL_IN = 64
-    internal const val FOLD_ABSORB_CAP = 16
-    private const val AFFINE_FILL_IN_BUDGET = 300_000L
-    private const val AFFINE_SCAN_ABORT = 200_000
 
     private class ResidueCandidate(
         val defIdx: Int,
@@ -405,7 +400,7 @@ internal object AffineSingletons {
             if (isAlias && state.aliasOverflowsLong(di, x, termVars[0], scan)) continue
             if (!isAlias) {
                 if (state.anyOtherLinearAtAbsorbCap(di, x)) continue
-                if (capWide && (state.degreeOf(x) - 1).toLong() * termVars.size > WIDE_FILL_IN) continue
+                if (capWide && (state.degreeOf(x) - 1).toLong() * termVars.size > AFFINE_WIDE_FILL_IN) continue
                 if (state.foldOverflowsLong(di, x, termVars, termCoeffs, constTerm, scan)) continue
             }
             val singlePartnerSubstitutable = !isAlias && termVars.size == 1 &&
@@ -449,6 +444,3 @@ internal class AffineSub(
 internal fun List<AffineSub>.asRebuilds(): SourceRebuilds = SourceRebuilds(
     asReversed().map { RebuildStep.AffineValue(it.x, it.constTerm, it.termVars, it.termCoeffs, it.divisor) },
 )
-
-// Work units per scanned factor, tested term or folded fill-in entry, relative to one simplex operation.
-internal const val AFFINE_WORK_WEIGHT = 10L

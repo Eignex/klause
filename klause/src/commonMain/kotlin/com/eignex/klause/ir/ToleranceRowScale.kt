@@ -95,11 +95,11 @@ internal class ToleranceRowScale private constructor(
 private class EntryBuffer {
     var size = 0
         private set
-    var rows = IntArray(INITIAL_ENTRIES)
+    var rows = IntArray(TOLERANCE_SCALE_INITIAL_ENTRIES)
         private set
-    var columns = IntArray(INITIAL_ENTRIES)
+    var columns = IntArray(TOLERANCE_SCALE_INITIAL_ENTRIES)
         private set
-    var values = DoubleArray(INITIAL_ENTRIES)
+    var values = DoubleArray(TOLERANCE_SCALE_INITIAL_ENTRIES)
         private set
 
     fun add(row: Int, column: Int, value: Double) {
@@ -114,8 +114,6 @@ private class EntryBuffer {
         size++
     }
 }
-
-private const val INITIAL_ENTRIES = 16
 
 // `absolute * 2^-p`, the source residual `absolute` admits on a row of exponent `exponent`.
 internal fun absoluteRowSlack(absolute: BigFraction, exponent: Int): BigFraction = when {

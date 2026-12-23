@@ -12,10 +12,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScopedMetrics
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
@@ -24,6 +21,7 @@ import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
@@ -170,17 +168,11 @@ class LpEngineTest {
             var containing = 0L
             var current: LpEngine? = null
             var reported: LpScopedMetrics? = null
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newPersistentSolver(
-                    model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                    iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-                ): PersistentLpSolver {
-                    if (throwBeforeCreation) error("construction failed")
-                    val child = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                        refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                    return object : PersistentLpSolver by child {
-                        override fun prepareLogicals(token: ExecutionControl): Basis? = error("preparation failed")
-                    }
+            val factory = persistentEngineFactory { request ->
+                if (throwBeforeCreation) error("construction failed")
+                val child = request.production()
+                object : PersistentLpSolver by child {
+                    override fun prepareLogicals(token: ExecutionControl): Basis? = error("preparation failed")
                 }
             }
             LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true)),
@@ -293,11 +285,8 @@ class LpEngineTest {
     fun `failed queries should retain their source assembly debt`() {
         val problem = boundedLpEngineProblem()
         val sink = SolveStatsSink("failed-query-funding")
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver = error("query construction")
+        val factory = persistentEngineFactory {
+            error("query construction")
         }
         LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 1L }),
             LpParams(lpPlan = LpPlan(bounding = true, boundMaxOpsPerNode = 1L)), sink,
@@ -392,7 +381,7 @@ class LpEngineTest {
     }
 
     private val startupOpsPerNode = 20_000L
-    private val startupOrdinaryCapacity = startupOpsPerNode * LpEffortLadder.DEFAULT_WARMUP
+    private val startupOrdinaryCapacity = startupOpsPerNode * LADDER_WARMUP
 
     @Test
     fun `ordinary credit can resume after the retained startup bucket runs out`() {
@@ -424,23 +413,17 @@ class LpEngineTest {
         var addRootCharge = true
         var addChildCharge = true
         lateinit var engine: LpEngine
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation, refactorUpdateLimit,
-                    iterationLimit, workLimit, trackDegeneracy, pricing)
-                return object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        if (rootQuery) return delegate.resolveBounds(LpFloatAllowance(1L, 0))
-                        observeChildLimit(allowance?.work?.takeIf { it > 0L } ?: Long.MAX_VALUE)
-                        if (addChildCharge) {
-                            addChildCharge = false
-                            engine.noteNodeOverhead(childCharge)
-                        }
-                        return delegate.resolveBounds(allowance)
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                    if (rootQuery) return delegate.resolveBounds(LpFloatAllowance(1L, 0))
+                    observeChildLimit(allowance?.work?.takeIf { it > 0L } ?: Long.MAX_VALUE)
+                    if (addChildCharge) {
+                        addChildCharge = false
+                        engine.noteNodeOverhead(childCharge)
                     }
+                    return delegate.resolveBounds(allowance)
                 }
             }
         }

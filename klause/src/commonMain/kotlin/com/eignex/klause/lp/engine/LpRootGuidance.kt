@@ -31,22 +31,30 @@ internal class LpRootGuidance(
 internal fun LpScopedSolver.advanceRootGuidance(
     quantum: Long,
     allowance: LpFloatAllowance,
-    certificateLimits: ReconstructionLimits,
+    certificateLimits: ReconstructionLimits? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = proofPolicy,
     checkedLower: BigFraction? = null,
+    certificateFunding: (() -> LpCertificationGrant)? = null,
 ): LpRootGuidance {
     val token = cancellation or cancellationToken
     val attempt = advanceFloat(quantum, allowance, token, retainFundingStop = true)
+    fun certificateLimitsFor(model: LpModel): ReconstructionLimits {
+        if (certificateLimits != null) return certificateLimits
+        val grant = certificateFunding?.invoke()
+        val work = grant?.work ?: solveCertificationWork(allowance.work, lastMetrics.workOps, token)
+        return ReconstructionLimits(maxAttempts = 1).sizedFor(model, work, grant?.allocation)
+    }
     val result = attempt?.second
     if (attempt != null && result == null && !token() &&
         lastFloatTermination == LpFloatTermination.INFEASIBLE_CANDIDATE
     ) {
         val ray = attempt.first.infeasibleRay
         if (ray != null) {
-            val checked = certifyLpConflictOnly(requireNotNull(state.ownerWorkingModel()), ray,
-                certificateLimits, token, observer, policy)
+            val currentModel = requireNotNull(state.ownerWorkingModel())
+            val checked = certifyLpConflictOnly(currentModel, ray,
+                certificateLimitsFor(currentModel), token, observer, policy)
             val conflict = checked.conflict.takeUnless { token() }
             return LpRootGuidance(null, null,
                 if (conflict != null) LpRootGuidancePhase.COMPLETE else LpRootGuidancePhase.CERTIFICATE,
@@ -71,7 +79,7 @@ internal fun LpScopedSolver.advanceRootGuidance(
     }
     val currentModel = requireNotNull(state.ownerWorkingModel())
     val checked = certifyLpBoundOnly(
-        currentModel, result.duals, certificateLimits, token, observer, policy,
+        currentModel, result.duals, certificateLimitsFor(currentModel), token, observer, policy,
         basis = result.basis,
     )
     if (token()) return LpRootGuidance(null, null, LpRootGuidancePhase.CERTIFICATE, false,

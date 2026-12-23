@@ -3,6 +3,9 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.solver.pipeline.SmtArraySelectEntry
 import com.eignex.klause.solver.pipeline.SmtArrayStoreEntry
+import com.eignex.klause.solver.pipeline.SmtDatatypeConstructor
+import com.eignex.klause.solver.pipeline.SmtDatatypeDeclaration
+import com.eignex.klause.solver.pipeline.SmtDatatypeField
 import com.eignex.klause.solver.pipeline.SmtFunctionSymbol
 import com.eignex.klause.solver.pipeline.SmtIncrementalQueryControls
 import com.eignex.klause.solver.pipeline.SmtTerm
@@ -10,7 +13,9 @@ import com.eignex.klause.solver.pipeline.SmtTermCheckResult
 import com.eignex.klause.solver.pipeline.SmtTermModel
 import com.eignex.klause.solver.pipeline.SmtTermSession
 import com.eignex.klause.solver.pipeline.SmtTermSort
+import com.eignex.klause.solver.pipeline.SmtTermValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -29,7 +34,7 @@ internal data class IncrementalCheckOutcome(
 
 /**
  * Thin S-expression adapter driving a persistent [SmtTermSession] for supported ground SMT-LIB
- * fragments (EUF, linear integer/real/mixed arithmetic, and extensional arrays).
+ * fragments (EUF, linear integer/real/mixed arithmetic, extensional arrays, and algebraic datatypes).
  *
  * Any command or term outside the live ground fragment disables the incremental backend for the
  * enclosing scope so [SmtLibSession] transparently falls back to its snapshot solver.
@@ -38,11 +43,19 @@ internal class SmtLibIncrementalBackend(
     private val cancellation: ExecutionControl,
 ) : AutoCloseable {
     private val termSession = SmtTermSession(cancellation)
+    private var datatypes = SmtDatatypes(cancellation)
+    private var nextDatatypeEpoch = 0
+    private val termSortToSmtSort = HashMap<SmtTermSort.Datatype, SmtSort.Uninterpreted>()
     private val frames = arrayListOf(Frame())
     private var logicalDepth = 0
     private var disabledAtDepth = Int.MAX_VALUE
 
     private class Bailout : RuntimeException()
+
+    private sealed interface ConvertWork {
+        class Visit(val value: SmtTermValue, val sort: SmtSort) : ConvertWork
+        class Build(val constructor: String, val arity: Int) : ConvertWork
+    }
 
     private data class SortAlias(val params: List<String>, val body: SExpr)
 
@@ -69,6 +82,8 @@ internal class SmtLibIncrementalBackend(
         val constants: MutableMap<String, DeclaredConstant> = LinkedHashMap(),
         val functions: MutableMap<String, DeclaredFunction> = LinkedHashMap(),
         val definitions: MutableMap<String, FunDefinition> = LinkedHashMap(),
+        val datatypeNames: MutableList<String> = ArrayList(),
+        val datatypeEpochs: MutableMap<String, Int> = LinkedHashMap(),
     )
 
     private fun isActive(): Boolean = logicalDepth < disabledAtDepth
@@ -105,12 +120,19 @@ internal class SmtLibIncrementalBackend(
                 }
                 val termPop = termSession.scopeDepth - logicalDepth
                 if (termPop > 0) termSession.pop(termPop)
-                while (frames.size > logicalDepth + 1) frames.removeAt(frames.lastIndex)
+                while (frames.size > logicalDepth + 1) popFrame()
                 disabledAtDepth = Int.MAX_VALUE
             } else {
                 termSession.pop(count)
-                repeat(count) { frames.removeAt(frames.lastIndex) }
+                repeat(count) { popFrame() }
             }
+        }
+    }
+
+    private fun popFrame() {
+        val popped = frames.removeAt(frames.lastIndex)
+        if (popped.datatypeNames.isNotEmpty()) {
+            datatypes.removeDeclared(popped.datatypeNames)
         }
     }
 
@@ -121,6 +143,8 @@ internal class SmtLibIncrementalBackend(
             return
         }
         termSession.reset()
+        datatypes = SmtDatatypes(cancellation)
+        termSortToSmtSort.clear()
         frames.clear()
         frames.add(Frame())
         logicalDepth = 0
@@ -129,6 +153,8 @@ internal class SmtLibIncrementalBackend(
 
     fun onReset() {
         termSession.reset()
+        datatypes = SmtDatatypes(cancellation)
+        termSortToSmtSort.clear()
         frames.clear()
         frames.add(Frame())
         logicalDepth = 0
@@ -141,6 +167,36 @@ internal class SmtLibIncrementalBackend(
             val head = (command.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
             val targetFrame = if (global) frames.first() else frames.last()
             when (head) {
+                "declare-datatype", "declare-datatypes" -> {
+                    val headers = try {
+                        datatypes.headers(command)
+                    } catch (_: UnsupportedSmtException) {
+                        bail()
+                    }
+                    val epoch = nextDatatypeEpoch++
+                    val added = ArrayList<String>(headers.size)
+                    for ((spelling, arity) in headers) {
+                        val key = smtSessionSymbol(spelling)
+                        targetFrame.freeSorts[key] = spelling to arity
+                        targetFrame.datatypeNames.add(key)
+                        targetFrame.datatypeEpochs[key] = epoch
+                        added.add(key)
+                    }
+                    try {
+                        datatypes.declare(command) { sortExpr, params ->
+                            resolveSmtSort(sortExpr, params)
+                        }
+                    } catch (_: UnsupportedSmtException) {
+                        for (key in added) {
+                            targetFrame.freeSorts.remove(key)
+                            targetFrame.datatypeNames.remove(key)
+                            targetFrame.datatypeEpochs.remove(key)
+                        }
+                        datatypes.removeDeclared(added)
+                        bail()
+                    }
+                }
+
                 "declare-sort" -> {
                     val spelling = (command.items[1] as SExpr.Atom).text
                     val key = smtSessionSymbol(spelling)
@@ -365,17 +421,126 @@ internal class SmtLibIncrementalBackend(
         }
     }
 
-    private fun toTermSort(sort: SmtSort): SmtTermSort = when (sort) {
-        SmtSort.Bool -> SmtTermSort.Bool
-        SmtSort.Int -> SmtTermSort.Int
-        SmtSort.Real -> SmtTermSort.Real
-        is SmtSort.BitVector -> bail()
-        is SmtSort.Uninterpreted -> SmtTermSort.Uninterpreted(
-            smtSessionSymbol(sort.name),
-            sort.arguments.map(::toTermSort),
-        )
+    private fun toTermSort(sort: SmtSort, pendingDatatypes: Set<SmtTermSort.Datatype> = emptySet()): SmtTermSort =
+        when (sort) {
+            SmtSort.Bool -> SmtTermSort.Bool
+            SmtSort.Int -> SmtTermSort.Int
+            SmtSort.Real -> SmtTermSort.Real
+            is SmtSort.BitVector, is SmtSort.FloatingPoint, SmtSort.RoundingMode -> bail()
+            is SmtSort.Uninterpreted -> {
+                if (datatypes.instance(sort) != null) {
+                    val dtSort = makeDatatypeTermSort(sort, pendingDatatypes)
+                    if (dtSort !in pendingDatatypes && !termSession.isDatatypeDeclared(dtSort)) {
+                        val depth = sortDepth(sort)
+                        // Indirect non-uniform polymorphic recursion through an enclosing sort can expand unboundedly.
+                        if (pendingDatatypes.any { pending ->
+                                pending.name == dtSort.name &&
+                                    termSortToSmtSort[pending]?.let { depth > sortDepth(it) } == true
+                            }
+                        ) {
+                            bail()
+                        }
+                        declareDatatypeGroup(sort, pendingDatatypes)
+                    }
+                    dtSort
+                } else {
+                    SmtTermSort.Uninterpreted(
+                        smtSessionSymbol(sort.name),
+                        sort.arguments.map { toTermSort(it, pendingDatatypes) },
+                    )
+                }
+            }
 
-        is SmtSort.Array -> SmtTermSort.Array(toTermSort(sort.index), toTermSort(sort.element))
+            is SmtSort.Array -> SmtTermSort.Array(
+                toTermSort(sort.index, pendingDatatypes),
+                toTermSort(sort.element, pendingDatatypes),
+            )
+        }
+
+    private fun makeDatatypeTermSort(
+        sort: SmtSort.Uninterpreted,
+        pendingDatatypes: Set<SmtTermSort.Datatype> = emptySet(),
+    ): SmtTermSort.Datatype {
+        val key = smtSessionSymbol(sort.name)
+        val epoch = findDatatypeEpoch(key) ?: bail()
+        val args = sort.arguments.map { toTermSort(it, pendingDatatypes) }
+        val dtSort = SmtTermSort.Datatype("$key#$epoch", args)
+        termSortToSmtSort[dtSort] = sort
+        return dtSort
+    }
+
+    private fun declareDatatypeGroup(
+        rootSort: SmtSort.Uninterpreted,
+        outerPending: Set<SmtTermSort.Datatype>,
+    ) {
+        val groupNames = datatypes.group(rootSort)
+        val collected = LinkedHashMap<SmtTermSort.Datatype, SmtSort.Uninterpreted>()
+        val firstDepthForHead = HashMap<String, Int>()
+        val queue = ArrayDeque<SmtSort.Uninterpreted>()
+        val rootTermSort = makeDatatypeTermSort(rootSort, outerPending)
+        collected[rootTermSort] = rootSort
+        firstDepthForHead[smtSessionSymbol(rootSort.name)] = sortDepth(rootSort)
+        queue.addLast(rootSort)
+
+        while (queue.isNotEmpty()) {
+            cancellation.charge(1L)
+            if (cancellation()) bail()
+            val current = queue.removeFirst()
+            val instance = datatypes.instance(current) ?: bail()
+            for (ctor in instance.constructors) {
+                for (field in ctor.fields) {
+                    val fieldNamed = field.sort as? SmtSort.Uninterpreted ?: continue
+                    val fieldHead = smtSessionSymbol(fieldNamed.name)
+                    if (fieldHead in groupNames) {
+                        val fieldDtSort = makeDatatypeTermSort(fieldNamed, outerPending)
+                        if (fieldDtSort !in collected) {
+                            val depth = sortDepth(fieldNamed)
+                            val initialDepth = firstDepthForHead[fieldHead]
+                            // Non-uniform polymorphic recursion can expand unboundedly; decline incremental mode.
+                            if (initialDepth != null && depth > initialDepth) bail()
+                            collected[fieldDtSort] = fieldNamed
+                            if (initialDepth == null) firstDepthForHead[fieldHead] = depth
+                            queue.addLast(fieldNamed)
+                        }
+                    }
+                }
+            }
+        }
+
+        val pending = outerPending + collected.keys
+        val declarations = ArrayList<SmtDatatypeDeclaration>(collected.size)
+        for ((dtSort, smtSort) in collected) {
+            if (termSession.isDatatypeDeclared(dtSort)) continue
+            val instance = datatypes.instance(smtSort) ?: bail()
+            val constructors = instance.constructors.map { ctor ->
+                SmtDatatypeConstructor(
+                    name = ctor.name,
+                    fields = ctor.fields.map { field ->
+                        SmtDatatypeField(field.name, toTermSort(field.sort, pending))
+                    },
+                )
+            }
+            declarations.add(SmtDatatypeDeclaration(dtSort, constructors))
+        }
+        if (declarations.isNotEmpty()) {
+            try {
+                termSession.declareDatatypes(declarations)
+            } catch (_: IllegalArgumentException) {
+                bail()
+            }
+        }
+    }
+
+    private fun toSmtSort(termSort: SmtTermSort): SmtSort = when (termSort) {
+        SmtTermSort.Bool -> SmtSort.Bool
+        SmtTermSort.Int -> SmtSort.Int
+        SmtTermSort.Real -> SmtSort.Real
+        is SmtTermSort.Array -> SmtSort.Array(toSmtSort(termSort.index), toSmtSort(termSort.element))
+        is SmtTermSort.Datatype -> termSortToSmtSort[termSort] ?: bail()
+        is SmtTermSort.Uninterpreted -> SmtSort.Uninterpreted(
+            findFreeSort(termSort.name)?.first ?: termSort.name,
+            termSort.arguments.map(::toSmtSort),
+        )
     }
 
     private fun lowerExpr(expr: SExpr, locals: Map<String, SmtTerm>, expectedSort: SmtTermSort? = null): SmtTerm =
@@ -387,7 +552,7 @@ internal class SmtLibIncrementalBackend(
     private fun lowerAtom(raw: String, locals: Map<String, SmtTerm>, expectedSort: SmtTermSort?): SmtTerm {
         if (raw == "true") return termSession.boolConst(true)
         if (raw == "false") return termSession.boolConst(false)
-        if (isNumeral(raw)) {
+        if (isSmtNumeral(raw)) {
             val intVal = parseBigInt(raw)
             return if (expectedSort == SmtTermSort.Real) {
                 termSession.realConst(BigFraction.of(intVal, BIG_ONE))
@@ -405,6 +570,14 @@ internal class SmtLibIncrementalBackend(
             return coerceIfNeeded(lowerExpr(def.body, emptyMap(), toTermSort(def.resultSort)), expectedSort)
         }
         findConstant(key)?.let { return coerceIfNeeded(it.term, expectedSort) }
+        if (datatypes.hasOperator(key)) {
+            val expectedSmt = expectedSort?.let(::toSmtSort)
+            val op = datatypes.resolve(key, emptyList(), expectedSmt)
+            if (op != null && op.selector == null && !op.tester) {
+                val dtSort = toTermSort(op.instance.sort) as SmtTermSort.Datatype
+                return coerceIfNeeded(termSession.construct(dtSort, op.constructor, emptyList()), expectedSort)
+            }
+        }
         bail()
     }
 
@@ -413,9 +586,24 @@ internal class SmtLibIncrementalBackend(
         val headExpr = list.items[0]
         if (headExpr is SExpr.SList) {
             val headTag = (headExpr.items.firstOrNull() as? SExpr.Atom)?.text
+            if (headTag == "_" && headExpr.items.size == 3 &&
+                (headExpr.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) == "is"
+            ) {
+                val ctorName = (headExpr.items[2] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
+                return lowerTester(ctorName, list.items.drop(1), locals)
+            }
             if (headTag == "as" && headExpr.items.size == 3) {
                 val targetSort = toTermSort(resolveSmtSort(headExpr.items[2], emptyMap()))
                 val inner = headExpr.items[1]
+                if (inner is SExpr.SList &&
+                    (inner.items.firstOrNull() as? SExpr.Atom)?.text == "_" &&
+                    inner.items.size == 3 &&
+                    (inner.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) == "is"
+                ) {
+                    if (targetSort != SmtTermSort.Bool) bail()
+                    val ctorName = (inner.items[2] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
+                    return lowerTester(ctorName, list.items.drop(1), locals)
+                }
                 val innerName = (inner as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
                 if (innerName == "const") bail()
                 return lowerCall(innerName, list.items.drop(1), locals, targetSort)
@@ -423,16 +611,18 @@ internal class SmtLibIncrementalBackend(
             bail()
         }
         val rawHead = (headExpr as? SExpr.Atom)?.text ?: bail()
-        val head = smtSessionSymbol(rawHead)
-        if (head == "!") {
+        if (rawHead == "!") {
             if (list.items.size < 2) bail()
             return lowerExpr(list.items[1], locals, expectedSort)
         }
-        if (head == "as" && list.items.size == 3) {
+        if (rawHead == "as" && list.items.size == 3) {
             val targetSort = toTermSort(resolveSmtSort(list.items[2], emptyMap()))
             return lowerExpr(list.items[1], locals, targetSort)
         }
-        if (head == "let" && list.items.size == 3) {
+        if (rawHead == "match" && list.items.size == 3) {
+            return lowerMatch(list.items[1], list.items[2], locals, expectedSort)
+        }
+        if (rawHead == "let" && list.items.size == 3) {
             val bindings = (list.items[1] as? SExpr.SList)?.items ?: bail()
             val extended = LinkedHashMap(locals)
             for (binding in bindings) {
@@ -443,7 +633,60 @@ internal class SmtLibIncrementalBackend(
             }
             return lowerExpr(list.items[2], extended, expectedSort)
         }
+        val head = smtSessionSymbol(rawHead)
         return lowerCall(head, list.items.drop(1), locals, expectedSort)
+    }
+
+    private fun lowerTester(ctorName: String, rawArgs: List<SExpr>, locals: Map<String, SmtTerm>): SmtTerm {
+        if (rawArgs.size != 1) bail()
+        val arg = lowerExpr(rawArgs[0], locals)
+        val argSmtSort = toSmtSort(arg.sort)
+        val op = datatypes.resolve(ctorName, listOf(argSmtSort), SmtSort.Bool, tester = true) ?: bail()
+        return termSession.isConstructor(arg, op.constructor)
+    }
+
+    private fun lowerMatch(
+        scrutineeExpr: SExpr,
+        casesExpr: SExpr,
+        locals: Map<String, SmtTerm>,
+        expectedSort: SmtTermSort?,
+    ): SmtTerm {
+        val scrutinee = lowerExpr(scrutineeExpr, locals)
+        val scrutineeSmtSort = toSmtSort(scrutinee.sort)
+        val cases = try {
+            datatypes.cases(scrutineeSmtSort, casesExpr)
+        } catch (_: UnsupportedSmtException) {
+            bail()
+        }
+        val branchTerms = ArrayList<SmtTerm>(cases.size)
+        for (case in cases) {
+            val extended = LinkedHashMap(locals)
+            if (case.constructor == null) {
+                for (v in case.variables) extended[v] = scrutinee
+            } else {
+                for (i in case.variables.indices) {
+                    extended[case.variables[i]] = termSession.selectField(scrutinee, case.constructor, i)
+                }
+            }
+            branchTerms.add(lowerExpr(case.body, extended, expectedSort))
+        }
+        val aligned = if (branchTerms.any { it.sort == SmtTermSort.Real } &&
+            branchTerms.all { it.sort == SmtTermSort.Int || it.sort == SmtTermSort.Real }
+        ) {
+            alignArithmeticList(branchTerms, forceReal = true)
+        } else {
+            branchTerms
+        }
+        var acc = aligned.last()
+        for (i in aligned.lastIndex - 1 downTo 0) {
+            val ctor = cases[i].constructor
+            acc = if (ctor == null) {
+                aligned[i]
+            } else {
+                termSession.ite(termSession.isConstructor(scrutinee, ctor), aligned[i], acc)
+            }
+        }
+        return coerceIfNeeded(acc, expectedSort)
     }
 
     private fun lowerCall(
@@ -466,6 +709,22 @@ internal class SmtLibIncrementalBackend(
             if (expectedParamSorts.size != rawArgs.size) bail()
             val args = rawArgs.indices.map { i -> lowerExpr(rawArgs[i], locals, expectedParamSorts[i]) }
             return coerceIfNeeded(termSession.apply(declFun.symbol, args), expectedSort)
+        }
+        if (datatypes.hasOperator(head)) {
+            val loweredArgs = rawArgs.map { lowerExpr(it, locals) }
+            val argSmtSorts = loweredArgs.map { toSmtSort(it.sort) }
+            val expectedSmt = expectedSort?.let(::toSmtSort)
+            val op = datatypes.resolve(head, argSmtSorts, expectedSmt) ?: bail()
+            val coerced = loweredArgs.indices.map { i ->
+                coerceIfNeeded(loweredArgs[i], toTermSort(op.arguments[i]))
+            }
+            val result = if (op.selector != null) {
+                termSession.selectField(coerced.single(), op.constructor, op.selector)
+            } else {
+                val dtSort = toTermSort(op.instance.sort) as SmtTermSort.Datatype
+                termSession.construct(dtSort, op.constructor, coerced)
+            }
+            return coerceIfNeeded(result, expectedSort)
         }
         return when (head) {
             "not" -> {
@@ -651,7 +910,7 @@ internal class SmtLibIncrementalBackend(
         return when (expr) {
             is SExpr.Atom -> {
                 when {
-                    isNumeral(expr.text) -> BigFraction.of(parseBigInt(expr.text), BIG_ONE) to false
+                    isSmtNumeral(expr.text) -> BigFraction.of(parseBigInt(expr.text), BIG_ONE) to false
                     isDecimal(expr.text) -> parseDecimalFraction(expr.text) to true
                     else -> null
                 }
@@ -721,16 +980,34 @@ internal class SmtLibIncrementalBackend(
         }
 
         val arrayRepValues = HashMap<Pair<SmtSort.Array, Int>, SmtValue.Array>()
-        fun defaultValueFor(sort: SmtSort): SmtValue = when (sort) {
-            SmtSort.Bool -> SmtValue.Boolean(false)
-            SmtSort.Int -> SmtValue.Integer("0")
-            SmtSort.Real -> SmtValue.Real("0.0")
-            is SmtSort.BitVector -> SmtValue.BitVector("0".repeat(sort.width))
-            is SmtSort.Uninterpreted -> abstractValue(sort, -1)
-            is SmtSort.Array -> SmtValue.Array(sort, defaultValueFor(sort.element), emptyList())
+        lateinit var defaultValueFor: (SmtSort) -> SmtValue
+        defaultValueFor = { sort: SmtSort ->
+            when (sort) {
+                SmtSort.Bool -> SmtValue.Boolean(false)
+                SmtSort.Int -> SmtValue.Integer("0")
+                SmtSort.Real -> SmtValue.Real("0.0")
+                is SmtSort.BitVector -> SmtValue.BitVector("0".repeat(sort.width))
+                is SmtSort.FloatingPoint -> SmtValue.FloatingPoint(
+                    false,
+                    "0".repeat(sort.exponentBits),
+                    "0".repeat(sort.significandBits - 1),
+                )
+                SmtSort.RoundingMode -> SmtValue.RoundingMode("RNE")
+                is SmtSort.Uninterpreted -> {
+                    val instance = datatypes.instance(sort)
+                    if (instance != null) {
+                        minimalDatatypeValue(instance, defaultValueFor)
+                    } else {
+                        abstractValue(sort, -1)
+                    }
+                }
+
+                is SmtSort.Array -> SmtValue.Array(sort, defaultValueFor(sort.element), emptyList())
+            }
         }
 
         lateinit var valueOfTerm: (SmtTerm, SmtSort) -> SmtValue
+        lateinit var convertTermValue: (SmtTermValue, SmtSort) -> SmtValue
 
         // Index array selects and stores by equivalence-class representative for extensional model synthesis.
         val selectsByArrayRep = HashMap<Int, ArrayList<SmtArraySelectEntry>>()
@@ -786,14 +1063,63 @@ internal class SmtLibIncrementalBackend(
             return result
         }
 
+        convertTermValue = { rootValue: SmtTermValue, rootSort: SmtSort ->
+            val work = ArrayDeque<ConvertWork>()
+            val results = ArrayDeque<SmtValue>()
+            work.addLast(ConvertWork.Visit(rootValue, rootSort))
+            while (work.isNotEmpty()) {
+                when (val item = work.removeLast()) {
+                    is ConvertWork.Build -> {
+                        val args = ArrayList<SmtValue>(item.arity)
+                        repeat(item.arity) { args.add(results.removeLast()) }
+                        args.reverse()
+                        results.addLast(SmtValue.Application(item.constructor, args))
+                    }
+
+                    is ConvertWork.Visit -> {
+                        val tv = item.value
+                        val smtSort = item.sort
+                        when (tv) {
+                            is SmtTermValue.Bool -> results.addLast(SmtValue.Boolean(tv.value))
+                            is SmtTermValue.Int -> results.addLast(SmtValue.Integer(tv.value.toString()))
+                            is SmtTermValue.Real -> results.addLast(SmtValue.Real(formatExactReal(tv.value)))
+                            is SmtTermValue.Uninterpreted ->
+                                results.addLast(abstractValue(smtSort, tv.representative))
+                            is SmtTermValue.Array ->
+                                results.addLast(arrayValueFor(smtSort as SmtSort.Array, tv.representative))
+                            is SmtTermValue.Datatype -> {
+                                val instance = datatypes.instance(smtSort) ?: bail()
+                                val ctorIndex = instance.constructors.indexOfFirst { it.name == tv.constructor }
+                                if (ctorIndex < 0) bail()
+                                val ctor = instance.constructors[ctorIndex]
+                                val renderedCtor = datatypes.constructorName(instance, ctorIndex)
+                                work.addLast(ConvertWork.Build(renderedCtor, ctor.fields.size))
+                                for (f in ctor.fields.lastIndex downTo 0) {
+                                    work.addLast(ConvertWork.Visit(tv.arguments[f], ctor.fields[f].sort))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            results.removeLast()
+        }
+
         valueOfTerm = { term: SmtTerm, smtSort: SmtSort ->
             when (smtSort) {
                 SmtSort.Bool -> SmtValue.Boolean(termModel.boolValue(term))
                 SmtSort.Int -> SmtValue.Integer(termModel.intValue(term).toString())
                 SmtSort.Real -> SmtValue.Real(formatExactReal(termModel.realValue(term)))
-                is SmtSort.Uninterpreted -> abstractValue(smtSort, termModel.representative(term))
+                is SmtSort.Uninterpreted -> {
+                    if (term.sort is SmtTermSort.Datatype) {
+                        convertTermValue(termModel.datatypeValue(term), smtSort)
+                    } else {
+                        abstractValue(smtSort, termModel.representative(term))
+                    }
+                }
+
                 is SmtSort.Array -> arrayValueFor(smtSort, termModel.representative(term))
-                is SmtSort.BitVector -> bail()
+                is SmtSort.BitVector, is SmtSort.FloatingPoint, SmtSort.RoundingMode -> bail()
             }
         }
 
@@ -804,13 +1130,21 @@ internal class SmtLibIncrementalBackend(
             declarations.add(c.declaration to value)
             captured[smtSessionSymbol(c.declaration.name)] = value
         }
+        fun termModelKey(term: SmtTerm): Any = when (term.sort) {
+            SmtTermSort.Bool -> termModel.boolValue(term)
+            SmtTermSort.Int -> termModel.intValue(term)
+            SmtTermSort.Real -> termModel.realValue(term)
+            else -> termModel.representative(term)
+        }
+
         for (f in declaredFunctions) {
             val apps = termModel.functionApplications(f.symbol)
             val entries = ArrayList<Pair<List<SmtValue>, SmtValue>>(apps.size)
-            val seenTuples = HashSet<List<SmtValue>>()
+            val seenTuples = HashSet<List<Any>>()
             for ((argTerms, resTerm) in apps) {
-                val argVals = argTerms.indices.map { i -> valueOfTerm(argTerms[i], f.declaration.parameters[i]) }
-                if (seenTuples.add(argVals)) {
+                val argKey = argTerms.map(::termModelKey)
+                if (seenTuples.add(argKey)) {
+                    val argVals = argTerms.indices.map { i -> valueOfTerm(argTerms[i], f.declaration.parameters[i]) }
                     entries.add(argVals to valueOfTerm(resTerm, f.declaration.result))
                 }
             }
@@ -819,7 +1153,29 @@ internal class SmtLibIncrementalBackend(
             declarations.add(f.declaration to fnVal)
             captured[smtSessionSymbol(f.declaration.name)] = fnVal
         }
+        // Populate observed wrong-constructor selector tables so SmtFixedModel evaluates them consistently.
+        val selectorGroups = LinkedHashMap<String, Pair<SmtSort, ArrayList<Pair<List<SmtValue>, SmtValue>>>>()
+        val selectorSeen = HashMap<String, IntHashSet>()
+        for (sel in termModel.datatypeSelectors) {
+            if (!isActiveDatatypeSort(sel.datatypeSort) || !isActiveDatatypeSort(sel.result.sort)) continue
+            val argSmtSort = termSortToSmtSort[sel.datatypeSort] ?: continue
+            val resSmtSort = toSmtSort(sel.result.sort)
+            val key = smtSelectorInterpretationKey(sel.selectorName, argSmtSort, resSmtSort)
+            val argRep = termModel.representative(sel.argument)
+            val seen = selectorSeen.getOrPut(key) { IntHashSet() }
+            if (seen.add(argRep)) {
+                val argVal = valueOfTerm(sel.argument, argSmtSort)
+                val resVal = valueOfTerm(sel.result, resSmtSort)
+                selectorGroups.getOrPut(key) { argSmtSort to ArrayList() }.second.add(listOf(argVal) to resVal)
+            }
+        }
+        for ((key, pair) in selectorGroups) {
+            val (argSort, entries) = pair
+            if (entries.isEmpty()) continue
+            captured[key] = SmtValue.Function(listOf(argSort), entries, entries.last().second)
+        }
 
+        val datatypesSnapshot = datatypes.snapshot(cancellation)
         val retained = object : SmtModelValues, SmtSortCardinalities {
             override val cancellation: ExecutionControl = this@SmtLibIncrementalBackend.cancellation
             override fun checkpoint(units: Long) {
@@ -836,12 +1192,16 @@ internal class SmtLibIncrementalBackend(
             override fun integer(name: String): String = (value(name) as SmtValue.Integer).value
             override fun real(name: String): String = (value(name) as SmtValue.Real).term
             override fun exactReal(value: SmtValue.Real): ExactRealValue? = smtRationalValue(value.term, cancellation)
-            override fun cardinality(sort: SmtSort, cap: Int): Int? =
-                if (sort is SmtSort.Uninterpreted && freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size) {
+            override fun cardinality(sort: SmtSort, cap: Int): Int? {
+                datatypesSnapshot.cardinality(sort, cap, cancellation)?.let { return it }
+                return if (sort is SmtSort.Uninterpreted &&
+                    freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size
+                ) {
                     cap
                 } else {
                     null
                 }
+            }
         }
         val normalized = normalizeSmtSourceCommands(sourceCommands, SmtLibScope(cancellation), cancellation)
         return SmtFixedModel(normalized, SmtSourceModel(declarations), retained, cancellation)
@@ -852,6 +1212,104 @@ internal class SmtLibIncrementalBackend(
         val absNum = if (negative) -value.num else value.num
         val body = if (value.den == BIG_ONE) "$absNum.0" else "(/ $absNum.0 ${value.den}.0)"
         return if (negative) "(- $body)" else body
+    }
+
+    private fun minimalDatatypeValue(
+        root: SmtDatatypeInstance,
+        defaultFor: (SmtSort) -> SmtValue,
+    ): SmtValue.Application {
+        val resolved = LinkedHashMap<SmtSort.Uninterpreted, SmtValue.Application>()
+        val groupNames = datatypes.group(root.sort)
+        val pending = LinkedHashMap<SmtSort.Uninterpreted, SmtDatatypeInstance>()
+        val queue = ArrayDeque<SmtDatatypeInstance>()
+        pending[root.sort] = root
+        queue.addLast(root)
+        while (queue.isNotEmpty()) {
+            val inst = queue.removeFirst()
+            for (ctor in inst.constructors) {
+                for (field in ctor.fields) {
+                    val named = field.sort as? SmtSort.Uninterpreted ?: continue
+                    if (smtSessionSymbol(named.name) in groupNames && named !in pending) {
+                        val dep = datatypes.instance(named) ?: continue
+                        pending[named] = dep
+                        queue.addLast(dep)
+                    }
+                }
+            }
+        }
+        var progress = true
+        while (progress && root.sort !in resolved) {
+            progress = false
+            for ((sort, inst) in pending) {
+                if (sort in resolved) continue
+                for (c in inst.constructors.indices) {
+                    val ctor = inst.constructors[c]
+                    val args = ArrayList<SmtValue>(ctor.fields.size)
+                    var ok = true
+                    for (field in ctor.fields) {
+                        val named = field.sort as? SmtSort.Uninterpreted
+                        if (named != null && named in pending) {
+                            val v = resolved[named]
+                            if (v == null) {
+                                ok = false
+                                break
+                            }
+                            args.add(v)
+                        } else {
+                            args.add(defaultFor(field.sort))
+                        }
+                    }
+                    if (ok) {
+                        resolved[sort] = SmtValue.Application(datatypes.constructorName(inst, c), args)
+                        progress = true
+                        break
+                    }
+                }
+            }
+        }
+        return resolved[root.sort] ?: bail()
+    }
+
+    private fun sortDepth(sort: SmtSort): Int {
+        var maxDepth = 0
+        val stack = ArrayDeque<Pair<SmtSort, Int>>()
+        stack.addLast(sort to 1)
+        while (stack.isNotEmpty()) {
+            val (cur, depth) = stack.removeLast()
+            if (depth > maxDepth) maxDepth = depth
+            when (cur) {
+                is SmtSort.Array -> {
+                    stack.addLast(cur.index to depth + 1)
+                    stack.addLast(cur.element to depth + 1)
+                }
+
+                is SmtSort.Uninterpreted -> {
+                    for (arg in cur.arguments) stack.addLast(arg to depth + 1)
+                }
+
+                else -> Unit
+            }
+        }
+        return maxDepth
+    }
+
+    private fun isActiveDatatypeSort(sort: SmtTermSort): Boolean = when (sort) {
+        SmtTermSort.Bool, SmtTermSort.Int, SmtTermSort.Real -> true
+        is SmtTermSort.Uninterpreted -> sort.arguments.all(::isActiveDatatypeSort)
+        is SmtTermSort.Array -> isActiveDatatypeSort(sort.index) && isActiveDatatypeSort(sort.element)
+        is SmtTermSort.Datatype -> {
+            val smtSort = termSortToSmtSort[sort] ?: return false
+            val key = smtSessionSymbol(smtSort.name)
+            val activeEpoch = findDatatypeEpoch(key) ?: return false
+            sort.name == "$key#$activeEpoch" &&
+                datatypes.instance(smtSort) != null &&
+                sort.arguments.all(::isActiveDatatypeSort)
+        }
+    }
+
+    private fun findDatatypeEpoch(key: String): Int? {
+        for (i in frames.lastIndex downTo 0) frames[i].datatypeEpochs[key]?.let { return it }
+        return null
     }
 
     private fun findFreeSort(key: String): Pair<String, Int>? {
@@ -879,13 +1337,10 @@ internal class SmtLibIncrementalBackend(
         return null
     }
 
-    private fun isNumeral(text: String): Boolean =
-        text.isNotEmpty() && text.all { it in '0'..'9' } && (text.length == 1 || text[0] != '0')
-
     private fun isDecimal(text: String): Boolean {
         val dot = text.indexOf('.')
         if (dot <= 0 || dot >= text.lastIndex) return false
-        return isNumeral(text.substring(0, dot)) && text.substring(dot + 1).all { it in '0'..'9' }
+        return isSmtNumeral(text.substring(0, dot)) && text.substring(dot + 1).all { it in '0'..'9' }
     }
 
     private fun parseDecimalFraction(text: String): BigFraction {
@@ -905,18 +1360,35 @@ internal class SmtLibIncrementalBackend(
         val SUPPORTED_LOGICS = setOf(
             "ALL",
             "QF_UF",
+            "QF_DT",
+            "QF_UFDT",
             "QF_LRA",
             "QF_LIA",
             "QF_LIRA",
             "QF_IDL",
             "QF_RDL",
+            "QF_DTLIA",
+            "QF_DTLRA",
+            "QF_DTLIRA",
+            "QF_DTIDL",
+            "QF_DTRDL",
+            "QF_UFDTLIA",
+            "QF_UFDTLRA",
+            "QF_UFDTLIRA",
+            "QF_UFDTIDL",
+            "QF_UFDTRDL",
             "QF_AX",
+            "QF_ADT",
+            "QF_AUFDT",
             "QF_ALIA",
             "QF_ALRA",
             "QF_ALIRA",
             "QF_AUFLIA",
             "QF_AUFLRA",
             "QF_AUFLIRA",
+            "QF_AUFDTLIA",
+            "QF_AUFDTLRA",
+            "QF_AUFDTLIRA",
             "QF_UFLIA",
             "QF_UFLRA",
             "QF_UFLIRA",

@@ -592,6 +592,9 @@ class SearchSession(
         return resolver.resolveConflict(this)
     }
 
+    internal val hasPeerComponents: Boolean
+        get() = components.size > 1
+
     internal val hasNativeConflictResolver: Boolean
         get() = conflictResolver?.prefersNativeConflictAnalysis == true
 
@@ -653,7 +656,7 @@ class SearchSession(
         return SearchConflictResolution.Chronological
     }
 
-    private fun isFalseLiteral(literal: Int): Boolean {
+    internal fun isFalseLiteral(literal: Int): Boolean {
         val value = boolValue(literal ushr 1) ?: return false
         return value != (literal and 1 == 0)
     }
@@ -1336,6 +1339,5 @@ class SearchSession(
         const val UNASSIGNED = -1
         const val FALSE = 0
         const val TRUE = 1
-        const val DYNAMIC_ATOM_ALLOCATION_WORK = 16L
     }
 }

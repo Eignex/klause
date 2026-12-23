@@ -1,14 +1,13 @@
 package com.eignex.klause.solver.objective
 
-import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.guarded
 import com.eignex.util.numbers.BIG_ONE
@@ -29,8 +28,7 @@ import kotlin.jvm.JvmOverloads
 /**
  * A score of an assignment; lower is better. [evaluate] on a [Sample] is the canonical value of a feasible
  * point: every engine reports and compares that value, so it must return the same result for the same sample
- * throughout one solve. A non-finite value marks a point that cannot become an incumbent. An [ExactObjective] replaces
- * the canonical value where the model's semantics are exact.
+ * throughout one solve. A non-finite value marks a point that cannot become an incumbent.
  *
  * An [com.eignex.klause.solver.Optimizer] searches a [LinearObjective] through its exact coefficients and any
  * other implementation through its score alone, where an optimum is proved only by covering every assignment
@@ -56,19 +54,39 @@ interface SelectiveObjective : Objective {
     fun admits(sample: Sample): Boolean
 }
 
+// How a score reads the points of a reduced model in the coordinates of the model its caller stated.
+internal interface ScoreLift {
+    // Whether a variable id may name something else in the reduced model, which a per-move change cannot follow.
+    val movesColumns: Boolean
+
+    // The source point [sample] stands for, or null when it leaves a declared source domain. Only a search state that
+    // breaks a constraint can, and a score is owed values inside the declared domains.
+    fun lift(sample: Sample): Sample?
+
+    // The reduced variables that determine [source], or null when any of them may.
+    fun support(source: ObjectiveSupport): ObjectiveSupport?
+
+    fun box(reduced: ObjectiveBox): LiftedBox
+}
+
+internal interface LiftedBox : ObjectiveBox {
+    // Whether every range the box handed out holds each point it stands for.
+    val sound: Boolean
+}
+
 // The one place that dispatches on an objective's capabilities, so engines agree on every reported score. Guide scores
-// only rank search states; incumbentScore alone values a point that is reported, shared or used as a cutoff. It is the
-// exact score of an ExactObjective when the searched model's semantics are exact, and the binary64 score otherwise.
+// only rank search states; incumbentScore alone values a point that is reported, shared or used as a cutoff.
 //
 // Engines that minimize one objective together share one scorer: it is itself an Objective, and an engine given it
 // uses it as is. It passes one call at a time to an objective that is not a ConcurrentObjective, and holds the lock
 // for that call alone, since the lock is not reentrant.
+//
+// With a [lift] the engines search a reduced model while the objective keeps reading source points.
 @OptIn(ExperimentalAtomicApi::class)
 internal class ObjectiveScorer(
     val objective: Objective,
-    semantics: EffectiveSourceSemantics = defaultIrSemantics,
+    private val lift: ScoreLift? = null,
 ) : Objective {
-    private val exactObjective = (objective as? ExactObjective)?.takeUnless { semantics.relaxesFeasibility }
     private val gate = Mutex(concurrent = objective !is ConcurrentObjective)
     private val thrown = AtomicReference<Throwable?>(null)
 
@@ -85,20 +103,20 @@ internal class ObjectiveScorer(
     }
 
     /** Exact per-move changes, preferred over scoring neighbours. */
-    val incremental: IncrementalObjective? = (objective as? IncrementalObjective)?.let(::Changes)
+    val incremental: IncrementalObjective? =
+        (objective as? IncrementalObjective)?.takeUnless { lift?.movesColumns == true }?.let(::Changes)
 
     /** Variables the score reads, or null when it may read all of them. */
     val support: ObjectiveSupport?
-        get() = if (objective is ScopedObjective) call { objective.support } else null
+        get() {
+            val stated = if (objective is ScopedObjective) call { objective.support } else return null
+            return if (lift == null) stated else lift.support(stated)
+        }
 
     /** Whether some feasible points may be refused as incumbents. */
     val selects: Boolean get() = objective is SelectiveObjective
 
-    /** Whether incumbents and bounds compare by exact scores. */
-    val exact: Boolean get() = exactObjective != null
-
-    /** Whether [lowerBound], or [exactLowerBound] under [exact] scores, may bound a box. */
-    val bounds: Boolean get() = exact || objective is BoundedObjective
+    val bounds: Boolean get() = objective is BoundedObjective
 
     /** Most samples [guideScores] takes, or 0 when neighbours are scored one at a time. */
     val batchLimit: Int
@@ -108,44 +126,58 @@ internal class ObjectiveScorer(
                 .also { require(it >= 1) { "batchLimit must be positive, got $it" } }
         }
 
+    private fun lifted(sample: Sample): Sample? = if (lift == null) sample else lift.lift(sample)
+
     // The canonical value, so an engine that reads this objective like any other reports the score its peers compare.
-    override fun evaluate(sample: Sample): Double =
-        if (exact) exactScore(sample)?.nearestFiniteDouble() ?: Double.POSITIVE_INFINITY
-        else call { objective.evaluate(sample) }
+    override fun evaluate(sample: Sample): Double {
+        val point = lifted(sample) ?: return Double.POSITIVE_INFINITY
+        return call { objective.evaluate(point) }
+    }
 
-    override fun evaluate(assignment: Assignment): Double = call { objective.evaluate(assignment) }
+    override fun evaluate(assignment: Assignment): Double =
+        if (lift == null) call { objective.evaluate(assignment) } else evaluate(assignment.snapshot())
 
-    fun admits(sample: Sample): Boolean =
-        objective !is SelectiveObjective || call { objective.admits(sample) }
+    fun admits(sample: Sample): Boolean {
+        if (objective !is SelectiveObjective) return true
+        val point = lifted(sample) ?: return false
+        return call { objective.admits(point) }
+    }
 
-    fun lowerBound(box: ObjectiveBox): Double =
-        if (objective is BoundedObjective) call { objective.lowerBound(box) } else Double.NEGATIVE_INFINITY
-
-    fun exactLowerBound(box: ObjectiveBox): BigFraction? =
-        exactObjective?.let { source -> call { source.exactLowerBound(box) } }
-
-    // Exact value of a point whatever its admission, or null when it has none.
-    fun exactScore(sample: Sample): BigFraction? =
-        exactObjective?.let { source -> call { source.evaluateExact(sample) } }
+    fun lowerBound(box: ObjectiveBox): Double {
+        if (objective !is BoundedObjective) return Double.NEGATIVE_INFINITY
+        if (lift == null) return call { objective.lowerBound(box) }
+        val view = lift.box(box)
+        val bound = call { objective.lowerBound(view) }
+        // A bound over ranges that miss a point of the box proves nothing.
+        return if (view.sound) bound else Double.NEGATIVE_INFINITY
+    }
 
     /** Canonical score of feasible [sample], or null when it cannot become an incumbent. */
-    fun incumbentScore(sample: Sample): ObjectiveScore? {
-        if (!admits(sample)) return null
-        return if (exact) exactScore(sample)?.let(ObjectiveScore::exact)
-        else evaluate(sample).takeIf(Double::isFinite)?.let(ObjectiveScore::binary64)
+    fun incumbentScore(sample: Sample): Double? {
+        val point = lifted(sample) ?: return null
+        if (objective is SelectiveObjective && !call { objective.admits(point) }) return null
+        return call { objective.evaluate(point) }.takeIf(Double::isFinite)
     }
 
     /** Search guidance for [sample]: positive infinity stands for every non-finite score. */
-    fun guideScore(sample: Sample): Double = finiteOrWorst(call { objective.evaluate(sample) })
+    fun guideScore(sample: Sample): Double = finiteOrWorst(evaluate(sample))
 
     /** Search guidance for the live [assignment]. */
     fun guideScore(assignment: Assignment): Double = finiteOrWorst(evaluate(assignment))
 
     /** Search guidance for up to [batchLimit] samples in one batch call. */
     fun guideScores(samples: List<Sample>): DoubleArray {
-        val scores = DoubleArray(samples.size)
-        call { (objective as BatchObjective).evaluateBatch(samples, scores) }
-        for (i in scores.indices) scores[i] = finiteOrWorst(scores[i])
+        val scores = DoubleArray(samples.size) { Double.POSITIVE_INFINITY }
+        val points = ArrayList<Sample>(samples.size)
+        val slots = IntArrayList(samples.size)
+        for (i in samples.indices) {
+            points.add(lifted(samples[i]) ?: continue)
+            slots.add(i)
+        }
+        if (points.isEmpty()) return scores
+        val batch = DoubleArray(points.size)
+        call { (objective as BatchObjective).evaluateBatch(points, batch) }
+        for (i in batch.indices) scores[slots[i]] = finiteOrWorst(batch[i])
         return scores
     }
 
@@ -161,9 +193,7 @@ internal class ObjectiveScorer(
     }
 
     companion object {
-        // The scorer for a model with these semantics; a scorer is returned as it is.
-        fun of(objective: Objective, semantics: EffectiveSourceSemantics = defaultIrSemantics): ObjectiveScorer =
-            objective as? ObjectiveScorer ?: ObjectiveScorer(objective, semantics)
+        fun of(objective: Objective): ObjectiveScorer = objective as? ObjectiveScorer ?: ObjectiveScorer(objective)
     }
 }
 

@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -53,6 +54,24 @@ class SmtFixedModelTest {
         val result = model.evaluate(SExpr.Atom("label"))
 
         assertEquals("true", result)
+    }
+
+    @Test
+    fun `a stop while normalizing the source should surface as cancellation`() {
+        val parsed = admitSmt("(assert true)")
+        val sample = Sample(booleanArrayOf(), longArrayOf())
+        var polls = 0
+        parsed.reconstructSessionModel(sample, ExecutionControl {
+            polls++
+            false
+        })
+        val lastPoll = polls
+        polls = 0
+
+        // Normalizing the source is the last step that polls.
+        assertFailsWith<CancellationException> {
+            parsed.reconstructSessionModel(sample, ExecutionControl { ++polls == lastPoll })
+        }
     }
 
     @Test
@@ -182,6 +201,35 @@ class SmtFixedModelTest {
     }
 
     @Test
+    fun `wrong constructor selector queries retain distinct polymorphic rank tables`() {
+        val source = SExprReader("""
+            (declare-datatypes ((Box 1)) ((par (A) ((none) (some (value A))))))
+        """.trimIndent()).readAll()
+        val intBox = SmtSort.Uninterpreted("Box", listOf(SmtSort.Int))
+        val boolBox = SmtSort.Uninterpreted("Box", listOf(SmtSort.Bool))
+        val interpretations = mapOf(
+            smtSelectorInterpretationKey("value", intBox, SmtSort.Int) to
+                SmtValue.Function(listOf(intBox), emptyList(), SmtValue.Integer("7")),
+            smtSelectorInterpretationKey("value", boolBox, SmtSort.Bool) to
+                SmtValue.Function(listOf(boolBox), emptyList(), SmtValue.Boolean(true)),
+        )
+        val values = object : SmtModelValues {
+            override fun checkpoint(units: Long) = Unit
+            override fun boolean(name: String): Boolean = error(name)
+            override fun integer(name: String): String = error(name)
+            override fun real(name: String): String = error(name)
+            override fun value(name: String): SmtValue = interpretations[name] ?: error(name)
+        }
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
+
+        val integer = model.evaluate(SExprReader("((as value Int) (as none (Box Int)))").readAll().single())
+        val boolean = model.evaluate(SExprReader("((as value Bool) (as none (Box Bool)))").readAll().single())
+
+        assertEquals("7", integer)
+        assertEquals("true", boolean)
+    }
+
+    @Test
     fun `bitvector queries preserve indexed wiring and overflow semantics`() {
         val parsed = admitSmt("(declare-const x (_ BitVec 4))")
         val model = parsed.reconstructSessionModel(Sample(BooleanArray(4), longArrayOf()))
@@ -221,5 +269,58 @@ class SmtFixedModelTest {
 
         assertEquals("#b" + "0".repeat(129), first)
         assertEquals(first, second)
+    }
+
+    @Test
+    fun `datatype operators named like real extensions retain constructor and selector semantics`() {
+        val source = SExprReader("(declare-datatype Box ((exp (log Real))))").readAll()
+        val values = object : SmtModelValues {
+            override fun checkpoint(units: Long) = Unit
+            override fun boolean(name: String): Boolean = error(name)
+            override fun integer(name: String): String = error(name)
+            override fun real(name: String): String = error(name)
+            override fun value(name: String): SmtValue = error(name)
+        }
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
+
+        val constructed = model.evaluate(SExprReader("(exp 0.0)").readAll().single())
+        val selected = model.evaluate(SExprReader("(log (exp 0.0))").readAll().single())
+
+        assertEquals("(exp 0.0)", constructed)
+        assertEquals("0.0", selected)
+    }
+
+    @Test
+    fun `match catch all variable may share a constructor name from another datatype`() {
+        val source = SExprReader("(declare-datatype A ((a))) (declare-datatype B ((b)))").readAll()
+        val values = object : SmtModelValues {
+            override fun checkpoint(units: Long) = Unit
+            override fun boolean(name: String): Boolean = error(name)
+            override fun integer(name: String): String = error(name)
+            override fun real(name: String): String = error(name)
+            override fun value(name: String): SmtValue = error(name)
+        }
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
+
+        val matched = model.evaluate(SExprReader("(match a ((b (= b a))))").readAll().single())
+
+        assertEquals("true", matched)
+    }
+
+    @Test
+    fun `match catch all variable binds quoted underscore symbol`() {
+        val source = SExprReader("(declare-datatype A ((a1) (a2)))").readAll()
+        val values = object : SmtModelValues {
+            override fun checkpoint(units: Long) = Unit
+            override fun boolean(name: String): Boolean = error(name)
+            override fun integer(name: String): String = error(name)
+            override fun real(name: String): String = error(name)
+            override fun value(name: String): SmtValue = error(name)
+        }
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
+
+        val matched = model.evaluate(SExprReader("(let ((|_| a2)) (match a1 ((|_| |_|))))").readAll().single())
+
+        assertEquals("a1", matched)
     }
 }

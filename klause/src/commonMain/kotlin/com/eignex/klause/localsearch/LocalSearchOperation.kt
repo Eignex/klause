@@ -5,5 +5,3 @@ internal interface SteppedIntInvariant : Invariant {
 }
 
 internal object LocalSearchScoringInterrupted : RuntimeException()
-
-internal const val LOCAL_SEARCH_OPERATION_BATCH = 256

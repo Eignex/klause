@@ -64,7 +64,7 @@ internal class JointRepairNeighborhood private constructor(
     fun guideRefutation(assumptions: Set<SourceDerivation.Assumption>, condition: ExactNeighborhoodCondition,
         budget: SourceLpBudget, token: ExecutionControl): Boolean {
         val funding = budget.funding
-        if (funding == null || condition.cutoff != null || condition.bools.size > MAX_REFUTATION_BOOLEANS) {
+        if (funding == null || condition.cutoff != null || condition.bools.size > REPAIR_MAX_REFUTATION_BOOLEANS) {
             clearRefutation()
             return false
         }
@@ -78,13 +78,13 @@ internal class JointRepairNeighborhood private constructor(
             val value = condition.lower[coordinate.id] ?: continue
             if (condition.upper[coordinate.id] != value) continue
             val bits = value.numeratorBitLength().toLong() + value.denominatorBitLength()
-            if (bits > MAX_GUIDANCE_SCALAR_BITS || !payRefutation(budget, token,
-                    1L + condition.bools.size + MAX_REFUTED_PINS * (1L + bits),
+            if (bits > REPAIR_MAX_GUIDANCE_SCALAR_BITS || !payRefutation(budget, token,
+                    1L + condition.bools.size + REPAIR_MAX_REFUTED_PINS * (1L + bits),
                     128L + 64L * condition.bools.size)) break
             if (refutationBudget !== budget || refutationBools != condition.bools ||
                 refutedPins.any { it.first == coordinate.id && it.second != value }) clearRefutation()
             refutedPins.removeAll { it.first == coordinate.id }
-            if (refutedPins.size == MAX_REFUTED_PINS) refutedPins.removeFirst()
+            if (refutedPins.size == REPAIR_MAX_REFUTED_PINS) refutedPins.removeFirst()
             refutedPins.addLast(coordinate.id to value)
             refutationBools = refutationBools ?: condition.bools.toMap()
             refutationBudget = budget
@@ -121,7 +121,7 @@ internal class JointRepairNeighborhood private constructor(
             }
             val center = centers[id]
             val bits = center.numeratorBitLength().toLong() + center.denominatorBitLength()
-            if (bits > MAX_GUIDANCE_SCALAR_BITS) {
+            if (bits > REPAIR_MAX_GUIDANCE_SCALAR_BITS) {
                 clearRefutation()
                 return emptyList()
             }
@@ -138,7 +138,7 @@ internal class JointRepairNeighborhood private constructor(
         budget: SourceLpBudget, token: ExecutionControl): Boolean {
         rankedSeeds = null
         if (hint == null || token() || seeds.isEmpty() || centers.size < integers ||
-            centers.size > LinearRepairGuidance.MAX_COLUMNS) return false
+            centers.size > REPAIR_GUIDANCE_MAX_COLUMNS) return false
         val funding = budget.funding ?: return false
         val work = 1L + 16L * seeds.size
         val bytes = 256L + 128L * seeds.size
@@ -150,7 +150,7 @@ internal class JointRepairNeighborhood private constructor(
             if (token()) return false
             val center = centers[seeds[index]]
             val bits = center.numeratorBitLength().toLong() + center.denominatorBitLength()
-            if (bits > MAX_GUIDANCE_SCALAR_BITS) return false
+            if (bits > REPAIR_MAX_GUIDANCE_SCALAR_BITS) return false
             val conversion = 1L + bits * bits / 64L
             if (funding.availableWork <= conversion || funding.remainingAllocation <= 8L * bits) return false
             budget.observe(preparation = conversion)
@@ -175,7 +175,7 @@ internal class JointRepairNeighborhood private constructor(
         val order = rankedSeeds ?: seeds
         onRefutationRoots?.invoke(emptyList())
         val freed = if (round == 0L || order.isEmpty()) emptySet() else {
-            val width = minOf(inputs?.size ?: integers, maxOf(2, count), MAX_FREE_INTEGERS)
+            val width = minOf(inputs?.size ?: integers, maxOf(2, count), REPAIR_MAX_FREE_INTEGERS)
             val preferred = refutationRoots(centers, bools, cutoff).take(width)
             onRefutationRoots?.invoke(preferred)
             val roots = preferred.ifEmpty { listOf(order[((round - 1) % order.size).toInt()]) }
@@ -200,7 +200,7 @@ internal class JointRepairNeighborhood private constructor(
         for (id in inputs?.asIterable() ?: (0 until integers)) {
             val center = centers[id]
             val bits = center.numeratorBitLength().toLong() + center.denominatorBitLength()
-            if (bits > MAX_GUIDANCE_SCALAR_BITS ||
+            if (bits > REPAIR_MAX_GUIDANCE_SCALAR_BITS ||
                 !payRefutation(budget, token, 1L + bits * bits / 64L, 128L + 8L * bits)) return null
             val value = center.toDouble()
             val relaxed = hint.integer(id)
@@ -241,13 +241,13 @@ internal class JointRepairNeighborhood private constructor(
         val seenRows = IntHashSet()
         val queue = IntArrayDeque().also { queue -> roots.forEach { queue.addLast(it) } }
         var visits = 0
-        while (queue.isNotEmpty() && selected.size < count && visits < MAX_SELECTION_VISITS) {
+        while (queue.isNotEmpty() && selected.size < count && visits < REPAIR_MAX_SELECTION_VISITS) {
             val column = queue.removeFirst()
             for (row in occurrences[column]) {
-                if (++visits > MAX_SELECTION_VISITS) break
+                if (++visits > REPAIR_MAX_SELECTION_VISITS) break
                 if (!seenRows.add(row)) continue
                 for (peer in rows[row]) {
-                    if (++visits > MAX_SELECTION_VISITS) break
+                    if (++visits > REPAIR_MAX_SELECTION_VISITS) break
                     if (!seenColumns.add(peer)) continue
                     queue.addLast(peer)
                     if (peer < integers && (eligible == null || eligible[peer])) selected += peer
@@ -265,7 +265,7 @@ internal class JointRepairNeighborhood private constructor(
             source: SourceProofContext, integers: Int, reals: Int, cancellation: ExecutionControl,
             sourceIntegers: IntArray? = null,
         ): JointRepairNeighborhood? {
-            if (cancellation() || integers.toLong() + reals > MAX_INDEX_ENTRIES) return null
+            if (cancellation() || integers.toLong() + reals > REPAIR_MAX_INDEX_ENTRIES) return null
             cancellation.charge(integers.toLong() + reals)
             if (cancellation()) return null
             val inputs = sourceIntegers?.copyOf()
@@ -279,11 +279,11 @@ internal class JointRepairNeighborhood private constructor(
             var entries = integers + reals
             for (premise in source.premises.values) {
                 cancellation.charge(1)
-                if (cancellation() || ++entries > MAX_INDEX_ENTRIES) return null
+                if (cancellation() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
                 val columns = IntArrayList()
                 for ((coordinate, coefficient) in premise.inequality.coefficients) {
                     cancellation.charge(1)
-                    if (cancellation() || ++entries > MAX_INDEX_ENTRIES) return null
+                    if (cancellation() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
                     if (coefficient.isZero || coordinate.kind == SourceCoordinate.Kind.Boolean) continue
                     val column = if (coordinate.kind == SourceCoordinate.Kind.Integer) coordinate.id
                     else integers + coordinate.id
@@ -291,7 +291,7 @@ internal class JointRepairNeighborhood private constructor(
                 }
                 for (coordinate in premise.integerPins.keys) {
                     cancellation.charge(1)
-                    if (cancellation() || ++entries > MAX_INDEX_ENTRIES) return null
+                    if (cancellation() || ++entries > REPAIR_MAX_INDEX_ENTRIES) return null
                     if (coordinate.id !in columns) columns.add(coordinate.id)
                 }
                 topology.add(columns)
@@ -381,10 +381,3 @@ internal class JointRepairNeighborhood private constructor(
             Array(occurrences.size) { occurrences[it]?.toIntArray() ?: emptyIntArray() }, inputs)
     }
 }
-
-private const val MAX_FREE_INTEGERS = 32
-private const val MAX_SELECTION_VISITS = 8192
-private const val MAX_INDEX_ENTRIES = 1_048_576
-private const val MAX_GUIDANCE_SCALAR_BITS = 4096
-private const val MAX_REFUTED_PINS = 4
-private const val MAX_REFUTATION_BOOLEANS = 4096

@@ -90,7 +90,7 @@ internal class AtomRun {
     }
 
     private fun mergeThreshold(): Int {
-        var s = MIN_PENDING
+        var s = ATOM_MIN_PENDING
         while (s * s < mainKeys.size) s++
         return s
     }
@@ -120,11 +120,6 @@ internal class AtomRun {
         }
         pendKeys.clear()
         pendIds.clear()
-    }
-
-    internal companion object {
-        // Below this the array shift is cheaper than the bookkeeping.
-        const val MIN_PENDING = 8
     }
 }
 

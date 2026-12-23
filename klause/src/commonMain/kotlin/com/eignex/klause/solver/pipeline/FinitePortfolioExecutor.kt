@@ -22,6 +22,7 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.continuousMajority
+import com.eignex.klause.portfolio.scoreVerifier
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
@@ -33,6 +34,7 @@ import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
@@ -90,6 +92,7 @@ internal fun FinitePipeline.portfolioExecutor(
     onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     automaticIntegerRows: Boolean = false,
     weightedSource: WeightedClauseSource? = null,
+    scorer: ObjectiveScorer? = null,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
@@ -99,8 +102,9 @@ internal fun FinitePipeline.portfolioExecutor(
     val profile = if (problem.numFactors == 0 && (weightedSource?.numSoftClauses ?: 0) > 0) {
         hardProfile.copy(problemClass = ProblemClass.Sat)
     } else hardProfile
-    val identity = ModelIdentity.of(weightedSource ?: problem, objective)
-    val binding = EngineInvocation(preparedPlan, identity, objective)
+    val minimized = scorer?.objective ?: objective
+    val identity = ModelIdentity.of(weightedSource ?: problem, minimized)
+    val binding = EngineInvocation(preparedPlan, identity, minimized)
     val weightedIncumbents = weightedSource?.let { source ->
         val cost = WeightedClauseObjective(source)
         PortfolioIncumbents.exact { sample -> cost.evaluateExact(sample, cancellation) }
@@ -120,13 +124,14 @@ internal fun FinitePipeline.portfolioExecutor(
         automaticIntegerRows = automaticIntegerRows,
         weightedSource = weightedSource,
         weightedCancellation = cancellation,
+        scorer = scorer,
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(
                 EngineInvocation(
                     preparedPlan,
                     identity,
-                    objective,
+                    minimized,
                     executionAssumptions = worker.executionAssumptions ?: Assumptions.None,
                 ),
                 sharingInvocation = binding,
@@ -159,9 +164,11 @@ internal fun FinitePipeline.portfolioExecutor(
                 }
             },
         ),
-        PortfolioEvidence(identity, if (weightedSource == null) CandidateVerifier.trusting() else
-            finiteWitnessVerifier(problem, null, Assumptions.None, cancellation))
-            .bindInvocation(binding, cancellation),
+        PortfolioEvidence(identity, when {
+            weightedSource != null -> finiteWitnessVerifier(problem, null, Assumptions.None, cancellation)
+            scorer != null -> scoreVerifier(scorer)
+            else -> CandidateVerifier.trusting()
+        }).bindInvocation(binding, cancellation),
         objective,
         onFault,
         optimizationIncumbents = weightedIncumbents ?: companionArms.incumbents,
