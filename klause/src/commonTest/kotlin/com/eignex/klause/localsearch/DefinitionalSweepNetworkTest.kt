@@ -5,6 +5,7 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.propagation.Assumptions
@@ -30,7 +31,7 @@ class DefinitionalSweepNetworkTest {
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = InvariantNetwork(
             List(71) { i ->
-                if (i == 0) DefinitionalSweep.SweepNode.Bool2Int(0, 0)
+                if (i == 0) LiteralIntDefinition(0, Lit.make(0, true))
                 else DefinitionalSweep.SweepNode.IntDef(
                     FunctionalObjective.Plus(i, FunctionalObjective.Operand.v(i - 1), FunctionalObjective.Operand.c(1)),
                     intArrayOf(i - 1),
@@ -130,7 +131,7 @@ class DefinitionalSweepNetworkTest {
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = InvariantNetwork(
             listOf(
-                DefinitionalSweep.SweepNode.Bool2Int(0, 0),
+                LiteralIntDefinition(0, Lit.make(0, true)),
                 DefinitionalSweep.SweepNode.IntDef(
                     FunctionalObjective.Plus(1, FunctionalObjective.Operand.v(0), FunctionalObjective.Operand.c(10)),
                     intArrayOf(0),
@@ -252,7 +253,7 @@ class DefinitionalSweepNetworkTest {
     @Test
     fun `definition traversal should clear a larger cone before visiting an empty cone`() {
         val network = InvariantNetwork(
-            List(40) { DefinitionalSweep.SweepNode.Bool2Int(it, 0) },
+            List(40) { LiteralIntDefinition(it, Lit.make(0, true)) },
             41,
             1,
         )
@@ -279,8 +280,8 @@ class DefinitionalSweepNetworkTest {
     fun `a replacement network should use its own definition cone`() {
         val problem = Problem(1, 2, Array(2) { IntDomain(0, 1) }, emptyArray())
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        val first = InvariantNetwork(listOf(DefinitionalSweep.SweepNode.Bool2Int(0, 0)), 2, 1)
-        val second = InvariantNetwork(listOf(DefinitionalSweep.SweepNode.Bool2Int(1, 0)), 2, 1)
+        val first = InvariantNetwork(listOf(LiteralIntDefinition(0, Lit.make(0, true))), 2, 1)
+        val second = InvariantNetwork(listOf(LiteralIntDefinition(1, Lit.make(0, true))), 2, 1)
         state.invariants = first
         state.recompute()
         state.apply(Move.BoolFlip(0))

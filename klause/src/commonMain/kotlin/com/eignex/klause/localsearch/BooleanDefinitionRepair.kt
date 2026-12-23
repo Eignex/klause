@@ -26,11 +26,6 @@ internal class BooleanDefinitionRepair(
     fun propose(node: DefinitionalSweep.SweepNode, desired: Boolean, depth: Int, remaining: Int): Int = when (node) {
         is DefinitionalSweep.SweepNode.BoolFold -> proposeFold(node, desired, depth, remaining)
         is CapturedBooleanDefinition -> proposeCaptured(node, desired, depth, remaining)
-        is DefinitionalSweep.SweepNode.CmpReif -> proposeLinear(
-            node.vars, node.coeffs, node.rhs, node.op, strict = false, desired = desired, depth = depth,
-            remaining = remaining,
-        )
-        is DefinitionalSweep.SweepNode.SetInReif -> proposeMembership(node.x, node.values, desired, depth, remaining)
         else -> 0
     }
 
@@ -239,10 +234,6 @@ internal class BooleanDefinitionRepair(
             is DefinitionHint.Membership -> resolveMembershipEdit(hint.input, hint.values, target, depth, ctx)
             else -> false
         }
-        is DefinitionalSweep.SweepNode.CmpReif -> resolveLinearEdit(
-            LinearSpec(node.vars, node.coeffs, node.rhs), node.op, false, target, branchChoice, depth, ctx,
-        )
-        is DefinitionalSweep.SweepNode.SetInReif -> resolveMembershipEdit(node.x, node.values, target, depth, ctx)
         is DefinitionalSweep.SweepNode.BoolFold -> resolveFoldEdit(node, target, branchChoice, depth, ctx)
         else -> false
     }

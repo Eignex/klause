@@ -5682,28 +5682,8 @@ public abstract interface class com/eignex/klause/localsearch/DefinitionalSweep$
 	public abstract fun getOutIsBool ()Z
 }
 
-public final class com/eignex/klause/localsearch/DefinitionalSweep$SweepNode$Bool2Int : com/eignex/klause/localsearch/DefinitionalSweep$SweepNode {
-	public fun <init> (II)V
-	public fun apply (Lcom/eignex/klause/solution/Assignment;[Lcom/eignex/klause/ir/IntDomain;)V
-	public fun eval (Lcom/eignex/klause/solution/Assignment;[Lcom/eignex/klause/ir/IntDomain;)J
-	public fun getBoolInputs ()[I
-	public fun getIntInputs ()[I
-	public fun getOut ()I
-	public fun getOutIsBool ()Z
-}
-
 public final class com/eignex/klause/localsearch/DefinitionalSweep$SweepNode$BoolFold : com/eignex/klause/localsearch/DefinitionalSweep$SweepNode {
 	public fun <init> (I[IZ)V
-	public fun apply (Lcom/eignex/klause/solution/Assignment;[Lcom/eignex/klause/ir/IntDomain;)V
-	public fun eval (Lcom/eignex/klause/solution/Assignment;[Lcom/eignex/klause/ir/IntDomain;)J
-	public fun getBoolInputs ()[I
-	public fun getIntInputs ()[I
-	public fun getOut ()I
-	public fun getOutIsBool ()Z
-}
-
-public final class com/eignex/klause/localsearch/DefinitionalSweep$SweepNode$CmpReif : com/eignex/klause/localsearch/DefinitionalSweep$SweepNode {
-	public fun <init> (I[J[IJLcom/eignex/klause/ir/LinearOp;)V
 	public fun apply (Lcom/eignex/klause/solution/Assignment;[Lcom/eignex/klause/ir/IntDomain;)V
 	public fun eval (Lcom/eignex/klause/solution/Assignment;[Lcom/eignex/klause/ir/IntDomain;)J
 	public fun getBoolInputs ()[I
@@ -5731,16 +5711,6 @@ public final class com/eignex/klause/localsearch/DefinitionalSweep$SweepNode$Ele
 }
 
 public final class com/eignex/klause/localsearch/DefinitionalSweep$SweepNode$IntDef : com/eignex/klause/localsearch/DefinitionalSweep$SweepNode {
-	public fun apply (Lcom/eignex/klause/solution/Assignment;[Lcom/eignex/klause/ir/IntDomain;)V
-	public fun eval (Lcom/eignex/klause/solution/Assignment;[Lcom/eignex/klause/ir/IntDomain;)J
-	public fun getBoolInputs ()[I
-	public fun getIntInputs ()[I
-	public fun getOut ()I
-	public fun getOutIsBool ()Z
-}
-
-public final class com/eignex/klause/localsearch/DefinitionalSweep$SweepNode$SetInReif : com/eignex/klause/localsearch/DefinitionalSweep$SweepNode {
-	public fun <init> (II[J)V
 	public fun apply (Lcom/eignex/klause/solution/Assignment;[Lcom/eignex/klause/ir/IntDomain;)V
 	public fun eval (Lcom/eignex/klause/solution/Assignment;[Lcom/eignex/klause/ir/IntDomain;)J
 	public fun getBoolInputs ()[I

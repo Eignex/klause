@@ -250,7 +250,7 @@ class LocalSearchEngineTest {
         val assignment = Assignment(1, 513)
         assignment.setBool(0, true)
         val domains = Array(513) { IntDomain(0, 1) }
-        val sweep = DefinitionalSweep(List(513) { DefinitionalSweep.SweepNode.Bool2Int(it, 0) })
+        val sweep = DefinitionalSweep(List(513) { LiteralIntDefinition(it, Lit.make(0, true)) })
         val steps = sweep.pinnedSteps(assignment, domains, emptyArray(), Assumptions.None).iterator()
         steps.next()
         steps.next()

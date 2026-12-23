@@ -8,6 +8,7 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.reifiedIntCompare
+import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -81,6 +82,17 @@ internal fun LocalSearchState.assignAndRecompute(vararg ints: Long, bools: Boole
     for ((id, value) in bools.withIndex()) assignment.setBool(id, value)
     recompute()
 }
+
+internal fun equalityDefinition(out: Int, vars: IntArray, value: Long): DefinitionalSweep.SweepNode =
+    CapturedBooleanDefinition(
+        DefinitionHint.Comparison(
+            out,
+            LongArray(vars.size) { 1L },
+            Array<DefinitionHint.Operand>(vars.size) { DefinitionHint.Operand.Variable(vars[it]) },
+            value,
+            LinearOp.EQ,
+        ),
+    )
 
 internal fun LocalSearchState.predictAndApply(move: Move): Long {
     val predicted = netDelta(move)

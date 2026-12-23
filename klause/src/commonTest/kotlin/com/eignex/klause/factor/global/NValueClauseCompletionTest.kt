@@ -8,11 +8,11 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.ElementResultDefinition
 import com.eignex.klause.localsearch.InvariantNetwork
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.equalityDefinition
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
@@ -36,8 +36,8 @@ class NValueClauseCompletionTest {
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.invariants = InvariantNetwork(
             listOf(
-                DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(0), 1, LinearOp.EQ),
-                DefinitionalSweep.SweepNode.CmpReif(1, longArrayOf(1), intArrayOf(1), 1, LinearOp.EQ),
+                equalityDefinition(0, intArrayOf(0), 1),
+                equalityDefinition(1, intArrayOf(1), 1),
             ),
             2,
             2,
