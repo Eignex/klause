@@ -72,10 +72,10 @@ only makes the bound weaker. The built-in relaxations rely on this. A scheduling
 counts only the tasks whose contribution is proved and skips the rest.
 
 A constraint can be conditional. "If the pump runs, its flow is at most 10" binds only
-when its Boolean is decided. In an optimization the relaxation represents such a
-constraint even before the decision, with a coefficient large enough to switch it off, as
-`x <= 10a` does. When there is no objective a loose row of this kind achieves little, so
-the node LP keeps only the rows already in force.
+when its Boolean is true. In an optimization the relaxation represents such a constraint
+even before the decision, with a coefficient that can switch it off, as `x + 90a <= 100`
+does for `x` up to 100. With no objective a loose row costs more than it refutes, so the
+node LP keeps only rows already in force.
 
 Some formulations are expensive. A selection over a large table can add more columns than
 the rest of the model has together. The relaxation is therefore layered. The cheapest
