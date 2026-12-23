@@ -28,6 +28,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.floor
@@ -196,47 +197,51 @@ private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() e
 // This binary64 ray scaled so that every column from `reals` on takes an integral step.
 //
 // A step such as 3/7 has no binary64 value, so each rate is read as the simplest fraction within rounding of it and the
-// ray is multiplied by the denominators. Null when some rate needs too large a multiple. The result is a proposal that
-// still needs a check against the source.
+// ray is multiplied by their common denominator. Null when the ray is not finite or the solve stops. The result is a
+// proposal that still needs a check against the source.
 internal fun DoubleArray.integralRay(reals: Int, stop: ExecutionControl): List<BigFraction>? {
     val largest = maxOfOrNull { abs(it) } ?: return null
     if (!largest.isFinite() || largest == 0.0) return null
-    var scale = 1.0 / largest
-    for (column in reals until size) {
-        stop.charge(1L)
-        if (stop()) return null
-        scale *= smallestDenominator(this[column] * scale) ?: return null
+    var scale = BigFraction.ONE
+    val steps = List(size - reals) { index ->
+        val fraction = simplestFraction(this[reals + index] / largest, stop) ?: return null
+        scale *= BigFraction.of((fraction * scale).den, BIG_ONE)
+        fraction
     }
     return List(size) { column ->
-        val step = this[column] * scale
-        val nearest = round(step)
-        val snaps = column >= reals || abs(step - nearest) <= RATE_ROUNDING * maxOf(1.0, abs(step))
-        BigFraction.ofDouble(if (snaps) nearest else step) ?: return null
+        if (column >= reals) return@List steps[column - reals] * scale
+        val step = (BigFraction.ofDouble(this[column] / largest) ?: return null) * scale
+        val value = step.toDouble()
+        val nearest = round(value)
+        if (abs(value - nearest) <= RAY_RATE_TOL * maxOf(1.0, abs(value))) BigFraction.ofDouble(nearest) ?: step
+        else step
     }
 }
 
-// Continued fraction convergents of `value`, up to the first within rounding.
-private fun smallestDenominator(value: Double): Double? {
+// The first continued fraction convergent of `value` within rounding of it, or null when the solve stops.
+private fun simplestFraction(value: Double, stop: ExecutionControl): BigFraction? {
     val target = abs(value)
-    val rounding = RATE_ROUNDING * maxOf(1.0, target)
+    if (target <= RAY_RATE_TOL) return BigFraction.ZERO
     var rest = target
     var numerator = 1.0
     var denominator = 0.0
     var previousNumerator = 0.0
     var previousDenominator = 1.0
     while (true) {
+        stop.charge(1L)
+        if (stop()) return null
         val whole = floor(rest)
         val nextNumerator = whole * numerator + previousNumerator
         val nextDenominator = whole * denominator + previousDenominator
-        if (!(nextDenominator <= MAX_RATE_DENOMINATOR)) return null
-        if (abs(target - nextNumerator / nextDenominator) <= rounding) return nextDenominator
+        val remainder = rest - whole
+        if (remainder == 0.0 || abs(target - nextNumerator / nextDenominator) <= RAY_RATE_TOL * target) {
+            val top = BigFraction.ofDouble(if (value < 0.0) -nextNumerator else nextNumerator) ?: return null
+            return top * (BigFraction.ofDouble(nextDenominator) ?: return null).reciprocal()
+        }
         previousNumerator = numerator
         previousDenominator = denominator
         numerator = nextNumerator
         denominator = nextDenominator
-        rest = 1.0 / (rest - whole)
+        rest = 1.0 / remainder
     }
 }
-
-private const val RATE_ROUNDING = 1e-10
-private const val MAX_RATE_DENOMINATOR = 1e6
