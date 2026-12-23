@@ -13,7 +13,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class LearnedRowActivityTest {
+class MinimumRowActivityTest {
     @Test
     fun `a learned row should tighten like the full scan once its slack falls below a term width`() {
         val learned = rowSession(4, bound = 6)

@@ -36,8 +36,8 @@ internal class LearnedIntegerPropagator(
     }
     private val wordSafe = admissionState != null && compact != null &&
         row.wordActivityFits(compact.coeffs, admissionState)
-    internal val activity: LearnedRowActivity? = if (!wordSafe) null else {
-        LearnedRowActivity(checkNotNull(admissionState), checkNotNull(compact).coeffs, intVars)
+    internal val activity: MinimumRowActivity? = if (!wordSafe) null else {
+        MinimumRowActivity.overRoot(checkNotNull(admissionState), checkNotNull(compact).coeffs, intVars)
     }
 
     // The conflict test reads only the least activity, and each tightening target only the activity and its term's
