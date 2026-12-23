@@ -841,23 +841,25 @@ class SourceExecutionTest {
         val open = SemanticOverrides(
             undeclaredIntegers = BoundsOverride(lower = BoundOverride.Open, upper = BoundOverride.Open),
         )
+        val variables = "var int: x; var int: y; var -3..5: z;"
         val constraints = mapOf(
             "free" to "",
             "integral steps" to "constraint int_lin_eq([3, -7], [x, y], 0);",
             "fractional vertex" to "constraint int_lin_eq([5, -3], [x, y], 1);",
+            "infeasible sibling" to "constraint int_lin_eq([5, 2], [z, y], 1);",
             "excluded value" to "constraint int_ne(x, 5);",
             "limited" to "constraint int_lin_eq([3, -7], [x, y], 0); constraint int_lin_le([-1], [y], 4);",
         )
 
         val verdicts = constraints.mapValues { (_, constraint) ->
-            val execution = executeFlatZinc("var int: x; var int: y; $constraint solve satisfy;", open, NodeBudget(64),
-                LinearObjective(intCoefficients = longArrayOf(1L, 0L)))
+            val execution = executeFlatZinc("$variables $constraint solve satisfy;", open, NodeBudget(64),
+                LinearObjective(intCoefficients = longArrayOf(1L, 0L, 0L)))
             val linear = assertIs<SourceExecutionResult.Linear>(execution).result
             assertIs<OpenTheoryExecution.Optimize>(linear).result is OpenTheoryOptimum.Unbounded
         }
 
         assertEquals(mapOf("free" to true, "integral steps" to true, "fractional vertex" to true,
-            "excluded value" to true, "limited" to false), verdicts)
+            "infeasible sibling" to true, "excluded value" to true, "limited" to false), verdicts)
     }
 
     @Test

@@ -12,12 +12,17 @@ internal class SimplexBasicValues {
     var primalOnly = false
         private set
 
+    // Set when no pricing under the model's own objective vouches for the retained basis.
+    var unpriced = false
+        private set
+
     fun invalidate() {
         values = null
         model = null
         numerical = null
         status = null
         primalOnly = false
+        unpriced = false
     }
 
     fun seed(model: LpModel, numerical: LpScalingView, values: DoubleArray, status: Array<VarStatus>) {
@@ -26,6 +31,7 @@ internal class SimplexBasicValues {
         this.numerical = numerical
         this.status = status
         primalOnly = false
+        unpriced = false
     }
 
     private fun seat(source: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
@@ -40,11 +46,13 @@ internal class SimplexBasicValues {
         status: Array<VarStatus>,
         beta: DoubleArray,
         primalOnly: Boolean = false,
+        unpriced: Boolean = false,
     ) {
         if (model.exactState == null) return
         values = (values ?: DoubleArray(model.m)).also { beta.copyInto(it) }
         this.model = model
         this.primalOnly = primalOnly
+        this.unpriced = unpriced
         this.numerical = numerical
         this.status = this.status?.also { status.copyInto(it) } ?: status.copyOf()
     }
