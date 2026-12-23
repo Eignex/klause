@@ -54,8 +54,8 @@ data class TheoryParams(
     val cancellation: ExecutionControl = ExecutionControl.Never,
     /** Solve-wide allowance shared by committed open decisions and heuristic moves, or null for none. */
     val nodeBudget: NodeBudget? = null,
-    /** Destroy/repair proposal cap for an explicit open ALNS invocation. */
-    val alnsIterations: Int = 50,
+    /** Destroy/repair proposal cap for an explicit open ALNS invocation; the maximum leaves it unlimited. */
+    val alnsIterations: Int = Int.MAX_VALUE,
     /** Seed for exact-coordinate heuristic proposals. */
     val randomSeed: Long = 0,
     /** Solve-wide heuristic proposal cap. */

@@ -633,7 +633,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 return downgradeHeuristic(localSearch().solve(local))
             }
             val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
-            val result = alnsMinimize(objective, stop, instructions)
+            val result = alnsMinimize(objective, stop, instructions, iterations = WITNESS_ITERATIONS)
             return result.assignment?.let { SolveResult.Sat(it, result.stats) }
                 ?: SolveResult.Unknown(TerminationReason.BudgetExhausted, result.stats)
         }
@@ -649,6 +649,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             objective: LinearObjective,
             stop: ExecutionControl,
             instructions: Long? = null,
+            iterations: Int = params.alnsIterations,
         ): MinimizeResult {
             val inner = localSearch()
             val base = localParams()
@@ -672,7 +673,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                     inner, session = session,
                     backtrack = exactBacktrack(),
                     backtrackParams = alnsBacktrackParams(local),
-                    repairOperators = BacktrackRepair.Defaults, maxIterations = params.alnsIterations,
+                    repairOperators = BacktrackRepair.Defaults, maxIterations = iterations,
                 )
                 alns.minimize(objective, local)
             }
@@ -711,7 +712,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             }
             val driver = Alns(inner, session = session, backtrack = if (hasDiscreteVars) exactBacktrack() else null,
                 backtrackParams = alnsBacktrackParams(local), repairOperators = BacktrackRepair.Defaults,
-                maxIterations = params.alnsIterations, rng = kotlin.random.Random(params.localSearch.randomSeed ?: 0))
+                maxIterations = if (objective == null) WITNESS_ITERATIONS else params.alnsIterations,
+                rng = kotlin.random.Random(params.localSearch.randomSeed ?: 0))
             if (objective !=
                 null) return PortfolioWorker.ofMinimize("${armPrefix(2)}+exact-nra", 2, countsInstructions = true,
                 resumable = { driver.resumable(objective, local) }) { _, _, stop, instructions ->

@@ -247,7 +247,7 @@ internal class FiniteTranscendentalWorker(
             val session = slot.own(inner.session())
             val driver = Alns(inner, session = session, backtrack = exactBacktrack(),
                 backtrackParams = repair, repairOperators = BacktrackRepair.Defaults,
-                maxIterations = strategy.alnsIterations,
+                maxIterations = WITNESS_ITERATIONS,
                 rng = kotlin.random.Random(local.randomSeed ?: 0))
             PortfolioWorker.ofSolve("alns+finite-functions", 2, countsInstructions = true,
                 resumable = { PolynomialAlnsSolve(driver.resumable(objective, local)).publishSource() },
@@ -260,7 +260,7 @@ internal class FiniteTranscendentalWorker(
         val inner = localSearch()
         val result = inner.session().use { session ->
             Alns(inner, session = session, backtrack = exactBacktrack(), backtrackParams = repair,
-                repairOperators = BacktrackRepair.Defaults, maxIterations = strategy.alnsIterations)
+                repairOperators = BacktrackRepair.Defaults, maxIterations = WITNESS_ITERATIONS)
                 .minimize(objective, local.copy(cancellation = cancellation or stop,
                     maxInstructions = instructions?.let { minOf(it, local.maxInstructions ?: it) }
                         ?: local.maxInstructions))
