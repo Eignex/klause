@@ -433,7 +433,9 @@ internal class MddInvariant(
         if (accepting.none { it == path[n] }) return
         var emitted = 0
         var attempts = 0
-        while (emitted < MDD_STRUCTURED_MOVE_CAP && attempts < MDD_STRUCTURED_MOVE_CAP * MDD_MOVE_ATTEMPT_STRIDE) {
+        while (emitted < AUTOMATON_STRUCTURED_MOVE_CAP &&
+            attempts < AUTOMATON_STRUCTURED_MOVE_CAP * AUTOMATON_MOVE_ATTEMPT_STRIDE
+        ) {
             attempts++
             val i = state.rng.nextInt(n)
             val cur = state.assignment.intValue(seq[i])
@@ -538,9 +540,6 @@ internal class MddInvariant(
         return true
     }
 }
-
-private const val MDD_STRUCTURED_MOVE_CAP: Int = 4
-private const val MDD_MOVE_ATTEMPT_STRIDE: Int = 6
 
 private fun mddRecordHi(transitions: LongArray, symbolHi: LongArray?, recordStride: Int, p: Int): Long =
     symbolHi?.get(p / recordStride) ?: transitions[p + 1]

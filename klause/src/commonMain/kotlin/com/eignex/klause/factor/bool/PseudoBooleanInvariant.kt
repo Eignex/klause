@@ -108,7 +108,7 @@ internal class PseudoBooleanInvariant(
         }
         var proposed = 0
         trueByWeight.forEach { w, trueVars ->
-            if (proposed < PAIR_PROPOSAL_CAP) {
+            if (proposed < BOOL_PAIR_PROPOSAL_CAP) {
                 val falseVars = falseByWeight[w]
                 if (falseVars != null) {
                     for (i in 0 until trueVars.size) {
@@ -121,7 +121,7 @@ internal class PseudoBooleanInvariant(
                                 ),
                             )
                             proposed++
-                            if (proposed >= PAIR_PROPOSAL_CAP) return@forEach
+                            if (proposed >= BOOL_PAIR_PROPOSAL_CAP) return@forEach
                         }
                     }
                 }
@@ -173,9 +173,5 @@ internal class PseudoBooleanInvariant(
         }, source.boolVars, oldSum, newSum) { sum, cap ->
             pbDegree(sum, op, words.bound, cap)
         }
-    }
-
-    companion object {
-        private const val PAIR_PROPOSAL_CAP: Int = 32
     }
 }

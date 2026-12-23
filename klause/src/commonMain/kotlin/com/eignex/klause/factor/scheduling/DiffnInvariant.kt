@@ -237,8 +237,8 @@ internal class DiffnInvariant(
         ).propose()
         var emitted = 0
         var attempts = 0
-        while (emitted < DIFFN_STRUCTURED_SWAP_CAP &&
-            attempts < DIFFN_STRUCTURED_SWAP_CAP * DIFFN_SWAP_ATTEMPT_STRIDE
+        while (emitted < SCHEDULING_STRUCTURED_SWAP_CAP &&
+            attempts < SCHEDULING_STRUCTURED_SWAP_CAP * SCHEDULING_SWAP_ATTEMPT_STRIDE
         ) {
             attempts++
             val i = state.rng.nextInt(n)
@@ -305,6 +305,3 @@ internal class DiffnInvariant(
         return true
     }
 }
-
-private const val DIFFN_STRUCTURED_SWAP_CAP: Int = 4
-private const val DIFFN_SWAP_ATTEMPT_STRIDE: Int = 8

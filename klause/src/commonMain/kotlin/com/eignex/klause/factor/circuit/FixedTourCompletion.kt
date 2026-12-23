@@ -33,10 +33,10 @@ internal class FixedTourCompletion(
         val conditioning = assumptions.numBools.toLong() + assumptions.numInts + restrictions.intMinKeys.size +
             restrictions.intMaxKeys.size + restrictions.intHoleVarIds.size + restrictions.intSetKeys.size +
             restrictions.intSetValues.size + successorVariables.size + retainedInts.size
-        if (conditioning > CONDITIONING_WORK) return null
+        if (conditioning > FIXED_TOUR_CONDITIONING_WORK) return null
         val state = prepare(cancellation, accounting) ?: return null
         state.cancelFloor = 0
-        state.workLimit = PROPAGATION_WORK
+        state.workLimit = FIXED_TOUR_PROPAGATION_WORK
         val problem = projection.problem
         try {
             if (!state.seeded || !state.seedAssumptions(assumptions)) return null
@@ -82,7 +82,9 @@ private class TourTrial(
         for (v in state.intDomains.indices) {
             if (cancelled()) return null
             val domain = state.intDomains[v]
-            if (v == objective.varId || occurrences[v].isEmpty() || domain.valueCount !in 2..SELECTOR_VALUES) continue
+            if (v == objective.varId || occurrences[v].isEmpty() ||
+                domain.valueCount !in 2..FIXED_TOUR_SELECTOR_VALUES
+            ) continue
             val value = bestChoice(v, center.intValue(v)) ?: return null
             if (!state.setIntAsDecision(v, value) || !propagate()) return null
         }
@@ -97,7 +99,7 @@ private class TourTrial(
         val values = state.intDomains[variable].values
         for (index in 0 until values.size) {
             val candidate = values.valueAt(index)
-            if (cancelled() || ++choices > SELECTOR_PROBES) return null
+            if (cancelled() || ++choices > FIXED_TOUR_SELECTOR_PROBES) return null
             if (state.setIntAsDecision(variable, candidate) && propagate()) {
                 val next = objectiveBound()
                 if (value == null || better(next, bound) || (next == bound && candidate == preferred)) {
@@ -146,8 +148,3 @@ private class TourTrial(
 
     private fun cancelled(): Boolean = state.runCancelled || stop()
 }
-
-private const val PROPAGATION_WORK = 500_000L
-private const val CONDITIONING_WORK = 65_536L
-private const val SELECTOR_VALUES = 16L
-private const val SELECTOR_PROBES = 96

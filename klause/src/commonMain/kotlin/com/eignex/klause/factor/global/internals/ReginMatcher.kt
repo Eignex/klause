@@ -431,14 +431,11 @@ internal class ReginTarjanScratch(capacity: Int) {
     val iterStack = IntArray(capacity)
 }
 
-// Seven primitive arrays per traversal. Keep at most 50 KiB of payload per search state.
-private const val RETAINED_TARJAN_NODES = 2048
-
 private fun PropagationState.tarjanScratch(total: Int): ReginTarjanScratch {
-    if (total > RETAINED_TARJAN_NODES) return ReginTarjanScratch(total)
+    if (total > REGIN_RETAINED_TARJAN_NODES) return ReginTarjanScratch(total)
     val current = reginTarjanScratch
     if (current != null && current.sccId.size >= total) return current
-    val capacity = maxOf(total, (current?.sccId?.size ?: 0) * 2).coerceAtMost(RETAINED_TARJAN_NODES)
+    val capacity = maxOf(total, (current?.sccId?.size ?: 0) * 2).coerceAtMost(REGIN_RETAINED_TARJAN_NODES)
     return ReginTarjanScratch(capacity).also { reginTarjanScratch = it }
 }
 

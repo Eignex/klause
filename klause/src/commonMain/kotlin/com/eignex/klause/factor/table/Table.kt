@@ -163,7 +163,7 @@ class Table private constructor(
     // Drops tuples with a cell outside its domain. A single survivor pins every variable; no survivor is left to
     // the propagator to refute. Short-support cells need the propagator's cell logic, so only ground tables.
     override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
-        if (hi != null || numTuples > REDUCE_TUPLE_CAP) return Unchanged
+        if (hi != null || numTuples > TABLE_REDUCE_TUPLE_CAP) return Unchanged
         var survivors: LongArrayList? = null
         for (t in 0 until numTuples) {
             var alive = true
@@ -195,10 +195,5 @@ class Table private constructor(
 
             else -> Rewrite(listOf(Table(xs, kept.toLongArray())))
         }
-    }
-
-    private companion object {
-        // A giant table is not re-swept every presolve round.
-        const val REDUCE_TUPLE_CAP: Int = 4096
     }
 }

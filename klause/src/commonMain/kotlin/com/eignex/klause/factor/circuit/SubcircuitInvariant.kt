@@ -16,14 +16,14 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSe
             val cur = state.assignment.intValue(v)
             val d = state.rootDomains[v]
             if (i.toLong() != cur && i.toLong() in d) sink.addChannelingIntSet(state, v, i.toLong())
-            if (d.valueCount <= MAX_TARGETS) {
+            if (d.valueCount <= CIRCUIT_REPAIR_TARGETS) {
                 d.values.forEach { target ->
                     if (target != cur) sink.addChannelingIntSet(state, v, target)
                 }
             } else {
                 if (cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
                 if (cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
-                repeat(MAX_TARGETS) {
+                repeat(CIRCUIT_REPAIR_TARGETS) {
                     val target = d.randomValue(state.rng)
                     if (target != cur) sink.addChannelingIntSet(state, v, target)
                 }
@@ -53,7 +53,9 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSe
         for (i in 0 until n) if (active[i]) activeNodes[ai++] = i else excludedNodes[ei++] = i
         var emitted = 0
         var attempts = 0
-        while (emitted < STRUCTURED_MOVE_CAP && attempts < STRUCTURED_MOVE_CAP * MOVE_ATTEMPT_STRIDE) {
+        while (emitted < SUBCIRCUIT_STRUCTURED_MOVE_CAP &&
+            attempts < SUBCIRCUIT_STRUCTURED_MOVE_CAP * SUBCIRCUIT_MOVE_ATTEMPT_STRIDE
+        ) {
             attempts++
             when (state.rng.nextInt(3)) {
                 0 -> {
@@ -109,10 +111,4 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSe
 
     // A successor value as a node index, or -1 when it names no node; a wide value must not truncate into one.
     private fun nodeOf(value: Long): Int = if (value in 0L until n.toLong()) value.toInt() else -1
-
-    private companion object {
-        const val MAX_TARGETS: Int = 4
-        const val STRUCTURED_MOVE_CAP: Int = 4
-        const val MOVE_ATTEMPT_STRIDE: Int = 8
-    }
 }

@@ -151,8 +151,8 @@ internal class RegularInvariant(
         }
         var emitted = 0
         var attempts = 0
-        while (emitted < REGULAR_STRUCTURED_MOVE_CAP &&
-            attempts < REGULAR_STRUCTURED_MOVE_CAP * REGULAR_MOVE_ATTEMPT_STRIDE
+        while (emitted < AUTOMATON_STRUCTURED_MOVE_CAP &&
+            attempts < AUTOMATON_STRUCTURED_MOVE_CAP * AUTOMATON_MOVE_ATTEMPT_STRIDE
         ) {
             attempts++
             val i = state.rng.nextInt(n)
@@ -225,9 +225,6 @@ internal class RegularInvariant(
         return true
     }
 }
-
-private const val REGULAR_STRUCTURED_MOVE_CAP: Int = 4
-private const val REGULAR_MOVE_ATTEMPT_STRIDE: Int = 6
 
 internal fun buildAcceptingSet(accepting: IntArray): IntHashSet {
     val s = IntHashSet(accepting.size)

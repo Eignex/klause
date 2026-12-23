@@ -24,7 +24,7 @@ internal class MddTransitionIndex(
 ) {
     val hasIntervals: Boolean get() = bwdSymHi != null
     val hasDenseAlphabet: Boolean
-        get() = minSym <= maxSym && (maxSym - minSym).toULong() < MAX_DENSE_SPAN.toULong()
+        get() = minSym <= maxSym && (maxSym - minSym).toULong() < MDD_MAX_DENSE_SPAN.toULong()
     val denseSpan: Int
         get() = if (hasDenseAlphabet) (maxSym - minSym + 1L).toInt() else 0
 
@@ -37,7 +37,7 @@ internal class MddTransitionIndex(
         if (hasIntervals) return null
         preparedSymbols?.let { return it.columns }
         val columns = ArrayList<ExtensionalSupportIndex.Column>(fwdPtr.size)
-        var remaining = ExtensionalSupportIndex.MAX_BYTES
+        var remaining = SUPPORT_INDEX_MAX_BYTES
         for (layer in fwdPtr.indices) {
             val pointers = fwdPtr[layer]
             val column = ExtensionalSupportIndex.buildColumn(pointers.size, remaining, poll) { row ->
@@ -59,9 +59,6 @@ internal class MddTransitionIndex(
     var rootSnapshot: MddRootSnapshot? = null
 
     companion object {
-        // Dense survivor bitsets are bounded so wide interval labels or wide domains use sorted intervals instead.
-        const val MAX_DENSE_SPAN: Int = 1 shl 18
-
         @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
         fun build(
             transitions: LongArray,

@@ -23,8 +23,8 @@ internal class DiffnRelocations(
     fun propose() {
         val start = state.rng.nextInt(xs.size)
         val axis = state.rng.nextBoolean()
-        repeat(RECTANGLE_CAP.coerceAtMost(xs.size)) { offset ->
-            if (emitted >= MOVE_CAP || probes >= PROBE_CAP) return
+        repeat(DIFFN_RELOCATION_RECTANGLE_CAP.coerceAtMost(xs.size)) { offset ->
+            if (emitted >= RELOCATION_MOVE_CAP || probes >= DIFFN_RELOCATION_PROBE_CAP) return
             val i = (start + offset) % xs.size
             val j = state.rng.nextInt(xs.size)
             proposeAxis(
@@ -75,7 +75,7 @@ internal class DiffnRelocations(
     }
 
     private fun offer(requested: List<Move.IntSet>) {
-        if (emitted >= MOVE_CAP || probes >= PROBE_CAP) return
+        if (emitted >= RELOCATION_MOVE_CAP || probes >= DIFFN_RELOCATION_PROBE_CAP) return
         val parts = ArrayList<Move.IntSet>(requested.size)
         for (part in requested) {
             val previous = parts.firstOrNull { it.varId == part.varId }
@@ -105,7 +105,7 @@ internal class DiffnRelocations(
     // Every rectangle reading a changed position or size needs checking against the same final
     // compound assignment. Bounded affected-set admission prevents partial geometry grading.
     private fun feasible(parts: List<Move.IntSet>): Boolean {
-        val affected = IntArray(AFFECTED_CAP)
+        val affected = IntArray(DIFFN_RELOCATION_AFFECTED_CAP)
         var count = 0
         for (i in xs.indices) {
             if (parts.none {
@@ -115,7 +115,7 @@ internal class DiffnRelocations(
             ) {
                 continue
             }
-            if (count == AFFECTED_CAP) return false
+            if (count == DIFFN_RELOCATION_AFFECTED_CAP) return false
             affected[count++] = i
         }
         for (index in 0 until count) {
@@ -152,12 +152,5 @@ internal class DiffnRelocations(
     private fun before(origin: Long, size: Long): Long? {
         val target = origin - size
         return if ((origin xor size) and (origin xor target) < 0L) null else target
-    }
-
-    private companion object {
-        const val RECTANGLE_CAP = 8
-        const val PROBE_CAP = 24
-        const val MOVE_CAP = 4
-        const val AFFECTED_CAP = 8
     }
 }

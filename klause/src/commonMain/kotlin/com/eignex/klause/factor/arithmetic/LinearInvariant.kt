@@ -235,11 +235,11 @@ internal class LinearInvariant(
     // deadline can score, while successive samples still cover different slices of the row.
     private inline fun forEachRepairTerm(state: LocalSearchState, action: (Int) -> Unit) {
         val n = vars.size
-        if (n <= REPAIR_SAMPLE_CAP) {
+        if (n <= LINEAR_REPAIR_SAMPLE_CAP) {
             for (i in 0 until n) action(i)
         } else {
             val rng = state.rng
-            repeat(REPAIR_SAMPLE_CAP) { action(rng.nextInt(n)) }
+            repeat(LINEAR_REPAIR_SAMPLE_CAP) { action(rng.nextInt(n)) }
         }
     }
 
@@ -318,12 +318,12 @@ internal class LinearInvariant(
                 }
             }
         }
-        if (n * (n - 1) / 2 <= PAIR_SAMPLE_CAP) {
+        if (n * (n - 1) / 2 <= LINEAR_PAIR_SAMPLE_CAP) {
             for (a in 0 until n) for (b in a + 1 until n) tryPair(a, b)
         } else {
             val rng = state.rng
             var tried = 0
-            while (tried < PAIR_SAMPLE_CAP) {
+            while (tried < LINEAR_PAIR_SAMPLE_CAP) {
                 val a = rng.nextInt(n)
                 val b = rng.nextInt(n)
                 if (a != b) tryPair(a, b)
@@ -424,12 +424,5 @@ internal class LinearInvariant(
                 }
             }
         }
-    }
-
-    private companion object {
-        // Each scored move costs an apply and a revert; 32 pairs suffice for sum-of-bools equalities.
-        const val PAIR_SAMPLE_CAP: Int = 32
-
-        const val REPAIR_SAMPLE_CAP: Int = 256
     }
 }

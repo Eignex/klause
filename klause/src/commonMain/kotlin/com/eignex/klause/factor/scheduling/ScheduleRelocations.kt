@@ -27,7 +27,7 @@ internal class ScheduleRelocations(
     private val sink: MoveSink,
 ) {
     private var emitted = 0
-    private var reads = READ_CAP
+    private var reads = SCHEDULE_RELOCATION_READ_CAP
     private val envelopes = EnvelopeCompletion(state, sink, factorId)
 
     fun propose() {
@@ -40,7 +40,7 @@ internal class ScheduleRelocations(
         }
         if (latest < 0) return
         compactBlock(tasks)
-        reads = READ_CAP
+        reads = SCHEDULE_RELOCATION_READ_CAP
         relocate(latest)
         val sampled = tasks[state.rng.nextInt(tasks.size)]
         if (sampled != latest) relocate(sampled)
@@ -66,10 +66,10 @@ internal class ScheduleRelocations(
         if (choice < 0 || !sink.allowsInt(choice) || cumulativeReads(state.projection.intOccurrences[choice])) return
         val current = state.assignment.intValue(choice)
         val domain = state.rootDomains[choice]
-        val values = domain.spanOrNull(CHOICE_SPAN)
-        val offset = state.rng.nextInt(CHOICE_SPAN.toInt())
-        repeat(CHOICE_CAP) { k ->
-            if (emitted >= MOVE_CAP || reads <= 0) return
+        val values = domain.spanOrNull(SCHEDULE_RELOCATION_CHOICE_SPAN)
+        val offset = state.rng.nextInt(SCHEDULE_RELOCATION_CHOICE_SPAN.toInt())
+        repeat(SCHEDULE_RELOCATION_CHOICE_CAP) { k ->
+            if (emitted >= RELOCATION_MOVE_CAP || reads <= 0) return
             val value = when (values) {
                 null -> domain.randomValue(state.rng)
                 else -> values.valueAt((offset + k) % values.size)
@@ -185,14 +185,18 @@ internal class ScheduleRelocations(
         val order = argsortBy(tasks.size) { a, b ->
             state.assignment.intValue(own.starts[tasks[a]]).compareTo(state.assignment.intValue(own.starts[tasks[b]]))
         }
-        val first = if (order.size <= BLOCK_CAP) 0 else state.rng.nextInt(order.size - BLOCK_CAP + 1)
+        val first = if (order.size <= SCHEDULE_RELOCATION_BLOCK_CAP) {
+            0
+        } else {
+            state.rng.nextInt(order.size - SCHEDULE_RELOCATION_BLOCK_CAP + 1)
+        }
         val placements = ArrayList<Placement>()
         val timelines = ArrayList<CumulativeLsState>()
         val before = LongArrayList()
         var floor = Long.MIN_VALUE
         var admitted = false
         try {
-            for (position in first until minOf(order.size, first + BLOCK_CAP)) {
+            for (position in first until minOf(order.size, first + SCHEDULE_RELOCATION_BLOCK_CAP)) {
                 val i = tasks[order[position]]
                 val task = taskAt(own.starts[i]) ?: continue
                 val target = earliestStart(task, NO_CHOICE, 0L, floor)
@@ -261,7 +265,7 @@ internal class ScheduleRelocations(
     }
 
     private fun offer(placements: List<Placement>, replayed: Boolean = false) {
-        if (emitted >= MOVE_CAP || (!replayed && reads <= 0)) return
+        if (emitted >= RELOCATION_MOVE_CAP || (!replayed && reads <= 0)) return
         val choice = placements.firstOrNull { it.choiceVar >= 0 }
         val geometry = ArrayList<Move.IntSet>(placements.size + 1)
         for (placement in placements) geometry.add(Move.IntSet(placement.task.start, placement.target))
@@ -428,10 +432,5 @@ internal class ScheduleRelocations(
     private companion object {
         const val NO_CHOICE = -1
         const val NO_CONFLICT = Long.MIN_VALUE
-        const val READ_CAP = 32_768
-        const val MOVE_CAP = 4
-        const val CHOICE_CAP = 3
-        const val CHOICE_SPAN = 16L
-        const val BLOCK_CAP = 32
     }
 }

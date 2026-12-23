@@ -433,8 +433,8 @@ internal class FloatLinearInvariant private constructor(
         val needIncrease = goal > sum
         if (boolLits.isNotEmpty()) {
             val m = boolLits.size
-            val sampled = m > REPAIR_SAMPLE_CAP
-            repeat(if (sampled) REPAIR_SAMPLE_CAP else m) { k ->
+            val sampled = m > LINEAR_REPAIR_SAMPLE_CAP
+            repeat(if (sampled) LINEAR_REPAIR_SAMPLE_CAP else m) { k ->
                 val idx = if (sampled) state.rng.nextInt(m) else k
                 val lit = boolLits[idx]
                 val v = Lit.variable(lit)
@@ -446,8 +446,8 @@ internal class FloatLinearInvariant private constructor(
             }
         }
         val rn = realVars.size
-        val sampledReals = rn > REPAIR_SAMPLE_CAP
-        repeat(if (sampledReals) REPAIR_SAMPLE_CAP else rn) { k ->
+        val sampledReals = rn > LINEAR_REPAIR_SAMPLE_CAP
+        repeat(if (sampledReals) LINEAR_REPAIR_SAMPLE_CAP else rn) { k ->
             val i = if (sampledReals) state.rng.nextInt(rn) else k
             val c = realCoeffs[i]
             if (c == 0.0) return@repeat
@@ -457,8 +457,8 @@ internal class FloatLinearInvariant private constructor(
             if (target.isFinite() && target != cur) sink.addRealSet(r, target)
         }
         val inN = intVars.size
-        val sampledInts = inN > REPAIR_SAMPLE_CAP
-        repeat(if (sampledInts) REPAIR_SAMPLE_CAP else inN) { k ->
+        val sampledInts = inN > LINEAR_REPAIR_SAMPLE_CAP
+        repeat(if (sampledInts) LINEAR_REPAIR_SAMPLE_CAP else inN) { k ->
             val i = if (sampledInts) state.rng.nextInt(inN) else k
             val c = intCoeffs[i]
             if (c == 0.0) return@repeat
@@ -553,8 +553,8 @@ internal class FloatLinearInvariant private constructor(
         val acc = sumOf(state, factorId)
         val sum = acc.sum.value()
         if (!sum.isFinite() || shortfall(acc.sum.hi, acc.sum.lo) != 0.0) return
-        val realLimit = minOf(realVars.size, COUPLED_REAL_CAP)
-        val discreteLimit = minOf(intVars.size, COUPLED_DISCRETE_CAP)
+        val realLimit = minOf(realVars.size, REAL_ROW_COUPLED_REAL_CAP)
+        val discreteLimit = minOf(intVars.size, REAL_ROW_COUPLED_DISCRETE_CAP)
         for (di in 0 until discreteLimit) {
             val v = intVars[di]
             val cv = intCoeffs[di]
@@ -582,7 +582,7 @@ internal class FloatLinearInvariant private constructor(
                 }
             }
         }
-        val boolLimit = minOf(boolLits.size, COUPLED_DISCRETE_CAP)
+        val boolLimit = minOf(boolLits.size, REAL_ROW_COUPLED_DISCRETE_CAP)
         for (bi in 0 until boolLimit) {
             val lit = boolLits[bi]
             val cb = boolCoeffs[bi]
@@ -633,10 +633,6 @@ internal class FloatLinearInvariant private constructor(
     }
 
     internal companion object {
-        const val REPAIR_SAMPLE_CAP: Int = 256
-        const val COUPLED_DISCRETE_CAP: Int = 16
-        const val COUPLED_REAL_CAP: Int = 4
-
         fun ofFloatStorage(factor: Linear, storage: LinearStorage.Float64): FloatLinearInvariant {
             val boolCount = factor.boolLits.size
             val boolCoeffs = DoubleArray(boolCount) { storage.discreteCoefficients.at(it) }

@@ -72,7 +72,7 @@ internal class MddIncrementalState(
     private val bwdSym = idx.bwdSym
     private val bwdSymHi = idx.bwdSymHi
 
-    // Dense survivor bitsets and root snapshots require an alphabet that fits within MAX_DENSE_SPAN.
+    // Dense survivor bitsets and root snapshots require an alphabet that fits within MDD_MAX_DENSE_SPAN.
     private val minSym = idx.minSym
     private val maxSym = idx.maxSym
     private val denseAlphabet = idx.hasDenseAlphabet
@@ -314,7 +314,7 @@ internal class MddIncrementalState(
             owner.checkFiniteWork()
             val d = state.intDomains[seq[i]]
             val domSpanU = (d.max - d.min).toULong()
-            if (domSpanU < MddTransitionIndex.MAX_DENSE_SPAN.toULong()) {
+            if (domSpanU < MDD_MAX_DENSE_SPAN.toULong()) {
                 if (!pruneDenseLayer(state, i, d, (domSpanU + 1UL).toInt(), ant)) return false
             } else {
                 if (!pruneWideLayer(state, i, d, ant)) return false
@@ -430,7 +430,7 @@ internal class MddIncrementalState(
             return false
         }
         if (mergedLo.size == 1) return true
-        var walkBudget = MAX_WIDE_GAP_WALK.toLong()
+        var walkBudget = MDD_MAX_WIDE_GAP_WALK.toLong()
         var skippedGap = false
         for (g in 0 until mergedLo.size - 1) {
             owner.checkFiniteWork()
@@ -457,7 +457,7 @@ internal class MddIncrementalState(
             }
         }
         if (skippedGap) {
-            val sparse = state.intDomains[v].spanOrNull(MAX_WIDE_GAP_WALK.toLong())
+            val sparse = state.intDomains[v].spanOrNull(MDD_MAX_WIDE_GAP_WALK.toLong())
             if (sparse != null) {
                 val toRemove = LongArrayList()
                 sparse.forEachValue { s ->
@@ -782,7 +782,5 @@ internal class MddIncrementalState(
         const val COST = 1
         const val PRUNE_LOWER = 2
         const val PRUNE_UPPER = 3
-
-        private const val MAX_WIDE_GAP_WALK: Int = 4096
     }
 }

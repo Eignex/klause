@@ -78,7 +78,7 @@ internal class ConflictTablePropagator(
             return state.tightenIntMax(v, lo - 1L, ant)
         }
         val span = (hiC - lo).toULong()
-        if (span <= INTERIOR_PRUNE_CAP) {
+        if (span <= CONFLICT_TABLE_INTERIOR_PRUNE_CAP) {
             var value = lo
             while (true) {
                 state.checkFiniteWork()
@@ -88,9 +88,5 @@ internal class ConflictTablePropagator(
             }
         }
         return true
-    }
-
-    private companion object {
-        const val INTERIOR_PRUNE_CAP = 64UL
     }
 }

@@ -190,7 +190,9 @@ internal class NValueInvariant(
         val s = state.refPayload[factorId] as NValueState
         var emitted = 0
         var attempts = 0
-        while (emitted < STRUCTURED_MOVE_CAP && attempts < STRUCTURED_MOVE_CAP * MOVE_ATTEMPT_STRIDE) {
+        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
+            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
+        ) {
             attempts++
             val i = state.rng.nextInt(xs.size)
             if (!presentNvInvFn(state, i)) continue
@@ -269,11 +271,6 @@ internal class NValueInvariant(
     private fun largestInDomainAtMost(d: IntDomain, bound: Int): Long? = d.floorOrNull(bound.toLong())
 
     private fun smallestInDomainAtLeast(d: IntDomain, bound: Int): Long? = d.ceilingOrNull(bound.toLong())
-
-    companion object {
-        const val STRUCTURED_MOVE_CAP: Int = 4
-        const val MOVE_ATTEMPT_STRIDE: Int = 6
-    }
 }
 
 internal class NValueState(val counts: MutableLongIntMap, var distinctCount: Int)

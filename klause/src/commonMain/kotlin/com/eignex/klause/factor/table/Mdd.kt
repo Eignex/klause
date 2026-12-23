@@ -140,7 +140,7 @@ class Mdd(
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod", "ReturnCount")
     override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
         val records = transitions.size / recordStride
-        if (records == 0 || records > MINIMIZE_RECORD_CAP || initial !in 0 until numStatesPerLayer[0]) {
+        if (records == 0 || records > MDD_MINIMIZE_RECORD_CAP || initial !in 0 until numStatesPerLayer[0]) {
             return Unchanged
         }
         val n = seq.size
@@ -234,10 +234,5 @@ class Mdd(
                 ),
             ),
         )
-    }
-
-    private companion object {
-        // A giant diagram is not re-swept each presolve round.
-        const val MINIMIZE_RECORD_CAP: Int = 100_000
     }
 }

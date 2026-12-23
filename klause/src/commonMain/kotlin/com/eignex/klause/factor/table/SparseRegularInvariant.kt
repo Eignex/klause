@@ -63,7 +63,7 @@ internal class SparseRegularInvariant(
                     val sym = csr.outSym[e]
                     if (sym != value && sym in dom) {
                         sink.addChannelingIntSet(state, v, sym)
-                        if (++emitted >= MAX_REPAIR_MOVES) break
+                        if (++emitted >= SPARSE_REGULAR_MAX_REPAIR_MOVES) break
                     }
                 }
                 return
@@ -85,7 +85,7 @@ internal class SparseRegularInvariant(
             val sym = csr.outSym[e]
             if (csr.isAccepting[csr.outDst[e]] && sym != value && sym in dom) {
                 sink.addChannelingIntSet(state, v, sym)
-                if (++emitted >= MAX_REPAIR_MOVES) break
+                if (++emitted >= SPARSE_REGULAR_MAX_REPAIR_MOVES) break
             }
         }
     }
@@ -106,7 +106,7 @@ internal class SparseRegularInvariant(
         val scratch = state.sparseRegularScratch?.takeIf { it.first.size > numStates }
             ?.also { state.sparseRegularScratch = null } ?: Scratch(numStates)
         val result = distance(state, overrideVar, overrideValue, interruptible, scratch)
-        if (scratch.first.size <= MAX_RETAINED) state.sparseRegularScratch = scratch
+        if (scratch.first.size <= SPARSE_REGULAR_MAX_RETAINED) state.sparseRegularScratch = scratch
         return result
     }
 
@@ -162,10 +162,5 @@ internal class SparseRegularInvariant(
             if (csr.isAccepting[q] && curCost[q] < best) best = curCost[q]
         }
         return best
-    }
-
-    private companion object {
-        const val MAX_RETAINED = 1 shl 16
-        const val MAX_REPAIR_MOVES = 4
     }
 }
