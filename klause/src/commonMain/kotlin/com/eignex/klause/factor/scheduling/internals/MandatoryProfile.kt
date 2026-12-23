@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.scheduling.internals
 
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.LongArrayList
 import kotlin.math.max
@@ -81,14 +82,8 @@ internal class MandatoryProfile {
 
     fun maxLevelOver(from: Long, to: Long): Long {
         if (from >= to) return 0
-        var lo = 0
-        var hi = segCount
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (segToA[mid] <= from) lo = mid + 1 else hi = mid
-        }
         var best = 0L
-        var k = lo
+        var k = firstSegmentEndingAfter(from)
         while (k < segCount && segFromA[k] < to) {
             if (segLevelA[k] > best) best = segLevelA[k]
             k++
@@ -106,15 +101,7 @@ internal class MandatoryProfile {
         lstI: Long,
         ectI: Long,
     ): Boolean {
-        // Segments are sorted by time, so binary-search the first one ending past `s`: this runs
-        // once per task per propagation, and a linear scan dominates dense-Cumulative profiles.
-        var lo = 0
-        var hi = segCount
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (segToA[mid] <= s) lo = mid + 1 else hi = mid
-        }
-        var k = lo
+        var k = firstSegmentEndingAfter(s)
         while (k < segCount && segFromA[k] < sPlusD) {
             var effective = segLevelA[k]
             if (ownsMandatory) {
@@ -127,4 +114,8 @@ internal class MandatoryProfile {
         }
         return false
     }
+
+    // Segments are sorted by time. This runs once per task per propagation, and a linear scan dominates
+    // dense-Cumulative profiles.
+    private fun firstSegmentEndingAfter(time: Long): Int = partitionPoint(0, segCount) { segToA[it] <= time }
 }

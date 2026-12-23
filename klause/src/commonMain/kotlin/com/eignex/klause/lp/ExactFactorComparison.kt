@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.holds
 import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.sortedRowTerms
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -478,30 +479,19 @@ private fun sortTermArrays(columns: IntArray, coefficients: Array<BigFraction>) 
         return
     }
     // Heapsort avoids recursion and extra allocations for wide unsorted rows.
-    fun siftDown(start: Int, end: Int) {
-        var root = start
-        while (true) {
-            var child = (root shl 1) + 1
-            if (child >= end) break
-            if (child + 1 < end && columns[child] < columns[child + 1]) child++
-            if (columns[root] >= columns[child]) break
-            val tmpCol = columns[root]
-            columns[root] = columns[child]
-            columns[child] = tmpCol
-            val tmpCoeff = coefficients[root]
-            coefficients[root] = coefficients[child]
-            coefficients[child] = tmpCoeff
-            root = child
-        }
+    fun swap(a: Int, b: Int) {
+        val column = columns[a]
+        columns[a] = columns[b]
+        columns[b] = column
+        val coefficient = coefficients[a]
+        coefficients[a] = coefficients[b]
+        coefficients[b] = coefficient
     }
+    fun siftDown(start: Int, end: Int) =
+        siftHeapDown(start, end, { a, b -> columns[a] > columns[b] }, { a, b -> swap(a, b) })
     for (start in (n ushr 1) - 1 downTo 0) siftDown(start, n)
     for (end in n - 1 downTo 1) {
-        val tmpCol = columns[0]
-        columns[0] = columns[end]
-        columns[end] = tmpCol
-        val tmpCoeff = coefficients[0]
-        coefficients[0] = coefficients[end]
-        coefficients[end] = tmpCoeff
+        swap(0, end)
         siftDown(0, end)
     }
 }

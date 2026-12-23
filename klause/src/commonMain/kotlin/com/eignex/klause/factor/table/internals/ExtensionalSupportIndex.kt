@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.table.internals
 
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
 
 internal class ExtensionalSupportIndex private constructor(val columns: Array<Column>, val retainedBytes: Long) {
@@ -16,15 +17,8 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
         private val words: Int,
         val retainedBytes: Long,
     ) {
-        fun valueCount(lower: Long, upper: Long): Int {
-            var lo = 0
-            var hi = values.size
-            while (lo < hi) {
-                val mid = (lo + hi) ushr 1
-                if (values[mid] <= upper) lo = mid + 1 else hi = mid
-            }
-            return (lo - lowerBound(lower)).coerceAtLeast(0)
-        }
+        fun valueCount(lower: Long, upper: Long): Int =
+            (partitionPoint(0, values.size) { values[it] <= upper } - lowerBound(lower)).coerceAtLeast(0)
 
         fun forEachValue(lower: Long, upper: Long, visit: (Long, Int) -> Unit) {
             var bucket = lowerBound(lower)
@@ -137,15 +131,7 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
             }
         }
 
-        private fun lowerBound(value: Long): Int {
-            var lo = 0
-            var hi = values.size
-            while (lo < hi) {
-                val mid = (lo + hi) ushr 1
-                if (values[mid] < value) lo = mid + 1 else hi = mid
-            }
-            return lo
-        }
+        private fun lowerBound(value: Long): Int = partitionPoint(0, values.size) { values[it] < value }
     }
 
     companion object {
