@@ -15,6 +15,7 @@ import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -95,7 +96,7 @@ internal fun Compiler.Builder.element(e: XmlElement) {
 internal fun Compiler.Builder.elementMatrix(e: XmlElement, matrix: XmlElement) {
     requireAnySelectionRank(e)
     val (rowOffset, colOffset) = matrixAxisOffsets(e, matrix)
-    val idxTokens = requireNotNull(e.child("index")).textContent.splitWs()
+    val idxTokens = requireNotNull(e.child("index")).textContent.splitWhitespace()
     if (idxTokens.size != 2) throw UnsupportedXcsp3Exception("element: matrix needs a 2-D <index>")
     val i = singleTermVar(idxTokens[0])
     val j = singleTermVar(idxTokens[1])
@@ -484,7 +485,7 @@ internal fun Compiler.Builder.allEqual(e: XmlElement) {
 }
 
 internal fun Compiler.Builder.minMax(e: XmlElement, max: Boolean) {
-    val vars = requireNotNull(e.child("list")).textContent.splitWs()
+    val vars = requireNotNull(e.child("list")).textContent.splitWhitespace()
         .flatMap { tok -> expandNames(tok).map { termVar(it) } }.toIntArray()
     requireAnySelectionRank(e)
     val index = e.child("index")
@@ -519,7 +520,7 @@ internal fun Compiler.Builder.cardinality(e: XmlElement) {
     // closed="true" additionally forbids any variable taking a value outside <values>.
     val closed = valuesEl.attr("closed").equals("true", ignoreCase = true)
     val occursText = requireNotNull(e.child("occurs")).textContent.trim()
-    val occTokens = occursText.splitWs()
+    val occTokens = occursText.splitWhitespace()
     val exact = parseInts(occursText)
     when {
         occTokens.any { ".." in it } -> {
@@ -585,7 +586,7 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
     when {
         // `Σ size[i]·[list[i]=b] = loads[b]`
         loadsEl != null -> {
-            val loadNames = loadsEl.textContent.splitWs().flatMap { expandNames(it) }
+            val loadNames = loadsEl.textContent.splitWhitespace().flatMap { expandNames(it) }
             val loadVars = IntArray(loadNames.size) { termVar(loadNames[it]) }
             val coefficients = LongArray(sizes.size + 1) { if (it < sizes.size) sizes[it].toLong() else -1L }
             for (b in loadVars.indices) {

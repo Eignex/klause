@@ -552,7 +552,7 @@ internal class SmtLibIncrementalBackend(
     private fun lowerAtom(raw: String, locals: Map<String, SmtTerm>, expectedSort: SmtTermSort?): SmtTerm {
         if (raw == "true") return termSession.boolConst(true)
         if (raw == "false") return termSession.boolConst(false)
-        if (isNumeral(raw)) {
+        if (isSmtNumeral(raw)) {
             val intVal = parseBigInt(raw)
             return if (expectedSort == SmtTermSort.Real) {
                 termSession.realConst(BigFraction.of(intVal, BIG_ONE))
@@ -910,7 +910,7 @@ internal class SmtLibIncrementalBackend(
         return when (expr) {
             is SExpr.Atom -> {
                 when {
-                    isNumeral(expr.text) -> BigFraction.of(parseBigInt(expr.text), BIG_ONE) to false
+                    isSmtNumeral(expr.text) -> BigFraction.of(parseBigInt(expr.text), BIG_ONE) to false
                     isDecimal(expr.text) -> parseDecimalFraction(expr.text) to true
                     else -> null
                 }
@@ -1331,13 +1331,10 @@ internal class SmtLibIncrementalBackend(
         return null
     }
 
-    private fun isNumeral(text: String): Boolean =
-        text.isNotEmpty() && text.all { it in '0'..'9' } && (text.length == 1 || text[0] != '0')
-
     private fun isDecimal(text: String): Boolean {
         val dot = text.indexOf('.')
         if (dot <= 0 || dot >= text.lastIndex) return false
-        return isNumeral(text.substring(0, dot)) && text.substring(dot + 1).all { it in '0'..'9' }
+        return isSmtNumeral(text.substring(0, dot)) && text.substring(dot + 1).all { it in '0'..'9' }
     }
 
     private fun parseDecimalFraction(text: String): BigFraction {

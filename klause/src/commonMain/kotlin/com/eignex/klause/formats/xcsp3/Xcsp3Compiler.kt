@@ -3,6 +3,7 @@ package com.eignex.klause.formats.xcsp3
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.IntDomain
@@ -12,7 +13,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.intdomain.intDomainFromRuns
-import com.eignex.klause.ir.values
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
@@ -44,21 +44,6 @@ import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
-
-// Allocates no matcher state per call.
-internal fun String.splitWs(): List<String> {
-    val out = ArrayList<String>()
-    val n = length
-    var i = 0
-    while (i < n) {
-        while (i < n && this[i].isWhitespace()) i++
-        if (i >= n) break
-        val start = i
-        while (i < n && !this[i].isWhitespace()) i++
-        out.add(substring(start, i))
-    }
-    return out
-}
 
 internal fun bracketInts(s: String): IntArray {
     val out = IntArrayList()
@@ -146,19 +131,11 @@ internal object Compiler {
             return newAuxVar(value, value).also { constVars.put(value, it) }
         }
 
-        // A group's rows share one `<transitions>` String object, so the last automaton is cached by identity.
-        internal var cachedAutomatonText: String? = null
-        internal var cachedAutomaton: SparseAutomaton? = null
-
-        internal var cachedMddText: String? = null
-        internal var cachedMddResult: MddResult? = null
+        internal val automata = GroupCache<SparseAutomaton>()
+        internal val mddResults = GroupCache<MddResult>()
 
         // Rows share the parsed tuple arrays read-only; an identical high-arity table per row can exhaust the heap.
-        internal var cachedSupportsText: String? = null
-        internal var cachedSupportTemplate: SupportTemplate? = null
-
-        internal var cachedConflictsText: String? = null
-        internal var cachedConflictTemplate: ConflictTemplate? = null
+        internal val rowTemplates = GroupCache<RowTemplate>()
 
         fun declareVar(e: XmlElement) {
             when (e.tag) {
@@ -202,7 +179,7 @@ internal object Compiler {
             for (part in e.children) {
                 if (part.tag != "domain") throw UnsupportedXcsp3Exception("array child '${part.tag}'")
                 val dom = domainFor(part)
-                for (tok in part.attr("for").splitWs()) {
+                for (tok in part.attr("for").splitWhitespace()) {
                     if (tok == "others") {
                         others = dom
                         continue
@@ -255,7 +232,7 @@ internal object Compiler {
 
         internal fun parseDomain(text: String): IntDomain {
             val intervals = ArrayList<LongRange>()
-            for (tok in text.splitWs()) {
+            for (tok in text.splitWhitespace()) {
                 val separator = tok.indexOf("..")
                 val a: Long
                 val b: Long
@@ -359,7 +336,7 @@ internal object Compiler {
             objectiveMaximize = maximize
             val type = e.attr("type").ifBlank { "sum" }
             val listText = e.child("list")?.textContent ?: e.textContent
-            val termVars = listText.splitWs()
+            val termVars = listText.splitWhitespace()
                 .flatMap { tok -> expandNames(tok).map { termVar(it, shareIndicators = type == "sum") } }.toIntArray()
             if (termVars.isEmpty()) throw UnsupportedXcsp3Exception("objective: empty <list>")
             val coeffs = coeffsOrUnit(e.child("coeffs")?.textContent, termVars.size)
@@ -576,7 +553,7 @@ internal object Compiler {
 
         // Null when any token is not an integer, which callers treat as "not constant".
         internal fun parseInts(text: String?): IntArray? {
-            val toks = text?.splitWs() ?: return null
+            val toks = text?.splitWhitespace() ?: return null
             val out = ArrayList<Int>(toks.size)
             for (tok in toks) {
                 val rle = parseRle(tok)
@@ -598,7 +575,7 @@ internal object Compiler {
         // Builds an IntArray directly: a large `<list>` would otherwise box every resolved id.
         internal fun refList(text: String): IntArray {
             val out = IntArrayList()
-            for (tok in text.splitWs()) for (name in expandNames(tok)) out.add(termVar(name))
+            for (tok in text.splitWhitespace()) for (name in expandNames(tok)) out.add(termVar(name))
             return out.toIntArray()
         }
 
@@ -716,7 +693,7 @@ internal object Compiler {
             val listElem = lists[0]
             val template = e.children.firstOrNull { it.tag != "list" }
                 ?: throw UnsupportedXcsp3Exception("slide: missing template constraint")
-            val names = listElem.textContent.splitWs().flatMap { expandNames(it) }
+            val names = listElem.textContent.splitWhitespace().flatMap { expandNames(it) }
             val used = template.explicitParamIndices()
             val collect = listElem.attr("collect").toIntOrNull() ?: ((used.maxOrNull() ?: 0) + 1)
             require(collect >= 1) { "slide: collect must be >= 1" }
@@ -816,7 +793,8 @@ internal object Compiler {
             }
         }
 
-        private fun argsTokens(args: XmlElement): List<String> = args.textContent.splitWs().flatMap { expandNames(it) }
+        private fun argsTokens(args: XmlElement): List<String> =
+            args.textContent.splitWhitespace().flatMap { expandNames(it) }
 
         private fun applyGroupRow(
             template: XmlElement,

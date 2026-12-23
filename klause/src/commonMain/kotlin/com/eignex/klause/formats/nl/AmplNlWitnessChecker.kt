@@ -1467,8 +1467,8 @@ internal object AmplNlWitnessChecker {
             EvalResult.Undefined -> CondTruth.UNDEFINED
         }
         is DirectExpr.Op -> when (expr.opcode) {
-            20, 71 -> evalShortCircuitOr(expr.args, coords, exactCoords, negZero, tol)
-            21, 70 -> evalShortCircuitAnd(expr.args, coords, exactCoords, negZero, tol)
+            20, 71 -> evalShortCircuit(expr.args, CondTruth.FALSE, coords, exactCoords, negZero, tol)
+            21, 70 -> evalShortCircuit(expr.args, CondTruth.TRUE, coords, exactCoords, negZero, tol)
             22 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol, ::compareLt)
             23 -> evalCompare(expr.args[0], expr.args[1], coords, exactCoords, negZero, tol) { a, b ->
                 compareLe(a, b, tol)
@@ -1507,36 +1507,20 @@ internal object AmplNlWitnessChecker {
         }
     }
 
-    private fun evalShortCircuitOr(
+    // The first condition other than [neutral], which is what an empty or exhausted operand list evaluates to.
+    private fun evalShortCircuit(
         args: List<DirectExpr>,
+        neutral: CondTruth,
         coords: Array<RealBox>,
         exactCoords: Array<BigFraction?>,
         negZero: Array<Boolean?>,
         tol: Double,
     ): CondTruth {
         for (arg in args) {
-            when (val r = evalCondition(arg, coords, exactCoords, negZero, tol)) {
-                CondTruth.TRUE, CondTruth.UNDEFINED, CondTruth.INDETERMINATE -> return r
-                CondTruth.FALSE -> Unit
-            }
+            val truth = evalCondition(arg, coords, exactCoords, negZero, tol)
+            if (truth != neutral) return truth
         }
-        return CondTruth.FALSE
-    }
-
-    private fun evalShortCircuitAnd(
-        args: List<DirectExpr>,
-        coords: Array<RealBox>,
-        exactCoords: Array<BigFraction?>,
-        negZero: Array<Boolean?>,
-        tol: Double,
-    ): CondTruth {
-        for (arg in args) {
-            when (val r = evalCondition(arg, coords, exactCoords, negZero, tol)) {
-                CondTruth.FALSE, CondTruth.UNDEFINED, CondTruth.INDETERMINATE -> return r
-                CondTruth.TRUE -> Unit
-            }
-        }
-        return CondTruth.TRUE
+        return neutral
     }
 
     private inline fun evalCompare(
