@@ -79,24 +79,8 @@ data class OpenHintUsageStats(
     val forwardUncovered: Long = 0,
     /** Actual primitive callbacks that returned no preference, before owner masking. */
     val primitiveProviderNone: Long = 0,
-    /** Largest supplied source Boolean coordinate count; null when unobserved. */
-    val sourceBooleansMax: Long? = null,
-    /** Largest supplied original clause count; null when unobserved. */
-    val sourceClausesMax: Long? = null,
-    /** Largest supplied primitive input count, including duplicates; null when unobserved. */
-    val sourcePrimitiveEntriesMax: Long? = null,
-    /** Largest completed raw clause prefix; null when no raw stage was observed. */
-    val rawClausesMax: Long? = null,
-    /** Largest validated raw literal prefix, including tautological clauses; null when unobserved. */
-    val rawLiteralsMax: Long? = null,
-    /** Largest number of completed raw incidence appends; null when unobserved. */
-    val rawIncidencesMax: Long? = null,
-    /** Largest completed raw distinct-variable bucket count; null when unobserved. */
-    val rawVariablesMax: Long? = null,
-    /** Private raw-stage visit debits; null when unobserved, not external meter acknowledgement or completion. */
-    val rawLedgerDebits: Long? = null,
 ) {
-    /** Merge events and observed ledger debits by saturating sum, and observed construction maxima by maximum. */
+    /** Merge events by saturating sum. */
     fun mergedWith(other: OpenHintUsageStats): OpenHintUsageStats = OpenHintUsageStats(
         noProvider = saturatedAdd(noProvider, other.noProvider),
         indexesAdmitted = saturatedAdd(indexesAdmitted, other.indexesAdmitted),
@@ -120,14 +104,6 @@ data class OpenHintUsageStats(
         earlyPointUnavailable = saturatedAdd(earlyPointUnavailable, other.earlyPointUnavailable),
         forwardUncovered = saturatedAdd(forwardUncovered, other.forwardUncovered),
         primitiveProviderNone = saturatedAdd(primitiveProviderNone, other.primitiveProviderNone),
-        sourceBooleansMax = maxHintObservation(sourceBooleansMax, other.sourceBooleansMax),
-        sourceClausesMax = maxHintObservation(sourceClausesMax, other.sourceClausesMax),
-        sourcePrimitiveEntriesMax = maxHintObservation(sourcePrimitiveEntriesMax, other.sourcePrimitiveEntriesMax),
-        rawClausesMax = maxHintObservation(rawClausesMax, other.rawClausesMax),
-        rawLiteralsMax = maxHintObservation(rawLiteralsMax, other.rawLiteralsMax),
-        rawIncidencesMax = maxHintObservation(rawIncidencesMax, other.rawIncidencesMax),
-        rawVariablesMax = maxHintObservation(rawVariablesMax, other.rawVariablesMax),
-        rawLedgerDebits = sumHintObservation(rawLedgerDebits, other.rawLedgerDebits),
     )
 }
 
@@ -187,16 +163,4 @@ internal class OpenHintUsageSink {
         primitiveSelections = primitiveSelections,
         gateSelections = gateSelections,
     )
-}
-
-private fun maxHintObservation(left: Long?, right: Long?): Long? = when {
-    left == null -> right
-    right == null -> left
-    else -> maxOf(left, right)
-}
-
-private fun sumHintObservation(left: Long?, right: Long?): Long? = when {
-    left == null -> right
-    right == null -> left
-    else -> saturatedAdd(left, right)
 }
