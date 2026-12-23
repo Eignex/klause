@@ -39,10 +39,6 @@ internal class DependentEqualitiesResult(
 // integer and real namespaces disjoint. Only a whole single-equality slot can be tombstoned; implied rows from
 // non-linear factors remain premises. Binary partition equations retain finite search structure.
 internal object DependentEqualities {
-    // Reading a row or converting one coefficient to exact form, in simplex-operation units. Elimination
-    // steps keep the lattice weight, which prices big-integer arithmetic.
-    internal const val ROW_READ_WORK_WEIGHT = 45L
-
     private val limits = EchelonLimits(maxRowEntries = 4096, maxTotalEntries = 262144, maxBits = 4096)
 
     fun dropImpliedOnMatrix(
@@ -120,7 +116,7 @@ internal object DependentEqualities {
             if (scan.poll()) {
                 return DependentEqualitiesResult(changed = false, infeasible = false, interrupted = true)
             }
-            scan.charge(ROW_READ_WORK_WEIGHT)
+            scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT)
             val mRow = matrix.rowOrNull(slot)
             if (mRow != null) {
                 if (!isUnconditionalExactEquality(mRow)) continue
@@ -265,7 +261,7 @@ internal object DependentEqualities {
                 val bound = bigIntOf(row.lower)
                 val merged = HashMap<Int, BigInt>(row.size)
                 for (k in 0 until row.size) {
-                    scan.charge(ROW_READ_WORK_WEIGHT)
+                    scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT)
                     if (scan.poll()) return null
                     val coeff = bigIntOf(row.coeffs[k])
                     if (!coeff.isZero()) merged[row.refs[k]] = coeff
@@ -277,7 +273,7 @@ internal object DependentEqualities {
                 if (bound.magnitudeBitLength() > limits.maxBits) return null
                 val merged = HashMap<Int, BigInt>(row.size)
                 for (k in 0 until row.size) {
-                    scan.charge(ROW_READ_WORK_WEIGHT)
+                    scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT)
                     if (scan.poll()) return null
                     val coeff = row.coeffs[k]
                     if (coeff.magnitudeBitLength() > limits.maxBits) return null
@@ -288,7 +284,7 @@ internal object DependentEqualities {
             is MatrixRow.DoubleRow -> {
                 val values = ArrayList<BigFraction>(row.size + 1)
                 values.add(BigFraction.ofDouble(row.lower) ?: return null)
-                scan.charge(ROW_READ_WORK_WEIGHT * row.size)
+                scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT * row.size)
                 for (k in 0 until row.size) {
                     if (scan.poll()) return null
                     values.add(BigFraction.ofDouble(row.coeffs[k]) ?: return null)
@@ -299,7 +295,7 @@ internal object DependentEqualities {
                 if (bound.magnitudeBitLength() > limits.maxBits) return null
                 val merged = HashMap<Int, BigInt>(row.size)
                 for (k in 0 until row.size) {
-                    scan.charge(ROW_READ_WORK_WEIGHT)
+                    scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT)
                     if (scan.poll()) return null
                     val coeff = values[k + 1].num * (denominator / values[k + 1].den)
                     if (coeff.magnitudeBitLength() > limits.maxBits) return null
@@ -316,7 +312,7 @@ internal object DependentEqualities {
         val realValues = if (constants is RealConstants) {
             val values = ArrayList<BigFraction>(row.size + 1)
             values.add(BigFraction.ofDouble(constants.bound) ?: return null)
-            scan.charge(ROW_READ_WORK_WEIGHT * constants.sourceSize)
+            scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT * constants.sourceSize)
             for (k in 0 until row.size) {
                 if (scan.poll()) return null
                 values.add(constants.exactCoeff(k) ?: return null)
@@ -334,7 +330,7 @@ internal object DependentEqualities {
         if (bound.magnitudeBitLength() > limits.maxBits) return null
         val merged = HashMap<Int, BigInt>(row.size)
         for (k in 0 until row.size) {
-            scan.charge(ROW_READ_WORK_WEIGHT)
+            scan.charge(EQUALITY_ROW_READ_WORK_WEIGHT)
             if (scan.poll()) return null
             val ref = row.ref(k)
             if (!Term.isInt(ref) && !Term.isReal(ref)) return null

@@ -21,8 +21,6 @@ internal class SingletonProjectionResult(
 // Pinning collapses the solution set, so solution-set-sensitive queries skip it. Values are gated to |v| < 2^31.
 internal object SingletonInequalityProjection {
 
-    private const val PROJECTION_WORK_WEIGHT = 10L
-
     private fun fitsHalfLong(v: Long): Boolean = v > -(1L shl 31) && v < (1L shl 31)
 
     fun projectOnMatrix(

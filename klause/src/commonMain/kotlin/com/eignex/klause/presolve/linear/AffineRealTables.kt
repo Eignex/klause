@@ -246,7 +246,7 @@ internal class AffineRealTables(cancellation: ExecutionControl, entryLimit: Int 
                 work.spend()
                 if (Lit.negate(part) in kept) return null
                 kept.add(part)
-                if (kept.size > MAX_INPUTS) return null
+                if (kept.size > REAL_TABLE_MAX_INPUTS) return null
             }
         }
         work.spend(kept.size.toLong() + 1L)
@@ -272,7 +272,7 @@ internal class AffineRealTables(cancellation: ExecutionControl, entryLimit: Int 
             for (literal in entry.cube) {
                 work.spend()
                 support.add(Lit.variable(literal))
-                if (support.size > MAX_INPUTS) return null
+                if (support.size > REAL_TABLE_MAX_INPUTS) return null
             }
         }
         if (channels != null)
@@ -280,7 +280,7 @@ internal class AffineRealTables(cancellation: ExecutionControl, entryLimit: Int 
                 work.spend()
                 if (input !in channels) return null
             }
-        work.spend(support.size.toLong() * (MAX_INPUTS + 2L) + 1L)
+        work.spend(support.size.toLong() * (REAL_TABLE_MAX_INPUTS + 2L) + 1L)
         val inputs = support.sorted().toIntArray()
         val bitOfInput = HashMap<Int, Int>()
         for (index in inputs.indices) bitOfInput[inputs[index]] = 1 shl index
@@ -384,14 +384,9 @@ internal class AffineRealTables(cancellation: ExecutionControl, entryLimit: Int 
         }
 
         private fun admit(bits: Int) {
-            if (bits > MAX_BITS) throw Limit()
+            if (bits > REAL_TABLE_MAX_BITS) throw Limit()
         }
 
         private fun words(value: BigInt): Long = (value.magnitudeBitLength().toLong() / Long.SIZE_BITS + 1L)
-    }
-
-    private companion object {
-        const val MAX_INPUTS = 8
-        const val MAX_BITS = 1024
     }
 }

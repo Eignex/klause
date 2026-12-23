@@ -13,10 +13,6 @@ import com.eignex.util.collections.LongArrayList
 // Marks the focal variable in a port signature; far above any dense colour id, so it never collides.
 private const val WL_FOCAL = 1_000_000_000
 
-// Hashing or rebuilding one structural-key word, in simplex-operation units; refinement rounds measure 7k to
-// 15k words per millisecond.
-internal const val SYMMETRY_KEY_WORK_WEIGHT = 24L
-
 // The leading `RefineKey` word is a space tag so an int and a bool variable never share a colour (bool
 // sorts below int); the next word tags the seed or signature shape so distinct shapes never collide.
 internal const val SPACE_BOOL = 0L

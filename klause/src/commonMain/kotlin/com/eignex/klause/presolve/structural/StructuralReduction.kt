@@ -283,7 +283,4 @@ internal object StructuralReduction {
         cancellation.charge(STRUCTURAL_WORK_WEIGHT)
         return !cancellation.poll()
     }
-
-    // Every factor is charged; hook candidates also pay for their columns.
-    private const val STRUCTURAL_WORK_WEIGHT = 10L
 }

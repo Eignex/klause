@@ -28,12 +28,6 @@ internal object AmoCliqueMerge {
     // Size 2 is already a single binary clause.
     private const val MIN_CLIQUE_SIZE = 3
 
-    // Per factor visited and per literal compared against a candidate clique, in simplex-operation units.
-    private const val MATCH_WORK_WEIGHT = 5L
-    private const val INDEX_WORK_PER_LITERAL = 48L
-    private const val FOOTPRINT_WORK_PER_LITERAL = 32L
-    private const val COLLECT_WORK_PER_SLOT = 96L
-
     // Merges maximal at-most-one cliques directly over PresolveMatrix's binary Clauses and Boolean AMO
     // MatrixRows, tombstoning absorbed slots and adding merged Cardinality rows in place.
     fun mergeOnMatrix(
@@ -65,11 +59,11 @@ internal object AmoCliqueMerge {
             ScanMeter(control).use { scan ->
                 for (slot in 0 until slotCount) {
                     if (!matrix.isLive(slot)) continue
-                    if (!scan.visit(COLLECT_WORK_PER_SLOT)) return@use false
+                    if (!scan.visit(AMO_COLLECT_WORK_PER_SLOT)) return@use false
                     val c = matrix.factorOrNull(slot) as? Clause
                     if (c != null) {
                         if (c.literals.size == 2) {
-                            if (!scan.visit(2L * FOOTPRINT_WORK_PER_LITERAL)) return@use false
+                            if (!scan.visit(2L * AMO_FOOTPRINT_WORK_PER_LITERAL)) return@use false
                             baseCliques.add(hashSetOf(Lit.negate(c.literals[0]), Lit.negate(c.literals[1])))
                             amoSlots.add(slot)
                         } else if (c.literals.size >= MIN_CLIQUE_SIZE) {
@@ -78,7 +72,7 @@ internal object AmoCliqueMerge {
                         continue
                     }
                     val base = matrixRowAmoBase(matrix, slot) ?: continue
-                    if (!scan.visit(base.size.toLong() * FOOTPRINT_WORK_PER_LITERAL)) return@use false
+                    if (!scan.visit(base.size.toLong() * AMO_FOOTPRINT_WORK_PER_LITERAL)) return@use false
                     baseCliques.add(base)
                     amoSlots.add(slot)
                 }
@@ -129,7 +123,7 @@ internal object AmoCliqueMerge {
         for (ci in cliques.indices) {
             if ((ci and 0x3F) == 0 && control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
             val clique = cliques[ci]
-            if (!fundWork(clique.size * INDEX_WORK_PER_LITERAL)) {
+            if (!fundWork(clique.size * AMO_INDEX_WORK_PER_LITERAL)) {
                 return AmoCliqueMergeResult(changed = false, interrupted = true)
             }
             for (l in clique) litToCliques.getOrPut(l) { IntArrayList() }.add(ci)
@@ -140,7 +134,7 @@ internal object AmoCliqueMerge {
             if ((k and 0x3F) == 0 && control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
             val slot = aloSlots[k]
             val c = matrix.factorOrNull(slot) as? Clause ?: continue
-            if (!fundWork(c.literals.size * INDEX_WORK_PER_LITERAL)) {
+            if (!fundWork(c.literals.size * AMO_INDEX_WORK_PER_LITERAL)) {
                 return AmoCliqueMergeResult(changed = false, interrupted = true)
             }
             atLeastOne.getOrPut(c.literals.toHashSet()) { slot }
@@ -151,14 +145,14 @@ internal object AmoCliqueMerge {
         for (k in 0 until amoSlots.size) {
             if ((k and 0x3F) == 0 && control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
             val slot = amoSlots[k]
-            if (!fundMatch(MATCH_WORK_WEIGHT)) return AmoCliqueMergeResult(changed = false, interrupted = true)
+            if (!fundMatch(AMO_MATCH_WORK_WEIGHT)) return AmoCliqueMergeResult(changed = false, interrupted = true)
             val fp = matrixSlotFootprint(matrix, slot) { literals ->
-                if (source && !fundWork(literals * FOOTPRINT_WORK_PER_LITERAL)) {
+                if (source && !fundWork(literals * AMO_FOOTPRINT_WORK_PER_LITERAL)) {
                     return AmoCliqueMergeResult(changed = false, interrupted = true)
                 }
             } ?: continue
             val cand = litToCliques[fp.first()] ?: continue
-            val matchWork = MATCH_WORK_WEIGHT * cand.size * fp.size
+            val matchWork = AMO_MATCH_WORK_WEIGHT * cand.size * fp.size
             if (!fundMatch(matchWork)) return AmoCliqueMergeResult(changed = false, interrupted = true)
             for (m in 0 until cand.size) {
                 val ci = cand[m]

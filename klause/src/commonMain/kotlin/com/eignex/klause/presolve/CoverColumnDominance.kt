@@ -12,13 +12,9 @@ internal class CoverDominanceResult(
 )
 
 internal object CoverColumnDominance {
-    private const val MAX_INDEX_WORK = 1_000_000L
-    private const val MAX_COMPARE_WORK = 1_000_000L
-    private const val COMPARE_WORK_PER_ENTRY = 16L
-
     private class Work(private val cancellation: ExecutionControl) : AutoCloseable {
         private val scan = ScanMeter(cancellation)
-        private var remaining = MAX_INDEX_WORK
+        private var remaining = COVER_DOMINANCE_MAX_INDEX_WORK
         private var comparisonCredit = 0L
         val stopped: Boolean get() = scan.stopped || remaining == 0L
 
@@ -46,7 +42,10 @@ internal object CoverColumnDominance {
         fun flush() = scan.flush()
 
         fun beginComparisons(): Boolean {
-            remaining = minOf(MAX_COMPARE_WORK, comparisonCredit * COMPARE_WORK_PER_ENTRY)
+            remaining = minOf(
+                COVER_DOMINANCE_MAX_COMPARE_WORK,
+                comparisonCredit * COVER_DOMINANCE_COMPARE_WORK_PER_ENTRY,
+            )
             return scan.check()
         }
 

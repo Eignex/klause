@@ -233,6 +233,4 @@ internal object AffinePivotOrders {
             const val MAX_COST = Int.MAX_VALUE.toLong()
         }
     }
-
-    private const val AFFINE_SCAN_ABORT = 200_000
 }

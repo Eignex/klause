@@ -26,8 +26,6 @@ internal class DualFixResult(
 // https://doi.org/10.1007/BF01586000.
 internal object DominatedVariables {
 
-    private const val SAFETY_VISIT_WORK = 8L
-
     fun fixOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
@@ -115,7 +113,7 @@ internal object DominatedVariables {
         )
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
-            if (!scan.visit(SAFETY_VISIT_WORK)) return null
+            if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return null
             val row = matrix.rowOrNull(slot)
             if (row != null) {
                 PresolveMatrix.recordRowVisit(control, 1L)
@@ -136,13 +134,13 @@ internal object DominatedVariables {
             !longRow.hasReals && (longRow.hasLower || longRow.hasUpper)
         if (!monotone) {
             for (k in 0 until row.size) {
-                if (!scan.visit(SAFETY_VISIT_WORK)) return false
+                if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return false
                 val ref = row.refs[k]
                 if (Term.isInt(ref)) safety.intEligible[Term.intVar(ref)] = false
                 else if (Term.isBool(ref)) safety.boolEligible[Lit.variable(Term.lit(ref))] = false
             }
             if (!row.isUnconditional) {
-                if (!scan.visit(SAFETY_VISIT_WORK)) return false
+                if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return false
                 safety.boolEligible[row.activator] = false
             }
             return true
@@ -152,7 +150,7 @@ internal object DominatedVariables {
         val upperVacuous = !longRow.hasUpper ||
             (longRow.isBoolOnly && (isVacuousBoolSide(longRow, upper = true, scan) ?: return false))
         for (k in 0 until longRow.size) {
-            if (!scan.visit(SAFETY_VISIT_WORK)) return false
+            if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return false
             val ref = longRow.refs[k]
             val a = longRow.coeffs[k]
             if (a == 0L) continue
@@ -182,7 +180,7 @@ internal object DominatedVariables {
         var extreme = 0L
         try {
             for (k in 0 until row.size) {
-                if (!scan.visit(SAFETY_VISIT_WORK)) return null
+                if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return null
                 val c = row.coeffs[k]
                 if ((upper && c > 0L) || (!upper && c < 0L)) {
                     extreme = addExact(extreme, c)
@@ -197,7 +195,7 @@ internal object DominatedVariables {
     private fun scanNonLinearFactor(f: Factor, safety: Safety, scan: ScanMeter): Boolean {
         if (f is Clause) {
             for (lit in f.literals) {
-                if (!scan.visit(SAFETY_VISIT_WORK)) return false
+                if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return false
                 val b = Lit.variable(lit)
                 if (Lit.isPositive(lit)) safety.falseSafe[b] = false else safety.trueSafe[b] = false
             }
@@ -208,11 +206,11 @@ internal object DominatedVariables {
             rows.any { (it.relation != LinearOp.LE && it.relation != LinearOp.GE) || !it.isLongUnconditional }
         ) {
             for (v in f.intVars) {
-                if (!scan.visit(SAFETY_VISIT_WORK)) return false
+                if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return false
                 safety.intEligible[v] = false
             }
             for (b in f.boolVars) {
-                if (!scan.visit(SAFETY_VISIT_WORK)) return false
+                if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return false
                 safety.boolEligible[b] = false
             }
             return true
@@ -220,7 +218,7 @@ internal object DominatedVariables {
         for (row in rows) {
             val vacuousBool = isVacuousBooleanLinearRow(row, scan) ?: return false
             for (i in 0 until row.size) {
-                if (!scan.visit(SAFETY_VISIT_WORK)) return false
+                if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return false
                 val ref = row.ref(i)
                 val a = row.coeff(i)
                 if (a == 0L) continue
@@ -246,14 +244,14 @@ internal object DominatedVariables {
 
     private fun isVacuousBooleanLinearRow(row: LinearRow, scan: ScanMeter): Boolean? {
         for (k in 0 until row.size) {
-            if (!scan.visit(SAFETY_VISIT_WORK)) return null
+            if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return null
             if (!Term.isBool(row.ref(k))) return false
         }
         val upper = row.relation == LinearOp.LE
         var extreme = 0L
         try {
             for (i in 0 until row.size) {
-                if (!scan.visit(SAFETY_VISIT_WORK)) return null
+                if (!scan.visit(DOMINANCE_SAFETY_VISIT_WORK)) return null
                 val c = row.coeff(i)
                 if ((upper && c > 0L) || (!upper && c < 0L)) {
                     extreme = addExact(extreme, c)

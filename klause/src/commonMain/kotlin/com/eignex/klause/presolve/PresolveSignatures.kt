@@ -10,8 +10,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.Sha256
 
-private const val MAX_ENUMERATED_DOMAIN_ENTRIES = 4096L
-
 // Canonical digest of the prepared model, objective and root deductions, independent of wall time or memory addresses.
 internal fun presolvedModelSignature(
     problem: Problem,
@@ -103,13 +101,13 @@ private fun Sha256.hashDomain(domain: IntDomain) {
     val values = domain.valueCount
     updateLong(values)
     when {
-        holes <= MAX_ENUMERATED_DOMAIN_ENTRIES -> {
+        holes <= SIGNATURE_MAX_DOMAIN_ENTRIES -> {
             updateByte(1)
             domain.forEachHole { updateLong(it) }
         }
-        values <= MAX_ENUMERATED_DOMAIN_ENTRIES -> {
+        values <= SIGNATURE_MAX_DOMAIN_ENTRIES -> {
             updateByte(2)
-            domain.spanOrNull(MAX_ENUMERATED_DOMAIN_ENTRIES)?.forEach { updateLong(it) }
+            domain.spanOrNull(SIGNATURE_MAX_DOMAIN_ENTRIES)?.forEach { updateLong(it) }
         }
         else -> updateByte(3)
     }

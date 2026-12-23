@@ -22,11 +22,6 @@ internal class BceResult(
 // https://doi.org/10.1007/978-3-642-12002-2_10.
 internal object BlockedClauseElimination {
 
-    private const val ATTEMPT_VISIT_CAP = 65_536
-
-    // Bounds the blocked check so a high-degree literal cannot make it quadratic.
-    private const val OCCURRENCE_CAP = 4_096
-
     // Blocked-clause elimination directly on PresolveMatrix + MatrixOccurrenceIndex + MatrixChangeCursor.
     // Tombstones blocked Clause slots over pure-SAT Boolean variables and pushes RebuildStep.RepairClause
     // in reverse elimination order.
@@ -195,7 +190,7 @@ internal object BlockedClauseElimination {
             }
             if (hasNeg) {
                 opposite.add(lits)
-                if (opposite.size > OCCURRENCE_CAP) return false
+                if (opposite.size > BCE_OCCURRENCE_CAP) return false
             }
         }
         if (opposite.isEmpty()) return true
@@ -227,7 +222,7 @@ internal object BlockedClauseElimination {
 
         fun visit(): Boolean {
             if (stopped) return false
-            if (visits >= ATTEMPT_VISIT_CAP) {
+            if (visits >= BCE_ATTEMPT_VISIT_CAP) {
                 stopped = true
                 cancellation.presolveBudget()?.activeInvocation?.interrupted = true
                 return false
@@ -245,6 +240,3 @@ internal object BlockedClauseElimination {
     private fun List<Blocked>.asRebuilds(): SourceRebuilds =
         SourceRebuilds(asReversed().map { RebuildStep.RepairClause(it.clause, it.blockingLit) })
 }
-
-// Work units per clause, candidate, occurrence or literal visited, relative to one simplex operation.
-private const val BCE_WORK_WEIGHT = 10L

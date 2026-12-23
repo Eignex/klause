@@ -32,9 +32,6 @@ internal class SymmetryBreakingResult(
 
 internal object SymmetryBreaking {
 
-    // Verification is quadratic in the group size; skipping only forgoes symmetries.
-    private const val MAX_VERIFIED_GROUP = 40
-
     fun sourceExaminesOnMatrix(matrix: PresolveMatrix): Boolean =
         matrix.numRealVars > 0 || (0 until matrix.numIntVars).any { !matrix.columns.isIntClosed(it) }
 
@@ -112,7 +109,7 @@ internal object SymmetryBreaking {
                     roundCost += (emitted.intVars.size + emitted.boolVars.size).toLong() * emitted.structuralKeyWeight
                 }
             }
-            if (roundCost > GENERATOR_ROUND_COST_BUDGET) {
+            if (roundCost > SYMMETRY_GENERATOR_ROUND_COST_BUDGET) {
                 matrix.syncCursor(cursor)
                 return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = false)
             }
@@ -363,7 +360,7 @@ internal object SymmetryBreaking {
         val sharedSeed = (0 until nInt).any { v -> v !in heldInts && !seeds.add(seedInt[v]) }
         if (!sharedSeed && freeBools < 2) return emptyList()
         val seedBool = Array(nBool) { v -> if (v in heldBools) objectiveSeed(SPACE_BOOL, v) else columns.boolSeed(v) }
-        val budget = intArrayOf(GENERATOR_WORK_BUDGET)
+        val budget = intArrayOf(SYMMETRY_GENERATOR_WORK_BUDGET)
         val incidence = SymmetryIncidence(problem)
         val (intColour, boolColour) = equitablePartition(problem, seedInt, seedBool, budget, cancellation, incidence)
         val intMap = IntArray(nInt) { it }
@@ -391,7 +388,9 @@ internal object SymmetryBreaking {
         val cells = MutableIntObjectMap<IntArrayList>()
         for (v in colour.indices) if (v !in held) cells.getOrPut(colour[v]) { IntArrayList() }.add(v)
         val out = ArrayList<IntArray>()
-        cells.forEach { _, members -> if (members.size in 2..MAX_VERIFIED_GROUP) out.add(members.toIntArray()) }
+        cells.forEach { _, members ->
+            if (members.size in 2..SYMMETRY_MAX_VERIFIED_GROUP) out.add(members.toIntArray())
+        }
         out.sortBy { it[0] }
         return out
     }
@@ -588,7 +587,7 @@ internal object SymmetryBreaking {
         return incidence
     }
 
-    // Unions the value pairs whose transposition verifies; groups beyond `MAX_VERIFIED_GROUP` are skipped.
+    // Unions the value pairs whose transposition verifies; groups beyond `SYMMETRY_MAX_VERIFIED_GROUP` are skipped.
     private fun verifyValueOrbits(
         problem: Problem,
         base: Map<StructuralKey, Int>,
@@ -596,7 +595,7 @@ internal object SymmetryBreaking {
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): List<List<Long>> {
         val n = values.size
-        if (n > MAX_VERIFIED_GROUP) return emptyList()
+        if (n > SYMMETRY_MAX_VERIFIED_GROUP) return emptyList()
         val ds = IntDisjointSet(n)
         unionVerifiedPairs(ds, IntArray(n) { it }, problem.factors.size.toLong(), cancellation) { i, j ->
             verifyValueSwap(problem, base, values[i], values[j])
@@ -630,25 +629,6 @@ internal object SymmetryBreaking {
     internal fun refineColoursForTest(problem: BakedProblem): Pair<IntArray, IntArray> =
         refineColours(problem, FiniteSymmetryColumns(problem), emptySet(), emptySet())
 
-    // Guards on the generator search: a size skip, a deterministic work budget, and bailing with what was
-    // found. All are sound: every returned permutation is verified by `isAutomorphism`.
-
-    // A factor of degree `d` and key weight `w` costs `Θ(d·w)` per refinement round, and a data-heavy
-    // factor such as a wide table has `w ≫ d`.
-    private const val GENERATOR_ROUND_COST_BUDGET = 500_000L
-
-    // Charged per refinement arc; a work count rather than wall-clock, so it is reproducible.
-    private const val GENERATOR_WORK_BUDGET = 200_000
-
-    // The value-incidence scan is `O((maxValue − minValue) · numIntVars)`.
-    private const val VALUE_ORBIT_SCAN_BUDGET = 50_000_000L
-
-    // Segment starts gathered before sorting; a hole-dense model past it keeps the per-value scan.
-    private const val VALUE_SEGMENT_BOUNDARY_CAP = 1_000_000L
-
-    // Bound on summed `Factor.structuralKeyWeight` for value-symmetry verification.
-    private const val VALUE_ORBIT_KEY_BUDGET = 1_000_000L
-
     private fun generatorRoundCost(problem: Problem): Long {
         var roundCost = 0L
         for (f in problem.factors) {
@@ -673,7 +653,7 @@ internal object SymmetryBreaking {
         val nBool = problem.numBoolVars
         if (nInt + nBool == 0) return emptyList()
 
-        if (generatorRoundCost(problem) > GENERATOR_ROUND_COST_BUDGET) return emptyList()
+        if (generatorRoundCost(problem) > SYMMETRY_GENERATOR_ROUND_COST_BUDGET) return emptyList()
 
         val seedIntBase = Array(nInt) { v ->
             if (v in objectiveIntVars) objectiveSeed(SPACE_INT, v) else columns.seed(v)
@@ -687,7 +667,7 @@ internal object SymmetryBreaking {
         // Singleton seeds cannot share an orbit; avoid keying and refining an asymmetric cost vector.
         if (seedIntBase.toSet().size == nInt && seedBoolBase.toSet().size == nBool) return emptyList()
 
-        val budget = intArrayOf(GENERATOR_WORK_BUDGET)
+        val budget = intArrayOf(SYMMETRY_GENERATOR_WORK_BUDGET)
 
         // Cells of the base equitable partition: only same-colour variables can be interchangeable.
         val incidence = SymmetryIncidence(problem)
@@ -701,7 +681,7 @@ internal object SymmetryBreaking {
         }
         if (cancellation() || budget[0] <= 0) return emptyList()
         val cellMembers = ArrayList<MutableList<Int>>(cells.size)
-        cells.forEach { _, members -> if (members.size in 2..MAX_VERIFIED_GROUP) cellMembers.add(members) }
+        cells.forEach { _, members -> if (members.size in 2..SYMMETRY_MAX_VERIFIED_GROUP) cellMembers.add(members) }
         // Without a candidate cell no generator exists, so the model is never keyed.
         if (cellMembers.isEmpty()) return emptyList()
         val base = PresolveShared.structuralKeyMultiset(problem.factors.asList())

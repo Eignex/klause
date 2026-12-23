@@ -288,7 +288,7 @@ internal class MatrixParallelRows {
         touchedDouble: MutableSet<DoubleKey>,
         scan: PresolveScan,
     ): Boolean {
-        scan.charge(WORK_WEIGHT * (1L + row.size))
+        scan.charge(PARALLEL_ROWS_WORK_WEIGHT * (1L + row.size))
         if (scan.poll()) return false
         if (row.size == 0) return true
 
@@ -373,7 +373,7 @@ internal class MatrixParallelRows {
                 val droppable = factor.linearForm is LinearForm.Conjunction && implied.size == 1
                 val columns = matrix.columns
                 for (row in implied) {
-                    scan.charge(WORK_WEIGHT)
+                    scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
                     PresolveMatrix.recordRowVisit(scan, 1L)
                     if (scan.poll()) return false
                     if (row.activator != LinearRow.ALWAYS || row.size == 0) continue
@@ -437,7 +437,7 @@ internal class MatrixParallelRows {
         val n = row.size
         val refs = IntArray(n)
         for (k in 0 until n) {
-            scan.charge(WORK_WEIGHT)
+            scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
             if (scan.poll()) return null
             refs[k] = row.ref(k)
         }
@@ -445,7 +445,7 @@ internal class MatrixParallelRows {
             is IntegerConstants -> {
                 val coeffs = LongArray(n)
                 for (k in 0 until n) {
-                    scan.charge(WORK_WEIGHT)
+                    scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
                     if (scan.poll()) return null
                     coeffs[k] = constants.coeff(k)
                 }
@@ -459,7 +459,7 @@ internal class MatrixParallelRows {
             }
             is IntegralConstants -> {
                 val coeffs = Array(n) { k ->
-                    scan.charge(WORK_WEIGHT)
+                    scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
                     if (scan.poll()) return null
                     constants.exactCoeff(k)
                 }
@@ -474,7 +474,7 @@ internal class MatrixParallelRows {
             is RealConstants -> {
                 val intSize = constants.intCoefficients.size
                 val coeffs = DoubleArray(n) { k ->
-                    scan.charge(WORK_WEIGHT)
+                    scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
                     if (scan.poll()) return null
                     if (k < intSize) constants.intCoefficients.at(k) else constants.realCoefficients.at(k - intSize)
                 }
@@ -497,24 +497,24 @@ internal class MatrixParallelRows {
 
     private fun shallowKey(f: Factor, scan: PresolveScan): Long {
         var vsum = 0L
-        scan.charge(WORK_WEIGHT)
+        scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
         for (v in f.intVars) {
-            scan.charge(WORK_WEIGHT)
+            scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
             vsum += splitmix64(v.toLong())
         }
         for (v in f.boolVars) {
-            scan.charge(WORK_WEIGHT)
+            scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
             vsum += splitmix64(v.toLong() or BOOL_VAR_MARK)
         }
         for (r in f.variables.reals) {
-            scan.charge(WORK_WEIGHT)
+            scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
             vsum += splitmix64(r.toLong() or REAL_VAR_MARK)
         }
         return vsum * 31L + f.structuralKeyWeight
     }
 
     private fun fullKey(factor: Factor, scan: PresolveScan): StructuralKey {
-        scan.charge(WORK_WEIGHT * (1L + factor.structuralKeyWeight))
+        scan.charge(PARALLEL_ROWS_WORK_WEIGHT * (1L + factor.structuralKeyWeight))
         return factor.structuralKey()
     }
 
@@ -634,7 +634,7 @@ internal class MatrixParallelRows {
     ): Pair<IntegralKey, IntegralEntry>? {
         val fromMatrix = matrix.isRow(slot)
         if (row is MatrixRow.LongRow) {
-            val g = PresolveShared.gcdOf(row.coeffs) { scan.charge(WORK_WEIGHT) }
+            val g = PresolveShared.gcdOf(row.coeffs) { scan.charge(PARALLEL_ROWS_WORK_WEIGHT) }
             if (scan.poll()) return null
             if (row.excluded) {
                 if (equalityIsIndivisible(row.lower, g)) {
@@ -708,7 +708,7 @@ internal class MatrixParallelRows {
     ): Pair<IntegralKey, IntegralEntry>? {
         var g = BIG_ZERO
         for (c in row.coeffs) {
-            scan.charge(WORK_WEIGHT)
+            scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
             g = g.gcd(c.abs())
             if (g == BIG_ONE) break
         }
@@ -777,7 +777,7 @@ internal class MatrixParallelRows {
     ): Boolean {
         val entries = bucket.entries
         if (entries.isEmpty()) return true
-        scan.charge(WORK_WEIGHT * entries.size)
+        scan.charge(PARALLEL_ROWS_WORK_WEIGHT * entries.size)
         if (scan.poll()) return false
 
         val useWide = key.wideCoeffs != null || entries.any { it.lowerWide != null || it.upperWide != null }
@@ -1173,7 +1173,7 @@ internal class MatrixParallelRows {
         }
         var g = BIG_ZERO
         for (c in wide.coeffs) {
-            scan.charge(WORK_WEIGHT)
+            scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
             g = g.gcd(c.abs())
             if (g == BIG_ONE) break
         }
@@ -1204,7 +1204,7 @@ internal class MatrixParallelRows {
     ): Boolean {
         val entries = bucket.entries
         if (entries.isEmpty()) return true
-        scan.charge(WORK_WEIGHT * entries.size)
+        scan.charge(PARALLEL_ROWS_WORK_WEIGHT * entries.size)
         if (scan.poll()) return false
 
         var bestLo: BigFraction? = null
@@ -1424,7 +1424,7 @@ internal class MatrixParallelRows {
         if (!lowerDiv.isFinite() || lowerDiv <= 0.0 || !upperDiv.isFinite() || upperDiv <= 0.0) return null
         var maxAbs = 0.0
         for (k in 0 until n) {
-            scan.charge(WORK_WEIGHT)
+            scan.charge(PARALLEL_ROWS_WORK_WEIGHT)
             val c = rawCoeffs[k]
             if (!c.isFinite() || c == 0.0) return null
             val a = abs(c)
@@ -1502,7 +1502,7 @@ internal class MatrixParallelRows {
     ): Boolean {
         val entries = bucket.entries
         if (entries.size < 2) return true
-        scan.charge(WORK_WEIGHT * entries.size)
+        scan.charge(PARALLEL_ROWS_WORK_WEIGHT * entries.size)
         if (scan.poll()) return false
 
         return if (matrix.columns.relaxesRows) {
@@ -2073,7 +2073,6 @@ internal class MatrixParallelRows {
     }
 
     companion object {
-        private const val WORK_WEIGHT = 10L
         private const val BOOL_VAR_MARK = 1L shl 40
         private const val REAL_VAR_MARK = 1L shl 41
         private const val DEKKER_SPLIT = 134217729.0

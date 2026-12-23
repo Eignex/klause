@@ -30,10 +30,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.saturatedMul
 import kotlin.time.TimeSource
 
-// A spin guard: the loop normally exits as soon as a harvest tightens nothing.
-private const val MAX_PRESOLVE_HARVEST_ROUNDS = 4
-private const val MAX_PRE_PROBING_LP_WORK = 4_000_000L
-private const val MAX_FRUITLESS_PRE_BAKE_COLUMNS = 6
 private const val COMPONENT_PROOF_PASS = "presolve-component-proof"
 
 /**
