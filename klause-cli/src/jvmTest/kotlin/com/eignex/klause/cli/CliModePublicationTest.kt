@@ -211,14 +211,11 @@ class CliModePublicationTest {
 
     @Test
     fun `ordinary linear CLI should keep a feasible witness distinct from its strict infimum`() {
-        val source = File.createTempFile("linear-cli-infimum", ".smt2").apply {
-            writeText("(declare-const x Real) (assert (> x 0)) (minimize (+ 5 x)) (check-sat)")
-            deleteOnExit()
-        }
-
-        val text = captureStdout {
-            assertEquals(0, runCli(arrayOf("-e", "cp", "--presolve", "off", source.absolutePath)))
-        }
+        val text = solveSource(
+            ".smt2",
+            "(declare-const x Real) (assert (> x 0)) (minimize (+ 5 x)) (check-sat)",
+            "-e", "cp", "--presolve", "off",
+        )
 
         assertTrue("sat" in text.lines(), text)
         assertTrue("; optimizationStatus=unattained-infimum" in text.lines(), text)
@@ -232,17 +229,12 @@ class CliModePublicationTest {
 
     @Test
     fun `ordinary mixed linear CLI should preserve an integer recession claim`() {
-        val source = File.createTempFile("linear-cli-integer-ray", ".smt2").apply {
-            writeText(
-                "(set-option :produce-models true) (declare-const i Int) (declare-const x Real) " +
-                    "(assert (= x (to_real i))) (minimize (+ 5 i)) (check-sat) (get-model)",
-            )
-            deleteOnExit()
-        }
-
-        val text = captureStdout {
-            assertEquals(0, runCli(arrayOf("-e", "cp", "--presolve", "off", source.absolutePath)))
-        }
+        val text = solveSource(
+            ".smt2",
+            "(set-option :produce-models true) (declare-const i Int) (declare-const x Real) " +
+                "(assert (= x (to_real i))) (minimize (+ 5 i)) (check-sat) (get-model)",
+            "-e", "cp", "--presolve", "off",
+        )
 
         assertTrue("sat" in text.lines(), text)
         assertTrue("; optimizationStatus=unbounded" in text.lines(), text)
@@ -479,10 +471,7 @@ class CliModePublicationTest {
 
     @Test
     fun `arithmetic algebraic publication should separate a source optimum from its witness`() {
-        val source = File.createTempFile("stream-root", ".smt2").apply {
-            writeText("(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0)) (minimize x)")
-            deleteOnExit()
-        }
+        val source = sourceFile(".smt2", "(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0)) (minimize x)")
         val solvable = SmtLibMode.newSession().load(source.absolutePath, RunContext(CliOptions(engine = "cp")))
         val pipeline = assertIs<SourceRendering.ExactSource>(solvable.rendering)
         val execution = assertIs<SourceExecutionResult.Quadratic>(
@@ -535,21 +524,16 @@ class CliModePublicationTest {
     @Test
     fun `exact FlatZinc should optimize a continuous objective in either direction`() {
         for ((direction, expected) in listOf("minimize" to -1.5, "maximize" to 1.5)) {
-            val fzn = File.createTempFile("floatobj", ".fzn").apply {
-                writeText(
-                    """
-                    var float: x :: output_var;
-                    constraint float_le(-1.5, x);
-                    constraint float_le(x, 1.5);
-                    solve $direction x;
-                    """.trimIndent(),
-                )
-                deleteOnExit()
-            }
-
-            val output = captureStdout {
-                assertEquals(0, runCli(arrayOf("--exact", "--output-objective", "-e", "cp", fzn.absolutePath)))
-            }
+            val output = solveSource(
+                ".fzn",
+                """
+                var float: x :: output_var;
+                constraint float_le(-1.5, x);
+                constraint float_le(x, 1.5);
+                solve $direction x;
+                """.trimIndent(),
+                "--exact", "--output-objective", "-e", "cp",
+            )
 
             assertTrue("_objective = $expected;" in output, output)
             assertTrue("==========" in output, output)
