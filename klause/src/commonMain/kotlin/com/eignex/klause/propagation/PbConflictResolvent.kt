@@ -115,7 +115,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     }
 
     override fun resolve(reason: IntArray, currentLevel: Int) {
-        if (failed) return
+        if (failed || state.cutoffReasonDeclined) return
         state.arithmeticLearningTrace?.clause("pb.reason", reason, state)
         if (!booleanLiterals(reason)) {
             decline("non-boolean-reason")
@@ -140,7 +140,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     // clause form.
     private fun loadSeed(reasonLits: IntArray): Boolean {
         if (seedFactorId >= 0 && loadFactor(seedFactorId, acc, forcedLit = Lit.NONE)) return true
-        return !failed && acc.loadClause(reasonLits)
+        return !failed && !state.cutoffReasonDeclined && acc.loadClause(reasonLits)
     }
 
     // Division rule of Elffers and Nordström ("Divide and Conquer: Towards Faster Pseudo-Boolean Solving",
@@ -179,7 +179,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         val forcingFid = state.booleanReasons.factorAt(pivot)
         val forced = Lit.make(pivot, state.boolValueAt(pivot))
         if (loadFactor(forcingFid, reason, forced) && reason.coefOf(pivot) != BIG_ZERO) return true
-        if (failed) return false
+        if (failed || state.cutoffReasonDeclined) return false
         // The driver's antecedents omit the forced literal; add it back so the clause mentions the pivot.
         budget.spend(work = fallbackReasonLits.size.toLong() + 1,
             bytes = (fallbackReasonLits.size.toLong() + 1) * Int.SIZE_BYTES)
@@ -210,6 +210,14 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
             is PseudoBooleanPropagator -> admitSource(f.literals) && f.loadReason(target, forcedLit, state)
             is CardinalityPropagator -> admitSource(f.literals) && f.loadReason(target, forcedLit, state)
+            is ObjectiveCutoffPropagator -> when {
+                state.declineCutoffReasons -> {
+                    state.cutoffReasonDeclined = true
+                    false
+                }
+                !f.booleanOnly || f.bound == null -> false
+                else -> admitSource(f.initialBoolWatchers) && f.loadPbReason(target, budget)
+            }
             is ClausePropagator -> admitSource(f.literals) && target.loadClause(f.literals)
             else -> false
         }

@@ -89,8 +89,11 @@ class CpSearchComponent(
 
     internal var conflictStats: ConflictAnalysisStatsSink? = null
 
+    private val singleComponent: Boolean
+        get() = (sharedContext as? SearchSession)?.hasPeerComponents == false
+
     override val prefersNativeConflictAnalysis: Boolean
-        get() = session.problem.numIntVars == 0 || when (val learned = lastConflict?.learnedClause) {
+        get() = session.problem.numIntVars == 0 || singleComponent || when (val learned = lastConflict?.learnedClause) {
             is ConflictAnalyzer.AnalysisResult.LearnedPb -> usableMixedPb(learned)
             is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> usableIntegerRow(learned)
             else -> false

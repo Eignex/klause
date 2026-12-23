@@ -67,6 +67,14 @@ internal class ObjectiveCutoffPropagator(
 
     val integerOnly: Boolean get() = boolVars.isEmpty()
 
+    internal val booleanOnly: Boolean get() = intVars.isEmpty()
+
+    internal fun loadPbReason(target: PbAccumulator, budget: ArithmeticLearningBudget): Boolean {
+        if (!booleanOnly) return false
+        val limit = bound ?: return false
+        return target.loadSignedLe(boolVars, weights, limit)
+    }
+
     internal val activeBoolVars: IntArray get() = residual?.terms?.vars ?: boolVars
 
     internal val activeIntVars: IntArray get() = residual?.intVars ?: intVars

@@ -94,6 +94,20 @@ internal class PbAccumulator {
         return true
     }
 
+    fun loadSignedLe(vars: IntArray, weights: LongArray, leBound: BigInt): Boolean {
+        clear()
+        budget?.spend(work = vars.size.toLong(), bytes = vars.size.toLong() * 64)
+        budget?.scalar(leBound, BIG_ONE)
+        rhs = -leBound
+        for (index in vars.indices) {
+            val variable = vars[index]
+            val negated = -bigIntOf(weights[index])
+            budget?.scalar(coefOf(variable), negated)
+            put(variable, coefOf(variable) + negated)
+        }
+        return true
+    }
+
     fun loadClause(literals: IntArray): Boolean {
         budget?.spend(work = literals.size.toLong(), bytes = literals.size.toLong() * 8)
         return loadPb(Array(literals.size) { BIG_ONE }, literals, BIG_ONE)

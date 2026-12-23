@@ -538,7 +538,12 @@ class PropagationState private constructor(
         }
     }
     internal var admittedPbRows = 0L
-    internal val hasPbRowSource: Boolean get() = admittedPbRows > 0L || basePbRowSource
+    private val hasBooleanObjectiveCutoff: Boolean
+        get() = objectiveCutoffIndex >= 0 &&
+            (learned.store[objectiveCutoffIndex] as? ObjectiveCutoffPropagator)?.let {
+                it.booleanOnly && it.bound != null
+            } == true
+    internal val hasPbRowSource: Boolean get() = admittedPbRows > 0L || basePbRowSource || hasBooleanObjectiveCutoff
 
     private val nonBoolWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
         projection.nonBoolWatcherBoolOccurrences
