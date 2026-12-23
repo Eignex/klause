@@ -521,13 +521,6 @@ public final class com/eignex/klause/backtrack/selector/NeutralSelectorsKt {
 	public static final fun asSelector (Lcom/eignex/klause/solver/search/VariableBranching;)Lcom/eignex/klause/backtrack/selector/VariableSelector;
 }
 
-public final class com/eignex/klause/backtrack/selector/ProbingSelectors {
-	public static final field INSTANCE Lcom/eignex/klause/backtrack/selector/ProbingSelectors;
-	public final fun activityBasedSearch ()Lcom/eignex/klause/backtrack/selector/VariableSelector;
-	public final fun domWdeg ()Lcom/eignex/klause/backtrack/selector/VariableSelector;
-	public final fun impact ()Lcom/eignex/klause/backtrack/selector/ValueSelector;
-}
-
 public final class com/eignex/klause/backtrack/selector/RandomVariable : com/eignex/klause/backtrack/selector/VariableSelector {
 	public static final field INSTANCE Lcom/eignex/klause/backtrack/selector/RandomVariable;
 	public fun fresh ()Lcom/eignex/klause/backtrack/selector/RandomVariable;
