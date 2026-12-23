@@ -23,7 +23,7 @@ internal class BooleanSatisfactionRepair(
         require(solver.problem.numIntVars == 0 && solver.problem.numRealVars == 0 &&
             solver.problem.factors.all { it is Clause } && !solver.problem.hasSymmetryBreaking)
         require(params.componentFactory == null && params.lpConfig == null &&
-            params.lpPlan.hasDefaultNumericalSettings() && !params.integerRowLearning)
+            params.lpPlan.hasDefaultNumericalSettings() && !params.effectiveIntegerRowLearning(solver.problem))
         require(params.objectiveBoundSupplier == null && params.sharedIncumbents == null &&
             params.objectiveLowerBoundSupplier == null &&
             params.globalVarLowerSupplier == null && params.globalVarUpperSupplier == null &&

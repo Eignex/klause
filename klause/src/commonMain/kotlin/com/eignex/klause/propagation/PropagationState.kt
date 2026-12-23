@@ -340,8 +340,6 @@ class PropagationState private constructor(
     internal var integerRowDividedReasons = 0L
     internal var integerRowPostInitialFires = 0L
     internal var integerRowPostInitialUsefulFires = 0L
-    internal var integerRowFirstSubtreeExits = 0L
-    internal var integerRowFirstSiblingWakeSkips = 0L
     internal val integerRowDeclines = LongArray(IntegerLearningDecline.entries.size)
     internal val integerEndpointDeclines = LongArray(IntegerEndpointDecline.entries.size)
     internal val integerEndpointPresent = LongArray(IntegerEndpointDecline.entries.size)
@@ -378,8 +376,6 @@ class PropagationState private constructor(
 
     // Learned index of the session's objective cutoff row, or -1. Every index up to it survives compaction.
     internal var objectiveCutoffIndex = -1
-    internal var subtreeIntegerRowIndex = -1
-    internal var expiredSubtreeIntegerRowIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
     internal var arithmeticLearningTrace: ArithmeticLearningTrace? = null
         get() = field?.takeIf { it.accepting || it.collectDeclines }
@@ -1463,13 +1459,6 @@ class PropagationState private constructor(
             // Cheap bake: defer an expensive factor's first fire (heavy state build + sweep) to the
             // first search fire. It re-enqueues if a cheap factor later wakes it, and is skipped again.
             if (skipExpensiveBake && f.expensiveBake) continue
-            if (expiredSubtreeIntegerRowIndex >= 0 && fid == baseFactorCount + expiredSubtreeIntegerRowIndex) {
-                work++
-                integerRowFirstSiblingWakeSkips++
-                schedule?.observe(f.propagationFamily(), 1L)
-                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
-                continue
-            }
             val before = work
             work++
             currentLevel = effectiveLevelFor(f, fid)

@@ -330,9 +330,7 @@ internal fun PropagationState.forgetLearnedClauses(
     if (newCount == n) return true
     if (bindingLearnedFloor >= n) floorSurvivors = newCount
     if (bindingLearnedFloor >= 0) bindingLearnedFloor = floorSurvivors
-    subtreeIntegerRowIndex = remap.getOrElse(subtreeIntegerRowIndex) { -1 }
     check(objectiveCutoffIndex < 0 || remap[objectiveCutoffIndex] == objectiveCutoffIndex)
-    expiredSubtreeIntegerRowIndex = remap.getOrElse(expiredSubtreeIntegerRowIndex) { -1 }
     work += selectedRetirements.remapWork
     selectedRetirements.remap(remap)
     arithmeticLearningTrace?.remap(baseFactorCount, remap)

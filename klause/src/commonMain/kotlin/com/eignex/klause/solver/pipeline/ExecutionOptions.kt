@@ -746,7 +746,7 @@ class ExecutionOption<T> private constructor(
             ValueKind.BOOLEAN,
             CAT_BACKTRACK,
             "Enable integer linear-row conflict learning.",
-            "false",
+            "auto",
         )
 
         /** Admit optional derived integer rows independently of integer decision naming and derivation. */

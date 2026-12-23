@@ -34,7 +34,7 @@ class EngineParamsTest {
 
             for (worker in workers) {
                 assertEquals(admission, worker.integerRowAdmission)
-                assertTrue(worker.integerRowLearning)
+                assertEquals(true, worker.integerRowLearning)
             }
         }
     }
