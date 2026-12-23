@@ -2,6 +2,7 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.values
 
 // The root-propagation fold once the bake has run, the declaration before it: presolve relaxes a source
 // model whose bake is deferred. Node-invariant; a per-node bound comes from the propagation session, and
