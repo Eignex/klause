@@ -3734,31 +3734,6 @@ sealed interface com.eignex.klause.localsearch/CostShaping { // com.eignex.klaus
     }
 }
 
-sealed interface com.eignex.klause.localsearch/CrossoverBias { // com.eignex.klause.localsearch/CrossoverBias|null[0]
-    abstract fun probParentA(kotlin/Double, kotlin/Double): kotlin/Double // com.eignex.klause.localsearch/CrossoverBias.probParentA|probParentA(kotlin.Double;kotlin.Double){}[0]
-
-    final class BetterBiased : com.eignex.klause.localsearch/CrossoverBias { // com.eignex.klause.localsearch/CrossoverBias.BetterBiased|null[0]
-        constructor <init>(kotlin/Double = ...) // com.eignex.klause.localsearch/CrossoverBias.BetterBiased.<init>|<init>(kotlin.Double){}[0]
-
-        final val rate // com.eignex.klause.localsearch/CrossoverBias.BetterBiased.rate|{}rate[0]
-            final fun <get-rate>(): kotlin/Double // com.eignex.klause.localsearch/CrossoverBias.BetterBiased.rate.<get-rate>|<get-rate>(){}[0]
-
-        final fun component1(): kotlin/Double // com.eignex.klause.localsearch/CrossoverBias.BetterBiased.component1|component1(){}[0]
-        final fun copy(kotlin/Double = ...): com.eignex.klause.localsearch/CrossoverBias.BetterBiased // com.eignex.klause.localsearch/CrossoverBias.BetterBiased.copy|copy(kotlin.Double){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/CrossoverBias.BetterBiased.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/CrossoverBias.BetterBiased.hashCode|hashCode(){}[0]
-        final fun probParentA(kotlin/Double, kotlin/Double): kotlin/Double // com.eignex.klause.localsearch/CrossoverBias.BetterBiased.probParentA|probParentA(kotlin.Double;kotlin.Double){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.localsearch/CrossoverBias.BetterBiased.toString|toString(){}[0]
-    }
-
-    final object Uniform : com.eignex.klause.localsearch/CrossoverBias { // com.eignex.klause.localsearch/CrossoverBias.Uniform|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/CrossoverBias.Uniform.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/CrossoverBias.Uniform.hashCode|hashCode(){}[0]
-        final fun probParentA(kotlin/Double, kotlin/Double): kotlin/Double // com.eignex.klause.localsearch/CrossoverBias.Uniform.probParentA|probParentA(kotlin.Double;kotlin.Double){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.localsearch/CrossoverBias.Uniform.toString|toString(){}[0]
-    }
-}
-
 sealed interface com.eignex.klause.model/BoolExpr : com.eignex.klause.model/BoolTerm { // com.eignex.klause.model/BoolExpr|null[0]
     open fun toExpr(): com.eignex.klause.model/BoolExpr // com.eignex.klause.model/BoolExpr.toExpr|toExpr(){}[0]
 
@@ -10833,7 +10808,7 @@ final class com.eignex.klause.localsearch/InvariantNetwork { // com.eignex.klaus
 }
 
 final class com.eignex.klause.localsearch/IteratedLocalSearchRestart : com.eignex.klause.localsearch/RestartPolicy { // com.eignex.klause.localsearch/IteratedLocalSearchRestart|null[0]
-    constructor <init>(kotlin/Int = ..., kotlin/Int = ..., com.eignex.klause.localsearch/AcceptanceCriterion = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Double = ..., com.eignex.klause.localsearch/CrossoverBias = ..., com.eignex.klause.localsearch/PerturbationKind = ..., kotlin/Boolean = ..., com.eignex.kumulant.bandit/ContextualBandit? = ...) // com.eignex.klause.localsearch/IteratedLocalSearchRestart.<init>|<init>(kotlin.Int;kotlin.Int;com.eignex.klause.localsearch.AcceptanceCriterion;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Double;com.eignex.klause.localsearch.CrossoverBias;com.eignex.klause.localsearch.PerturbationKind;kotlin.Boolean;com.eignex.kumulant.bandit.ContextualBandit?){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Int = ..., com.eignex.klause.localsearch/AcceptanceCriterion = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Double = ..., com.eignex.klause.localsearch/PerturbationKind = ...) // com.eignex.klause.localsearch/IteratedLocalSearchRestart.<init>|<init>(kotlin.Int;kotlin.Int;com.eignex.klause.localsearch.AcceptanceCriterion;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Double;com.eignex.klause.localsearch.PerturbationKind){}[0]
 
     final val acceptance // com.eignex.klause.localsearch/IteratedLocalSearchRestart.acceptance|{}acceptance[0]
         final fun <get-acceptance>(): com.eignex.klause.localsearch/AcceptanceCriterion // com.eignex.klause.localsearch/IteratedLocalSearchRestart.acceptance.<get-acceptance>|<get-acceptance>(){}[0]
@@ -10841,16 +10816,12 @@ final class com.eignex.klause.localsearch/IteratedLocalSearchRestart : com.eigne
         final fun <get-adaptivePerturbation>(): kotlin/Boolean // com.eignex.klause.localsearch/IteratedLocalSearchRestart.adaptivePerturbation.<get-adaptivePerturbation>|<get-adaptivePerturbation>(){}[0]
     final val adaptiveStallThreshold // com.eignex.klause.localsearch/IteratedLocalSearchRestart.adaptiveStallThreshold|{}adaptiveStallThreshold[0]
         final fun <get-adaptiveStallThreshold>(): kotlin/Int // com.eignex.klause.localsearch/IteratedLocalSearchRestart.adaptiveStallThreshold.<get-adaptiveStallThreshold>|<get-adaptiveStallThreshold>(){}[0]
-    final val crossoverBias // com.eignex.klause.localsearch/IteratedLocalSearchRestart.crossoverBias|{}crossoverBias[0]
-        final fun <get-crossoverBias>(): com.eignex.klause.localsearch/CrossoverBias // com.eignex.klause.localsearch/IteratedLocalSearchRestart.crossoverBias.<get-crossoverBias>|<get-crossoverBias>(){}[0]
     final val crossoverRate // com.eignex.klause.localsearch/IteratedLocalSearchRestart.crossoverRate|{}crossoverRate[0]
         final fun <get-crossoverRate>(): kotlin/Double // com.eignex.klause.localsearch/IteratedLocalSearchRestart.crossoverRate.<get-crossoverRate>|<get-crossoverRate>(){}[0]
     final val incumbents // com.eignex.klause.localsearch/IteratedLocalSearchRestart.incumbents|{}incumbents[0]
         final fun <get-incumbents>(): kotlin.collections/List<com.eignex.klause.localsearch/IteratedLocalSearchRestart.Incumbent> // com.eignex.klause.localsearch/IteratedLocalSearchRestart.incumbents.<get-incumbents>|<get-incumbents>(){}[0]
     final val initialPerturbationStrength // com.eignex.klause.localsearch/IteratedLocalSearchRestart.initialPerturbationStrength|{}initialPerturbationStrength[0]
         final fun <get-initialPerturbationStrength>(): kotlin/Int // com.eignex.klause.localsearch/IteratedLocalSearchRestart.initialPerturbationStrength.<get-initialPerturbationStrength>|<get-initialPerturbationStrength>(){}[0]
-    final val linkageAware // com.eignex.klause.localsearch/IteratedLocalSearchRestart.linkageAware|{}linkageAware[0]
-        final fun <get-linkageAware>(): kotlin/Boolean // com.eignex.klause.localsearch/IteratedLocalSearchRestart.linkageAware.<get-linkageAware>|<get-linkageAware>(){}[0]
     final val maxFlipsBeforeRestart // com.eignex.klause.localsearch/IteratedLocalSearchRestart.maxFlipsBeforeRestart|{}maxFlipsBeforeRestart[0]
         final fun <get-maxFlipsBeforeRestart>(): kotlin/Int // com.eignex.klause.localsearch/IteratedLocalSearchRestart.maxFlipsBeforeRestart.<get-maxFlipsBeforeRestart>|<get-maxFlipsBeforeRestart>(){}[0]
     final val maxPerturbationStrength // com.eignex.klause.localsearch/IteratedLocalSearchRestart.maxPerturbationStrength|{}maxPerturbationStrength[0]
@@ -10883,10 +10854,6 @@ final class com.eignex.klause.localsearch/IteratedLocalSearchRestart : com.eigne
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.localsearch/IteratedLocalSearchRestart.Incumbent.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.localsearch/IteratedLocalSearchRestart.Incumbent.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.localsearch/IteratedLocalSearchRestart.Incumbent.toString|toString(){}[0]
-    }
-
-    final object Companion { // com.eignex.klause.localsearch/IteratedLocalSearchRestart.Companion|null[0]
-        final fun acceptanceBandit(kotlin/Long = ..., kotlin/Double = ..., kotlin/Double = ...): com.eignex.kumulant.bandit.contextual/RegressionContextualBandit<*> // com.eignex.klause.localsearch/IteratedLocalSearchRestart.Companion.acceptanceBandit|acceptanceBandit(kotlin.Long;kotlin.Double;kotlin.Double){}[0]
     }
 }
 

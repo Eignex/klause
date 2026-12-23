@@ -61,18 +61,16 @@ class RestartPolicyTest {
 
     @Test
     fun `a crossover in a scored walk should inherit real coordinates`() {
-        for (linkage in listOf(false, true)) {
-            val state = mixed(reals = 2)
-            state.scoredGuide = ScoredObjectiveGuide(state, ObjectiveScorer(Objective { 0.0 }))
-            val policy = IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0, linkageAware = linkage)
-            val parent = Sample(BooleanArray(0), LongArray(3), doubleArrayOf(0.25, 0.75))
-            policy.onLocalOptimum(state, parent, 1.0)
-            policy.onLocalOptimum(state, parent, 0.0)
+        val state = mixed(reals = 2)
+        state.scoredGuide = ScoredObjectiveGuide(state, ObjectiveScorer(Objective { 0.0 }))
+        val policy = IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0)
+        val parent = Sample(BooleanArray(0), LongArray(3), doubleArrayOf(0.25, 0.75))
+        policy.onLocalOptimum(state, parent, 1.0)
+        policy.onLocalOptimum(state, parent, 0.0)
 
-            policy.restart(state, null)
+        policy.restart(state, null)
 
-            assertEquals(listOf(0.25, 0.75), state.assignment.snapshot().reals.toList())
-        }
+        assertEquals(listOf(0.25, 0.75), state.assignment.snapshot().reals.toList())
     }
 
     @Test
@@ -81,7 +79,6 @@ class RestartPolicyTest {
             { AdaptivePerturbationRestart(perturbationStrength = 3) },
             { IteratedLocalSearchRestart(perturbationKind = PerturbationKind.BasinHopping) },
             { IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0) },
-            { IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0, linkageAware = true) },
         )
         for (open in policies) {
             val (discrete, withReals) = listOf(0, 2).map { reals ->
