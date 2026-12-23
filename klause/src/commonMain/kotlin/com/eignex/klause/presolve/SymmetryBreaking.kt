@@ -13,7 +13,6 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.ir.values
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -585,9 +584,6 @@ internal object SymmetryBreaking {
         }
         return true
     }
-
-    internal fun refineColoursForTest(problem: BakedProblem): Pair<IntArray, IntArray> =
-        refineColours(problem, FiniteSymmetryColumns(problem), emptySet(), emptySet())
 
     private fun generatorRoundCost(problem: Problem): Long {
         var roundCost = 0L
