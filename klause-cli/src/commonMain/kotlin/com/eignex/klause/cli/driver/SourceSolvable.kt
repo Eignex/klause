@@ -3,11 +3,9 @@ package com.eignex.klause.cli.driver
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
-import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -97,25 +95,6 @@ internal fun attachedSourceSolvable(
         render,
         routingLpStats = lpStats,
         routingElapsedMs = admissionElapsedMs + elapsed,
-    )
-}
-
-internal fun linearSourceSolvable(
-    source: SourceAttachment,
-    context: RunContext,
-    render: (com.eignex.klause.solver.validation.LinearSourceWitness) -> String,
-    admissionElapsedMs: Long = 0L,
-): Solvable {
-    require(source.originalSource is LinearSourceProblem || source.originalSource is QuadraticSourceProblem)
-    val (invocation, lpStats, elapsed) = context.routeLinearSource(source)
-    return Solvable(
-        finite = null,
-        render = { error("linear source publication requires its checked original coordinates") },
-        objectiveValue = null,
-        rendering = SourceRendering.LinearSource(invocation, render),
-        routingLpStats = lpStats,
-        routingElapsedMs = admissionElapsedMs + elapsed,
-        sourceInvocation = invocation,
     )
 }
 

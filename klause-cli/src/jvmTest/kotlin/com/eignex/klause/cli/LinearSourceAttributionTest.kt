@@ -2,26 +2,17 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
-import com.eignex.klause.cli.driver.linearSourceSolvable
 import com.eignex.klause.cli.mode.LinearSourceOutput
+import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.ir.LinearSourceObjective
-import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.LinearSourceVariable
-import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.result.SolveStats
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -49,18 +40,18 @@ class LinearSourceAttributionTest(
 
     @Test
     fun `finite source attribution should follow accepted publication in original units`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("n", true, SemanticRational.ONE, SemanticRational.ofLong(2))),
-            emptyList(),
-            LinearSourceObjective(
-                listOf(LinearSourceTerm(0, SemanticRational.of(BIG_ONE, bigIntOf(3)))),
-                SemanticRational.of(BIG_ONE, bigIntOf(10)),
-                if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
-            ),
-        )
+        val source = File.createTempFile("linear-source-attribution", ".mps").apply {
+            writeText(
+                "OBJSENSE\n ${if (maximize) "MAX" else "MIN"}\nROWS\n N COST\nCOLUMNS\n" +
+                    " M0 'MARKER' 'INTORG'\n n COST 0.3\n M1 'MARKER' 'INTEND'\n" +
+                    "RHS\n RHS COST -0.1\nBOUNDS\n LO B n 1\n UP B n 2\nENDATA\n",
+            )
+            deleteOnExit()
+        }
         val context = RunContext(
             CliOptions(
                 engine = "cp",
+                exact = true,
                 parallel = this@LinearSourceAttributionTest.parallel,
                 statistics = this@LinearSourceAttributionTest.statistics,
                 randomSeed = 17L,
@@ -69,9 +60,7 @@ class LinearSourceAttributionTest(
                 engineParams = listOf("arms=$parallel", "node-limit=32"),
             ),
         )
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
-            "n=${it.values.single()}"
-        })
+        val solvable = MpsMode.newSession().load(source.absolutePath, context)
         val points = mutableListOf<BigFraction>()
         val attributed = mutableListOf<BigFraction>()
         var retained: SourceExecutionResult? = null
@@ -101,8 +90,8 @@ class LinearSourceAttributionTest(
         assertTrue(points.isNotEmpty())
         assertEquals(if (statistics && accepted) points.distinct() else emptyList(), attributed)
         assertTrue(points.all {
-            it == BigFraction.ofLong(13) * BigFraction.ofLong(30).reciprocal() ||
-                it == BigFraction.ofLong(23) * BigFraction.ofLong(30).reciprocal()
+            it == BigFraction.ofLong(2) * BigFraction.ofLong(5).reciprocal() ||
+                it == BigFraction.ofLong(7) * BigFraction.ofLong(10).reciprocal()
         })
     }
 }

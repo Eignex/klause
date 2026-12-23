@@ -2,31 +2,20 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
-import com.eignex.klause.cli.driver.linearSourceSolvable
+import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
-import com.eignex.klause.ir.LinearSourceObjective
-import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceRow
-import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.LinearSourceVariable
-import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
-import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.util.numbers.BIG_ONE
+import com.eignex.klause.util.Cancellation
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -37,17 +26,28 @@ import kotlin.test.assertTrue
 class LinearSourcePublicationTest {
     @Test
     fun `a stopped source preparation should report unknown without requiring a completed binding`() {
-        val source = LinearSourceProblem(listOf(LinearSourceVariable("n", true)), emptyList())
-        val context = RunContext(
-            CliOptions(engine = "fixed"),
-            deadlineAtMs = nowMillis() - 1L,
-        )
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
-            error("a stopped preparation published a point")
-        })
+        val source = File.createTempFile("linear-source-stopped", ".mps").apply {
+            writeText(
+                "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n n COST 0\n" +
+                    " M1 'MARKER' 'INTEND'\nBOUNDS\n FR B n\nENDATA\n",
+            )
+            deleteOnExit()
+        }
+        // The earliest stop that lands after the text is lowered and before its linear source is bound.
+        val (context, solvable) = generateSequence(1) { it + 1 }.firstNotNullOf { limit ->
+            var polls = 0
+            val stopping = RunContext(CliOptions(engine = "fixed"), deadline = Cancellation { ++polls > limit })
+            val loaded = MpsMode.newSession().load(source.absolutePath, stopping)
+            if (loaded.rendering is SourceRendering.LinearSource) stopping to loaded else null
+        }
         var completed: Verdict? = null
         var retained: SourceExecutionResult? = null
         val output = object : ForwardingOutput(SmtLibOutput()) {
+            override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {
+                error("a stopped preparation published a point")
+            }
+            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
+                error("a stopped preparation published a point")
             override fun onLinearSourceResult(result: SourceExecutionResult) {
                 retained = result
             }
@@ -64,24 +64,22 @@ class LinearSourcePublicationTest {
 
     @Test
     fun `open linear maximization should retain native payload beside original published cost`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("n", true)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ofLong(2))),
-                upper = SemanticRational.ofLong(7))),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)),
-                SemanticRational.of(BIG_ONE, bigIntOf(10)), ObjectiveSense.MAXIMIZE),
-            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
-        )
-        val context = RunContext(CliOptions(engine = "fixed"))
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
-            "n=${it.values.single()}"
-        })
+        val source = File.createTempFile("linear-source-open", ".mps").apply {
+            writeText(
+                "OBJSENSE\n MAX\nROWS\n N COST\n L R\nCOLUMNS\n" +
+                    " M0 'MARKER' 'INTORG'\n n COST 1 R 2\n M1 'MARKER' 'INTEND'\n" +
+                    "RHS\n RHS COST -0.1 R 7\nBOUNDS\n FR B n\nENDATA\n",
+            )
+            deleteOnExit()
+        }
+        val context = RunContext(CliOptions(engine = "fixed", exact = true))
+        val solvable = MpsMode.newSession().load(source.absolutePath, context)
         val values = mutableListOf<BigFraction>()
         var retained: SourceExecutionResult? = null
         var completed: Verdict? = null
         val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                assertEquals("n=3", rendered)
+                assertEquals("v n=3", rendered)
                 values += assertIs<SourceValue.Rational>(objective).value
                 return true
             }
@@ -103,26 +101,27 @@ class LinearSourcePublicationTest {
 
     @Test
     fun `zero work should retain unknown without a source publication`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("n", true)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ofLong(2))),
-                upper = SemanticRational.ofLong(7))),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)),
-                sense = ObjectiveSense.MAXIMIZE),
-            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
-        )
+        val source = File.createTempFile("linear-source-zero-work", ".mps").apply {
+            writeText(
+                "OBJSENSE\n MAX\nROWS\n N COST\n L R\nCOLUMNS\n" +
+                    " M0 'MARKER' 'INTORG'\n n COST 1 R 2\n M1 'MARKER' 'INTEND'\n" +
+                    "RHS\n RHS R 7\nBOUNDS\n FR B n\nENDATA\n",
+            )
+            deleteOnExit()
+        }
         val context = RunContext(
             CliOptions(
                 engine = "fixed",
+                exact = true,
                 engineParams = listOf("node-limit=0"),
             ),
         )
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
-            error("a stopped execution published a point")
-        })
+        val solvable = MpsMode.newSession().load(source.absolutePath, context)
         var completed: Verdict? = null
         var reason: TerminationReason? = null
         val output = object : ForwardingOutput(SmtLibOutput()) {
+            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
+                error("a stopped execution published a point")
             override fun onComplete(verdict: Verdict) {
                 completed = verdict
             }
@@ -139,21 +138,17 @@ class LinearSourcePublicationTest {
 
     @Test
     fun `an unknown linear source parameter should reject before execution`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false)), emptyList(),
-            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
-            )).resolve(),
-        )
+        val source = File.createTempFile("linear-source-unknown-parameter", ".mps").apply {
+            writeText("ROWS\n N COST\nCOLUMNS\n x COST 0\nBOUNDS\n FR B x\nENDATA\n")
+            deleteOnExit()
+        }
         val context = RunContext(
             CliOptions(
                 engine = "fixed",
                 engineParams = listOf("unknown-source-knob=1"),
             ),
         )
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
-            error("an invalid invocation published a point")
-        })
+        val solvable = MpsMode.newSession().load(source.absolutePath, context)
 
         val failure = assertFails { SolveCore.solve(solvable, context, SmtLibOutput()) }
 
@@ -162,16 +157,15 @@ class LinearSourcePublicationTest {
 
     @Test
     fun `a checked native ray over an exact source should report unbounded`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("I", true, lower = SemanticRational.ZERO)),
-            emptyList(),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ofLong(-1)))),
-            SourceSemantics(SourceFormat.MPS).resolve(),
-        )
-        val context = RunContext(CliOptions(engine = "fixed"))
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), context, {
-            "I=${it.values.single()}"
-        })
+        val source = File.createTempFile("linear-source-ray", ".mps").apply {
+            writeText(
+                "ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST -1\n" +
+                    " M1 'MARKER' 'INTEND'\nBOUNDS\n PL B I\nENDATA\n",
+            )
+            deleteOnExit()
+        }
+        val context = RunContext(CliOptions(engine = "fixed", exact = true))
+        val solvable = MpsMode.newSession().load(source.absolutePath, context)
         var retained: SourceExecutionResult? = null
         val output = object : ForwardingOutput(SmtLibOutput()) {
             override fun onLinearSourceResult(result: SourceExecutionResult) {
