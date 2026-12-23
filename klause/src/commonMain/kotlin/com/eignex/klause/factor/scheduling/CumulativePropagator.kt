@@ -480,9 +480,6 @@ internal class CumulativePropagator(
         fun resMin(i: Int): Long =
             if (resourceVars.isEmpty()) resources[i] else state.domainAt(resourceVars[i], atTrail).min
 
-        fun resMax(i: Int): Long =
-            if (resourceVars.isEmpty()) resources[i] else state.domainAt(resourceVars[i], atTrail).max
-
         fun capMax(): Long = if (capacityVar < 0) capacity else state.domainAt(capacityVar, atTrail).max
 
         fun present(i: Int): Boolean = OptionalPresence.wasPresent(presents, i, state, atTrail)
