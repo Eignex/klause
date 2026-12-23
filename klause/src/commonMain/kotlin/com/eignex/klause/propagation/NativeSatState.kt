@@ -613,8 +613,8 @@ internal class NativeSatState(
     val count: Int get() = learnedCount
     val activeCount: Int get() = learnedCount - retiredCount
     fun pbOverCap(cap: Int): Boolean = pbRows?.overCap(cap) == true
-    fun reducePbAtRoot(cap: Int, tiered: Boolean, glue: Int, mid: Int, retiredPerMille: Int = 0): Int =
-        pbRows?.reduceAtRoot(cap, tiered, glue, mid, retiredPerMille) ?: 0
+    fun reducePb(cap: Int, tiered: Boolean, glue: Int, mid: Int, retiredPerMille: Int = 0): Int =
+        pbRows?.reduce(cap, tiered, glue, mid, retiredPerMille) ?: 0
     fun retiredOf(i: Int): Boolean = metadata[i, NativeLearnedMetadata.STAGES] and RETIRED != 0
     fun lbdOf(i: Int): Int = metadata[i, NativeLearnedMetadata.LBD]
     fun permanentOf(i: Int): Boolean = metadata[i, NativeLearnedMetadata.PERMANENT] == 1
@@ -752,7 +752,7 @@ internal class NativeSatState(
             capPreparationDefers++
             // Heap steps and pending retirement keep their handles across roots.
         }
-        val pbRetired = pbRows?.reduceAtRoot(
+        val pbRetired = pbRows?.reduce(
             cap = cap,
             tiered = nativePolicy?.tiered ?: true,
             glueThreshold = nativePolicy?.glue ?: 2,

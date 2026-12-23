@@ -66,10 +66,11 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
     // Rows needing an immediate check on the next `propagate()` (e.g. after retraction resync or exact-row check).
     private val pendingChecks = IntArrayList()
 
-    // Reversible trail for compact row `slack` and `prefix` updates.
+    // Reversible trail for compact row `slack` and `prefix` updates, batched per propagation step.
     // Tag 0 = slack, tag 1 = prefix (encoded in the sign/bit of undoRowId).
     private val undoRowId = IntArrayList()
     private val undoOldValue = LongArrayList()
+    private val undoFrameStart = IntArrayList()
 
     private var retiredCount = 0
     private var activePostings = 0L
@@ -94,11 +95,57 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
     ): Int {
         state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
         val n = literals.size
-        val order = argsortBy(n) { a, b -> weights[b].compareTo(weights[a]) }
-        val sortedLits = IntArray(n) { literals[order[it]] }
-        val sortedWeights = LongArray(n) { weights[order[it]] }
+        val sortedLits: IntArray
+        val sortedWeights: LongArray
         var total = 0L
-        for (w in sortedWeights) total += w
+        var minW = Long.MAX_VALUE
+        var descending = true
+        for (i in 0 until n) {
+            val w = weights[i]
+            total += w
+            if (w < minW) minW = w
+            if (i > 0 && w > weights[i - 1]) descending = false
+        }
+        if (descending) {
+            sortedLits = literals.copyOf()
+            sortedWeights = weights.copyOf()
+        } else {
+            // Partition terms heavier than `minW` ahead of the tail so mostly-uniform rows avoid O(n log n) sorting.
+            var heavyCount = 0
+            for (i in 0 until n) if (weights[i] > minW) heavyCount++
+            if (heavyCount * 4 <= n) {
+                sortedLits = IntArray(n)
+                sortedWeights = LongArray(n)
+                val heavyIdx = IntArray(heavyCount)
+                var h = 0
+                var tail = heavyCount
+                for (i in 0 until n) {
+                    if (weights[i] > minW) {
+                        heavyIdx[h++] = i
+                    } else {
+                        sortedLits[tail] = literals[i]
+                        sortedWeights[tail] = weights[i]
+                        tail++
+                    }
+                }
+                if (heavyCount > 1) {
+                    val order = argsortBy(heavyCount) { a, b -> weights[heavyIdx[b]].compareTo(weights[heavyIdx[a]]) }
+                    for (i in 0 until heavyCount) {
+                        val src = heavyIdx[order[i]]
+                        sortedLits[i] = literals[src]
+                        sortedWeights[i] = weights[src]
+                    }
+                } else if (heavyCount == 1) {
+                    val src = heavyIdx[0]
+                    sortedLits[0] = literals[src]
+                    sortedWeights[0] = weights[src]
+                }
+            } else {
+                val order = argsortBy(n) { a, b -> weights[b].compareTo(weights[a]) }
+                sortedLits = IntArray(n) { literals[order[it]] }
+                sortedWeights = LongArray(n) { weights[order[it]] }
+            }
+        }
         val limit = total - degree
         val maxWeight = if (n > 0) sortedWeights[0] else 0L
         val rowId = rows.size
@@ -259,7 +306,12 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
             val slack = row.slack
             if (slack < 0L) return recordConflict(rowId, row, -slack - 1L)
             if (row.size > 0 && row.compactMaxWeight > slack) {
-                return pinCompactHeavierThan(rowId, row, slack, cancellation)
+                val startUndo = undoRowId.size
+                return try {
+                    pinCompactHeavierThan(rowId, row, slack, cancellation)
+                } finally {
+                    commitUndoFrame(startUndo)
+                }
             }
             return true
         }
@@ -271,39 +323,46 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
         val list = watches[falseLit] ?: return true
         if (watchHasRetired[falseLit]) dropRetiredPostings(falseLit, list)
         val size = list.size
+        if (size == 0) return true
+        val startUndo = undoRowId.size
         var work = 0L
         var i = 0
-        while (i < size) {
-            val posting = list[i++]
-            val rowId = posting.toInt()
-            val row = rows[rowId]
-            work++
-            if (row.retired) continue
-            if (row.isCompact) {
-                val termIdx = (posting ushr 32).toInt()
-                val weights = checkNotNull(row.compactWeights)
-                val oldSlack = row.slack
-                val newSlack = oldSlack - weights[termIdx]
-                logSlack(rowId, oldSlack)
-                row.slack = newSlack
-                if (newSlack < 0L) {
-                    state.work += work
-                    return recordConflict(rowId, row, -newSlack - 1L)
-                }
-                val prefix = row.prefix
-                if (prefix < weights.size && weights[prefix] > newSlack) {
+        return try {
+            while (i < size) {
+                val posting = list[i++]
+                val rowId = posting.toInt()
+                val row = rows[rowId]
+                work++
+                if (row.retired) continue
+                if (row.isCompact) {
+                    val termIdx = (posting ushr 32).toInt()
+                    val weights = checkNotNull(row.compactWeights)
+                    val oldSlack = row.slack
+                    val newSlack = oldSlack - weights[termIdx]
+                    logSlack(rowId, oldSlack)
+                    row.slack = newSlack
+                    if (newSlack < 0L) {
+                        state.work += work
+                        work = 0L
+                        return recordConflict(rowId, row, -newSlack - 1L)
+                    }
+                    val prefix = row.prefix
+                    if (prefix < weights.size && weights[prefix] > newSlack) {
+                        state.work += work
+                        work = 0L
+                        if (!pinCompactHeavierThan(rowId, row, newSlack, cancellation)) return false
+                    }
+                } else {
                     state.work += work
                     work = 0L
-                    if (!pinCompactHeavierThan(rowId, row, newSlack, cancellation)) return false
+                    if (!propagateExactRow(rowId, row, cancellation)) return false
                 }
-            } else {
-                state.work += work
-                work = 0L
-                if (!propagateExactRow(rowId, row, cancellation)) return false
             }
+            state.work += work
+            true
+        } finally {
+            commitUndoFrame(startUndo)
         }
-        state.work += work
-        return true
     }
 
     private fun pinCompactHeavierThan(
@@ -545,17 +604,25 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
         }
     }
 
-    // Reduces non-permanent PB rows at level 0 using the same tier/idle schedule as the clause store, plus a
-    // watch-posting ceiling matching `cap * 2` postings so PB propagation stays bounded with row length.
-    fun reduceAtRoot(
+    // Reduces non-permanent PB rows at any decision level (logical retirement protects every row serving as a trail
+    // reason without renumbering handles; slot compaction runs at level 0). When triggered by the watch-posting cap,
+    // reduces to half the cap so reduction is amortized across subsequent admissions.
+    fun reduce(
         cap: Int,
         tiered: Boolean,
         glueThreshold: Int,
         midThreshold: Int,
         retiredPerMille: Int,
     ): Int {
-        if (activeCount == 0 || state.levelToDecisionVar.size != 0) return 0
+        if (activeCount == 0) return 0
         val postingCap = cap.toLong().coerceAtLeast(1L) * 2L
+        val overPosting = activePostings > postingCap || activeCount > cap
+        if (!overPosting && retiredPerMille == 0) {
+            if (retiredCount > 0 && retiredCount * 2 >= rows.size) compactAtRoot()
+            return 0
+        }
+        val targetPostings = if (overPosting) (postingCap / 2L).coerceAtLeast(1L) else postingCap
+        val targetCount = if (overPosting) (cap / 2).coerceAtLeast(1) else cap
         val idleCandidates = IntArrayList()
         val overflowCandidates = IntArrayList()
         val coreCandidates = IntArrayList()
@@ -594,31 +661,31 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
             }
         }
         var retired = 0
-        if (idleCandidates.size > 0 && (retiredPerMille > 0 || activePostings > postingCap || activeCount > cap)) {
+        if (idleCandidates.size > 0 && (retiredPerMille > 0 || overPosting)) {
             sortWorstFirst(idleCandidates)
             val targetDrop = if (retiredPerMille > 0) {
                 ((idleCandidates.size.toLong() * retiredPerMille + 999L) / 1000L).toInt()
             } else 0
             for (i in 0 until idleCandidates.size) {
-                if (i >= targetDrop && activePostings <= postingCap && activeCount <= cap) break
+                if (i >= targetDrop && activePostings <= targetPostings && activeCount <= targetCount) break
                 val row = rows[idleCandidates[i]]
                 retireRow(row)
                 retired++
             }
         }
-        if ((activePostings > postingCap || activeCount > cap) && overflowCandidates.size > 0) {
+        if ((activePostings > targetPostings || activeCount > targetCount) && overflowCandidates.size > 0) {
             sortWorstFirst(overflowCandidates)
             for (i in 0 until overflowCandidates.size) {
-                if (activePostings <= postingCap && activeCount <= cap) break
+                if (activePostings <= targetPostings && activeCount <= targetCount) break
                 val row = rows[overflowCandidates[i]]
                 retireRow(row)
                 retired++
             }
         }
-        if ((activePostings > postingCap || activeCount > cap) && coreCandidates.size > 0) {
+        if ((activePostings > targetPostings || activeCount > targetCount) && coreCandidates.size > 0) {
             sortWorstFirst(coreCandidates)
             for (i in 0 until coreCandidates.size) {
-                if (activePostings <= postingCap && activeCount <= cap) break
+                if (activePostings <= targetPostings && activeCount <= targetCount) break
                 val row = rows[coreCandidates[i]]
                 retireRow(row)
                 retired++
@@ -730,28 +797,40 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
         if (!state.undoLogging) return
         undoRowId.add(rowId)
         undoOldValue.add(oldSlack)
-        state.logReversible(this)
     }
 
     private fun logPrefix(rowId: Int, oldPrefix: Int) {
         if (!state.undoLogging) return
         undoRowId.add(rowId.inv())
         undoOldValue.add(oldPrefix.toLong())
-        state.logReversible(this)
+    }
+
+    private fun commitUndoFrame(startUndo: Int) {
+        if (undoRowId.size > startUndo) {
+            undoFrameStart.add(startUndo)
+            state.logReversible(this)
+        }
     }
 
     override fun restore() {
-        val last = undoRowId.size - 1
-        val encoded = undoRowId[last]
-        val value = undoOldValue[last]
-        undoRowId.truncateTo(last)
-        undoOldValue.truncateTo(last)
-        if (encoded == RETIRED_UNDO) return
-        if (encoded >= 0) {
-            rows[encoded].slack = value
-        } else {
-            rows[encoded.inv()].prefix = value.toInt()
+        val frameIdx = undoFrameStart.size - 1
+        val target = undoFrameStart[frameIdx]
+        undoFrameStart.truncateTo(frameIdx)
+        var i = undoRowId.size - 1
+        while (i >= target) {
+            val encoded = undoRowId[i]
+            if (encoded != RETIRED_UNDO) {
+                val value = undoOldValue[i]
+                if (encoded >= 0) {
+                    rows[encoded].slack = value
+                } else {
+                    rows[encoded.inv()].prefix = value.toInt()
+                }
+            }
+            i--
         }
+        undoRowId.truncateTo(target)
+        undoOldValue.truncateTo(target)
     }
 
     fun sharingMemory(sample: SharingMemoryObservation) {
@@ -767,6 +846,8 @@ internal class NativePbRows(private val state: PropagationState) : Trailed {
             undoRowId.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, true)
         sample.owned(undoOldValue.borrowBackingArray(),
             undoOldValue.borrowBackingArray().size.toLong() * Long.SIZE_BYTES, true)
+        sample.owned(undoFrameStart.borrowBackingArray(),
+            undoFrameStart.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, true)
         for (list in watches) {
             if (list == null) continue
             sample.step()

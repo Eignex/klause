@@ -145,6 +145,43 @@ class NativePbRowsTest {
     }
 
     @Test
+    fun `native PB row reduction above root should protect trail reasons and restore batched undo`() {
+        val session = nativeSession(12)
+        // Row 0: 2·x0 + 2·x1 + x2 >= 3 (limit = 2). Setting x0=false at level 1 forces x1=true with row 0 as reason.
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(
+                longArrayOf(2, 2, 1),
+                intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
+                degree = 3,
+                lbd = 8,
+            ),
+        )
+        // Add 20 idle rows that will not be used as reasons at level 1.
+        repeat(20) { i ->
+            val lits = intArrayOf(
+                Lit.make(3 + (i % 3), true),
+                Lit.make(6 + (i % 3), true),
+                Lit.make(9 + (i % 3), true),
+            )
+            assertIs<PropagationResult.Implied>(
+                session.addLearnedPb(longArrayOf(2, 2, 1), lits, degree = 2, lbd = 8),
+            )
+        }
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertEquals(true, session.boolValue(1))
+        assertEquals(1, session.decisionLevel)
+
+        val retired = session.reduceNativePb(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6)
+        assertTrue(retired > 0)
+
+        // Backtrack to level 0; row 0 survived reduction and its batched undo restores slack cleanly.
+        session.popToLevel(0)
+        assertNull(session.boolValue(1))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+        assertEquals(true, session.boolValue(0))
+    }
+
+    @Test
     fun `native lane optimization with PB cutoff learning should prove the exact optimum`() {
         // 8 Boolean variables: hard clauses require at least 1 of each pair (0,1), (2,3), (4,5), (6,7),
         // plus mutual conflicts coupling pairs so exact minimum cost is deterministic.

@@ -43,6 +43,11 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     private var currentLevelCount = 0
     private var seeded = false
     private var pendingPivot = -1
+    private var levelStamp = IntArray(0)
+    private var levelEpoch = 0
+    private var falseWeightAtLevel = LongArray(0)
+    private var maxWeightAtLevel = LongArray(0)
+    private val levelScratch = IntArrayList()
 
     init {
         acc.onCoefChanged = ::onAccChanged
@@ -368,7 +373,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             decline("materialization")
             return ConflictAnalyzer.AnalysisResult.NotApplicable
         }
-        val levels = distinctLevels(m.literals)
+        val levels = distinctLevels(m.literals, currentLevel)
         val compact = m.compactWeights
         val (backjump, asserting) = if (compact != null) {
             pbAssertionCompact(compact, m.literals, m.compactDegree, currentLevel)
@@ -407,15 +412,27 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         )
     }
 
-    private fun distinctLevels(literals: IntArray): IntArray {
-        budget.spend(bytes = literals.size.toLong() * 8)
-        val seen = IntHashSet(literals.size)
+    private fun distinctLevels(literals: IntArray, maxLevel: Int): IntArray {
+        val cap = maxOf(maxLevel + 1, 1)
+        if (levelStamp.size < cap) levelStamp = IntArray(maxOf(cap, levelStamp.size * 2))
+        if (++levelEpoch == 0) {
+            levelStamp.fill(0)
+            levelEpoch = 1
+        }
+        val epoch = levelEpoch
+        levelScratch.clear()
         for (lit in literals) {
             budget.spend()
             val lvl = graph.levelOf(Lit.variable(lit))
-            if (lvl > 0) seen.add(lvl)
+            if (lvl > 0) {
+                if (lvl >= levelStamp.size) levelStamp = levelStamp.copyOf(maxOf(lvl + 1, levelStamp.size * 2))
+                if (levelStamp[lvl] != epoch) {
+                    levelStamp[lvl] = epoch
+                    levelScratch.add(lvl)
+                }
+            }
         }
-        val out = seen.toIntArray()
+        val out = levelScratch.toIntArray()
         budget.spend(work = out.size.toLong() * (Int.SIZE_BITS - out.size.countLeadingZeroBits()))
         out.sort()
         return out
@@ -428,35 +445,39 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         currentLevel: Int,
     ): Pair<Int, Boolean> {
         val n = literals.size
-        budget.spend(work = n.toLong() * 2L, bytes = n.toLong() * 16L)
+        val bucketSize = currentLevel + 1
+        budget.spend(work = n.toLong() + bucketSize.toLong())
+        if (falseWeightAtLevel.size < bucketSize) {
+            val next = maxOf(bucketSize, falseWeightAtLevel.size * 2, 32)
+            falseWeightAtLevel = LongArray(next)
+            maxWeightAtLevel = LongArray(next)
+        } else {
+            falseWeightAtLevel.fill(0L, 0, bucketSize)
+            maxWeightAtLevel.fill(0L, 0, bucketSize)
+        }
         val reasons = state.booleanReasons
-        val levels = IntArray(n) { index ->
-            val variable = Lit.variable(literals[index])
-            if (state.boolAssignedAt(variable)) reasons.levelAt(variable).coerceAtLeast(0) else currentLevel
-        }
-        val order = argsortBy(n) { left, right ->
-            val level = levels[left].compareTo(levels[right])
-            if (level == 0) left.compareTo(right) else level
-        }
-        val suffix = LongArray(n + 1)
         var available = 0L
-        for (index in n - 1 downTo 0) {
-            val w = weights[order[index]]
+        for (i in 0 until n) {
+            val lit = literals[i]
+            val v = Lit.variable(lit)
+            val w = weights[i]
             available += w
-            val prev = suffix[index + 1]
-            suffix[index] = if (w > prev) w else prev
+            val rawLvl = if (state.boolAssignedAt(v)) reasons.levelAt(v).coerceAtLeast(0) else currentLevel
+            val lvl = if (rawLvl > currentLevel) currentLevel else rawLvl
+            if (w > maxWeightAtLevel[lvl]) maxWeightAtLevel[lvl] = w
+            if (state.litFalse(lit)) falseWeightAtLevel[lvl] += w
         }
-        var position = 0
-        var level = 0
-        while (level < currentLevel) {
-            while (position < n && levels[order[position]] <= level) {
-                val index = order[position++]
-                if (state.litFalse(literals[index])) available -= weights[index]
-            }
+        // Suffix max strictly above each level: `maxWeightAtLevel[L]` becomes `max_{lvl > L} maxWeightAtLevel[lvl]`.
+        var suffixMax = 0L
+        for (lvl in currentLevel downTo 0) {
+            val here = maxWeightAtLevel[lvl]
+            maxWeightAtLevel[lvl] = suffixMax
+            if (here > suffixMax) suffixMax = here
+        }
+        for (lvl in 0 until currentLevel) {
+            available -= falseWeightAtLevel[lvl]
             val slack = available - degree
-            if (slack >= 0L && suffix[position] > slack) return level to true
-            if (position == n) break
-            level = levels[order[position]]
+            if (slack >= 0L && maxWeightAtLevel[lvl] > slack) return lvl to true
         }
         return 0 to false
     }
