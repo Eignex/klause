@@ -7,7 +7,6 @@ import com.eignex.klause.util.partitionPoint
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
-import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 internal class BoundHistory private constructor(
@@ -213,13 +212,7 @@ internal class BoundHistory private constructor(
         for (columns in listOf(boundMoves, holeHistLvl, holeHistPos)) {
             for (column in columns) {
                 sample.step()
-                historyBytes += (column?.borrowBackingArray()?.size?.toLong() ?: 0L) * Int.SIZE_BYTES
-                if (column != null)
-                    sample.owned(
-                        column.borrowBackingArray(),
-                        column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-                        true,
-                    )
+                if (column != null) historyBytes += sample.ownedArray(column, true)
             }
         }
         for (columns in listOf(boundMovePriorMin, boundMovePriorMax, holeHistVal)) {

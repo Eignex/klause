@@ -5,7 +5,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 // Root-derived clauses waiting to take the place of the learned clauses in `dropped`.
@@ -27,12 +26,10 @@ internal class DerivedClauseBatch {
         sample.ownedReferences(rows, rows.size.toLong(), protected)
         for (row in rows) {
             sample.step()
-            sample.owned(row, row.size.toLong() * Int.SIZE_BYTES, protected)
+            sample.ownedArray(row, protected)
         }
-        val lbdData = lbds.borrowBackingArray()
-        val originData = origins.borrowBackingArray()
-        sample.owned(lbdData, lbdData.size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(originData, originData.size.toLong() * Int.SIZE_BYTES, protected)
+        sample.ownedArray(lbds, protected)
+        sample.ownedArray(origins, protected)
         sample.owned(dropped, dropped.primitiveCapacityBytes, protected)
     }
 
