@@ -185,7 +185,7 @@ class SourceOptionsTest {
             val input = sourceFile(".input", text)
             val context = RunContext(parseOptions("--unbounded-int-lo", "2", "--unbounded-int-hi", "3"))
 
-            val model = assertNotNull(mode.newSession().load(input.absolutePath, context).problem)
+            val model = mode.newSession().load(input.absolutePath, context).finiteProblem
 
             assertEquals(2L, model.intBounds.lower(0))
             assertEquals(3L, model.intBounds.upper(0))

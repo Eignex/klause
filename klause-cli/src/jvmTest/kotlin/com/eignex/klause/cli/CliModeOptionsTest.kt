@@ -102,7 +102,7 @@ class CliModeOptionsTest {
             val session = MiniZincMode.newSession()
             val context = RunContext(options, KlauseConfig.DEFAULT)
 
-            val problem = checkNotNull(session.load(source.absolutePath, context).problem)
+            val problem = session.load(source.absolutePath, context).finiteProblem
 
             assertEquals(lower, problem.intBounds.lower(0))
             assertEquals(upper, problem.intBounds.upper(0))
