@@ -1,4 +1,4 @@
-package com.eignex.klause.arithmetic.transcendental
+package com.eignex.klause.util
 
 internal enum class CircularFunction {
     SIN,

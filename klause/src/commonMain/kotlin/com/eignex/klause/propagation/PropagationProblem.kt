@@ -7,13 +7,13 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
+import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.scheduling.DiffnPropagator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.isClausal
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.util.ExecutionControl

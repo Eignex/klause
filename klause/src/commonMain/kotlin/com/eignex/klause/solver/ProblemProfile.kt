@@ -2,8 +2,8 @@ package com.eignex.klause.solver
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
@@ -43,7 +43,3 @@ private fun hasScheduling(problem: Problem): Boolean = problem.factors.any { it 
 /** Whether every integer column states both of its sides. */
 fun Problem.hasFiniteIntegerRanges(): Boolean =
     (0 until numIntVars).all { intBounds.hasLower(it) && intBounds.hasUpper(it) }
-
-/** Whether [this] is Boolean columns under clauses alone, at least one of each: the native-SAT lane's model. */
-fun Problem.isClausal(): Boolean =
-    numIntVars == 0 && numRealVars == 0 && numBoolVars > 0 && factors.isNotEmpty() && factors.all { it is Clause }

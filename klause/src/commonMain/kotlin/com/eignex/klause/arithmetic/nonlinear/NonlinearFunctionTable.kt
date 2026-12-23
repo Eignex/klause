@@ -1,6 +1,5 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.atan2Image
@@ -10,6 +9,7 @@ import com.eignex.klause.arithmetic.transcendental.expRelaxation
 import com.eignex.klause.arithmetic.transcendental.logRelaxation
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.arithmetic.transcendental.trigRelaxation
+import com.eignex.klause.util.CircularFunction
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.nextDown

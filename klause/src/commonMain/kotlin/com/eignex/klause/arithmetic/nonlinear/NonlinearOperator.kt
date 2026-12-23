@@ -180,14 +180,14 @@ internal fun com.eignex.klause.ir.TranscendentalFunction.toNonlinearOperator(): 
     com.eignex.klause.ir.TranscendentalFunction.LOGISTIC -> NonlinearOperator.Logistic
 }
 
-internal fun com.eignex.klause.arithmetic.transcendental.CircularFunction.toNonlinearOperator(): NonlinearOperator =
+internal fun com.eignex.klause.util.CircularFunction.toNonlinearOperator(): NonlinearOperator =
     when (this) {
-        com.eignex.klause.arithmetic.transcendental.CircularFunction.SIN -> NonlinearOperator.Sin
-        com.eignex.klause.arithmetic.transcendental.CircularFunction.COS -> NonlinearOperator.Cos
-        com.eignex.klause.arithmetic.transcendental.CircularFunction.TAN -> NonlinearOperator.Tan
-        com.eignex.klause.arithmetic.transcendental.CircularFunction.ASIN -> NonlinearOperator.Asin
-        com.eignex.klause.arithmetic.transcendental.CircularFunction.ACOS -> NonlinearOperator.Acos
-        com.eignex.klause.arithmetic.transcendental.CircularFunction.ATAN -> NonlinearOperator.Atan
+        com.eignex.klause.util.CircularFunction.SIN -> NonlinearOperator.Sin
+        com.eignex.klause.util.CircularFunction.COS -> NonlinearOperator.Cos
+        com.eignex.klause.util.CircularFunction.TAN -> NonlinearOperator.Tan
+        com.eignex.klause.util.CircularFunction.ASIN -> NonlinearOperator.Asin
+        com.eignex.klause.util.CircularFunction.ACOS -> NonlinearOperator.Acos
+        com.eignex.klause.util.CircularFunction.ATAN -> NonlinearOperator.Atan
     }
 
 internal fun NonlinearOperator.isTranscendental(): Boolean = when (this) {

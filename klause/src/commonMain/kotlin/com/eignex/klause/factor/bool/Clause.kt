@@ -11,6 +11,7 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
@@ -190,3 +191,7 @@ class Clause(literals: IntArray) :
         }
     }
 }
+
+/** Whether [this] is Boolean columns under clauses alone, at least one of each: the native-SAT lane's model. */
+fun Problem.isClausal(): Boolean =
+    numIntVars == 0 && numRealVars == 0 && numBoolVars > 0 && factors.isNotEmpty() && factors.all { it is Clause }
