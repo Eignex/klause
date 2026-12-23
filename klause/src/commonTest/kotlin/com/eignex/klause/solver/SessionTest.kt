@@ -8,12 +8,11 @@ import com.eignex.klause.count.Count
 import com.eignex.klause.count.CountConfig
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.portfolio.exactlyOneOver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
@@ -317,12 +316,5 @@ class SessionTest {
         assertFailsWith<IllegalStateException> { session.solve(BacktrackParams(randomSeed = 0L)) }
         assertFailsWith<IllegalStateException> { session.exactCount() }
         assertFailsWith<IllegalStateException> { session.push(Assumptions.None) }
-    }
-
-    private fun exactlyOneOver(n: Int): Problem {
-        val factor = Cardinality.exactlyOne(
-            IntArray(n) { Lit.make(it, true) },
-        )
-        return Problem(n, 0, emptyArray(), listOf(factor))
     }
 }

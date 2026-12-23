@@ -522,11 +522,6 @@ class PortfolioLanesTest {
         ) { params, supplier -> params.copy(objectiveBoundSupplier = supplier) }
     }
 
-    private fun exactlyOneOver(n: Int): Problem {
-        val factor = Cardinality.exactlyOne(IntArray(n) { Lit.make(it, true) })
-        return Problem(n, 0, emptyArray(), listOf(factor))
-    }
-
     private fun pigeonhole(pigeons: Int, holes: Int): Problem {
         val factors = ArrayList<Factor>()
         fun v(p: Int, h: Int) = p * holes + h
