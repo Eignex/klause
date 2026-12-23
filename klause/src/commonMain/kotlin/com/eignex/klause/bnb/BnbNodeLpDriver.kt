@@ -12,6 +12,8 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.validFor
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
@@ -163,6 +165,37 @@ internal class BnbNodeLpDriver(
         lastSolvedNode = node
         lastFloatRecession = attempt?.first?.floatRecession
         return solver.lastFloatTermination to attempt?.second
+    }
+
+    // Solve the currently synced node LP, once more from a cold start when a warm start ends in numerical trouble.
+    // Returns the last attempt with the pivots of both.
+    fun solveNodeFloat(
+        node: BnbNode,
+        warm: Basis?,
+        stop: ExecutionControl,
+        stats: LpStatsSink,
+    ): Triple<LpFloatTermination?, FloatLpResult?, Int> {
+        var pivots = 0
+        fun attempt(basis: Basis?): Pair<LpFloatTermination?, FloatLpResult?> {
+            stats.observeSolve()
+            val solved = solveCurrentFloat(node, basis, stop)
+            val metrics = solver.lastMetrics
+            stats.observeEngineCost(LpRoute.NODE, metrics)
+            pivots += metrics.pivots
+            return solved
+        }
+        var solved = attempt(warm)
+        if (!stop() && warm != null) {
+            when (solved.first) {
+                LpFloatTermination.OPTIMAL_CANDIDATE,
+                LpFloatTermination.INFEASIBLE_CANDIDATE,
+                LpFloatTermination.UNBOUNDED_CANDIDATE,
+                LpFloatTermination.CANCELLED,
+                -> Unit
+                else -> solved = attempt(null)
+            }
+        }
+        return Triple(solved.first, solved.second, pivots)
     }
 
     // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via warm-started float dual

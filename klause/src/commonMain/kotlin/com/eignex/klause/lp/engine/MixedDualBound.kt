@@ -144,21 +144,30 @@ private class IntegralObjectiveCertificate(
     override fun integralObjectiveRows(): IntArray = rows.copyOf()
 }
 
+// The only continuous column with a nonzero cost, or null when there are none or several.
+private inline fun soleContinuousCost(
+    source: ExactLpModel,
+    meter: MixedCertificateMeter,
+    cost: (Int) -> BigFraction,
+): Int? {
+    var objective = -1
+    for (column in 0 until source.n) {
+        meter.step()
+        if (!source.column(column).integral && !cost(column).isZero) {
+            if (objective >= 0) return null
+            objective = column
+        }
+    }
+    return objective.takeIf { it >= 0 }
+}
+
 private fun integralObjectiveRows(model: LpModel, meter: MixedCertificateMeter): IntArray? {
     val state = model.exactState ?: return null
     val source = state.model
     meter.reserve(model.numVars.toLong() * 8L)
     val costs = List(model.numVars) { meter.read(model.exactCost(it)) }
     if ((model.n until model.numVars).any { !costs[it].isZero }) return null
-    var objective = -1
-    for (column in 0 until model.n) {
-        meter.step()
-        if (!source.column(column).integral && !costs[column].isZero) {
-            if (objective >= 0) return null
-            objective = column
-        }
-    }
-    if (objective < 0) return null
+    val objective = soleContinuousCost(source, meter) { costs[it] } ?: return null
     val candidates = ArrayList<Pair<Int, BigFraction>>()
     model.forEachRationalColumn(objective) { row, coefficient ->
         meter.step()
@@ -244,15 +253,7 @@ private fun objectiveExpressionCertificate(
     meter: MixedCertificateMeter,
 ): LpDeductionCertificate? {
     val state = model.exactState ?: return null
-    var objective = -1
-    for (column in 0 until model.n) {
-        meter.step()
-        if (!state.model.column(column).integral && !model.exactCost(column).isZero) {
-            if (objective >= 0) return null
-            objective = column
-        }
-    }
-    if (objective < 0) return null
+    val objective = soleContinuousCost(state.model, meter, model::exactCost) ?: return null
     var coefficient = BigFraction.ZERO
     model.forEachRationalColumn(objective) { r, value ->
         meter.step()
@@ -293,15 +294,7 @@ private fun objectiveEliminationCertificate(
     meter: MixedCertificateMeter,
 ): LpDeductionCertificate? {
     val state = model.exactState ?: return null
-    var objective = -1
-    for (column in 0 until model.n) {
-        meter.step()
-        if (!state.model.column(column).integral && !model.exactCost(column).isZero) {
-            if (objective >= 0) return null
-            objective = column
-        }
-    }
-    if (objective < 0) return null
+    val objective = soleContinuousCost(state.model, meter, model::exactCost) ?: return null
     meter.reserve(model.m * 8L)
     val y = MutableList(model.m) { meter.multiplier(certificate, it) }
     var residual = meter.read(model.exactCost(objective))

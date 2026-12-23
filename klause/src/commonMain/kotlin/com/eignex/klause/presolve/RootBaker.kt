@@ -66,29 +66,38 @@ object RootBaker {
         cancellation: ExecutionControl = problem.cancellation,
     ): BakedProblem {
         if (extra === problem.baked) return problem
-        return BakedProblem(
-            settings = problem.settings,
-            semantics = problem.semantics,
-            numBoolVars = problem.numBoolVars,
-            numIntVars = problem.numIntVars,
-            intDomains = problem.rootIntDomains(),
-            factors = problem.factors,
-            seedDeductions = extra,
-            cancellation = cancellation,
-            impliedFactorMask = problem.impliedFactorMask,
-            hasSymmetryBreaking = problem.hasSymmetryBreaking,
-            numRealVars = problem.numRealVars,
-            realLower = problem.realLower,
-            realUpper = problem.realUpper,
-            // See PresolveShared.rebuildProblem: the open-side marks address a namespace presolve keeps.
-            packedOpenIntLo = problem.intBounds.openLowerBits,
-            packedOpenIntHi = problem.intBounds.openUpperBits,
-            projectionProviders = problem.projectionProviders,
-            projectionSelection = problem.factorProjections?.let { captured ->
-                { view -> captured.forEngineView(view) }
-            },
-        )
+        return rebuilt(problem, extra, cancellation = cancellation)
     }
+
+    // `problem` over the same variables with other factors or root deductions.
+    private fun rebuilt(
+        problem: BakedProblem,
+        seedDeductions: PropagationResult,
+        factors: Array<Factor> = problem.factors,
+        impliedFactorMask: BooleanArray? = problem.impliedFactorMask,
+        cancellation: ExecutionControl = problem.cancellation,
+    ): BakedProblem = BakedProblem(
+        settings = problem.settings,
+        semantics = problem.semantics,
+        numBoolVars = problem.numBoolVars,
+        numIntVars = problem.numIntVars,
+        intDomains = problem.rootIntDomains(),
+        factors = factors,
+        seedDeductions = seedDeductions,
+        cancellation = cancellation,
+        impliedFactorMask = impliedFactorMask,
+        hasSymmetryBreaking = problem.hasSymmetryBreaking,
+        numRealVars = problem.numRealVars,
+        realLower = problem.realLower,
+        realUpper = problem.realUpper,
+        // See PresolveShared.rebuildProblem: the open-side marks address a namespace presolve keeps.
+        packedOpenIntLo = problem.intBounds.openLowerBits,
+        packedOpenIntHi = problem.intBounds.openUpperBits,
+        projectionProviders = problem.projectionProviders,
+        projectionSelection = problem.factorProjections?.let { captured ->
+            { view -> captured.forEngineView(view) }
+        },
+    )
 
     /**
      * The base bake of [problem] merged with every finding of the [config]-enabled probing tiers. A fired
@@ -436,28 +445,13 @@ object RootBaker {
             else -> factors.add(PseudoBoolean(emptyLongArray(), emptyIntArray(), PbOp.GE, 1L))
         }
         return reseed(
-            BakedProblem(
-                settings = problem.settings,
-                semantics = problem.semantics,
-                numBoolVars = problem.numBoolVars,
-                numIntVars = problem.numIntVars,
-                intDomains = problem.rootIntDomains(),
-                factors = factors,
-                cancellation = problem.cancellation,
+            rebuilt(
+                problem,
                 // The certified refutation survives cancellation of mandatory construction.
                 seedDeductions = PropagationResult.Unsat(),
+                factors = factors.toTypedArray(),
                 impliedFactorMask = problem.impliedFactorMask?.let { mask ->
                     BooleanArray(factors.size) { it < mask.size && mask[it] }
-                },
-                hasSymmetryBreaking = problem.hasSymmetryBreaking,
-                numRealVars = problem.numRealVars,
-                realLower = problem.realLower,
-                realUpper = problem.realUpper,
-                packedOpenIntLo = problem.intBounds.openLowerBits,
-                packedOpenIntHi = problem.intBounds.openUpperBits,
-                projectionProviders = problem.projectionProviders,
-                projectionSelection = problem.factorProjections?.let { captured ->
-                    { view -> captured.forEngineView(view) }
                 },
             ),
             config,

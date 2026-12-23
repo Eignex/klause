@@ -73,11 +73,14 @@ internal class FloatingPointCircuit<T>(
         return sig + exp + listOf(zero)
     }
 
-    fun zeroConst(eb: Int, sb: Int, negative: Boolean): List<T> =
-        List(eb + sb - 1) { zero } + listOf(if (negative) one else zero)
+    fun zeroConst(eb: Int, sb: Int, negative: Boolean): List<T> = signedZero(eb, sb, if (negative) one else zero)
 
-    fun infConst(eb: Int, sb: Int, negative: Boolean): List<T> =
-        List(sb - 1) { zero } + List(eb) { one } + listOf(if (negative) one else zero)
+    fun infConst(eb: Int, sb: Int, negative: Boolean): List<T> = signedInf(eb, sb, if (negative) one else zero)
+
+    private fun signedZero(eb: Int, sb: Int, sign: T): List<T> = List(eb + sb - 1) { zero } + listOf(sign)
+
+    private fun signedInf(eb: Int, sb: Int, sign: T): List<T> =
+        List(sb - 1) { zero } + List(eb) { one } + listOf(sign)
 
     fun maxNormalConst(eb: Int, sb: Int, negative: Boolean): List<T> =
         List(sb - 1) { one } +
@@ -201,7 +204,7 @@ internal class FloatingPointCircuit<T>(
         val negPosZero = gates.and(gates.and(ca.isZero, ca.sign), gates.and(cb.isZero, gates.not(cb.sign)))
         val bothOppZeros = gates.or(posNegZero, negPosZero)
         val zeroSign = gates.ite(posNegZero, minPosNegZeroSign, minNegPosZeroSign)
-        val zeroRes = List(eb + sb - 1) { zero } + listOf(zeroSign)
+        val zeroRes = signedZero(eb, sb, zeroSign)
         val ordered = bv.ite(fpLeq(eb, sb, a, b), a, b)
         val nonNaN = bv.ite(bothOppZeros, zeroRes, ordered)
         val aNaN = bv.ite(cb.isNaN, canonicalNan(eb, sb), b)
@@ -222,7 +225,7 @@ internal class FloatingPointCircuit<T>(
         val negPosZero = gates.and(gates.and(ca.isZero, ca.sign), gates.and(cb.isZero, gates.not(cb.sign)))
         val bothOppZeros = gates.or(posNegZero, negPosZero)
         val zeroSign = gates.ite(posNegZero, maxPosNegZeroSign, maxNegPosZeroSign)
-        val zeroRes = List(eb + sb - 1) { zero } + listOf(zeroSign)
+        val zeroRes = signedZero(eb, sb, zeroSign)
         val ordered = bv.ite(fpGeq(eb, sb, a, b), a, b)
         val nonNaN = bv.ite(bothOppZeros, zeroRes, ordered)
         val aNaN = bv.ite(cb.isNaN, canonicalNan(eb, sb), b)
@@ -231,9 +234,12 @@ internal class FloatingPointCircuit<T>(
 
     fun add(eb: Int, sb: Int, rm: List<T>, a: List<T>, b: List<T>): List<T> {
         val expW = unpackedExpWidth(eb, sb)
-        val ua = unpack(eb, sb, a, expW)
-        val ub = unpack(eb, sb, b, expW)
+        return addUnpacked(eb, sb, rm, unpack(eb, sb, a, expW), unpack(eb, sb, b, expW))
+    }
 
+    // Rounds the exact sum of two values whose significands share one width of at least `sb`.
+    private fun addUnpacked(eb: Int, sb: Int, rm: List<T>, ua: Unpacked<T>, ub: Unpacked<T>): List<T> {
+        val expW = ua.exp.size
         val anyNaN = gates.or(ua.isNaN, ub.isNaN)
         val bothInf = gates.and(ua.isInf, ub.isInf)
         val infOppSign = gates.and(bothInf, gates.xor(ua.sign, ub.sign))
@@ -263,8 +269,8 @@ internal class FloatingPointCircuit<T>(
         val smallSig = bv.ite(swap, ua.sig, ub.sig)
         val smallZero = gates.ite(swap, ua.isZero, ub.isZero)
 
-        // Align significands to width sb + 4: [leading0, sb bits, G, R, S].
-        val alignW = sb + 4
+        // Align significands to four more bits: [leading0, significand, G, R, S].
+        val alignW = ua.sig.size + 4
         val bigAligned = listOf(zero, zero, zero) + bigSig + listOf(zero)
         val smallPre = bv.ite(
             smallZero,
@@ -282,22 +288,18 @@ internal class FloatingPointCircuit<T>(
         )
 
         val cancelledZero = norAll(sumSig)
-        val (normSigFull, clz) = normalizeLeft(sumSig, expW)
-        // sumSig had its implicit 1 at bit (sb + 2) (one below MSB sb + 3).
-        // After normalizeLeft, MSB is at bit (sb + 3), so exponent adjusts by (1 - clz).
+        val (normSig, clz) = normalizeLeft(sumSig, expW)
+        // sumSig had its implicit 1 one bit below its MSB, and normalizeLeft moves it to the MSB,
+        // so the exponent adjusts by (1 - clz).
         val newExp = bv.subtract(bv.add(bigExp, intConst(1, expW)), clz)
-        // Compress normSigFull (width sb + 4) down to sigGRS (width sb + 3) preserving sticky bit.
-        val sigGRS = listOf(gates.or(normSigFull[0], normSigFull[1])) + normSigFull.subList(2, alignW)
-        val packed = roundAndPack(eb, sb, rm, bigSign, newExp, sigGRS)
+        val packed = roundAndPack(eb, sb, rm, bigSign, newExp, compressToGRS(normSig, sb))
 
-        val cancelledZeroVal = List(eb + sb - 1) { zero } + listOf(isRTN(rm))
         val finiteRes = bv.ite(
             bothZero,
-            List(eb + sb - 1) { zero } + listOf(bothZeroSign),
-            bv.ite(cancelledZero, cancelledZeroVal, packed),
+            signedZero(eb, sb, bothZeroSign),
+            bv.ite(cancelledZero, signedZero(eb, sb, isRTN(rm)), packed),
         )
-        val infVal = List(sb - 1) { zero } + List(eb) { one } + listOf(resInfSign)
-        return bv.ite(resNaN, canonicalNan(eb, sb), bv.ite(resInf, infVal, finiteRes))
+        return withSpecials(eb, sb, resNaN, resInf, resInfSign, finiteRes)
     }
 
     fun sub(eb: Int, sb: Int, rm: List<T>, a: List<T>, b: List<T>): List<T> =
@@ -305,34 +307,29 @@ internal class FloatingPointCircuit<T>(
 
     fun mul(eb: Int, sb: Int, rm: List<T>, a: List<T>, b: List<T>): List<T> {
         val expW = unpackedExpWidth(eb, sb)
-        val ua = unpack(eb, sb, a, expW)
-        val ub = unpack(eb, sb, b, expW)
+        val product = multiplyUnpacked(sb, unpack(eb, sb, a, expW), unpack(eb, sb, b, expW))
+        val packed = roundAndPack(eb, sb, rm, product.sign, product.exp, compressToGRS(product.sig, sb))
+        return withSpecials(eb, sb, product, packed)
+    }
 
-        val resSign = gates.xor(ua.sign, ub.sign)
+    // Exact product with a significand of width `2 * sb`, normalized so its MSB is set when it is finite and nonzero.
+    private fun multiplyUnpacked(sb: Int, ua: Unpacked<T>, ub: Unpacked<T>): Unpacked<T> {
+        val expW = ua.exp.size
         val infTimesZero = gates.or(
             gates.and(ua.isInf, ub.isZero),
             gates.and(ua.isZero, ub.isInf),
         )
-        val resNaN = gates.or(gates.or(ua.isNaN, ub.isNaN), infTimesZero)
-        val resInf = gates.and(gates.not(resNaN), gates.or(ua.isInf, ub.isInf))
-        val resZero = gates.and(gates.not(resNaN), gates.or(ua.isZero, ub.isZero))
-
         val prodW = 2 * sb
         val prod = bv.multiply(bv.extend(ua.sig, sb, signed = false), bv.extend(ub.sig, sb, signed = false))
         // Both ua.sig and ub.sig are in [2^(sb-1), 2^sb), so prod is in [2^(2*sb-2), 2^(2*sb)).
         val carryOut = prod[prodW - 1]
-        val prodExp = bv.add(bv.add(ua.exp, ub.exp), bv.ite(carryOut, intConst(1, expW), intConst(0, expW)))
-        // Normalize prod so MSB is at bit (prodW - 1).
-        val normProd = bv.ite(carryOut, prod, listOf(zero) + prod.subList(0, prodW - 1))
-        val sigGRS = compressToGRS(normProd, sb)
-        val packed = roundAndPack(eb, sb, rm, resSign, prodExp, sigGRS)
-
-        val zeroVal = List(eb + sb - 1) { zero } + listOf(resSign)
-        val infVal = List(sb - 1) { zero } + List(eb) { one } + listOf(resSign)
-        return bv.ite(
-            resNaN,
-            canonicalNan(eb, sb),
-            bv.ite(resInf, infVal, bv.ite(resZero, zeroVal, packed)),
+        return Unpacked(
+            sign = gates.xor(ua.sign, ub.sign),
+            exp = bv.add(bv.add(ua.exp, ub.exp), bv.ite(carryOut, intConst(1, expW), intConst(0, expW))),
+            sig = bv.ite(carryOut, prod, listOf(zero) + prod.subList(0, prodW - 1)),
+            isNaN = gates.or(gates.or(ua.isNaN, ub.isNaN), infTimesZero),
+            isInf = gates.or(ua.isInf, ub.isInf),
+            isZero = gates.or(ua.isZero, ub.isZero),
         )
     }
 
@@ -345,8 +342,6 @@ internal class FloatingPointCircuit<T>(
         val zeroDivZero = gates.and(ua.isZero, ub.isZero)
         val infDivInf = gates.and(ua.isInf, ub.isInf)
         val resNaN = gates.or(gates.or(ua.isNaN, ub.isNaN), gates.or(zeroDivZero, infDivInf))
-        val resInf = gates.and(gates.not(resNaN), gates.or(ua.isInf, ub.isZero))
-        val resZero = gates.and(gates.not(resNaN), gates.or(ua.isZero, ub.isInf))
 
         // Shift dividend left by (sb + 1) when ua.sig >= ub.sig, or (sb + 2) with exp - 1 when ua.sig < ub.sig,
         // guaranteeing quotient is in [2^(sb+1), 2^(sb+2)) (exact sb + 2 bits with MSB = 1 at bit sb + 1).
@@ -369,99 +364,23 @@ internal class FloatingPointCircuit<T>(
         // quot has its leading 1 at bit (sb + 1); bits [0..sb+1] are width sb + 2 -> concat sticky bit at LSB.
         val sigGRS = listOf(remNonZero) + quot.subList(0, sb + 2)
         val packed = roundAndPack(eb, sb, rm, resSign, divExp, sigGRS)
-
-        val zeroVal = List(eb + sb - 1) { zero } + listOf(resSign)
-        val infVal = List(sb - 1) { zero } + List(eb) { one } + listOf(resSign)
-        return bv.ite(
-            resNaN,
-            canonicalNan(eb, sb),
-            bv.ite(resInf, infVal, bv.ite(resZero, zeroVal, packed)),
+        val quotient = Unpacked(
+            sign = resSign,
+            exp = divExp,
+            sig = sigGRS,
+            isNaN = resNaN,
+            isInf = gates.or(ua.isInf, ub.isZero),
+            isZero = gates.or(ua.isZero, ub.isInf),
         )
+        return withSpecials(eb, sb, quotient, packed)
     }
 
     fun fma(eb: Int, sb: Int, rm: List<T>, a: List<T>, b: List<T>, c: List<T>): List<T> {
         val expW = unpackedExpWidth(eb, sb)
-        val ua = unpack(eb, sb, a, expW)
-        val ub = unpack(eb, sb, b, expW)
+        val product = multiplyUnpacked(sb, unpack(eb, sb, a, expW), unpack(eb, sb, b, expW))
         val uc = unpack(eb, sb, c, expW)
-
-        val prodSign = gates.xor(ua.sign, ub.sign)
-        val prodZero = gates.or(ua.isZero, ub.isZero)
-        val prodInf = gates.or(ua.isInf, ub.isInf)
-        val infTimesZero = gates.or(
-            gates.and(ua.isInf, ub.isZero),
-            gates.and(ua.isZero, ub.isInf),
-        )
-        val prodAndCOppInf = gates.and(gates.and(prodInf, uc.isInf), gates.xor(prodSign, uc.sign))
-        val resNaN = gates.or(
-            gates.or(gates.or(ua.isNaN, ub.isNaN), uc.isNaN),
-            gates.or(infTimesZero, prodAndCOppInf),
-        )
-        val resInf = gates.and(gates.not(resNaN), gates.or(prodInf, uc.isInf))
-        val resInfSign = gates.ite(prodInf, prodSign, uc.sign)
-        val bothZero = gates.and(prodZero, uc.isZero)
-        val bothZeroSign = gates.ite(gates.xor(prodSign, uc.sign), isRTN(rm), prodSign)
-
-        // Exact product of ua.sig and ub.sig (width 2 * sb, normalized so MSB = 1 at bit 2*sb - 1).
-        val prodW = 2 * sb
-        val rawProd = bv.multiply(bv.extend(ua.sig, sb, signed = false), bv.extend(ub.sig, sb, signed = false))
-        val prodCarry = rawProd[prodW - 1]
-        val prodExp = bv.add(bv.add(ua.exp, ub.exp), bv.ite(prodCarry, intConst(1, expW), intConst(0, expW)))
-        val prodSig = bv.ite(
-            prodZero,
-            List(prodW) { zero },
-            bv.ite(prodCarry, rawProd, listOf(zero) + rawProd.subList(0, prodW - 1)),
-        )
-        // Extend c.sig to width prodW = 2 * sb (with sb trailing zeros) so both operands share precision 2*sb!
-        val cSig = bv.ite(uc.isZero, List(prodW) { zero }, List(sb) { zero } + uc.sig)
-
-        // Compare magnitudes (prod vs c) to pick big and small.
-        val expProdLtC = bv.signedLess(prodExp, uc.exp)
-        val expEq = bv.equal(prodExp, uc.exp)
-        val sigProdLtC = bv.unsignedLess(prodSig, cSig)
-        val swap = gates.or(
-            prodZero,
-            gates.and(gates.not(uc.isZero), gates.or(expProdLtC, gates.and(expEq, sigProdLtC))),
-        )
-        val bigSign = gates.ite(swap, uc.sign, prodSign)
-        val bigExp = bv.ite(swap, uc.exp, prodExp)
-        val bigSig = bv.ite(swap, cSig, prodSig)
-        val smallSign = gates.ite(swap, prodSign, uc.sign)
-        val smallExp = bv.ite(swap, prodExp, uc.exp)
-        val smallSig = bv.ite(swap, prodSig, cSig)
-        val smallZero = gates.ite(swap, prodZero, uc.isZero)
-
-        // Align on width (prodW + 4) = 2*sb + 4: [leading0, prodW bits, G, R, S].
-        val alignW = prodW + 4
-        val bigAligned = listOf(zero, zero, zero) + bigSig + listOf(zero)
-        val smallPre = bv.ite(
-            smallZero,
-            List(alignW) { zero },
-            listOf(zero, zero, zero) + smallSig + listOf(zero),
-        )
-        val expDiff = bv.subtract(bigExp, smallExp)
-        val smallAligned = shiftRightSticky(smallPre, expDiff)
-
-        val effectiveSub = gates.xor(bigSign, smallSign)
-        val sumSig = bv.ite(
-            effectiveSub,
-            bv.subtract(bigAligned, smallAligned),
-            bv.add(bigAligned, smallAligned),
-        )
-        val cancelledZero = norAll(sumSig)
-        val (normSig, clz) = normalizeLeft(sumSig, expW)
-        val newExp = bv.subtract(bv.add(bigExp, intConst(1, expW)), clz)
-        val sigGRS = compressToGRS(normSig, sb)
-        val packed = roundAndPack(eb, sb, rm, bigSign, newExp, sigGRS)
-
-        val cancelledZeroVal = List(eb + sb - 1) { zero } + listOf(isRTN(rm))
-        val finiteRes = bv.ite(
-            bothZero,
-            List(eb + sb - 1) { zero } + listOf(bothZeroSign),
-            bv.ite(cancelledZero, cancelledZeroVal, packed),
-        )
-        val infVal = List(sb - 1) { zero } + List(eb) { one } + listOf(resInfSign)
-        return bv.ite(resNaN, canonicalNan(eb, sb), bv.ite(resInf, infVal, finiteRes))
+        // sb trailing zeros give c the precision 2 * sb of the exact product.
+        return addUnpacked(eb, sb, rm, product, uc.copy(sig = List(sb) { zero } + uc.sig))
     }
 
     fun sqrt(eb: Int, sb: Int, rm: List<T>, x: List<T>): List<T> {
@@ -492,13 +411,7 @@ internal class FloatingPointCircuit<T>(
         val sigGRS = listOf(remNonZero) + q
         val packed = roundAndPack(eb, sb, rm, zero, halfExp, sigGRS)
 
-        val zeroVal = List(eb + sb - 1) { zero } + listOf(ux.sign)
-        val infVal = infConst(eb, sb, negative = false)
-        return bv.ite(
-            resNaN,
-            canonicalNan(eb, sb),
-            bv.ite(resInf, infVal, bv.ite(resZero, zeroVal, packed)),
-        )
+        return withSpecials(eb, sb, resNaN, resInf, zero, bv.ite(resZero, signedZero(eb, sb, ux.sign), packed))
     }
 
     fun roundToIntegral(eb: Int, sb: Int, rm: List<T>, x: List<T>): List<T> {
@@ -516,7 +429,7 @@ internal class FloatingPointCircuit<T>(
             gates.and(isRTP(rm), gates.not(ux.sign)),
             gates.and(isRTN(rm), ux.sign),
         )
-        val zeroSameSign = List(eb + sb - 1) { zero } + listOf(ux.sign)
+        val zeroSameSign = signedZero(eb, sb, ux.sign)
         val oneSameSign = oneConst(eb, sb, negative = false).subList(0, eb + sb - 1) + listOf(ux.sign)
         val ltHalfRes = bv.ite(ltHalfRoundUp, oneSameSign, zeroSameSign)
 
@@ -625,7 +538,7 @@ internal class FloatingPointCircuit<T>(
             resExp,
             listOf(zero, zero, zero) + normMag,
         )
-        val kNonNegRes = bv.ite(rIsZero, List(eb + sb - 1) { zero } + listOf(ua.sign), nonZeroRem)
+        val kNonNegRes = bv.ite(rIsZero, signedZero(eb, sb, ua.sign), nonZeroRem)
 
         val finiteRes = bv.ite(kLtNegOne, a, bv.ite(kEqNegOne, kEqNegOneRes, kNonNegRes))
         return bv.ite(resNaN, canonicalNan(eb, sb), bv.ite(returnA, a, finiteRes))
@@ -637,13 +550,7 @@ internal class FloatingPointCircuit<T>(
         val ux = unpack(srcEb, srcSb, x, expW)
         val sigGRS = compressToGRS(ux.sig, dstSb)
         val packed = roundAndPack(dstEb, dstSb, rm, ux.sign, ux.exp, sigGRS)
-        val zeroVal = List(dstEb + dstSb - 1) { zero } + listOf(ux.sign)
-        val infVal = List(dstSb - 1) { zero } + List(dstEb) { one } + listOf(ux.sign)
-        return bv.ite(
-            ux.isNaN,
-            canonicalNan(dstEb, dstSb),
-            bv.ite(ux.isInf, infVal, bv.ite(ux.isZero, zeroVal, packed)),
-        )
+        return withSpecials(dstEb, dstSb, ux, packed)
     }
 
     fun bvToFp(dstEb: Int, dstSb: Int, rm: List<T>, word: List<T>, signed: Boolean): List<T> {
@@ -765,6 +672,16 @@ internal class FloatingPointCircuit<T>(
         return bv.ite(c.isZero, posMinSub, bv.ite(c.sign, decMag, incMag))
     }
 
+    // Selects the canonical NaN, then the infinity of `infSign`, over the `finite` result.
+    private fun withSpecials(eb: Int, sb: Int, isNaN: T, isInf: T, infSign: T, finite: List<T>): List<T> =
+        bv.ite(isNaN, canonicalNan(eb, sb), bv.ite(isInf, signedInf(eb, sb, infSign), finite))
+
+    // `packed` where `value` is finite and nonzero, otherwise the special value it stands for.
+    private fun withSpecials(eb: Int, sb: Int, value: Unpacked<T>, packed: List<T>): List<T> {
+        val finite = bv.ite(value.isZero, signedZero(eb, sb, value.sign), packed)
+        return withSpecials(eb, sb, value.isNaN, value.isInf, value.sign, finite)
+    }
+
     private fun unpack(eb: Int, sb: Int, bits: List<T>, expW: Int): Unpacked<T> {
         val c = classify(eb, sb, bits)
         val bias = (BIG_ONE shl (eb - 1)) - BIG_ONE
@@ -842,7 +759,7 @@ internal class FloatingPointCircuit<T>(
                 gates.and(isRTN(rm), sign),
             ),
         )
-        val infVal = List(sb - 1) { zero } + List(eb) { one } + listOf(sign)
+        val infVal = signedInf(eb, sb, sign)
         val maxNormalVal = maxNormalConst(eb, sb, negative = false).subList(0, eb + sb - 1) + listOf(sign)
         val overflowVal = bv.ite(overflowToInf, infVal, maxNormalVal)
 
@@ -852,7 +769,7 @@ internal class FloatingPointCircuit<T>(
         val biasedExp = bv.ite(isNormalResult, biasedExpFull.subList(0, eb), List(eb) { zero })
         val storedSig = finalSig.subList(0, sb - 1)
         val normalOrSub = storedSig + biasedExp + listOf(sign)
-        val zeroVal = List(eb + sb - 1) { zero } + listOf(sign)
+        val zeroVal = signedZero(eb, sb, sign)
         return bv.ite(overflow, overflowVal, bv.ite(isZeroResult, zeroVal, normalOrSub))
     }
 
