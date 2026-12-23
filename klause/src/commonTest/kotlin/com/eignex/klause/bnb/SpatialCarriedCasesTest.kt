@@ -19,6 +19,7 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -51,13 +52,15 @@ import kotlin.test.assertTrue
 
 class SpatialCarriedCasesTest {
 
-    private fun executeLp(
-        lpText: String,
+    private fun execute(
+        source: SourceAttachment,
         operation: ExecutionOperation,
-        nodeLimit: Long = 10_000L,
+        nodeLimit: Long,
+        objective: LinearObjective? = null,
+        maximize: Boolean = false,
     ): SourceExecutionResult {
         val inv = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(Lp.parse(lpText), ProblemSettings()), operation, FiniteEngine.FIXED),
+            SourceSetupRequest(source, operation, FiniteEngine.FIXED, objective = objective, maximize = maximize),
         )
         return SourceSetup.execute(
             SourceExecutionRequest(
@@ -82,76 +85,24 @@ class SpatialCarriedCasesTest {
             SourceExecutionCallbacks(),
         )
     }
+
+    private fun executeLp(
+        lpText: String,
+        operation: ExecutionOperation,
+        nodeLimit: Long = 10_000L,
+    ): SourceExecutionResult = execute(SourceAttachment(Lp.parse(lpText), ProblemSettings()), operation, nodeLimit)
 
     private fun executeMps(
         mpsText: String,
         operation: ExecutionOperation,
         nodeLimit: Long = 10_000L,
-        functions: Boolean = false,
-    ): SourceExecutionResult {
-        val model = Mps.parse(mpsText)
-        val inv = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(model, ProblemSettings()), operation, FiniteEngine.FIXED),
-        )
-        return SourceSetup.execute(
-            SourceExecutionRequest(
-                inv,
-                finiteRequest = { shape ->
-                    FiniteSolveRequest(
-                        shape, FiniteEngine.FIXED, PresolveConfig.parse("off"), true, false, ExecutionControl.Never,
-                        presolveBudget = PresolveBudget(8_000_000L), cores = 1, executionOptions = ExecutionOptions(),
-                        randomSeed = 1L, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                        zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                        nodeBudget = NodeBudget(nodeLimit), solveBudgetMillis = null,
-                        allSolutions = false, solutionCap = null, deadlineExceeded = { false },
-                        onEvent = null, onPortfolioEvent = null,
-                    )
-                },
-                polynomial = PolynomialTheoryParams(
-                    strategy = PolynomialStrategyParams(
-                        backtrack = BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(nodeLimit)),
-                    ),
-                ),
-            ),
-            SourceExecutionCallbacks(),
-        )
-    }
+    ): SourceExecutionResult = execute(SourceAttachment(Mps.parse(mpsText), ProblemSettings()), operation, nodeLimit)
 
     private fun executeNl(
         nlText: String,
         operation: ExecutionOperation,
         nodeLimit: Long = 10_000L,
-    ): SourceExecutionResult {
-        val inv = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(AmplNl.parse(nlText), ProblemSettings()),
-                operation,
-                FiniteEngine.FIXED,
-            ),
-        )
-        return SourceSetup.execute(
-            SourceExecutionRequest(
-                inv,
-                finiteRequest = { shape ->
-                    FiniteSolveRequest(
-                        shape, FiniteEngine.FIXED, PresolveConfig.parse("off"), true, false, ExecutionControl.Never,
-                        presolveBudget = PresolveBudget(8_000_000L), cores = 1, executionOptions = ExecutionOptions(),
-                        randomSeed = 1L, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                        zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                        nodeBudget = NodeBudget(nodeLimit), solveBudgetMillis = null,
-                        allSolutions = false, solutionCap = null, deadlineExceeded = { false },
-                        onEvent = null, onPortfolioEvent = null,
-                    )
-                },
-                polynomial = PolynomialTheoryParams(
-                    strategy = PolynomialStrategyParams(
-                        backtrack = BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(nodeLimit)),
-                    ),
-                ),
-            ),
-            SourceExecutionCallbacks(),
-        )
-    }
+    ): SourceExecutionResult = execute(SourceAttachment(AmplNl.parse(nlText), ProblemSettings()), operation, nodeLimit)
 
     private fun executeFzn(
         fznText: String,
@@ -159,36 +110,9 @@ class SpatialCarriedCasesTest {
         nodeLimit: Long = 5_000L,
     ): SourceExecutionResult {
         val program = parseFlatZincWithMetadata(StringCharSource(fznText))
-        val inv = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(program.problem),
-                operation,
-                FiniteEngine.FIXED,
-                objective = program.linearObjective(),
-                maximize = program.solve is SolveDirective.Maximize,
-            ),
-        )
-        return SourceSetup.execute(
-            SourceExecutionRequest(
-                inv,
-                finiteRequest = { shape ->
-                    FiniteSolveRequest(
-                        shape, FiniteEngine.FIXED, PresolveConfig.parse("off"), true, false, ExecutionControl.Never,
-                        presolveBudget = PresolveBudget(8_000_000L), cores = 1, executionOptions = ExecutionOptions(),
-                        randomSeed = 1L, defaultArms = 1, lpConfig = LpConfig.AUTO,
-                        zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                        nodeBudget = NodeBudget(nodeLimit), solveBudgetMillis = null,
-                        allSolutions = false, solutionCap = null, deadlineExceeded = { false },
-                        onEvent = null, onPortfolioEvent = null,
-                    )
-                },
-                polynomial = PolynomialTheoryParams(
-                    strategy = PolynomialStrategyParams(
-                        backtrack = BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(nodeLimit)),
-                    ),
-                ),
-            ),
-            SourceExecutionCallbacks(),
+        return execute(
+            SourceAttachment(program.problem), operation, nodeLimit,
+            program.linearObjective(), program.solve is SolveDirective.Maximize,
         )
     }
 
@@ -396,7 +320,7 @@ class SpatialCarriedCasesTest {
             ENDATA
         """.trimIndent()
         val res = assertIs<SourceExecutionResult.Linear>(
-            executeMps(mps, ExecutionOperation.OPTIMIZE, nodeLimit = 5_000L, functions = true),
+            executeMps(mps, ExecutionOperation.OPTIMIZE, nodeLimit = 5_000L),
         )
         val opt = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(res.result).result)
         // B=0 -> x >= -1, min(logistic(x) - 0.1*x) over [-1, 4] is at x = -1: ~0.3689.
@@ -861,7 +785,7 @@ class SpatialCarriedCasesTest {
             ENDATA
         """.trimIndent()
         val resQuad = assertIs<SourceExecutionResult.Linear>(
-            executeMps(mpsQuad, ExecutionOperation.OPTIMIZE, nodeLimit = 10_000L, functions = false),
+            executeMps(mpsQuad, ExecutionOperation.OPTIMIZE, nodeLimit = 10_000L),
         )
         val optQuad = assertIs<OpenTheoryOptimum.Optimal>(
             assertIs<OpenTheoryExecution.Optimize>(resQuad.result).result,
@@ -898,7 +822,7 @@ class SpatialCarriedCasesTest {
             ENDATA
         """.trimIndent()
         val resComb = assertIs<SourceExecutionResult.Linear>(
-            executeMps(mpsCombined, ExecutionOperation.OPTIMIZE, nodeLimit = 10_000L, functions = false),
+            executeMps(mpsCombined, ExecutionOperation.OPTIMIZE, nodeLimit = 10_000L),
         )
         val optComb = assertIs<OpenTheoryOptimum.Optimal>(
             assertIs<OpenTheoryExecution.Optimize>(resComb.result).result,
