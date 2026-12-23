@@ -20,12 +20,9 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.ReseedGuard
@@ -328,27 +325,17 @@ class ResumableMinimizeRealLeafTest {
     fun `a constant objective should admit a structural bound after an unfinished leaf proof`() {
         for (acceptBound in listOf(false, true)) {
             val fixture = UnresolvedRealLeafFixture(false)
-            val leafCapped = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newPersistentSolver(
-                    model: LpModel,
-                    cancellation: ExecutionControl,
-                    refactorUpdateLimit: Int,
-                    iterationLimit: Int,
-                    workLimit: Long,
-                    trackDegeneracy: Boolean,
-                    pricing: LpPricingOptions,
-                ): PersistentLpSolver {
-                    val leaf = workLimit == 0L && iterationLimit == 0
-                    return ProductionLpEngineFactory.newPersistentSolver(
-                        model,
-                        cancellation,
-                        refactorUpdateLimit,
-                        if (leaf) 1 else iterationLimit,
-                        if (leaf) 1L else workLimit,
-                        trackDegeneracy,
-                        pricing,
-                    )
-                }
+            val leafCapped = persistentEngineFactory { request ->
+                val leaf = request.workLimit == 0L && request.iterationLimit == 0
+                ProductionLpEngineFactory.newPersistentSolver(
+                    request.model,
+                    request.cancellation,
+                    request.refactorUpdateLimit,
+                    if (leaf) 1 else request.iterationLimit,
+                    if (leaf) 1L else request.workLimit,
+                    request.trackDegeneracy,
+                    request.pricing,
+                )
             }
             val policy = LpCertificationPolicy { certifier, success ->
                 success && (acceptBound || certifier != LpCertifier.INTEGER)
@@ -869,25 +856,7 @@ class ResumableMinimizeRealLeafTest {
 }
 
 private fun deadlineRecordingFactory(deadlines: MutableList<ComparableTimeMark?>) =
-    object : LpEngineFactory by ProductionLpEngineFactory {
-        override fun newPersistentSolver(
-            model: LpModel,
-            cancellation: ExecutionControl,
-            refactorUpdateLimit: Int,
-            iterationLimit: Int,
-            workLimit: Long,
-            trackDegeneracy: Boolean,
-            pricing: LpPricingOptions,
-        ): PersistentLpSolver {
-            deadlines += cancellation.deadline()
-            return ProductionLpEngineFactory.newPersistentSolver(
-                model,
-                cancellation,
-                refactorUpdateLimit,
-                iterationLimit,
-                workLimit,
-                trackDegeneracy,
-                pricing,
-            )
-        }
+    persistentEngineFactory { request ->
+        deadlines += request.cancellation.deadline()
+        request.production()
     }

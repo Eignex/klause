@@ -14,14 +14,12 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
@@ -180,21 +178,14 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val sink = SolveStatsSink(backend = "nonoptimal-cut-hints")
         val session = PropagationSession(problem)
         var queries = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        val point = delegate.resolveBounds(allowance) ?: return null
-                        queries++
-                        return if (queries == 2) FloatLpResult(point.basis, point.objective, point.duals,
-                            point.primal, optimal = false, exactState = point.exactState) else point
-                    }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                    val point = delegate.resolveBounds(allowance) ?: return null
+                    queries++
+                    return if (queries == 2) FloatLpResult(point.basis, point.objective, point.duals,
+                        point.primal, optimal = false, exactState = point.exactState) else point
                 }
             }
         }
@@ -236,18 +227,11 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val sink = SolveStatsSink(backend = "unfinished-cut-hints")
         val session = PropagationSession(problem)
         var queries = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
-                        if (++queries == 2) null else delegate.resolveBounds(allowance)
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+                    if (++queries == 2) null else delegate.resolveBounds(allowance)
             }
         }
         val points = ArrayList<DoubleArray>()
@@ -290,18 +274,11 @@ class LpBoundingTest : RuntimeInitializedTest() {
         var queries = 0
         var cutCancelled = false
         val token = ExecutionControl { cutCancelled }
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
-                        delegate.resolveBounds(allowance).also { if (++queries == 2) cutCancelled = true }
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+                    delegate.resolveBounds(allowance).also { if (++queries == 2) cutCancelled = true }
             }
         }
         val points = ArrayList<DoubleArray>()

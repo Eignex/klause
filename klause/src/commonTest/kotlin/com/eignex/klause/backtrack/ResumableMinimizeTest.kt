@@ -27,14 +27,11 @@ import com.eignex.klause.lp.engine.EngineConstruction
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.ClauseExchange
@@ -96,44 +93,26 @@ internal class UnresolvedRealLeafFixture(val withIncumbent: Boolean) {
     var persistentOpened = 0
     var persistentClosed = 0
     var visited = 0
-    val factory = RecordingLpEngineFactory(object : LpEngineFactory by ProductionLpEngineFactory {
-        override fun newPersistentSolver(
-            model: LpModel,
-            cancellation: ExecutionControl,
-            refactorUpdateLimit: Int,
-            iterationLimit: Int,
-            workLimit: Long,
-            trackDegeneracy: Boolean,
-            pricing: LpPricingOptions,
-        ): PersistentLpSolver {
-            val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                model,
-                cancellation,
-                refactorUpdateLimit,
-                iterationLimit,
-                workLimit,
-                trackDegeneracy,
-                pricing,
-            )
-            val leaf = iterationLimit == 0 && workLimit == 0L
-            persistentOpened++
-            if (leaf) opened++
-            return object : PersistentLpSolver by delegate {
-                override fun solve(warm: Basis?): FloatLpResult? {
-                    if (leaf) visited++
-                    return delegate.solve(warm)
-                }
+    val factory = RecordingLpEngineFactory(persistentEngineFactory { request ->
+        val delegate = request.production()
+        val leaf = request.iterationLimit == 0 && request.workLimit == 0L
+        persistentOpened++
+        if (leaf) opened++
+        object : PersistentLpSolver by delegate {
+            override fun solve(warm: Basis?): FloatLpResult? {
+                if (leaf) visited++
+                return delegate.solve(warm)
+            }
 
-                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                    if (leaf) visited++
-                    return delegate.resolveBounds(allowance)
-                }
+            override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                if (leaf) visited++
+                return delegate.resolveBounds(allowance)
+            }
 
-                override fun close() {
-                    persistentClosed++
-                    if (leaf) closed++
-                    delegate.close()
-                }
+            override fun close() {
+                persistentClosed++
+                if (leaf) closed++
+                delegate.close()
             }
         }
     })

@@ -93,12 +93,10 @@ class SimplexProgressTraceTest {
             addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.GE, 4L)
         }.build(Sense.MINIMIZE)
         val engines = mutableListOf<RevisedSimplex>()
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean,
-                pricing: LpPricingOptions): PersistentLpSolver =
-                RevisedSimplex(model, cancellation, refactorUpdateLimit = refactorUpdateLimit,
-                    iterationLimit = iterationLimit, workLimit = workLimit, pricing = pricing).also {
+        val factory = persistentEngineFactory { request ->
+            RevisedSimplex(request.model, request.cancellation, refactorUpdateLimit = request.refactorUpdateLimit,
+                iterationLimit = request.iterationLimit, workLimit = request.workLimit, pricing = request.pricing)
+                .also {
                     it.enableProgressTrace(profile = true)
                     engines.add(it)
                 }

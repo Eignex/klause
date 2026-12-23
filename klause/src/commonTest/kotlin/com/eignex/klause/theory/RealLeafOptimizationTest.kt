@@ -24,16 +24,13 @@ import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.VarStatus
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -91,50 +88,38 @@ class RealLeafOptimizationTest {
         )
         var corrections = 0
         var cell: LpExactState? = null
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                )
-                if (model.n == 0 || model.costD(0) == 0.0) return delegate
-                if (cell == null) cell = model.exactState
-                return object : PersistentLpSolver by delegate {
-                    private var active = model.exactState
-                    override val solvedExactState get() = active
-                    override val lastPivots = 1
-                    override val lastMetrics = LpSolveMetrics(workOps = 1L, pivots = 1)
-                    override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
-                        delegate.adopt(state, token).also { if (it) active = state }
-                    override fun solve(warm: Basis?): FloatLpResult {
-                        val sourceModel = checkNotNull(active).model
-                        val headings = IntArray(sourceModel.m) { sourceModel.n + it }
-                        val statuses = Array(sourceModel.numVars) {
-                            if (it < sourceModel.n) VarStatus.AT_LOWER else VarStatus.BASIC
-                        }
-                        val primal = if (active === cell) {
-                            checkNotNull(delegate.resolveBounds()).primal
-                        } else {
-                            corrections++
-                            if (headings.isNotEmpty()) {
-                                statuses[headings[0]] = VarStatus.FIXED
-                                headings[0] = 0
-                                statuses[0] = VarStatus.BASIC
-                            }
-                            DoubleArray(sourceModel.n)
-                        }
-                        return FloatLpResult(Basis(headings, statuses), 0.0, DoubleArray(sourceModel.m), primal,
-                            exactState = active)
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            if (request.model.n == 0 || request.model.costD(0) == 0.0) return@persistentEngineFactory delegate
+            if (cell == null) cell = request.model.exactState
+            object : PersistentLpSolver by delegate {
+                private var active = request.model.exactState
+                override val solvedExactState get() = active
+                override val lastPivots = 1
+                override val lastMetrics = LpSolveMetrics(workOps = 1L, pivots = 1)
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
+                    delegate.adopt(state, token).also { if (it) active = state }
+                override fun solve(warm: Basis?): FloatLpResult {
+                    val sourceModel = checkNotNull(active).model
+                    val headings = IntArray(sourceModel.m) { sourceModel.n + it }
+                    val statuses = Array(sourceModel.numVars) {
+                        if (it < sourceModel.n) VarStatus.AT_LOWER else VarStatus.BASIC
                     }
-                    override fun resolveBounds(allowance: LpFloatAllowance?) = solve(null)
+                    val primal = if (active === cell) {
+                        checkNotNull(delegate.resolveBounds()).primal
+                    } else {
+                        corrections++
+                        if (headings.isNotEmpty()) {
+                            statuses[headings[0]] = VarStatus.FIXED
+                            headings[0] = 0
+                            statuses[0] = VarStatus.BASIC
+                        }
+                        DoubleArray(sourceModel.n)
+                    }
+                    return FloatLpResult(Basis(headings, statuses), 0.0, DoubleArray(sourceModel.m), primal,
+                        exactState = active)
                 }
+                override fun resolveBounds(allowance: LpFloatAllowance?) = solve(null)
             }
         }
         val context = LpSolveContext(engineFactory = factory)
