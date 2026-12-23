@@ -446,65 +446,6 @@ internal class NumericalLinearSearch(
     fun rejectsBooleanPrefix(condition: SourceCondition, stop: ExecutionControl): Boolean? =
         source.rejectsBooleanPrefix(condition, stop)
 
-    fun visit(
-        condition: SourceCondition,
-        stop: ExecutionControl,
-    ): NumericalLinearStep {
-        val result = evaluate(condition, stop)
-        if (result is NumericalLinearStep.Stopped) stopReason = result.reason
-        return result
-    }
-
-    private fun evaluate(
-        condition: SourceCondition,
-        stop: ExecutionControl,
-    ): NumericalLinearStep {
-        if (source.hasInvalidChoice(condition)) return NumericalLinearStep.Closed
-        val box = box(condition, stop) ?: return declined()
-        if (box.empty) return NumericalLinearStep.Closed
-        val rows = rows(condition, stop) ?: return declined()
-        val offset = source.context.objective.entries.fold(source.constant) { sum, (coordinate, weight) ->
-            if (coordinate.kind == SourceCoordinate.Kind.Boolean && condition.bools.getValue(coordinate.id)) {
-                sum + weight
-            } else sum
-        }
-        val solved = lp.solve(rows, box.sides, stop)
-        val point: DoubleArray
-        val bound: BigFraction?
-        when (solved) {
-            NumericalLinearLpResult.Infeasible -> return NumericalLinearStep.Closed
-            is NumericalLinearLpResult.Stopped -> return stopped(solved)
-            NumericalLinearLpResult.Paused -> error("synchronous LP consultation paused")
-            is NumericalLinearLpResult.Optimal -> {
-                point = solved.point
-                bound = (BigFraction.ofDouble(solved.bound) ?: return declined()) + offset
-                if (objective && best?.let { closes(bound, it.second) } == true) return retire(bound)
-            }
-            is NumericalLinearLpResult.Unbounded -> {
-                point = solved.point
-                bound = null
-            }
-        }
-        val witness = offer(point, condition, box, rows, stop)
-        if (satisfactionComplete) return NumericalLinearStep.Closed
-        if (solved is NumericalLinearLpResult.Unbounded && witness != null &&
-            confirmRay(witness, solved.direction, stop)
-        ) return NumericalLinearStep.Closed
-        if (best?.let { closes(bound, it.second) } == true) return retire(bound)
-        split(point, box)?.let { return it }
-        if (witness != null) return retire(bound)
-        if (rows.any { it.strict }) interior(rows, solved, condition, box, bound, stop)?.let { return it }
-        // A float optimum at a source band boundary can round outside the band. Consult its interior for a point
-        // while retaining the original solve's bound and keeping hard equalities intact.
-        if (recoverBoundary && best?.let { closes(bound, it.second) } != true) {
-            val witnessRows = numericalSourceWitnessRows(rows, source.problem.numRealVars, stop) ?: return declined()
-            if (witnessRows.any { it.strict }) {
-                interior(witnessRows, solved, condition, box, bound, stop, reserveGap = true)?.let { return it }
-            }
-        }
-        return retire(bound)
-    }
-
     private fun rows(
         condition: SourceCondition,
         stop: ExecutionControl,

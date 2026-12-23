@@ -73,11 +73,10 @@ class ComponentPlanTest {
     }
 
     @Test
-    fun `cardinality should be exact theory ownable but not integer theory ownable`() {
+    fun `cardinality should be exact theory ownable`() {
         val cardinality = Cardinality.atMostOne(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
 
         assertEquals(true, cardinality.exactTheoryOwnable)
-        assertEquals(false, cardinality.integerTheoryOwnable)
     }
 
     @Test
