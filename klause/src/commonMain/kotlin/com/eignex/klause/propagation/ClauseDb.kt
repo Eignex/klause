@@ -564,13 +564,6 @@ private fun PropagationState.noteLearnedStage(index: Int, stage: LearnedStage, b
     }
 }
 
-internal fun PropagationState.referencedLearned(count: Int): BooleanArray {
-    work += count
-    val retained = BooleanArray(count)
-    collectLearnedReferences(retained) { work++ }
-    return retained
-}
-
 internal fun PropagationState.collectLearnedReferences(retained: BooleanArray, visit: () -> Unit) =
     forEachLearnedReference(retained.size, visit) { retained[it] = true }
 

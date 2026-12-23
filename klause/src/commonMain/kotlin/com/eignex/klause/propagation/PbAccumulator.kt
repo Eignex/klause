@@ -12,7 +12,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
@@ -20,7 +19,6 @@ import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 // Linear pseudo-Boolean accumulator representing `Σ c(v)·v ≥ rhs`. Runs in primitive 64-bit arrays while every
@@ -347,10 +345,6 @@ internal class PbAccumulator(initialVars: Int = 0) {
         }
         return true
     }
-
-    fun loadSignedLe(vars: IntArray, weights: LongArray, leBound: BigInt): Boolean =
-        if (leBound.fitsLong()) loadCutoffLe(vars, weights, leBound.toLongExact())
-        else loadCutoffLeWide(vars, weights, leBound)
 
     fun loadClause(literals: IntArray): Boolean {
         budget?.spend(work = literals.size.toLong())

@@ -176,9 +176,6 @@ internal fun PropagationState.nativePbReason(rowId: Int, termIndex: Int, excess:
 internal fun isNativeObjectiveCutoffLazyReason(reason: IntArray?): Boolean =
     isLazyReason(reason) && requireNotNull(reason)[1] == OBJECTIVE_CUTOFF
 
-internal fun nativePbLazyReasonRowId(reason: IntArray?): Int =
-    if (isLazyReason(reason) && requireNotNull(reason)[1] == NATIVE_PB_ROW) reason[LAZY_PAYLOAD] else -1
-
 // A bound the root domain implies needs no premise.
 internal fun PropagationState.premiseLiterals(payload: IntArray, from: Int = 0): IntArray {
     val count = payload[from]
