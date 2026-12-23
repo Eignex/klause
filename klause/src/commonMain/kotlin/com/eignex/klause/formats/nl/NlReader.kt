@@ -474,15 +474,7 @@ internal class NlLowerer(
                         guard = guard.parent
                     }
                 }
-                when (def) {
-                    is NlNumericalDefinition.Domain -> scanFormula(def.condition)
-                    is NlNumericalDefinition.Selection -> scanFormula(def.condition)
-                    is NlNumericalDefinition.Atan2 -> {
-                        def.negativeZeroOrdinate?.let(::scanFormula)
-                        def.negativeZeroAbscissa?.let(::scanFormula)
-                    }
-                    else -> Unit
-                }
+                def.conditions.forEach(::scanFormula)
             }
         }
         for ((index, expr) in document.bodyRecords) {
@@ -630,15 +622,7 @@ internal class NlLowerer(
                     guard = guard.parent
                 }
             }
-            when (definition) {
-                is NlNumericalDefinition.Selection -> work.addAll(numericalLogicalOperands(definition.condition))
-                is NlNumericalDefinition.Domain -> work.addAll(numericalLogicalOperands(definition.condition))
-                is NlNumericalDefinition.Atan2 -> {
-                    definition.negativeZeroOrdinate?.let { work.addAll(numericalLogicalOperands(it)) }
-                    definition.negativeZeroAbscissa?.let { work.addAll(numericalLogicalOperands(it)) }
-                }
-                else -> Unit
-            }
+            definition.conditions.forEach { work.addAll(numericalLogicalOperands(it)) }
         }
         work.addAll(expressions)
         while (work.isNotEmpty()) {
