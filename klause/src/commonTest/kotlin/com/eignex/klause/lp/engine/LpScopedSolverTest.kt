@@ -179,17 +179,11 @@ class LpScopedSolverTest {
             builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
         }
         var children = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val child = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                    refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                if (++children == 1) return child
-                return object : PersistentLpSolver by child {
-                    override fun prepareLogicals(token: ExecutionControl): Basis? = error("preparation failed")
-                }
+        val factory = persistentEngineFactory { request ->
+            val child = request.production()
+            if (++children == 1) return@persistentEngineFactory child
+            object : PersistentLpSolver by child {
+                override fun prepareLogicals(token: ExecutionControl): Basis? = error("preparation failed")
             }
         }
         val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -212,17 +206,11 @@ class LpScopedSolverTest {
         }
         val primary = IllegalArgumentException("preparation failed")
         val report = IllegalStateException("report failed")
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val child = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                    refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                return object : PersistentLpSolver by child {
-                    override fun prepareLogicals(token: ExecutionControl): Basis? = throw primary
-                    override val lastMetrics: LpSolveMetrics get() = throw report
-                }
+        val factory = persistentEngineFactory { request ->
+            val child = request.production()
+            object : PersistentLpSolver by child {
+                override fun prepareLogicals(token: ExecutionControl): Basis? = throw primary
+                override val lastMetrics: LpSolveMetrics get() = throw report
             }
         }
         val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -270,22 +258,12 @@ class LpScopedSolverTest {
                 if (retained && metrics.phase == LpSolvePhase.CLAIM_FEASIBLE_COMPLETION) cancelled = true
             }
         }
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = RevisedSimplex(model, cancellation)
-                return object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
-                    override fun continuationBasis(model: LpModel): Basis =
-                        Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = RevisedSimplex(request.model, request.cancellation)
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
+                override fun continuationBasis(model: LpModel): Basis =
+                    Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
             }
         }
         LpScopedSolver(LpExactState(scopedLowerBoundModel()), ExecutionControl { cancelled },
@@ -425,17 +403,9 @@ class LpScopedSolverTest {
                 }
                 if (rowOnly) builder.addRow(intArrayOf(), longArrayOf(), Relation.LE, 0L)
                 val limits = ArrayList<Long>()
-                val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                    override fun newPersistentSolver(
-                        model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                        iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-                    ): PersistentLpSolver {
-                        limits += pricing.basisEntryLimit
-                        return ProductionLpEngineFactory.newPersistentSolver(
-                            model, cancellation, refactorUpdateLimit, iterationLimit, workLimit,
-                            trackDegeneracy, pricing,
-                        )
-                    }
+                val factory = persistentEngineFactory { request ->
+                    limits += request.pricing.basisEntryLimit
+                    request.production()
                 }
                 val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
                 LpScopedSolver(LpExactState(source), context = LpSolveContext(factory),
@@ -626,29 +596,11 @@ class LpScopedSolverTest {
     fun `failed adoption should not reuse a prior work stop`() {
         val state = LpExactState(scopedLowerBoundModel())
         var reject = false
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model,
-                    cancellation,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
-                        !reject && delegate.adopt(state, token)
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
+                    !reject && delegate.adopt(state, token)
             }
         }
         LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
@@ -775,22 +727,12 @@ class LpScopedSolverTest {
             ExactLpObjective(listOf(one, zero)),
         )
         val cleanup = IllegalStateException("old owner cleanup failure")
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = RevisedSimplex(model, cancellation, pricing = pricing)
-                return object : PersistentLpSolver by delegate {
-                    override fun close() {
-                        delegate.close()
-                        if (model.m == 1) throw cleanup
-                    }
+        val factory = persistentEngineFactory { request ->
+            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+            object : PersistentLpSolver by delegate {
+                override fun close() {
+                    delegate.close()
+                    if (request.model.m == 1) throw cleanup
                 }
             }
         }
@@ -950,48 +892,38 @@ class LpScopedSolverTest {
         for (failure in listOf("singular", "arithmetic", "unexpected")) {
             var fail = false
             var closes = 0
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newPersistentSolver(
-                    model: LpModel,
-                    cancellation: ExecutionControl,
-                    refactorUpdateLimit: Int,
-                    iterationLimit: Int,
-                    workLimit: Long,
-                    trackDegeneracy: Boolean,
-                    pricing: LpPricingOptions,
-                ): PersistentLpSolver {
-                    val delegate = RevisedSimplex(
-                        model,
-                        cancellation,
-                        pricing = pricing,
-                        basisSolverFactory = { matrix ->
-                            val factors = KotlinBasisSolver(matrix)
-                            object : BasisSolver by factors {
-                                private fun singular(): Boolean {
-                                    if (!fail) return false
-                                    when (failure) {
-                                        "arithmetic" -> throw BasisArithmeticException("injected preparation")
-                                        "unexpected" -> error("injected preparation")
-                                    }
-                                    return true
+            val factory = persistentEngineFactory { request ->
+                val delegate = RevisedSimplex(
+                    request.model,
+                    request.cancellation,
+                    pricing = request.pricing,
+                    basisSolverFactory = { matrix ->
+                        val factors = KotlinBasisSolver(matrix)
+                        object : BasisSolver by factors {
+                            private fun singular(): Boolean {
+                                if (!fail) return false
+                                when (failure) {
+                                    "arithmetic" -> throw BasisArithmeticException("injected preparation")
+                                    "unexpected" -> error("injected preparation")
                                 }
-
-                                override fun refactorize(basicIndex: IntArray): Boolean =
-                                    !singular() && factors.refactorize(basicIndex)
-
-                                override fun refactorizeRepairing(
-                                    basicIndex: IntArray,
-                                    control: BasisRepairControl,
-                                ): BasisRepair? =
-                                    if (singular()) null else factors.refactorizeRepairing(basicIndex, control)
+                                return true
                             }
-                        },
-                    )
-                    return object : PersistentLpSolver by delegate {
-                        override fun close() {
-                            closes++
-                            delegate.close()
+
+                            override fun refactorize(basicIndex: IntArray): Boolean =
+                                !singular() && factors.refactorize(basicIndex)
+
+                            override fun refactorizeRepairing(
+                                basicIndex: IntArray,
+                                control: BasisRepairControl,
+                            ): BasisRepair? =
+                                if (singular()) null else factors.refactorizeRepairing(basicIndex, control)
                         }
+                    },
+                )
+                object : PersistentLpSolver by delegate {
+                    override fun close() {
+                        closes++
+                        delegate.close()
                     }
                 }
             }
@@ -1027,21 +959,11 @@ class LpScopedSolverTest {
         for (failureOffset in listOf(1, 2)) {
             var builds = 0
             var failAt = -1
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newPersistentSolver(
-                    model: LpModel,
-                    cancellation: ExecutionControl,
-                    refactorUpdateLimit: Int,
-                    iterationLimit: Int,
-                    workLimit: Long,
-                    trackDegeneracy: Boolean,
-                    pricing: LpPricingOptions,
-                ): PersistentLpSolver {
-                    val delegate = RevisedSimplex(model, cancellation, pricing = pricing)
-                    return object : PersistentLpSolver by delegate {
-                        override fun prepareLogicals(token: ExecutionControl): Basis? =
-                            if (++builds == failAt) null else delegate.prepareLogicals(token)
-                    }
+            val factory = persistentEngineFactory { request ->
+                val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+                object : PersistentLpSolver by delegate {
+                    override fun prepareLogicals(token: ExecutionControl): Basis? =
+                        if (++builds == failAt) null else delegate.prepareLogicals(token)
                 }
             }
             LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { solver ->
@@ -1077,21 +999,11 @@ class LpScopedSolverTest {
             ExactLpObjective(listOf(one)),
         )
         var reject = false
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = RevisedSimplex(model, cancellation, pricing = pricing)
-                return object : PersistentLpSolver by delegate {
-                    override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
-                        !reject && delegate.adopt(state, token)
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+            object : PersistentLpSolver by delegate {
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
+                    !reject && delegate.adopt(state, token)
             }
         }
         LpScopedSolver(
@@ -1155,22 +1067,12 @@ class LpScopedSolverTest {
             ExactLpObjective(listOf(zero, minusOne, zero)),
         )
         var unavailable = false
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = RevisedSimplex(model, cancellation, pricing = pricing)
-                return object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        check(!unavailable) { "numerical resolve should not run on an unchanged scope" }
-                        return delegate.resolveBounds(allowance)
-                    }
+        val factory = persistentEngineFactory { request ->
+            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                    check(!unavailable) { "numerical resolve should not run on an unchanged scope" }
+                    return delegate.resolveBounds(allowance)
                 }
             }
         }

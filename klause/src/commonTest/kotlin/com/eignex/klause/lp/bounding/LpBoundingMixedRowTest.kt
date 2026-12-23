@@ -7,16 +7,14 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.LpBuilder
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStatsSink
@@ -881,34 +879,16 @@ class LpBoundingMixedRowTest {
         var cancelled = false
         var created = 0
         var closed = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val auxiliary = ++created > 1
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model,
-                    cancellation,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun prepareLogicals(token: ExecutionControl): Basis? =
-                        delegate.prepareLogicals(token).also { if (auxiliary) cancelled = true }
+        val factory = persistentEngineFactory { request ->
+            val auxiliary = ++created > 1
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun prepareLogicals(token: ExecutionControl): Basis? =
+                    delegate.prepareLogicals(token).also { if (auxiliary) cancelled = true }
 
-                    override fun close() {
-                        closed++
-                        delegate.close()
-                    }
+                override fun close() {
+                    closed++
+                    delegate.close()
                 }
             }
         }
@@ -947,33 +927,15 @@ private fun noncanonicalModel(): LpModel = LpBuilder().apply {
 }
 
 private fun closeCountingFactory(closes: MutableList<Int>, afterClose: (Int) -> Unit = {}) =
-    object : LpEngineFactory by ProductionLpEngineFactory {
-        override fun newPersistentSolver(
-            model: LpModel,
-            cancellation: ExecutionControl,
-            refactorUpdateLimit: Int,
-            iterationLimit: Int,
-            workLimit: Long,
-            trackDegeneracy: Boolean,
-            pricing: LpPricingOptions,
-        ): PersistentLpSolver {
-            val id = closes.size
-            closes.add(0)
-            val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                model,
-                cancellation,
-                refactorUpdateLimit,
-                iterationLimit,
-                workLimit,
-                trackDegeneracy,
-                pricing,
-            )
-            return object : PersistentLpSolver by delegate {
-                override fun close() {
-                    closes[id]++
-                    delegate.close()
-                    afterClose(id)
-                }
+    persistentEngineFactory { request ->
+        val id = closes.size
+        closes.add(0)
+        val delegate = request.production()
+        object : PersistentLpSolver by delegate {
+            override fun close() {
+                closes[id]++
+                delegate.close()
+                afterClose(id)
             }
         }
     }

@@ -11,15 +11,12 @@ import com.eignex.klause.lp.bounding.LpRounding
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -103,24 +100,18 @@ class LpComponentRoundingTest {
             )).bake()
             val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
             var queries = 0
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newPersistentSolver(
-                    model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int, iterationLimit: Int,
-                    workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-                ): PersistentLpSolver {
-                    val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                        refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                    var charged = false
-                    return object : PersistentLpSolver by delegate {
-                        override val lastMetrics: LpSolveMetrics get() = delegate.lastMetrics.copy(
-                            workOps = delegate.lastMetrics.workOps + if (charged) 8_000_000L else 0L)
+            val factory = persistentEngineFactory { request ->
+                val delegate = request.production()
+                var charged = false
+                object : PersistentLpSolver by delegate {
+                    override val lastMetrics: LpSolveMetrics get() = delegate.lastMetrics.copy(
+                        workOps = delegate.lastMetrics.workOps + if (charged) 8_000_000L else 0L)
 
-                        override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
-                            delegate.resolveBounds(allowance).also {
-                                charged = true
-                                queries++
-                            }
-                    }
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+                        delegate.resolveBounds(allowance).also {
+                            charged = true
+                            queries++
+                        }
                 }
             }
             LpEngine(problem, objective,

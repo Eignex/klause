@@ -239,33 +239,15 @@ class ComponentLpSolverProgressTest {
         val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
         var acquired = 0
         var closed = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val decline = acquired++ == 1
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model,
-                    cancellation,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
-                        !decline && delegate.adopt(state, token)
-                    override fun close() {
-                        closed++
-                        delegate.close()
-                    }
+        val factory = persistentEngineFactory { request ->
+            val decline = acquired++ == 1
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
+                    !decline && delegate.adopt(state, token)
+                override fun close() {
+                    closed++
+                    delegate.close()
                 }
             }
         }

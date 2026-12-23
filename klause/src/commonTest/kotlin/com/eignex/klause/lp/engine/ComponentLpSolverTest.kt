@@ -473,26 +473,20 @@ class ComponentLpSolverTest {
             val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
             var queryCancelled = false
             var queries = 0
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newPersistentSolver(
-                    model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int, iterationLimit: Int,
-                    workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-                ): PersistentLpSolver {
-                    val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                        refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                    return object : PersistentLpSolver by delegate {
-                        private var bounded = false
-                        override val lastTermination: LpFloatTermination?
-                            get() = if (bounded) LpFloatTermination.PIVOTS else delegate.lastTermination
+            val factory = persistentEngineFactory { request ->
+                val delegate = request.production()
+                object : PersistentLpSolver by delegate {
+                    private var bounded = false
+                    override val lastTermination: LpFloatTermination?
+                        get() = if (bounded) LpFloatTermination.PIVOTS else delegate.lastTermination
 
-                        override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                            if (++queries == 3) queryCancelled = true
-                            val result = delegate.resolveBounds(allowance) ?: return null
-                            if (completed) return result
-                            bounded = true
-                            return FloatLpResult(result.basis, result.objective, result.duals, result.primal,
-                                pivots = result.pivots, optimal = false, exactState = result.exactState)
-                        }
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                        if (++queries == 3) queryCancelled = true
+                        val result = delegate.resolveBounds(allowance) ?: return null
+                        if (completed) return result
+                        bounded = true
+                        return FloatLpResult(result.basis, result.objective, result.duals, result.primal,
+                            pivots = result.pivots, optimal = false, exactState = result.exactState)
                     }
                 }
             }

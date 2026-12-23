@@ -164,31 +164,21 @@ class LpWorkingModelTest {
             val primary = IllegalStateException("operation")
             val cleanup = IllegalStateException("cleanup")
             var created = 0
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newPersistentSolver(
-                    model: LpModel,
-                    cancellation: ExecutionControl,
-                    refactorUpdateLimit: Int,
-                    iterationLimit: Int,
-                    workLimit: Long,
-                    trackDegeneracy: Boolean,
-                    pricing: LpPricingOptions,
-                ): PersistentLpSolver {
-                    val working = ++created == 2
-                    val delegate = RevisedSimplex(model, cancellation, pricing = pricing)
-                    return object : PersistentLpSolver by delegate {
-                        override fun prepareLogicals(token: ExecutionControl): Basis? {
-                            if (working && preparation) throw primary
-                            return delegate.prepareLogicals(token)
-                        }
-                        override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                            if (working && !preparation) throw primary
-                            return delegate.resolveBounds(allowance)
-                        }
-                        override fun close() {
-                            delegate.close()
-                            if (working) throw cleanup
-                        }
+            val factory = persistentEngineFactory { request ->
+                val working = ++created == 2
+                val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+                object : PersistentLpSolver by delegate {
+                    override fun prepareLogicals(token: ExecutionControl): Basis? {
+                        if (working && preparation) throw primary
+                        return delegate.prepareLogicals(token)
+                    }
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                        if (working && !preparation) throw primary
+                        return delegate.resolveBounds(allowance)
+                    }
+                    override fun close() {
+                        delegate.close()
+                        if (working) throw cleanup
                     }
                 }
             }
@@ -251,21 +241,11 @@ class LpWorkingModelTest {
                 ExactLpObjective(listOf(zero)),
             ),
         )
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = RevisedSimplex(model, cancellation, pricing = pricing)
-                return object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
-                    override fun continuationBasis(model: LpModel) = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
+                override fun continuationBasis(model: LpModel) = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
             }
         }
         LpScopedSolver(source, context = LpSolveContext(engineFactory = factory)).use { owner ->

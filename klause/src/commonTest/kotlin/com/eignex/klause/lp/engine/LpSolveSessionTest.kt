@@ -23,20 +23,14 @@ class LpSolveSessionTest {
             addRealRow(intArrayOf(0), doubleArrayOf(1.0), Relation.EQ, 1.0)
         }.build(Sense.MINIMIZE)
         val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                    refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                return object : PersistentLpSolver by delegate {
-                    override val solvedExactState: LpExactState? = null
-                    override fun solve(warm: Basis?): FloatLpResult? = null
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
-                    override fun continuationBasis(model: LpModel) =
-                        Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override val solvedExactState: LpExactState? = null
+                override fun solve(warm: Basis?): FloatLpResult? = null
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
+                override fun continuationBasis(model: LpModel) =
+                    Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
             }
         }
         LpSolveSession(LpSolveContext(engineFactory = factory), componentSplit = false).use { owner ->
@@ -60,23 +54,12 @@ class LpSolveSessionTest {
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
         val model = assertNotNull(LpExactState(assertNotNull(
             builder.build(Sense.MINIMIZE).authoritativeModel())).ownerWorkingModel())
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
-                    refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
-                return object : PersistentLpSolver by delegate {
-                    override fun solve(warm: Basis?): FloatLpResult? {
-                        delegate.solve(warm)
-                        return null
-                    }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult? {
+                    delegate.solve(warm)
+                    return null
                 }
             }
         }
@@ -222,29 +205,17 @@ class LpSolveSessionTest {
         )
         var cold = 0
         var retained = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun solve(warm: Basis?): FloatLpResult? {
-                        cold++
-                        return delegate.solve(warm)
-                    }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult? {
+                    cold++
+                    return delegate.solve(warm)
+                }
 
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        retained++
-                        return delegate.resolveBounds(allowance)
-                    }
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                    retained++
+                    return delegate.resolveBounds(allowance)
                 }
             }
         }
@@ -335,30 +306,12 @@ class LpSolveSessionTest {
             ).ownerWorkingModel(),
         )
         val allowances = ArrayList<LpFloatAllowance?>()
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model,
-                    cancellation,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        allowances += allowance
-                        return delegate.resolveBounds(allowance)
-                    }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                    allowances += allowance
+                    return delegate.resolveBounds(allowance)
                 }
             }
         }
@@ -388,32 +341,14 @@ class LpSolveSessionTest {
         val primary = IllegalArgumentException("solve")
         val cleanup = IllegalStateException("close")
         var closed = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model,
-                    cancellation,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override fun solve(warm: Basis?): FloatLpResult? = throw primary
-                    override fun close() {
-                        closed++
-                        delegate.close()
-                        throw cleanup
-                    }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult? = throw primary
+                override fun close() {
+                    closed++
+                    delegate.close()
+                    throw cleanup
                 }
             }
         }
@@ -478,31 +413,13 @@ class LpSolveSessionTest {
         )
         var opened = 0
         var closed = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model,
-                    cancellation,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
-                opened++
-                return object : PersistentLpSolver by delegate {
-                    override fun close() {
-                        closed++
-                        delegate.close()
-                    }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            opened++
+            object : PersistentLpSolver by delegate {
+                override fun close() {
+                    closed++
+                    delegate.close()
                 }
             }
         }
