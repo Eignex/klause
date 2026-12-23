@@ -4,13 +4,13 @@ import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.arithmetic.nonlinear.isTranscendental
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList

@@ -130,4 +130,3 @@ private fun collectTightEqualities(
 private class TightEquality(val equality: PairedEquality) {
     var doubt = Double.POSITIVE_INFINITY
 }
-

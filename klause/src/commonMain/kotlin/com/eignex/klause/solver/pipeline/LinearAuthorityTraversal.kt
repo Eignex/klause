@@ -13,12 +13,12 @@ import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
-import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.lowerBoundDouble
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority

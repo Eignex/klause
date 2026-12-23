@@ -5,9 +5,9 @@ import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.solver.PreparedFactorProjections

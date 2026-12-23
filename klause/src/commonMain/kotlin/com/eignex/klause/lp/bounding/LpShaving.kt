@@ -395,4 +395,3 @@ private fun LpEngine.infeasibleUnder(v: Int, bound: Long, atMost: Boolean, token
     primalPropagationWork += s.work
     return infeasible
 }
-
