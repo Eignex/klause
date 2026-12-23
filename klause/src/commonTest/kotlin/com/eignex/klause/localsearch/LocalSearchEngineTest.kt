@@ -203,7 +203,7 @@ class LocalSearchEngineTest {
         assertEquals(listOf(2L), observed)
     }
 
-    // The search defines the second Boolean as the complement of the first and records the best cost seen at each
+    // The search defines the second Boolean as the complement of the first and records the cost at each
     // pick. Both at true violate one clause, and reconciling the definition from there violates two.
     private fun reconcilingSearch(
         observed: MutableList<Long>,
@@ -225,7 +225,7 @@ class LocalSearchEngineTest {
         val strategy = SourceDrivenStrategy(
             sources = emptyList(),
             perturbation = {
-                observed += it.bestCostSeen
+                observed += it.cost
                 null
             },
             feasibleDescent = FeasibleDescent.SelfOwned,
@@ -279,7 +279,7 @@ class LocalSearchEngineTest {
 
             assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
 
-            assertEquals(Long.MAX_VALUE, warm.bestCostSeen())
+            assertTrue(warm.activityTouches().isEmpty())
             assertEquals(0.0, handle.stats.ls.moves.sum)
             assertFalse(handle.isDone)
         }
@@ -362,13 +362,12 @@ class LocalSearchEngineTest {
             assertNull(handle.runSlice(ExecutionControl { ++polls >= stopAt }, Long.MAX_VALUE, -1L))
             handle.close()
             handle.close()
-            assertEquals(Long.MAX_VALUE, warm.bestCostSeen())
             assertTrue(warm.activityTouches().isEmpty())
             assertFailsWith<IllegalStateException> { handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) }
             search.resumableSolve(params, warm).use {
                 assertIs<SolveResult.Unknown>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
             }
-            assertTrue(warm.bestCostSeen() < Long.MAX_VALUE)
+            assertTrue(warm.activityTouches().isNotEmpty())
         }
     }
 
@@ -396,7 +395,7 @@ class LocalSearchEngineTest {
 
         search.resumableSolve(params, warm).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L))
-            assertEquals(Long.MAX_VALUE, warm.bestCostSeen())
+            assertTrue(warm.activityTouches().isEmpty())
             assertEquals(0.0, handle.stats.ls.moves.sum)
 
             val result = assertIs<SolveResult.Sat>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
@@ -429,7 +428,7 @@ class LocalSearchEngineTest {
         search.resumableSolve(params, warm).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L))
             assertEquals(256, initialized.sum())
-            assertEquals(Long.MAX_VALUE, warm.bestCostSeen())
+            assertTrue(warm.activityTouches().isEmpty())
             assertEquals(0.0, handle.stats.ls.moves.sum)
             expired = false
 

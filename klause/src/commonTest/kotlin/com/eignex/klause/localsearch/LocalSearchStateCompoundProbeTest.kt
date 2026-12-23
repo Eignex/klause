@@ -103,7 +103,6 @@ class LocalSearchStateCompoundProbeTest {
             val before = state.assignment.snapshot()
             val degrees = state.factorDegree.copyOf()
             val cost = state.cost
-            val best = state.bestCostSeen
             val step = state.step
             val touched = state.tabu.lastTouched.copyOf()
             val counts = state.tabu.touchCount.copyOf()
@@ -116,7 +115,6 @@ class LocalSearchStateCompoundProbeTest {
 
             val interrupted = state.scoringPick(ExecutionControl {
                 if (!probing) return@ExecutionControl false
-                assertEquals(best, state.bestCostSeen)
                 assertEquals(step, state.step)
                 assertContentEquals(touched, state.tabu.lastTouched)
                 assertContentEquals(counts, state.tabu.touchCount)
@@ -141,7 +139,6 @@ class LocalSearchStateCompoundProbeTest {
             state.apply(move)
             assertEquals((state.cost - cost) * 2.5, predicted)
             assertEquals(step + 1, state.step)
-            assertEquals(state.cost, state.bestCostSeen)
         }
     }
 

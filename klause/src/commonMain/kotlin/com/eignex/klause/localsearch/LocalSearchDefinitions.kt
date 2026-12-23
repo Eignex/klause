@@ -59,7 +59,6 @@ internal fun LocalSearchState.applyStepsImpl(move: Move): Sequence<Unit> = seque
         }
         val realDefs = realDefinitions
         if (realDefs != null) propagateRealDefinitions(realDefs, move, net, nodes)
-        if (cost < bestCostSeen) bestCostSeen = cost
     } finally {
         moveActive = false
     }

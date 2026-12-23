@@ -103,7 +103,6 @@ internal fun LocalSearchState.emitFactorPrimitives(seed: Int, nf: Int, seenFacto
 internal fun LocalSearchState.buildRepairChain(first: Move, maxDepth: Int, propose: MoveSink): List<Move>? {
     val startCost = cost
     val oldStep = tabu.step
-    val oldBest = bestCostSeen
     val oldBoolConf = boolConfChange.copyOf()
     val oldIntConf = intConfChange.copyOf()
     val parts = ArrayList<Move>(maxDepth + 1)
@@ -118,7 +117,7 @@ internal fun LocalSearchState.buildRepairChain(first: Move, maxDepth: Int, propo
 
     return runRepairChain(
         first, maxDepth, propose, parts, inverses, savedSlots, savedTouched,
-        savedCounts, pinnedSlots, baseDegree, startCost, oldStep, oldBest,
+        savedCounts, pinnedSlots, baseDegree, startCost, oldStep,
         oldBoolConf, oldIntConf,
     )
 }
@@ -137,7 +136,6 @@ private fun LocalSearchState.runRepairChain(
     baseDegree: RepairChainDegrees,
     startCost: Long,
     oldStep: Long,
-    oldBest: Long,
     oldBoolConf: BooleanArray,
     oldIntConf: BooleanArray,
 ): List<Move>? {
@@ -186,7 +184,6 @@ private fun LocalSearchState.runRepairChain(
         }
         oldBoolConf.copyInto(boolConfChange)
         oldIntConf.copyInto(intConfChange)
-        bestCostSeen = oldBest
     }
 }
 

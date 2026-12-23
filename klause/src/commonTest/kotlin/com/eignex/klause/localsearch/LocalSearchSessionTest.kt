@@ -239,18 +239,16 @@ class LocalSearchSessionTest {
     }
 
     @Test
-    fun `reset should clear the best seen cost alongside other warm fields`() {
+    fun `reset should clear the variable activity of earlier searches`() {
         val problem = weightLearningProblem()
         val solver = LocalSearchSolver(problem.bake())
         val session = LocalSearchSession(solver)
         session.sample(LocalSearchParams(maxFlips = 2_000L, randomSeed = 3L))
-        assertTrue(session.warmStateView.bestCostSeen() < Long.MAX_VALUE)
+        assertTrue(session.warmStateView.activityTouches().isNotEmpty())
+
         session.reset()
-        assertEquals(
-            Long.MAX_VALUE,
-            session.warmStateView.bestCostSeen(),
-            "reset should restore the bestCost watermark to its empty default",
-        )
+
+        assertTrue(session.warmStateView.activityTouches().isEmpty())
     }
 
     @Test

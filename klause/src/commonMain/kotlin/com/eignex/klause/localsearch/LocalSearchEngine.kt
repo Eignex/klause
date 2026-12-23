@@ -159,12 +159,10 @@ internal class LocalSearchEngine(
                 configuredRestart.onFeasibleStall(state, sample, objective)
 
             override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-                val previousBest = state.bestCostSeen
                 configuredRestart.restart(state, bestSoFar)
                 traceStage("perturbed", state)
                 prepareAssignment(state)
                 state.recompute()
-                state.bestCostSeen = minOf(previousBest, state.cost)
             }
         }
     }
@@ -700,7 +698,6 @@ internal class LocalSearchEngine(
     }
 
     private fun seedFromRootLpPoint(state: LocalSearchState, point: RootLpPoint) {
-        val previousBest = state.bestCostSeen
         state.randomizeAssignment()
         val nBool = minOf(problem.numBoolVars, point.boolValues.size)
         for (b in 0 until nBool) {
@@ -728,7 +725,6 @@ internal class LocalSearchEngine(
         }
         prepareAssignment(state)
         state.recompute()
-        state.bestCostSeen = minOf(previousBest, state.cost)
     }
 
     // Tiny problems reach feasibility before the greedy sweep pays for itself.

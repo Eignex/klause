@@ -9,17 +9,11 @@ internal class WarmState {
     // Indexed like TabuBook.touchCount; read by the ALNS activity-biased destroy operator.
     internal var activityTouches: IntArray? = null
 
-    // Kept across calls so best-ever aspiration sees the session's full history.
-    internal var bestCostSeen: Long = Long.MAX_VALUE
-
     fun activityTouches(): IntArray = activityTouches ?: emptyIntArray()
-
-    fun bestCostSeen(): Long = bestCostSeen
 
     fun reset() {
         factorWeights = null
         activityTouches = null
-        bestCostSeen = Long.MAX_VALUE
     }
 
     // Arrays whose size does not match the current problem are dropped.
@@ -47,7 +41,6 @@ internal class WarmState {
                 }
             }
         }
-        if (bestCostSeen < state.bestCostSeen) state.bestCostSeen = bestCostSeen
     }
 
     // Weight-blind strategies never allocate weights, and capturing the defaults would force that allocation.
@@ -56,6 +49,5 @@ internal class WarmState {
             factorWeights = state.weights.factorWeights.copyOf()
         }
         activityTouches = state.tabu.touchCount.copyOf()
-        if (state.bestCostSeen < bestCostSeen) bestCostSeen = state.bestCostSeen
     }
 }

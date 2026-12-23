@@ -52,7 +52,6 @@ class LocalSearchMoveInspectionTest {
         val touched = state.tabu.lastTouched.copyOf()
         val counts = state.tabu.touchCount.copyOf()
         val changes = state.intConfChange.copyOf()
-        val best = state.bestCostSeen
 
         val observed = state.inspectMove(Move.IntSet(0, 2), LinearObjective(intCoefficients = longArrayOf(1)))
 
@@ -66,7 +65,6 @@ class LocalSearchMoveInspectionTest {
         assertContentEquals(changes, state.intConfChange)
         assertEquals(0L, state.step)
         assertEquals(3L, state.cost)
-        assertEquals(best, state.bestCostSeen)
         assertFalse(state.weights.allocated)
     }
 
