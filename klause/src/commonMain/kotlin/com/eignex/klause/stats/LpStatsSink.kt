@@ -577,7 +577,7 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     fun snapshot(): LpStats {
         val node = routeMetrics[LpRoute.NODE.ordinal].snapshot()
         val standalone = routeMetrics[LpRoute.STANDALONE.ordinal].snapshot()
-        val component = routeMetrics[LpRoute.COMPONENT.ordinal].snapshot().mergedWith(standaloneComponents.snapshot())
+        val component = routeMetrics[LpRoute.COMPONENT.ordinal].snapshot(standaloneComponents)
         val root = routeMetrics[LpRoute.ROOT.ordinal].snapshot()
         return snapshot(node, standalone, component, root)
     }
@@ -711,23 +711,27 @@ private class LpRouteSolveStatsSink(private val node: Boolean = false) {
             updateLimitRefactorizations + backendRequestedRefactorizations + reconcileRecoveryRefactorizations +
             numericalRecoveryRefactorizations + primalRefactorizations
 
-    fun snapshot() = LpRouteSolveStats(
-        passes = SumResult(passes.toDouble()),
-        pivots = SumResult(pivots.toDouble()),
-        workOps = SumResult(workOps.toDouble()),
-        warmStartAttempts = SumResult(warmAttempts.toDouble()),
-        warmStartHits = SumResult(warmHits.toDouble()),
-        initialRefactorizations = SumResult(initialRefactorizations.toDouble()),
-        warmStartRefactorizations = SumResult(warmStartRefactorizations.toDouble()),
-        singularRecoveryRefactorizations = SumResult(singularRecoveryRefactorizations.toDouble()),
-        updateLimitRefactorizations = SumResult(updateLimitRefactorizations.toDouble()),
-        backendRequestedRefactorizations = SumResult(backendRequestedRefactorizations.toDouble()),
-        reconcileRecoveryRefactorizations = SumResult(reconcileRecoveryRefactorizations.toDouble()),
-        numericalRecoveryRefactorizations = SumResult(numericalRecoveryRefactorizations.toDouble()),
-        primalRefactorizations = SumResult(primalRefactorizations.toDouble()),
-        singularRefactorizations = SumResult(singularRefactorizations.toDouble()),
-        smallPivotBails = SumResult(smallPivotBails.toDouble()),
+    // Adds [other] in integer units: merging two snapshots would round each count to a double first.
+    fun snapshot(other: LpRouteSolveStatsSink? = null) = LpRouteSolveStats(
+        passes = total(other) { it.passes },
+        pivots = total(other) { it.pivots },
+        workOps = total(other) { it.workOps },
+        warmStartAttempts = total(other) { it.warmAttempts },
+        warmStartHits = total(other) { it.warmHits },
+        initialRefactorizations = total(other) { it.initialRefactorizations },
+        warmStartRefactorizations = total(other) { it.warmStartRefactorizations },
+        singularRecoveryRefactorizations = total(other) { it.singularRecoveryRefactorizations },
+        updateLimitRefactorizations = total(other) { it.updateLimitRefactorizations },
+        backendRequestedRefactorizations = total(other) { it.backendRequestedRefactorizations },
+        reconcileRecoveryRefactorizations = total(other) { it.reconcileRecoveryRefactorizations },
+        numericalRecoveryRefactorizations = total(other) { it.numericalRecoveryRefactorizations },
+        primalRefactorizations = total(other) { it.primalRefactorizations },
+        singularRefactorizations = total(other) { it.singularRefactorizations },
+        smallPivotBails = total(other) { it.smallPivotBails },
     )
+
+    private inline fun total(other: LpRouteSolveStatsSink?, count: (LpRouteSolveStatsSink) -> Long) =
+        SumResult((count(this) + if (other == null) 0L else count(other)).toDouble())
 }
 
 private class LpCertifierStatsSink {
