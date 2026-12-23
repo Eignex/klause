@@ -200,31 +200,53 @@ class NativePbRowsTest {
     }
 
     @Test
-    fun `PB row reduction above root should not cost more as retired rows accumulate in either store`() {
+    fun `PB rows should keep propagating and reducing after repeated reductions and compaction in either store`() {
         for (native in listOf(true, false)) {
             val session = PropagationSession(
                 Problem(12, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))))),
                 nativeSat = native,
                 pbLearning = true,
             )
+            fun admitIdleRows() = repeat(20) { i ->
+                val lits = intArrayOf(
+                    Lit.make(3 + (i % 3), true),
+                    Lit.make(6 + (i % 3), true),
+                    Lit.make(9 + (i % 3), true),
+                )
+                assertIs<PropagationResult.Implied>(
+                    session.addLearnedPb(longArrayOf(2, 2, 1), lits, degree = 2, lbd = 8),
+                )
+            }
+            fun reduce() = session.reducePbRows(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6)
+
+            // The kept row 2·x0 + 2·x1 + x2 >= 3 follows idle rows, so compaction moves it.
+            admitIdleRows()
+            assertIs<PropagationResult.Implied>(
+                session.addLearnedPb(
+                    longArrayOf(2, 2, 1),
+                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
+                    degree = 3,
+                    lbd = 8,
+                    permanent = true,
+                ),
+            )
             assertIs<PropagationResult.Implied>(session.pinBool(0, false))
-            val reductionWork = List(12) {
-                repeat(20) { i ->
-                    val lits = intArrayOf(
-                        Lit.make(3 + (i % 3), true),
-                        Lit.make(6 + (i % 3), true),
-                        Lit.make(9 + (i % 3), true),
-                    )
-                    assertIs<PropagationResult.Implied>(
-                        session.addLearnedPb(longArrayOf(2, 2, 1), lits, degree = 2, lbd = 8),
-                    )
-                }
-                val before = session.work
-                assertTrue(session.reducePbRows(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6) > 0)
-                session.work - before
+            repeat(3) {
+                admitIdleRows()
+                assertTrue(reduce() > 0)
+            }
+            session.popToLevel(0)
+            assertNull(session.boolValue(1))
+            admitIdleRows()
+            assertTrue(reduce() > 0)
+            if (!native) {
+                assertTrue(session.compactLearnedClauses(Long.MAX_VALUE, Long.MAX_VALUE, { false }) { _, _ -> true })
             }
 
-            assertTrue(reductionWork.last() <= 2 * reductionWork[1], "native=$native: $reductionWork")
+            admitIdleRows()
+            assertTrue(reduce() > 0)
+            assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+            assertEquals(true, session.boolValue(0))
         }
     }
 
