@@ -343,7 +343,6 @@ class PropagationState private constructor(
     internal var analysisArithmeticSeeds = 0L
     internal var analysisFactorSeeds = 0L
     internal var analysisClauseSeeds = 0L
-    internal var analysisDecisionSeeds = 0L
     internal var pbDerivationsAttempted = 0L
     internal var pbDerivations = 0L
     internal var pbDeclinesFailed = 0L
@@ -459,10 +458,6 @@ class PropagationState private constructor(
     // Reuse scratch when building pseudo-Boolean reasons that a consumer will read.
     internal val pbAntecedentSeen: IntHashSet = IntHashSet()
     internal val pbAntecedentBuf: IntArrayList = IntArrayList()
-
-    // Var whose pin a decision tried to contradict, -1 when none. Lets the analyzer learn from a
-    // decision-vs-prior-pin conflict instead of backtracking chronologically.
-    internal var lastDecisionConflictVar: Int = -1
 
     // Failure clauses or premise variables are private to the state and independent of incremental payloads.
     private val propagatorFailureStore = lazy(LazyThreadSafetyMode.NONE) { mutableMapOf<Propagator, IntArray?>() }

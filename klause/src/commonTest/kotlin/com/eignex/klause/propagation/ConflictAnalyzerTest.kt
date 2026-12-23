@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ConflictAnalyzerTest {
@@ -84,18 +85,25 @@ class ConflictAnalyzerTest {
 
         state.conflictAnalyzer.analyzeConflictClause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))
 
-        assertEquals(listOf(1L, 0L), listOf(state.analysisClauseSeeds, state.analysisDecisionSeeds))
+        assertEquals(1L, state.analysisClauseSeeds)
     }
 
     @Test
-    fun `a decision against a prior pin should count as a decision seed`() {
-        val state = PropagationState(Problem(1, 0, emptyArray(), emptyArray()), Assumptions.None)
-        state.currentLevel = 1
-        assertTrue(state.pinBool(0, true))
+    fun `a decision against an implied pin should learn nothing`() {
+        for (explained in listOf(true, false)) {
+            val clause = if (explained) {
+                intArrayOf(Lit.make(0, false), Lit.make(1, true))
+            } else {
+                intArrayOf(Lit.make(0, true), Lit.make(2, true))
+            }
+            val session = PropagationSession(clauses(3, clause, intArrayOf(Lit.make(1, true), Lit.make(2, true))))
+            assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+            if (!explained) assertIs<PropagationResult.Implied>(session.implyBool(1, true))
 
-        state.conflictAnalyzer.analyzeDecisionConflict(0)
+            val unsat = assertIs<PropagationResult.Unsat>(session.pinBool(1, false))
 
-        assertEquals(listOf(0L, 1L), listOf(state.analysisClauseSeeds, state.analysisDecisionSeeds))
+            assertNull(unsat.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint)
+        }
     }
 
     @Test

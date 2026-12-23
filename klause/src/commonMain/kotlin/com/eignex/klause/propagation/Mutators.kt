@@ -112,11 +112,9 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
     val pins = assignments
     if (pins.assignedAt(v)) {
         if (pins.valueAt(v) == value) return true
-        // Record `v` so the analyzer can seed a clause from the prior pin when a decision contradicts it.
         recordConflictLevels(booleanReasons.levelAt(v), currentLevel)
         seedConflictFactor(booleanReasons.factorAt(v))
         seedConflictFactor(currentFactor)
-        if (currentFactor < 0) lastDecisionConflictVar = v
         return false
     }
     if (undoLogging) logBoolPin(v)

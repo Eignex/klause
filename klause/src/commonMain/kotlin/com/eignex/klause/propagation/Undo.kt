@@ -140,7 +140,6 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     clearPropagatorFailures()
     conflictLevels = null
     conflictSeedFactors.clear()
-    lastDecisionConflictVar = -1
     currentLevel = 0
     currentFactor = -1
 }
