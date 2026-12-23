@@ -80,10 +80,7 @@ class KlauseCommandTest {
 
     @Test
     fun `solve rejects unknown flags with exit code two`() {
-        val cnf = File.createTempFile("strict", ".cnf").apply {
-            writeText("p cnf 1 1\n1 0\n")
-            deleteOnExit()
-        }
+        val cnf = sourceFile(".cnf", "p cnf 1 1\n1 0\n")
         var code = -1
         val err = captureStderr { code = runCli(arrayOf("--bogus-flag", cnf.absolutePath)) }
 
@@ -99,10 +96,7 @@ class KlauseCommandTest {
 
     @Test
     fun `solve rejects unrecognized extensions without format and accepts explicit format`() {
-        val unknown = File.createTempFile("model", ".unknown").apply {
-            writeText("var 1..2: x :: output_var;\nsolve satisfy;\n")
-            deleteOnExit()
-        }
+        val unknown = sourceFile(".unknown", "var 1..2: x :: output_var;\nsolve satisfy;\n")
         var solveCode = -1
         val solveErr = captureStderr { solveCode = runCli(arrayOf(unknown.absolutePath)) }
         assertEquals(2, solveCode, solveErr)
@@ -118,10 +112,7 @@ class KlauseCommandTest {
 
     @Test
     fun `flatzinc specific flags are rejected for non minizinc formats`() {
-        val cnf = File.createTempFile("scoped", ".cnf").apply {
-            writeText("p cnf 1 1\n1 0\n")
-            deleteOnExit()
-        }
+        val cnf = sourceFile(".cnf", "p cnf 1 1\n1 0\n")
         for (args in listOf(
             arrayOf("--output-objective", cnf.absolutePath),
             arrayOf("--output-complete-assignment", cnf.absolutePath),
@@ -190,10 +181,7 @@ class KlauseCommandTest {
         assertTrue("cannot open" in err, err)
         assertFalse("Exception" in err, err)
 
-        val fzn = File.createTempFile("missing-ozn", ".fzn").apply {
-            writeText("var 1..2: x :: output_var;\nsolve satisfy;\n")
-            deleteOnExit()
-        }
+        val fzn = sourceFile(".fzn", "var 1..2: x :: output_var;\nsolve satisfy;\n")
         val missingOzn = File(tmpDir, "klause-missing-${System.nanoTime()}.ozn").absolutePath
         var oznCode = -1
         val oznErr = captureStderr { oznCode = runCli(arrayOf("--ozn", missingOzn, fzn.absolutePath)) }
@@ -224,19 +212,13 @@ class KlauseCommandTest {
 
     @Test
     fun `verbose logging uses the active format comment prefix`() {
-        val smt = File.createTempFile("verbose-prefix", ".smt2").apply {
-            writeText("(declare-const b Bool)(assert b)(check-sat)")
-            deleteOnExit()
-        }
+        val smt = sourceFile(".smt2", "(declare-const b Bool)(assert b)(check-sat)")
         val smtErr = captureStderr {
             captureStdout { assertEquals(0, runCli(arrayOf("-v", smt.absolutePath))) }
         }
         assertTrue(smtErr.lines().any { it.startsWith("; ") }, smtErr)
 
-        val cnf = File.createTempFile("verbose-prefix", ".cnf").apply {
-            writeText("p cnf 1 1\n1 0\n")
-            deleteOnExit()
-        }
+        val cnf = sourceFile(".cnf", "p cnf 1 1\n1 0\n")
         val cnfErr = captureStderr {
             captureStdout { assertEquals(0, runCli(arrayOf("-v", cnf.absolutePath))) }
         }

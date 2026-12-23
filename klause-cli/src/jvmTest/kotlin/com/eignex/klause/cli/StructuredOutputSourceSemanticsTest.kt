@@ -2,7 +2,6 @@ package com.eignex.klause.cli
 
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -25,10 +24,7 @@ class StructuredOutputSourceSemanticsTest(
         )
     }
 
-    private val fzn = File.createTempFile("source-semantics", ".fzn").apply {
-        writeText("var int: x :: output_var; constraint int_eq(x, 5); solve satisfy;")
-        deleteOnExit()
-    }
+    private val fzn = sourceFile(".fzn", "var int: x :: output_var; constraint int_eq(x, 5); solve satisfy;")
 
     @Test
     fun `overridden declaration bounds are reported beside the verdict`() {

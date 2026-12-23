@@ -263,13 +263,11 @@ class MpsModeTest {
         finiteOptimumArguments("--presolve", "off", "--param", "arms=1", "--param", "bt-arm=core-guided", *flags)
 
     private fun finiteOptimumArguments(vararg flags: String): Array<String> {
-        val source = File.createTempFile("mps-finite-optimum-certificate", ".mps").apply {
-            writeText(
-                "OBJSENSE\n MAX\nROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                    " I COST 1\n M1 'MARKER' 'INTEND'\nBOUNDS\n LI B I 0\n UI B I 2\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            "OBJSENSE\n MAX\nROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                " I COST 1\n M1 'MARKER' 'INTEND'\nBOUNDS\n LI B I 0\n UI B I 2\nENDATA\n",
+        )
         return arrayOf("-e", "cp", "-p", "1", "--param", "node-limit=100", *flags, source.absolutePath)
     }
 
@@ -292,13 +290,11 @@ class MpsModeTest {
 
     @Test
     fun `underflow should follow the selected MPS numeric authority`() {
-        val source = File.createTempFile("mps-underflow-numerical", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1e-400\n" +
-                    "RHS\n RHS R 0.1\nBOUNDS\n UP B X 1\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            "ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1e-400\n" +
+                "RHS\n RHS R 0.1\nBOUNDS\n UP B X 1\nENDATA\n",
+        )
         for (exact in listOf(false, true)) {
             val flags = if (exact) arrayOf("--exact") else emptyArray()
             val loaded = MpsMode.newSession().load(
@@ -329,10 +325,10 @@ class MpsModeTest {
 
     @Test
     fun `dropped small MPS coefficients should be reported with the flag that keeps them`() {
-        val source = File.createTempFile("mps-small-coefficient", ".mps").apply {
-            writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-20\nRHS\n RHS R 0.1\nENDATA\n")
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            "ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-20\nRHS\n RHS R 0.1\nENDATA\n",
+        )
         val warnings = ArrayList<String>()
         val context = RunContext(diagnostic = { warnings += it })
 
@@ -373,14 +369,12 @@ class MpsModeTest {
 
     @Test
     fun `fixed MPS indicators should retain numerical bound closure under either certification policy`() {
-        val source = File.createTempFile("mps-fixed-indicator", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                    " I COST 0\n X COST 1 R 1\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\n" +
-                    "BOUNDS\n FX B I 1\n LI B X 0\nINDICATORS\n IF R I 1\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                " I COST 0\n X COST 1 R 1\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\n" +
+                "BOUNDS\n FX B I 1\n LI B X 0\nINDICATORS\n IF R I 1\nENDATA\n",
+        )
         for (exact in listOf(false, true)) {
             val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
             val flags = if (exact) arrayOf("--exact") else emptyArray()
@@ -397,10 +391,7 @@ class MpsModeTest {
 
     @Test
     fun `continuous MPS heuristic workers should retain numerical completion under either policy`() {
-        val source = File.createTempFile("mps-finite-numerical", ".mps").apply {
-            writeText("ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UP B X 1\nENDATA\n")
-            deleteOnExit()
-        }
+        val source = sourceFile(".mps", "ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UP B X 1\nENDATA\n")
         for ((engine, flags) in listOf("ls" to emptyArray(), "alns" to arrayOf("--exact"))) {
             val loaded = MpsMode.newSession().load(
                 source.absolutePath,
@@ -475,13 +466,11 @@ class MpsModeTest {
 
     @Test
     fun `exact continuous decimals should retain numerical execution and source certificates`() {
-        val source = File.createTempFile("mps-exact-continuous", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.1 R 3\nRHS\n RHS R 1\n" +
-                    "BOUNDS\n LO B X 0.1\n UP B X 1\nENDATA\n",
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.1 R 3\nRHS\n RHS R 1\n" +
+                "BOUNDS\n LO B X 0.1\n UP B X 1\nENDATA\n",
+        )
         assertTrue(Mps.parse(source.readText()).toProblem().sourceExact)
         val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = true)))
 

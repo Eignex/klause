@@ -25,7 +25,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -183,10 +182,7 @@ class SourceOptionsTest {
             MiniZincMode to "var int: x; solve satisfy;",
             SmtLibMode to "(declare-const x Int) (check-sat)",
         )) {
-            val input = File.createTempFile("source-controls", ".input").apply {
-                writeText(text)
-                deleteOnExit()
-            }
+            val input = sourceFile(".input", text)
             val context = RunContext(parseOptions("--unbounded-int-lo", "2", "--unbounded-int-hi", "3"))
 
             val model = assertNotNull(mode.newSession().load(input.absolutePath, context).problem)

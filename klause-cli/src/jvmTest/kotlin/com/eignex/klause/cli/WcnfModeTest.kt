@@ -12,7 +12,6 @@ import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.util.numbers.BigFraction
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -41,10 +40,7 @@ class WcnfModeTest {
         assertEquals(BigFraction.ZERO, exactCost(sample))
     }
 
-    private fun wcnf(text: String): String = File.createTempFile("wcnf", ".wcnf").apply {
-        writeText(text)
-        deleteOnExit()
-    }.absolutePath
+    private fun wcnf(text: String): String = sourceFile(".wcnf", text).absolutePath
 
     @Test
     fun `a new-format weighted instance should prove the minimum-cost solution`() {

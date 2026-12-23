@@ -12,7 +12,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -40,27 +39,25 @@ class LinearSourceAttributionTest(
 
     @Test
     fun `finite source attribution should follow accepted publication in original units`() {
-        val source = File.createTempFile("linear-source-attribution", ".mps").apply {
-            writeText(
-                """
-                OBJSENSE
-                 ${if (maximize) "MAX" else "MIN"}
-                ROWS
-                 N COST
-                COLUMNS
-                 M0 'MARKER' 'INTORG'
-                 n COST 0.3
-                 M1 'MARKER' 'INTEND'
-                RHS
-                 RHS COST -0.1
-                BOUNDS
-                 LO B n 1
-                 UP B n 2
-                ENDATA
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            """
+            OBJSENSE
+             ${if (maximize) "MAX" else "MIN"}
+            ROWS
+             N COST
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             n COST 0.3
+             M1 'MARKER' 'INTEND'
+            RHS
+             RHS COST -0.1
+            BOUNDS
+             LO B n 1
+             UP B n 2
+            ENDATA
+            """.trimIndent(),
+        )
         val context = RunContext(
             CliOptions(
                 engine = "cp",
