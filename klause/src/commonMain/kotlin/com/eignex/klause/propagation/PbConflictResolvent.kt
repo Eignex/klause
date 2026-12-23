@@ -708,14 +708,16 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (pCmp != 0) pCmp else candWeights[a].compareTo(candWeights[b])
             }
         } else null
-        val excessFloor = maxOf(falseSum, keepMinDegree)
+        val shrinkFloor = maxOf(falseSum, keepMinDegree)
+        val scaledFloor = mulExactOrNull(keepMinDegree, PB_CUTOFF_NON_FALSE_DEGREE_FACTOR) ?: Long.MAX_VALUE
+        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
         var changed = false
         for (i in 0 until count) {
             val idx = order?.get(i) ?: i
             val prio = candPrio[idx]
             val w = candWeights[idx]
             val floorDegree = when {
-                didLimitShrink -> excessFloor
+                didLimitShrink -> shrinkFloor
                 prio == 0 -> 0L
                 prio <= 2 -> keepMinDegree
                 else -> excessFloor
@@ -879,13 +881,15 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (pCmp != 0) pCmp else weights[nfIdx[a]].compareTo(weights[nfIdx[b]])
             }
         } else null
-        val excessFloor = maxOf(falseSum, keepMinDegree)
+        val shrinkFloor = maxOf(falseSum, keepMinDegree)
+        val scaledFloor = keepMinDegree * bigIntOf(PB_CUTOFF_NON_FALSE_DEGREE_FACTOR)
+        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
         for (k in 0 until nfIdx.size) {
             val pos = nfOrder?.get(k) ?: k
             val i = nfIdx[pos]
             val w = weights[i]
             val floorDegree = when {
-                didLimitShrink -> excessFloor
+                didLimitShrink -> shrinkFloor
                 nfPrio[pos] == 0 -> BIG_ZERO
                 nfPrio[pos] <= 2 -> keepMinDegree
                 else -> excessFloor
