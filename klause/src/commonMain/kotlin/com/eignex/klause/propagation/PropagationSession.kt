@@ -2099,19 +2099,29 @@ class PropagationSession private constructor(
      * each time the clause is used; see [drainImportUses].
      */
     fun importClause(shared: SharedClause, origin: Int = OWN_ORIGIN) {
+        tryImportClause(shared, origin)
+    }
+
+    internal fun tryImportClause(shared: SharedClause, origin: Int = OWN_ORIGIN): Boolean {
         val pb = shared.pb
         if (pb != null) {
             state.work += shared.boolLits.size.toLong() * 2L
             val compact = pb.compactWeights
-            val fid = if (compact != null) {
-                state.addLearnedPb(compact, shared.boolLits, pb.compactDegree, shared.lbd, permanent = false,
-                    origin = origin)
-            } else {
-                state.addLearnedPb(checkNotNull(pb.exactWeights), shared.boolLits, checkNotNull(pb.exactDegree),
-                    shared.lbd, permanent = false, origin = origin)
+            state.finiteWork.cancellation = cancellation
+            val fid = try {
+                if (compact != null) {
+                    state.addLearnedPb(compact, shared.boolLits, pb.compactDegree, shared.lbd, permanent = false,
+                        origin = origin)
+                } else {
+                    state.addLearnedPb(checkNotNull(pb.exactWeights), shared.boolLits, checkNotNull(pb.exactDegree),
+                        shared.lbd, permanent = false, origin = origin)
+                }
+            } catch (_: FinitePropagationInterrupted) {
+                state.runCancelled = true
+                return false
             }
             if (state.nativeEngine == null) state.learned.pendingAttach.add(fid)
-            return
+            return true
         }
         state.work += shared.boolLits.size.toLong() + shared.atomQuads.size
         val lits = if (shared.atomQuads.isEmpty()) shared.boolLits else {
@@ -2136,6 +2146,7 @@ class PropagationSession private constructor(
         }
         val fid = state.addLearnedClause(Clause(lits), shared.lbd, permanent = false, origin = origin)
         if (state.nativeEngine == null) state.learned.pendingAttach.add(fid)
+        return true
     }
 
     /**

@@ -512,9 +512,9 @@ internal class PoolClauseExchange(
             meter?.clauseCount("drainPreparationDeclined", 1L)
             return@metered
         }
-        cursor = drained.cursor
         var imported = 0
         var duplicates = 0
+        var interrupted = false
         val before = session.work
         session.chargeSharingWork(drained.clauses.size.toLong())
         var literalVisits = 0L
@@ -525,20 +525,28 @@ internal class PoolClauseExchange(
             val admitted = admit(c.key, session)
             if (admitted == true) {
                 literalVisits += c.boolLits.size + c.atomQuads.size / SharedClause.QUAD
-                session.importClause(c, from)
-                imported++
+                if (session.tryImportClause(c, from)) {
+                    imported++
+                } else {
+                    seen.remove(c.key)
+                    interrupted = true
+                    break
+                }
             }
             if (admitted == false) duplicates++
         }
+        if (!interrupted) cursor = drained.cursor
         meter?.clauseCount("inspected", drained.clauses.size.toLong())
         meter?.clauseCount("translatedLiterals", literalVisits)
         meter?.clauseCount("importWork", session.work - before)
         meter?.clauseMemory(mapOf("drainReferenceSlots" to drained.clauses.size.toLong(),
             "drainOriginBytes" to drained.origins.size.toLong() * Int.SIZE_BYTES))
-        meter?.imported(SharingChannel.Clauses, imported, drained.cursor)
+        meter?.imported(SharingChannel.Clauses, imported, cursor)
         meter?.duplicates(SharingChannel.Clauses, duplicates)
-        countUses(session)
-        export(session, retiring = false)
+        if (!interrupted) {
+            countUses(session)
+            export(session, retiring = false)
+        }
         observe(session)
     }
 

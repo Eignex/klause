@@ -726,6 +726,39 @@ class SharedClausePoolTest {
         }
     }
 
+    @Test
+    fun `interrupted wide PB import should flag cancellation and defer the row`() {
+        val scale = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
+        val widePb = SharedClause.exactPb(
+            intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
+            arrayOf(scale * bigIntOf(2), scale * bigIntOf(2), scale),
+            scale * bigIntOf(3),
+            lbd = 2,
+        )
+        for (native in listOf(false, true)) {
+            val problem = Problem(5, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(4, true), Lit.make(4, false)))))
+            val pool = SharedClausePool(booleanOnly = true)
+            pool.publish(listOf(widePb), origin = 1)
+            val exchange = PoolClauseExchange(pool, origin = 2)
+            val consumer = PropagationSession(problem, nativeSat = native)
+            consumer.withWorkLimit(0L) {
+                exchange.onRestart(consumer)
+            }
+            assertTrue(consumer.fixpointCancelled)
+            assertEquals(0, consumer.learnedClauseCount)
+            assertEquals(0, consumer.learnedNativePbRowCount)
+
+            exchange.onRestart(consumer)
+            assertEquals(1, if (native) consumer.learnedNativePbRowCount else consumer.learnedClauseCount)
+
+            val fresh = PropagationSession(problem, nativeSat = native)
+            exchange.onSearchStart(fresh)
+            assertIs<PropagationResult.Implied>(fresh.pinBool(0, false))
+            assertEquals(true, fresh.boolValue(1))
+            assertEquals(true, fresh.boolValue(2))
+        }
+    }
+
     private class PortfolioExchangeFixture(problem: Problem, pool: SharedClausePool) {
         val session = PropagationSession(problem)
         val exchange = PoolClauseExchange(pool)
