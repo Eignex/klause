@@ -182,14 +182,13 @@ internal fun TabuFilter.filterSink(
     output: IntArrayList,
 ) {
     output.clear()
-    val effective = effectiveTenure(state)
-    if (effective <= 0 || input.size == 0) {
+    if (tenure <= 0 || input.size == 0) {
         for (i in 0 until input.size) output.add(input[i])
         return
     }
     var anyTabu = false
     for (i in 0 until input.size) {
-        if (state.tabu.isTabooAt(sink, input[i], effective)) {
+        if (state.tabu.isTabooAt(sink, input[i], tenure)) {
             anyTabu = true
             break
         }
@@ -200,7 +199,7 @@ internal fun TabuFilter.filterSink(
     }
     for (i in 0 until input.size) {
         val idx = input[i]
-        val isTabu = state.tabu.isTabooAt(sink, idx, effective)
+        val isTabu = state.tabu.isTabooAt(sink, idx, tenure)
         if (!isTabu || aspiration.admitsTabuAt(state, sink, idx)) output.add(idx)
     }
     if (output.size == 0) {
@@ -221,8 +220,5 @@ internal fun AspirationCriterion.admitsTabuAt(state: LocalSearchState, sink: Mov
                 (state.objectiveDeltaAt(objective, sink, index) ?: 0.0) < 0.0
             }
         }
-        AspirationCriterion.OrImprovesBestEver -> state.cost + state.netDeltaAt(sink, index) < state.bestCostSeen
-        is AspirationCriterion.Probabilistic -> state.rng.nextDouble() < rate
-        is AspirationCriterion.Cooling -> admitsTabuPrimitive(state)
     }
 }

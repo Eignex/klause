@@ -5550,41 +5550,10 @@ public final class com/eignex/klause/localsearch/AspirationCriterion$AllowAllWhe
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/localsearch/AspirationCriterion$Cooling : com/eignex/klause/localsearch/AspirationCriterion {
-	public fun <init> (DDD)V
-	public synthetic fun <init> (DDDILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/localsearch/schedule/Schedule;)V
-	public fun admitsTabu (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Move;)Z
-	public final fun getTemperature ()D
-	public final fun reset ()V
-}
-
-public final class com/eignex/klause/localsearch/AspirationCriterion$OrImprovesBestEver : com/eignex/klause/localsearch/AspirationCriterion {
-	public static final field INSTANCE Lcom/eignex/klause/localsearch/AspirationCriterion$OrImprovesBestEver;
-	public fun admitsTabu (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Move;)Z
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/eignex/klause/localsearch/AspirationCriterion$OrImproving : com/eignex/klause/localsearch/AspirationCriterion {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/AspirationCriterion$OrImproving;
 	public fun admitsTabu (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Move;)Z
 	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/localsearch/AspirationCriterion$Probabilistic : com/eignex/klause/localsearch/AspirationCriterion {
-	public fun <init> ()V
-	public fun <init> (D)V
-	public synthetic fun <init> (DILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun admitsTabu (Lcom/eignex/klause/localsearch/LocalSearchState;Lcom/eignex/klause/solution/Move;)Z
-	public final fun component1 ()D
-	public final fun copy (D)Lcom/eignex/klause/localsearch/AspirationCriterion$Probabilistic;
-	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/AspirationCriterion$Probabilistic;DILjava/lang/Object;)Lcom/eignex/klause/localsearch/AspirationCriterion$Probabilistic;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getRate ()D
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -6253,17 +6222,15 @@ public final class com/eignex/klause/localsearch/TabuBook {
 public final class com/eignex/klause/localsearch/TabuFilter {
 	public static final field Companion Lcom/eignex/klause/localsearch/TabuFilter$Companion;
 	public fun <init> ()V
-	public fun <init> (ILcom/eignex/klause/localsearch/AspirationCriterion;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (ILcom/eignex/klause/localsearch/AspirationCriterion;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ILcom/eignex/klause/localsearch/AspirationCriterion;)V
+	public synthetic fun <init> (ILcom/eignex/klause/localsearch/AspirationCriterion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()Lcom/eignex/klause/localsearch/AspirationCriterion;
-	public final fun component3 ()Lkotlin/jvm/functions/Function1;
-	public final fun copy (ILcom/eignex/klause/localsearch/AspirationCriterion;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/localsearch/TabuFilter;
-	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/TabuFilter;ILcom/eignex/klause/localsearch/AspirationCriterion;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/TabuFilter;
+	public final fun copy (ILcom/eignex/klause/localsearch/AspirationCriterion;)Lcom/eignex/klause/localsearch/TabuFilter;
+	public static synthetic fun copy$default (Lcom/eignex/klause/localsearch/TabuFilter;ILcom/eignex/klause/localsearch/AspirationCriterion;ILjava/lang/Object;)Lcom/eignex/klause/localsearch/TabuFilter;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun filter (Lcom/eignex/klause/localsearch/LocalSearchState;Ljava/util/List;)Ljava/util/List;
 	public final fun getAspiration ()Lcom/eignex/klause/localsearch/AspirationCriterion;
-	public final fun getDynamicTenure ()Lkotlin/jvm/functions/Function1;
 	public final fun getTenure ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
