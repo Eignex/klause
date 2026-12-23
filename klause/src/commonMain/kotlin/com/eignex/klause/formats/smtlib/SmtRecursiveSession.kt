@@ -302,18 +302,13 @@ private class SmtNodeShares(private val solver: (SmtSessionSnapshot) -> SmtSessi
     val truncated: Boolean get() = truncations > 0
 
     fun grow() {
-        share = if (share == 0L) INITIAL_NODES else saturatedMul(share, GROWTH)
+        share = if (share == 0L) RECURSION_INITIAL_NODES else saturatedMul(share, RECURSION_NODE_GROWTH)
         truncations = 0
     }
 
     fun solve(commands: List<SExpr>): SmtSessionResult {
         val snapshot = SmtSessionSnapshot(commands, share)
         return solver(snapshot).also { if (it.status == "unknown" && snapshot.truncated) truncations++ }
-    }
-
-    private companion object {
-        const val INITIAL_NODES = 256L
-        const val GROWTH = 4L
     }
 }
 

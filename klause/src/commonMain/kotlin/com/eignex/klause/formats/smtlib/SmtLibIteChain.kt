@@ -7,13 +7,6 @@ import com.eignex.klause.lowering.LinComb
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
-private const val MIN_CHAIN_DEPTH = 16
-
-// The propagator's per-value support walk stops above this span.
-private const val MAX_CHAIN_SPAN = 4096L
-
-private const val SPAN_PER_ARM = 8L
-
 internal class EqAtom(val variable: Int, val value: Long, val allowsElement: Boolean)
 
 internal class GuardEquality(val variable: Int, val value: Long, val equal: Boolean) {
@@ -149,13 +142,13 @@ private fun Compiler.Builder.lowerIteChain(chain: IteChain) {
 
 private fun Compiler.Builder.collapseToElement(chain: IteChain): Boolean {
     if (!chain.allowsElement) return false
-    if (chain.keys.size < MIN_CHAIN_DEPTH) return false
+    if (chain.keys.size < ITE_CHAIN_MIN_DEPTH) return false
     val domain = (intDomains[chain.selector] as? PresolveDomain.Finite)?.domain ?: return false
     val lo = domain.min
     val hi = domain.max
     if (lo < Int.MIN_VALUE || hi > Int.MAX_VALUE) return false
     val span = hi - lo + 1
-    if (span > MAX_CHAIN_SPAN || span > SPAN_PER_ARM * chain.keys.size) return false
+    if (span > ITE_CHAIN_MAX_SPAN || span > ITE_CHAIN_SPAN_PER_ARM * chain.keys.size) return false
     val fill = chain.default.takeIf { it.coeffs.isEmpty() }?.constant
     if (fill == null && chain.default.asSimpleVar() != chain.selector) return false
     // CP holds the whole global, so every column it names must be finite; otherwise the chain stays as rows a

@@ -539,7 +539,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             if (origins.none { sameIndexedRoot(it, origin) }) origins.add(origin)
         }
         if (origins.size < 2) return null
-        repeat(SIGN_REFINEMENTS) {
+        repeat(ALGEBRAIC_SIGN_REFINEMENTS) {
             for (id in polynomial.variables) point[id] = refine(point.getValue(id))
             enclosedSignAt(polynomial, point)?.let { return it }
         }
@@ -886,7 +886,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             }
         }
         val built = buildSimpleExtension(origins, this) ?: return null
-        if (extensionCache.size >= EXTENSION_CACHE_CAPACITY) extensionCache.removeFirst()
+        if (extensionCache.size >= ALGEBRAIC_EXTENSION_CACHE_CAPACITY) extensionCache.removeFirst()
         extensionCache.addLast(CachedExtension(origins.toList(), built))
         return built
     }
@@ -1190,10 +1190,5 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             products.reduce { a, b -> if (a <= b) a else b },
             products.reduce { a, b -> if (a >= b) a else b },
         )
-    }
-
-    private companion object {
-        const val EXTENSION_CACHE_CAPACITY = 32
-        const val SIGN_REFINEMENTS = 8
     }
 }

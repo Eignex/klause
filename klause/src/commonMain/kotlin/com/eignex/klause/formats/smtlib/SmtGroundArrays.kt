@@ -965,14 +965,14 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         return when (val sort = term.sort) {
             SmtSort.Int -> OffsetKey(term.id, BIG_ZERO, 0)
             is SmtSort.BitVector ->
-                if (sort.width <= MAX_OFFSET_WIDTH) OffsetKey(term.id, BIG_ZERO, sort.width) else null
+                if (sort.width <= ARRAY_MAX_OFFSET_WIDTH) OffsetKey(term.id, BIG_ZERO, sort.width) else null
             else -> null
         }
     }
 
     private fun naturalOffsetWidth(sort: SmtSort): Int = when (sort) {
         SmtSort.Int -> 0
-        is SmtSort.BitVector -> if (sort.width <= MAX_OFFSET_WIDTH) sort.width else INVALID_WIDTH
+        is SmtSort.BitVector -> if (sort.width <= ARRAY_MAX_OFFSET_WIDTH) sort.width else INVALID_WIDTH
         else -> INVALID_WIDTH
     }
 
@@ -1016,7 +1016,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
                 ) return true
             }
         }
-        if (depth >= MAX_DISTINCT_DEPTH) return false
+        if (depth >= ARRAY_MAX_DISTINCT_DEPTH) return false
         val leftConcat = concats[left.id]
         val rightConcat = concats[right.id]
         if (leftConcat != null && rightConcat != null && leftConcat.size == rightConcat.size) {
@@ -1091,7 +1091,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             OffsetKey(CONSTANT_BASE, parseBigInt(text), 0)
         } else null
         is SmtSort.BitVector -> {
-            if (sort.width > MAX_OFFSET_WIDTH) return null
+            if (sort.width > ARRAY_MAX_OFFSET_WIDTH) return null
             val parsed = when {
                 text.startsWith("#b") -> parseRadixBits(text.drop(2), 1)
                 text.startsWith("#x") -> parseRadixBits(text.drop(2), 4)
@@ -1104,7 +1104,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
 
     private fun indexedBitVectorOffset(normalized: SExpr.SList, sort: SmtSort): OffsetKey? {
         val bv = sort as? SmtSort.BitVector ?: return null
-        if (bv.width > MAX_OFFSET_WIDTH) return null
+        if (bv.width > ARRAY_MAX_OFFSET_WIDTH) return null
         val numeral = (normalized.items.getOrNull(1) as? SExpr.Atom)?.text ?: return null
         if (!numeral.startsWith("bv")) return null
         val digits = numeral.drop(2)
@@ -1119,7 +1119,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         sort: SmtSort,
     ): OffsetKey? = when (sort) {
         is SmtSort.BitVector -> {
-            if (sort.width > MAX_OFFSET_WIDTH) return null
+            if (sort.width > ARRAY_MAX_OFFSET_WIDTH) return null
             when (name) {
                 "bvadd" -> combineAffine(args, sort.width, subtractTail = false)
                 "bvsub" -> if (args.size == 2) combineAffine(args, sort.width, subtractTail = true) else null
@@ -1240,8 +1240,6 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         const val CONSTANT_BASE = -1
         const val BOOL_WIDTH = -1
         const val INVALID_WIDTH = -2
-        const val MAX_OFFSET_WIDTH = 4096
-        const val MAX_DISTINCT_DEPTH = 4
     }
 }
 

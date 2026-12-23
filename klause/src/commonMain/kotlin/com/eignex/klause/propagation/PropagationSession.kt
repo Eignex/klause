@@ -11,6 +11,8 @@ import com.eignex.klause.solver.result.ValueOrderingStatsSink
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PagedByteColumn
+import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES
+import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_WORK
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.SharingMemorySnapshot
 import com.eignex.klause.util.StopPolling
@@ -1744,8 +1746,8 @@ class PropagationSession private constructor(
     }
 
     internal fun sharingMemory(
-        maxWork: Long = SharingMemoryObservation.DEFAULT_WORK,
-        maxScratchEntries: Int = SharingMemoryObservation.DEFAULT_SCRATCH_ENTRIES,
+        maxWork: Long = SHARING_MEMORY_DEFAULT_WORK,
+        maxScratchEntries: Int = SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES,
     ): SharingMemorySnapshot = sharingMemory(maxWork, maxScratchEntries) { cancelRequested }
 
     private fun sharingMemory(

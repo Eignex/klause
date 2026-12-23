@@ -132,4 +132,3 @@ internal fun semanticNumber(raw: String): SemanticRational = try {
 }
 
 private val SEMANTIC_DECIMAL = Regex("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
-private const val MAX_SEMANTIC_DECIMAL_SCALE = 10000L

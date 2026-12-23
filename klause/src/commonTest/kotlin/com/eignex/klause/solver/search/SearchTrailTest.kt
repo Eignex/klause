@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES
+import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_WORK
 import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,14 +16,14 @@ class SearchTrailTest {
         repeat(384) { variable ->
             session.imply(variable * 2, SearchExplanation(intArrayOf(variable * 2)))
         }
-        val sample = SharingMemoryObservation(SharingMemoryObservation.DEFAULT_WORK,
-            SharingMemoryObservation.DEFAULT_SCRATCH_ENTRIES, { false }, {})
+        val sample = SharingMemoryObservation(SHARING_MEMORY_DEFAULT_WORK,
+            SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES, { false }, {})
 
         val memory = sample.snapshot { session.retainedLearningMemory(sample) }
 
         val values = requireNotNull(memory.completeValues)
         assertEquals(384L * Int.SIZE_BYTES, values.getValue("sharedReasonPayloadBytes"))
-        assertTrue(memory.work <= SharingMemoryObservation.DEFAULT_WORK)
+        assertTrue(memory.work <= SHARING_MEMORY_DEFAULT_WORK)
     }
 
     @Test

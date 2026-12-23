@@ -984,10 +984,6 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         while (true) next()?.let { return it }
     }
 
-    private companion object {
-        const val ROOT_PREPARATION_BATCH = 32
-    }
-
     fun refine(polynomial: RationalPolynomial, interval: RationalInterval): RationalInterval =
         arithmetic.execution.operation {
             arithmetic.step()

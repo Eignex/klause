@@ -2,13 +2,6 @@ package com.eignex.klause.util
 
 import kotlin.math.abs
 
-// The equilibration passes the LP engine runs by default.
-internal const val DEFAULT_EQUILIBRATION_PASSES = 4
-
-// Every nonzero magnitude inside [0.2, 5] leaves a matrix unscaled.
-internal const val NO_SCALING_MIN_MAGNITUDE: Double = 0.2
-internal const val NO_SCALING_MAX_MAGNITUDE: Double = 5.0
-
 internal const val MIN_SCALE_EXPONENT = -1022
 internal const val MAX_SCALE_EXPONENT = 1022
 

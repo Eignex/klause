@@ -195,10 +195,10 @@ private inline fun opbRequire(condition: Boolean, msg: () -> String) {
 }
 
 private class StatementTokens {
-    private var chars = CharArray(INITIAL_CHARS)
+    private var chars = CharArray(OPB_STATEMENT_INITIAL_CHARS)
     private var charCount = 0
-    private var starts = IntArray(INITIAL_TOKENS)
-    private var ends = IntArray(INITIAL_TOKENS)
+    private var starts = IntArray(OPB_STATEMENT_INITIAL_TOKENS)
+    private var ends = IntArray(OPB_STATEMENT_INITIAL_TOKENS)
 
     var size: Int = 0
         private set
@@ -265,11 +265,6 @@ private class StatementTokens {
     fun intOrNull(from: Int, to: Int): Int? {
         val v = longOrNull(from, to) ?: return null
         return if (v in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) v.toInt() else null
-    }
-
-    private companion object {
-        const val INITIAL_CHARS = 1 shl 12
-        const val INITIAL_TOKENS = 1 shl 10
     }
 }
 

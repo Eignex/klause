@@ -1,7 +1,5 @@
 package com.eignex.klause.util
 
-internal const val CONSTRUCTION_BATCH_SIZE: Int = 256
-
 internal suspend fun SequenceScope<Unit>.constructionIntArray(size: Int, value: (Int) -> Int): IntArray {
     val out = IntArray(size)
     yield(Unit)
