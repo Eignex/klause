@@ -332,21 +332,15 @@ internal class SmtFloatingPointCheck(
 private fun isUnsignedNumericAtom(name: String): Boolean =
     name.isNotEmpty() && name[0] in '0'..'9' && name.all { it in '0'..'9' || it == '.' }
 
-private fun predFiniteBits(x: FloatingPointBits): FloatingPointBits {
-    val fmt = x.format
-    if (x.isZero) return FloatingPointBits(fmt, true, BIG_ZERO, BIG_ONE)
-    val mag = (x.expBits shl fmt.storedSigBits) + x.sigBits
-    val nextMag = if (x.sign) mag + BIG_ONE else mag - BIG_ONE
-    val nextExp = nextMag shr fmt.storedSigBits
-    val nextSig = nextMag - (nextExp shl fmt.storedSigBits)
-    return FloatingPointBits(fmt, if (nextMag == BIG_ZERO) false else x.sign, nextExp, nextSig)
-}
+private fun predFiniteBits(x: FloatingPointBits): FloatingPointBits = adjacentFiniteBits(x, below = true)
 
-private fun succFiniteBits(x: FloatingPointBits): FloatingPointBits {
+private fun succFiniteBits(x: FloatingPointBits): FloatingPointBits = adjacentFiniteBits(x, below = false)
+
+private fun adjacentFiniteBits(x: FloatingPointBits, below: Boolean): FloatingPointBits {
     val fmt = x.format
-    if (x.isZero) return FloatingPointBits(fmt, false, BIG_ZERO, BIG_ONE)
+    if (x.isZero) return FloatingPointBits(fmt, below, BIG_ZERO, BIG_ONE)
     val mag = (x.expBits shl fmt.storedSigBits) + x.sigBits
-    val nextMag = if (x.sign) mag - BIG_ONE else mag + BIG_ONE
+    val nextMag = if (x.sign == below) mag + BIG_ONE else mag - BIG_ONE
     val nextExp = nextMag shr fmt.storedSigBits
     val nextSig = nextMag - (nextExp shl fmt.storedSigBits)
     return FloatingPointBits(fmt, if (nextMag == BIG_ZERO) false else x.sign, nextExp, nextSig)
