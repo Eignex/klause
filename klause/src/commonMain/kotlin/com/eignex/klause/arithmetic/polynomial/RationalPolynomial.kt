@@ -4,6 +4,7 @@ import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
@@ -94,16 +95,9 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             if (replacement.degree <= 1 && replacement[0].isZero) {
                 arithmetic.admitRationalPower(replacement[1], exponent)
             }
-            var result = RationalPolynomial.ONE
-            var base = replacement
-            var remaining = exponent
-            while (remaining != 0) {
-                arithmetic.step()
-                if (remaining and 1 != 0) result = multiplyReduced(result, base)
-                remaining = remaining ushr 1
-                if (remaining != 0) base = multiplyReduced(base, base)
+            return powerBySquaring(replacement, RationalPolynomial.ONE, exponent, arithmetic::step) { a, b ->
+                multiplyReduced(a, b)
             }
-            return result
         }
         var degree = value.degree
         var result = RationalPolynomial(listOf(value[degree]))
@@ -165,12 +159,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         if (value.degree <= 0 || at.isZero) return@operation value[0]
         val coefficients = value.coefficients
         if (coefficients is SparseCoefficients<*>) return@operation evaluateSparse(coefficients, at)
-        var denominator = BIG_ONE
-        for (coefficient in coefficients) {
-            arithmetic.step(coefficient)
-            if (arithmetic.execution.batching && denominator.magnitudeBitLength() > 4096) arithmetic.checkpoint()
-            denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
-        }
+        val denominator = commonDenominator(coefficients)
         var numerator = BIG_ZERO
         var pointDenominator = BIG_ONE
         for (index in coefficients.indices.reversed()) {
@@ -491,21 +480,10 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
 
     private fun power(at: BigFraction, exponent: Int): BigFraction {
         arithmetic.admitRationalPower(at, exponent)
-        var result = BigFraction.ONE
-        var base = at
-        var remaining = exponent
-        while (remaining != 0) {
-            if (remaining and 1 != 0) {
-                arithmetic.step(result, base)
-                result *= base
-            }
-            remaining = remaining ushr 1
-            if (remaining != 0) {
-                arithmetic.step(base, base)
-                base *= base
-            }
+        return powerBySquaring(at, BigFraction.ONE, exponent, {}) { a, b ->
+            arithmetic.step(a, b)
+            a * b
         }
-        return result
     }
 
     fun divideExact(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial =
@@ -680,15 +658,20 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             yield(result)
         }.iterator())
 
-    private fun primitiveIntegers(value: RationalPolynomial): Array<BigInt> {
-        if (value.isZero) return emptyArray()
-        val coefficients = value.coefficients
+    private fun commonDenominator(coefficients: List<BigFraction>): BigInt {
         var denominator = BIG_ONE
         for (coefficient in coefficients) {
             arithmetic.step(coefficient)
             if (arithmetic.execution.batching && denominator.magnitudeBitLength() > 4096) arithmetic.checkpoint()
             denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
         }
+        return denominator
+    }
+
+    private fun primitiveIntegers(value: RationalPolynomial): Array<BigInt> {
+        if (value.isZero) return emptyArray()
+        val coefficients = value.coefficients
+        val denominator = commonDenominator(coefficients)
         val integers = Array(coefficients.size) { index ->
             val coefficient = coefficients[index]
             arithmetic.step(coefficient)
@@ -822,38 +805,25 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             BigFraction.of(it, BIG_ONE)
         })
 
-    fun variations(sequence: List<RationalPolynomial>, at: BigFraction): Int {
-        var previous = 0
-        var result = 0
-        for (polynomial in sequence) {
-            val sign = evaluate(polynomial, at).signum()
-            if (sign == 0) continue
-            if (previous != 0 && previous != sign) result++
-            previous = sign
-        }
-        return result
+    fun variations(sequence: List<RationalPolynomial>, at: BigFraction): Int =
+        signChanges(sequence) { evaluate(it, at).signum() }
+
+    fun variationsAtNegativeInfinity(sequence: List<RationalPolynomial>): Int = signChanges(sequence) {
+        arithmetic.step()
+        val leadSign = it[it.degree].signum()
+        if (it.degree and 1 == 0) leadSign else -leadSign
     }
 
-    fun variationsAtNegativeInfinity(sequence: List<RationalPolynomial>): Int {
-        var previous = 0
-        var result = 0
-        for (polynomial in sequence) {
-            arithmetic.step()
-            val leadSign = polynomial[polynomial.degree].signum()
-            val sign = if (polynomial.degree and 1 == 0) leadSign else -leadSign
-            if (sign == 0) continue
-            if (previous != 0 && previous != sign) result++
-            previous = sign
-        }
-        return result
+    fun variationsAtPositiveInfinity(sequence: List<RationalPolynomial>): Int = signChanges(sequence) {
+        arithmetic.step()
+        it[it.degree].signum()
     }
 
-    fun variationsAtPositiveInfinity(sequence: List<RationalPolynomial>): Int {
+    private inline fun signChanges(sequence: List<RationalPolynomial>, signOf: (RationalPolynomial) -> Int): Int {
         var previous = 0
         var result = 0
         for (polynomial in sequence) {
-            arithmetic.step()
-            val sign = polynomial[polynomial.degree].signum()
+            val sign = signOf(polynomial)
             if (sign == 0) continue
             if (previous != 0 && previous != sign) result++
             previous = sign

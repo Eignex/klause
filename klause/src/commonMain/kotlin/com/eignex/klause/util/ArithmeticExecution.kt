@@ -36,33 +36,16 @@ internal fun ArithmeticWorkSource.withoutQuotaViews(): ArithmeticWorkSource {
     return source
 }
 
+private fun tighter(own: Long?, bound: Long?): Long? =
+    if (own == null) bound else if (bound == null) own else minOf(own, bound)
+
 internal fun ArithmeticWorkSource.withQuota(bound: ArithmeticWorkSource): ArithmeticWorkSource =
     object : ArithmeticWorkSource, QuotaSource {
         override val underlying = this@withQuota
         override val metered: Boolean get() = this@withQuota.metered
         override val quotaOwner get() = this@withQuota.quotaOwner
-        override val quotaRemaining: Long? get() {
-            val own = this@withQuota.quotaRemaining
-            val remaining = bound.quotaRemaining
-            return if (own == null) {
-                remaining
-            } else if (remaining == null) {
-                own
-            } else {
-                minOf(own, remaining)
-            }
-        }
-        override val quotaAvailable: Long? get() {
-            val own = this@withQuota.quotaAvailable
-            val available = bound.quotaAvailable
-            return if (own == null) {
-                available
-            } else if (available == null) {
-                own
-            } else {
-                minOf(own, available)
-            }
-        }
+        override val quotaRemaining: Long? get() = tighter(this@withQuota.quotaRemaining, bound.quotaRemaining)
+        override val quotaAvailable: Long? get() = tighter(this@withQuota.quotaAvailable, bound.quotaAvailable)
         override val exhausted: Boolean get() = this@withQuota.exhausted || quotaRemaining?.let { it <= 0L } == true
         override fun reserve(maximum: Int): WorkReservation? {
             val capacity = minOf(maximum.toLong(), quotaAvailable?.coerceAtLeast(0L) ?: Long.MAX_VALUE).toInt()

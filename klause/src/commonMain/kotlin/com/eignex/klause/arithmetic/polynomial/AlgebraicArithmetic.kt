@@ -8,6 +8,7 @@ import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.SparseCoefficients
 import com.eignex.klause.util.forEachStored
 import com.eignex.klause.util.mapStored
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.numbers.BigFraction
 
@@ -481,16 +482,9 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     fun power(value: AlgebraicReal, exponent: Int): AlgebraicReal = arithmetic.execution.operation {
         require(exponent >= 0)
         value.rational?.let { arithmetic.admitRationalPower(it, exponent) }
-        var result = rational(BigFraction.ONE)
-        var base = value
-        var remaining = exponent
-        while (remaining != 0) {
-            arithmetic.step()
-            if (remaining and 1 != 0) result = multiply(result, base)
-            remaining = remaining ushr 1
-            if (remaining != 0) base = multiply(base, base)
+        return@operation powerBySquaring(value, rational(BigFraction.ONE), exponent, arithmetic::step) { a, b ->
+            multiply(a, b)
         }
-        return@operation result
     }
 
     fun evaluate(polynomial: Polynomial, coordinates: Map<Int, AlgebraicReal>): AlgebraicReal =
