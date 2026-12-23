@@ -105,65 +105,51 @@ internal data class RealBox(
     }
 }
 
-internal fun outwardAddLower(a: Double, b: Double): Double = when {
-    a == Double.NEGATIVE_INFINITY || b == Double.NEGATIVE_INFINITY -> Double.NEGATIVE_INFINITY
-    a == Double.POSITIVE_INFINITY || b == Double.POSITIVE_INFINITY -> Double.POSITIVE_INFINITY
+internal fun outwardAddLower(a: Double, b: Double): Double =
+    outwardSum(a, b, Double.NEGATIVE_INFINITY) { it.nextDown() }
+
+internal fun outwardAddUpper(a: Double, b: Double): Double =
+    outwardSum(a, b, Double.POSITIVE_INFINITY) { it.nextUp() }
+
+internal fun productLower(a: Double, b: Double): Double = roundedProduct(a, b) { it.nextDown() }
+
+internal fun productUpper(a: Double, b: Double): Double = roundedProduct(a, b) { it.nextUp() }
+
+internal fun divideLower(a: Double, b: Double): Double =
+    outwardQuotient(a, b, Double.NEGATIVE_INFINITY) { it.nextDown() }
+
+internal fun divideUpper(a: Double, b: Double): Double =
+    outwardQuotient(a, b, Double.POSITIVE_INFINITY) { it.nextUp() }
+
+// `outward` is the infinity the result rounds toward; it decides every indeterminate form.
+private inline fun outwardSum(a: Double, b: Double, outward: Double, round: (Double) -> Double): Double = when {
+    a == outward || b == outward -> outward
+    a == -outward || b == -outward -> -outward
     a == 0.0 -> b
     b == 0.0 -> a
     a == -b -> 0.0
-    else -> (a + b).nextDown()
+    else -> round(a + b)
 }
 
-internal fun outwardAddUpper(a: Double, b: Double): Double = when {
-    a == Double.POSITIVE_INFINITY || b == Double.POSITIVE_INFINITY -> Double.POSITIVE_INFINITY
-    a == Double.NEGATIVE_INFINITY || b == Double.NEGATIVE_INFINITY -> Double.NEGATIVE_INFINITY
-    a == 0.0 -> b
-    b == 0.0 -> a
-    a == -b -> 0.0
-    else -> (a + b).nextUp()
-}
-
-internal fun productLower(a: Double, b: Double): Double = when {
+private inline fun roundedProduct(a: Double, b: Double, round: (Double) -> Double): Double = when {
     a == 0.0 || b == 0.0 -> 0.0
     !a.isFinite() || !b.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
     a == 1.0 -> b
     b == 1.0 -> a
     a == -1.0 -> -b
     b == -1.0 -> -a
-    else -> (a * b).nextDown()
+    else -> round(a * b)
 }
 
-internal fun productUpper(a: Double, b: Double): Double = when {
-    a == 0.0 || b == 0.0 -> 0.0
-    !a.isFinite() || !b.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
-    a == 1.0 -> b
-    b == 1.0 -> a
-    a == -1.0 -> -b
-    b == -1.0 -> -a
-    else -> (a * b).nextUp()
-}
-
-internal fun divideLower(a: Double, b: Double): Double {
+private inline fun outwardQuotient(a: Double, b: Double, outward: Double, round: (Double) -> Double): Double {
     require(b != 0.0)
     return when {
         a == 0.0 -> 0.0
-        !b.isFinite() -> if (a.isFinite()) 0.0 else Double.NEGATIVE_INFINITY
+        !b.isFinite() -> if (a.isFinite()) 0.0 else outward
         !a.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
         b == 1.0 -> a
         b == -1.0 -> -a
-        else -> (a / b).nextDown()
-    }
-}
-
-internal fun divideUpper(a: Double, b: Double): Double {
-    require(b != 0.0)
-    return when {
-        a == 0.0 -> 0.0
-        !b.isFinite() -> if (a.isFinite()) 0.0 else Double.POSITIVE_INFINITY
-        !a.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
-        b == 1.0 -> a
-        b == -1.0 -> -a
-        else -> (a / b).nextUp()
+        else -> round(a / b)
     }
 }
 

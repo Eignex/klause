@@ -2,6 +2,7 @@ package com.eignex.klause.arithmetic.transcendental
 
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus
@@ -100,15 +101,9 @@ internal class TranscendentalArithmetic(
     fun power(value: RationalEnclosure, exponent: Int): RationalEnclosure = execution.operation {
         require(exponent >= 0)
         step()
-        var result = RationalEnclosure.point(BigFraction.ONE)
-        var base = value
-        var remaining = exponent
-        while (remaining != 0) {
-            if (remaining and 1 != 0) result = multiply(result, base)
-            remaining = remaining ushr 1
-            if (remaining != 0) base = multiply(base, base)
+        return@operation powerBySquaring(value, RationalEnclosure.point(BigFraction.ONE), exponent, {}) { a, b ->
+            multiply(a, b)
         }
-        return@operation result
     }
 
     fun exp(

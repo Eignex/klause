@@ -4,6 +4,7 @@ import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -179,16 +180,7 @@ internal class PolynomialArithmetic(
         require(exponent >= 0)
         step()
         if (value.termCount == 1) admitRationalPower(value.terms.single().coefficient, exponent)
-        var result = Polynomial.ONE
-        var base = value
-        var remaining = exponent
-        while (remaining != 0) {
-            step()
-            if (remaining and 1 != 0) result = multiply(result, base)
-            remaining = remaining ushr 1
-            if (remaining != 0) base = multiply(base, base)
-        }
-        return@operation result
+        return@operation powerBySquaring(value, Polynomial.ONE, exponent, ::step) { a, b -> multiply(a, b) }
     }
 
     fun admitRationalPower(coefficient: BigFraction, exponent: Int) = execution.operation {
