@@ -22,19 +22,19 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BooleanRepairClosureTest {
-    // An all-false start for [problem], whose last Boolean is defined as the negation of the first.
+    // An all-false start for [problem], whose Boolean [output] is defined as the negation of the first.
     private fun negationState(
         problem: Problem,
         objective: LongArray? = null,
         assumptions: Assumptions = Assumptions.None,
+        output: Int = problem.numBoolVars - 1,
     ): LocalSearchState {
-        val output = problem.numBoolVars - 1
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
         state.assignment.setBool(output, true)
         state.invariants = DefinitionalSweep.infer(
             problem,
             boolFolds = listOf(BoolFoldDefinition(output, intArrayOf(Lit.make(0, false)), true)),
-        )?.network(0, output + 1)
+        )?.network(0, problem.numBoolVars)
         objective?.let { state.shaping.objective = LinearObjective(boolWeights = it) }
         state.recompute()
         return state
@@ -132,7 +132,7 @@ class BooleanRepairClosureTest {
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
             ),
         )
-        val state = negationState(problem)
+        val state = negationState(problem, output = 2)
         val closure = closure(state)
 
         val sink = MoveSink()
