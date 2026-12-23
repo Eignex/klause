@@ -43,20 +43,11 @@ internal data class LpRefinementLimits(
         allocation: Long? = null,
     ): LpRefinementLimits {
         val workLimit = work?.coerceAtLeast(0L) ?: Long.MAX_VALUE
-        val allocationLimit = allocation?.coerceAtLeast(0L) ?: fundedAllocation(workLimit)
+        val allocationLimit = allocation?.coerceAtLeast(0L) ?: maxOf(maxAllocation, fundedAllocation(workLimit))
         return copy(
             maxWork = workLimit,
             maxAllocation = allocationLimit,
         )
-    }
-
-    private fun fundedAllocation(workLimit: Long): Long {
-        val scaled = if (workLimit >= Long.MAX_VALUE / RECONSTRUCTION_BYTES_PER_WORK) {
-            Long.MAX_VALUE
-        } else {
-            workLimit * RECONSTRUCTION_BYTES_PER_WORK
-        }
-        return maxOf(maxAllocation, scaled)
     }
 }
 

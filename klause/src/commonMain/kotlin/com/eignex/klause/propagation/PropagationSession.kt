@@ -1148,6 +1148,16 @@ class PropagationSession private constructor(
         }
     }
 
+    // Registers whichever form the analysis learned and propagates it.
+    internal fun addLearned(learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint): PropagationResult =
+        when (learned) {
+            is ConflictAnalyzer.AnalysisResult.Learned -> addLearnedClause(Clause(learned.literals), learned.lbd)
+            is ConflictAnalyzer.AnalysisResult.LearnedPb -> learned.compactWeights
+                ?.let { addLearnedPb(it, learned.literals, learned.compactDegree, learned.lbd) }
+                ?: addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
+            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> addLearnedIntegerRow(learned)
+        }
+
     internal fun configureArithmeticLearning(workLimit: Long, allocationBytes: Long) {
         state.arithmeticLearningLimits = ArithmeticLearningLimits(workLimit, allocationBytes)
     }

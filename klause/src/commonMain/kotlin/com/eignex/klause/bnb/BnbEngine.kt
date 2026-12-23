@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
@@ -588,24 +589,10 @@ internal class BnbEngine(
             } else {
                 val tightened = adapter.applyDomainTightenings(node, selection.boundChanges)
                 if (tightened != null) {
-                    val child = BnbNode(
-                        id = tree.allocateId(),
-                        parent = node,
-                        depth = node.depth + 1,
-                        boundChanges = tightened.boundChanges,
-                        localRows = tightened.localRows,
-                        dualBound = nodeBound,
-                        exactDualBound = nodeExactBound,
-                        warmBasis = lpResult.basis,
-                        branchColumn = tightened.branchColumn,
-                        branchUpper = tightened.branchUpper,
-                        branchFraction = tightened.branchFraction,
-                        parentLpObjective = lpResult.objective,
-                        estimate = if (tightened.estimatedBound.isFinite()) tightened.estimatedBound else nodeBound,
-                        adapterState = tightened.adapterState,
-                        dualBoundCap = minOf(nodeDualBoundCap, tightened.dualBoundCap),
+                    plungeNode = childNode(
+                        node, tightened, nodeBound, nodeExactBound, lpResult.basis, lpResult.objective,
+                        nodeDualBoundCap,
                     )
-                    plungeNode = child
                     NodeOutcome.Continue
                 } else if (selection.fallbackSplit != null) {
                     applySplit(node, lpResult, nodeBound, nodeExactBound, nodeDualBoundCap, selection.fallbackSplit)
@@ -664,35 +651,47 @@ internal class BnbEngine(
         return NodeOutcome.Continue
     }
 
+    private fun childNode(
+        parent: BnbNode,
+        spec: BnbBranchChild,
+        dualBound: Double,
+        exactDualBound: BigFraction?,
+        warmBasis: Basis?,
+        lpObjective: Double,
+        dualBoundCap: Double,
+    ) = BnbNode(
+        id = tree.allocateId(),
+        parent = parent,
+        depth = parent.depth + 1,
+        boundChanges = spec.boundChanges,
+        localRows = spec.localRows,
+        dualBound = dualBound,
+        exactDualBound = exactDualBound,
+        warmBasis = warmBasis,
+        branchColumn = spec.branchColumn,
+        branchUpper = spec.branchUpper,
+        branchFraction = spec.branchFraction,
+        parentLpObjective = lpObjective,
+        estimate = if (spec.estimatedBound.isFinite()) spec.estimatedBound else dualBound,
+        adapterState = spec.adapterState,
+        dualBoundCap = minOf(dualBoundCap, spec.dualBoundCap),
+    )
+
     @Suppress("LongParameterList")
     private fun enqueueBranch(
         parent: BnbNode,
         branch: BnbBranch,
         parentDualBound: Double,
         parentExactDualBound: BigFraction?,
-        warmBasis: com.eignex.klause.lp.engine.Basis?,
+        warmBasis: Basis?,
         parentLpObjective: Double,
         parentDualBoundCap: Double,
     ) {
         val nodes = ArrayList<BnbNode>(branch.children.size)
         var preferredChild: BnbNode? = null
         for (spec in branch.children) {
-            val child = BnbNode(
-                id = tree.allocateId(),
-                parent = parent,
-                depth = parent.depth + 1,
-                boundChanges = spec.boundChanges,
-                localRows = spec.localRows,
-                dualBound = parentDualBound,
-                exactDualBound = parentExactDualBound,
-                warmBasis = warmBasis,
-                branchColumn = spec.branchColumn,
-                branchUpper = spec.branchUpper,
-                branchFraction = spec.branchFraction,
-                parentLpObjective = parentLpObjective,
-                estimate = if (spec.estimatedBound.isFinite()) spec.estimatedBound else parentDualBound,
-                adapterState = spec.adapterState,
-                dualBoundCap = minOf(parentDualBoundCap, spec.dualBoundCap),
+            val child = childNode(
+                parent, spec, parentDualBound, parentExactDualBound, warmBasis, parentLpObjective, parentDualBoundCap,
             )
             nodes.add(child)
             if (spec.preferred && preferredChild == null) preferredChild = child

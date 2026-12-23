@@ -254,41 +254,27 @@ internal class ExactLinearInvariant(
                 LinearOp.NE -> !want && sign < 0
             }
             val needAny = (op == LinearOp.NE && want) || (op == LinearOp.EQ && !want)
-            val m = boolLits.size
-            val sampledBools = m > LINEAR_REPAIR_SAMPLE_CAP
-            repeat(if (sampledBools) LINEAR_REPAIR_SAMPLE_CAP else m) { k ->
-                val idx = if (sampledBools) state.rng.nextInt(m) else k
-                val lit = boolLits[idx]
-                val v = Lit.variable(lit)
-                val c = boolCoeffs[idx]
-                if (c == BIG_ZERO) return@repeat
-                val holds = Lit.evaluate(lit, state.assignment.boolValue(v))
-                val stepPositive = if (holds) c < BIG_ZERO else c > BIG_ZERO
-                if (needAny || stepPositive == needIncrease) sink.addBoolFlip(v)
-            }
+            proposeBoolSteps(state, sink) { needAny || it == needIncrease }
         }
         // A wide-constant row works its targets out exactly; every other row only proposes them, and each proposal
         // is scored exactly before it is taken, so a target that lands one value off costs a candidate, not a fact.
         val exactSum = if (longCoeffs == null) sum.value.toBigInt() else null
-        val n = vars.size
-        val sampled = n > LINEAR_REPAIR_SAMPLE_CAP
-        repeat(if (sampled) LINEAR_REPAIR_SAMPLE_CAP else n) { k ->
-            val i = if (sampled) state.rng.nextInt(n) else k
+        forEachRepairIndex(state, vars.size) { i ->
             val v = vars[i]
             val c = coeffs[i]
-            if (c == BIG_ZERO) return@repeat
+            if (c == BIG_ZERO) return@forEachRepairIndex
             val cur = state.assignment.intValue(v)
             val d = state.rootDomains[v]
             if (op == LinearOp.NE || (op == LinearOp.EQ && !want)) {
                 if (cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
                 if (cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
-                return@repeat
+                return@forEachRepairIndex
             }
             val clamped = if (exactSum != null) {
-                val target = target(c, bound - (exactSum - c * bigIntOf(cur)), want) ?: return@repeat
+                val target = target(c, bound - (exactSum - c * bigIntOf(cur)), want) ?: return@forEachRepairIndex
                 clampExact(d, target)
             } else {
-                d.clamp(proposedTarget(sum, checkNotNull(longCoeffs)[i], cur, want) ?: return@repeat)
+                d.clamp(proposedTarget(sum, checkNotNull(longCoeffs)[i], cur, want) ?: return@forEachRepairIndex)
             }
             if (clamped != cur) sink.addChannelingIntSet(state, v, clamped)
         }
@@ -335,6 +321,22 @@ internal class ExactLinearInvariant(
         if (clamped != cur) sink.addChannelingIntSet(state, intVar, clamped)
     }
 
+    // Offers the Booleans whose flip moves the sum in an accepted direction.
+    private inline fun proposeBoolSteps(
+        state: LocalSearchState,
+        sink: MoveSink,
+        accepts: (increases: Boolean) -> Boolean,
+    ) = forEachRepairIndex(state, boolLits.size) { index ->
+        val lit = boolLits[index]
+        val coefficient = boolCoeffs[index]
+        if (coefficient != BIG_ZERO) {
+            val holds = Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))
+            if (accepts(if (holds) coefficient < BIG_ZERO else coefficient > BIG_ZERO)) {
+                sink.addBoolFlip(Lit.variable(lit))
+            }
+        }
+    }
+
     private fun proposeIntervalRepairs(state: LocalSearchState, sum: Sum, aux: Boolean, sink: MoveSink) {
         val bounds = checkNotNull(interval)
         val activity = sum.value.toBigInt()
@@ -347,25 +349,10 @@ internal class ExactLinearInvariant(
         if (!want) return
         val endpoint = if (below) bounds.lower else bounds.upper
         if (endpoint == null) return
-        if (boolLits.isNotEmpty()) {
-            val m = boolLits.size
-            val sampledBools = m > LINEAR_REPAIR_SAMPLE_CAP
-            repeat(if (sampledBools) LINEAR_REPAIR_SAMPLE_CAP else m) { k ->
-                val idx = if (sampledBools) state.rng.nextInt(m) else k
-                val lit = boolLits[idx]
-                val v = Lit.variable(lit)
-                val c = boolCoeffs[idx]
-                if (c == BIG_ZERO) return@repeat
-                val holds = Lit.evaluate(lit, state.assignment.boolValue(v))
-                val stepPositive = if (holds) c < BIG_ZERO else c > BIG_ZERO
-                if (stepPositive == below) sink.addBoolFlip(v)
-            }
-        }
-        val sampled = vars.size > LINEAR_REPAIR_SAMPLE_CAP
-        repeat(if (sampled) LINEAR_REPAIR_SAMPLE_CAP else vars.size) { position ->
-            val index = if (sampled) state.rng.nextInt(vars.size) else position
+        proposeBoolSteps(state, sink) { it == below }
+        forEachRepairIndex(state, vars.size) { index ->
             val coefficient = coeffs[index]
-            if (coefficient == BIG_ZERO) return@repeat
+            if (coefficient == BIG_ZERO) return@forEachRepairIndex
             val variable = vars[index]
             val current = state.assignment.intValue(variable)
             val residual = endpoint - activity + coefficient * bigIntOf(current)
