@@ -22,10 +22,7 @@ class RefinementAuxiliaryTest {
             ),
         )
         LpScopedSolver(state).use { owner ->
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxRounds = 0)),
-            )
+            val result = owner.refine(state, LpRefinementLimits(maxRounds = 0))
 
             val conflict = assertNotNull(result.conflict)
             val multipliers = conflict.rows.zip(conflict.multipliers).toMap()
@@ -55,9 +52,9 @@ class RefinementAuxiliaryTest {
             ),
         )
         LpScopedSolver(state).use { owner ->
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
+            val result = owner.refine(
+                state,
+                LpRefinementLimits(),
                 basis = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC)),
             )
 
@@ -75,10 +72,7 @@ class RefinementAuxiliaryTest {
             exactModel(listOf(exactColumn(upper = 0L, integral = false)), costs = longArrayOf(1L)),
         )
         LpScopedSolver(state).use { owner ->
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-            )
+            val result = owner.refine(state, LpRefinementLimits())
 
             val proof = assertNotNull(result.unboundedness)
             assertEquals(listOf(BigFraction.ZERO), proof.witness.primal)
@@ -102,10 +96,7 @@ class RefinementAuxiliaryTest {
             ),
         )
         LpScopedSolver(state).use { owner ->
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-            )
+            val result = owner.refine(state, LpRefinementLimits())
 
             val point = assertNotNull(result.witness)
             assertTrue(point.primal.single() > BigFraction.ZERO)
@@ -145,10 +136,7 @@ class RefinementAuxiliaryTest {
             ),
         )
         LpScopedSolver(state).use { owner ->
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-            )
+            val result = owner.refine(state, LpRefinementLimits())
 
             assertNotNull(result.witness)
             assertNull(result.unboundedness)
