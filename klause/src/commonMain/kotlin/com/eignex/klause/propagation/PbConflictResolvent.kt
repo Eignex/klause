@@ -721,8 +721,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val idx = order?.get(i) ?: i
             val prio = candPrio[idx]
             val w = candWeights[idx]
-            val floorDegree = if (prio <= 2) keepMinDegree else excessFloor
-            if (prio == 0 || degree - w >= floorDegree) {
+            if (prio <= 2 || degree - w >= excessFloor) {
                 degree -= w
                 acc.weakenVar(candVars[idx])
                 changed = true
@@ -886,8 +885,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val pos = nfOrder?.get(k) ?: k
             val i = nfIdx[pos]
             val w = weights[i]
-            val floorDegree = if (nfPrio[pos] <= 2) keepMinDegree else excessFloor
-            if (nfPrio[pos] == 0 || degree - w >= floorDegree) {
+            if (nfPrio[pos] <= 2 || degree - w >= excessFloor) {
                 degree -= w
                 acc.weakenVar(vars[i])
             }
