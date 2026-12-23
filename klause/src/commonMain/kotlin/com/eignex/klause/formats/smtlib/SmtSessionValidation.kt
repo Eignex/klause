@@ -146,6 +146,17 @@ internal data class SmtSessionQueries(val terms: List<SExpr>, val definitions: L
     val scope: SmtLibScope)
 
 internal fun prepareSmtSessionQueries(
+    commands: List<SExpr>,
+    queries: List<SExpr>,
+    control: ExecutionControl,
+    abstractValues: Map<String, SmtSort> = emptyMap(),
+): SmtSessionQueries {
+    val scope = smtSessionScope(commands, control)
+    abstractValues.forEach { (name, sort) -> scope.modelValue(name, sort) }
+    return prepareSmtSessionQueries(scope, queries, control)
+}
+
+internal fun prepareSmtSessionQueries(
     scope: SmtLibScope,
     queries: List<SExpr>,
     control: ExecutionControl,
