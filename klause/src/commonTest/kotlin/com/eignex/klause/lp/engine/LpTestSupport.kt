@@ -41,6 +41,14 @@ internal fun separateCovers(count: Int, coefficient: Long = 1L, cost: Long = 1L)
     }
 }.build(Sense.MINIMIZE)
 
+// One column per cost and one row per neighbouring pair of columns, the last pair wrapping around.
+internal fun pairCovers(vararg costs: Long, upper: Long = 1L, rowScale: Long = 1L): LpModel = LpBuilder().apply {
+    for (cost in costs) addVar(0L, upper, cost = cost)
+    for (column in costs.indices) {
+        addRow(intArrayOf(column, (column + 1) % costs.size), longArrayOf(rowScale, rowScale), Relation.GE, rowScale)
+    }
+}.build(Sense.MINIMIZE)
+
 internal fun LpModel.authorityState(): LpExactState = LpExactState(assertNotNull(authoritativeModel()))
 
 internal fun LpExactState.componentOwner(): ComponentLpSolver =

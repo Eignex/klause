@@ -13,10 +13,7 @@ import kotlin.test.assertTrue
 class LpScalarForkTest {
     @Test
     fun `source retirement before copy installation should decline without fresh factorization`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1L, 1L), Relation.GE, 1L) }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = pairCovers(1L, 1L, 1L, upper = 5L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             assertNotNull(parent.solve())
@@ -36,10 +33,7 @@ class LpScalarForkTest {
 
     @Test
     fun `a scalar fork keeps its numerical state after source retirement`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1L, 1L), Relation.GE, 1L) }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = pairCovers(1L, 1L, 1L, upper = 5L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             assertNotNull(parent.solve())
@@ -67,10 +61,7 @@ class LpScalarForkTest {
 
     @Test
     fun `retiring a scalar fork keeps the source factors usable`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1L, 1L), Relation.GE, 1L) }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = pairCovers(1L, 1L, 1L, upper = 5L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             val original = assertNotNull(parent.solve())
@@ -94,10 +85,7 @@ class LpScalarForkTest {
 
     @Test
     fun `stale source identity declines before construction`() {
-        val builder = LpBuilder()
-        val variable = builder.addVar(0L, 5L, cost = 1L)
-        builder.addRow(intArrayOf(variable), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = separateCovers(1, coefficient = 2L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             assertNotNull(parent.solve())
@@ -114,10 +102,7 @@ class LpScalarForkTest {
 
     @Test
     fun `a suspended source declines without disturbing its factors`() {
-        val builder = LpBuilder()
-        val variable = builder.addVar(0L, 5L, cost = 1L)
-        builder.addRow(intArrayOf(variable), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = separateCovers(1, coefficient = 2L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             assertNotNull(parent.solve())
@@ -135,10 +120,7 @@ class LpScalarForkTest {
 
     @Test
     fun `factor resource declines retain the compatibility work`() {
-        val builder = LpBuilder()
-        val variable = builder.addVar(0L, 5L, cost = 1L)
-        builder.addRow(intArrayOf(variable), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = separateCovers(1, coefficient = 2L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             assertNotNull(parent.solve())
@@ -157,10 +139,7 @@ class LpScalarForkTest {
 
     @Test
     fun `matrix and coordinate changes decline without replacing the source`() {
-        val builder = LpBuilder()
-        val variable = builder.addVar(0L, 5L, cost = 1L)
-        builder.addRow(intArrayOf(variable), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = separateCovers(1, coefficient = 2L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         val changed = ExactLpModel(
             listOf(exactEntries(3L)),
@@ -189,10 +168,7 @@ class LpScalarForkTest {
 
     @Test
     fun `an exhausted workspace grant releases unstarted construction`() {
-        val builder = LpBuilder()
-        val variable = builder.addVar(0L, 5L, cost = 1L)
-        builder.addRow(intArrayOf(variable), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = separateCovers(1, coefficient = 2L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             assertNotNull(parent.solve())
