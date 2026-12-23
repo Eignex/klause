@@ -39,9 +39,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         val lits = propagator.literals
         val weights = propagator.weights
         val n = lits.size
-        var total = 0L
-        for (i in 0 until n) total += weights[i]
-        val limit = total - propagator.boundValue
+        val limit = propagator.limit
         val maxWeight = if (n > 0) weights[0] else 0L
         val initialSlack = computeSlack(lits, weights, limit, bcpHead)
         val basePos = if (state.levelToDecisionVar.size == 0) 0 else bcpHead

@@ -58,6 +58,20 @@ internal class BooleanReasons private constructor(
         }
     }
 
+    inline fun remapNativePbFactors(remap: IntArray, crossinline visit: () -> Unit) {
+        val reasons = nativeFactors ?: return
+        reasons.forEachStoredPage({ visit() }) { start, page ->
+            for (offset in page.indices) {
+                visit()
+                val factor = page[offset]
+                if (NativePbRows.isNativePbFactor(factor)) {
+                    val nextId = remap.getOrElse(NativePbRows.rowIdOfFactor(factor)) { -1 }
+                    reasons[start + offset] = if (nextId >= 0) NativePbRows.NATIVE_PB_FACTOR_BASE - nextId else -1
+                }
+            }
+        }
+    }
+
     fun indexMemory(sample: SharingMemoryObservation): Long {
         nativeLevels?.observeContiguous(sample)
         nativeFactors?.sharingMemory(sample)

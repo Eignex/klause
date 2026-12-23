@@ -9,10 +9,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 
@@ -111,17 +113,21 @@ internal fun PropagationState.addLearnedPb(
     degree: Long,
     lbd: Int,
     permanent: Boolean = false,
+    origin: Int = OWN_ORIGIN,
 ): Int {
-    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent) }
+    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent, origin) }
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
     val (sortedWeights, sortedLiterals) = PbSlackRows.sortDescending(weights, literals)
+    var total = 0L
+    for (w in sortedWeights) total += w
     val prop = WatchedPseudoBooleanPropagator(
         sortedLiterals.litVars(),
         sortedWeights,
         sortedLiterals,
         degree,
+        total - degree,
     )
-    val newFid = admitPbRow(prop, 16, lbd, permanent)
+    val newFid = admitPbRow(prop, 16, lbd, permanent, origin)
     val pbRows = generalPbRows ?: GeneralPbRows(this).also { generalPbRows = it }
     pbRows.addRow(newFid, prop)
     return newFid
@@ -133,8 +139,9 @@ internal fun PropagationState.addLearnedPb(
     degree: com.eignex.util.numbers.BigInt,
     lbd: Int,
     permanent: Boolean = false,
+    origin: Int = OWN_ORIGIN,
 ): Int {
-    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent) }
+    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent, origin) }
     var total = com.eignex.util.numbers.BIG_ZERO
     var largest = total
     for (weight in weights) {
@@ -146,11 +153,15 @@ internal fun PropagationState.addLearnedPb(
     checkIntegerScalarWork(degree, largest)
     if (total.fitsLong() && (degree + largest).fitsLong()) {
         return addLearnedPb(LongArray(weights.size) { weights[it].toLongExact() }, literals,
-            degree.toLongExact(), lbd, permanent)
+            degree.toLongExact(), lbd, permanent, origin)
     }
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-    val prop = LearnedExactPbPropagator(weights.copyOf(), literals.copyOf(), degree)
-    val factor = admitPbRow(prop, 0, lbd, permanent)
+    val n = literals.size
+    val order = argsortBy(n) { a, b -> weights[b].compareTo(weights[a]) }
+    val sortedWeights = Array(n) { weights[order[it]] }
+    val sortedLiterals = IntArray(n) { literals[order[it]] }
+    val prop = LearnedExactPbPropagator(sortedWeights, sortedLiterals, degree, total - degree)
+    val factor = admitPbRow(prop, 0, lbd, permanent, origin)
     for (literal in prop.literals) installLitWatch(literal, factor, NO_BLOCKER)
     refPayload[factor] = prop.literals
     return factor
@@ -161,9 +172,10 @@ private fun PropagationState.admitPbRow(
     initialStage: Int,
     lbd: Int,
     permanent: Boolean,
+    origin: Int,
 ): Int {
     val factor = totalFactorCount
-    addGeneralLearnedRow(prop, initialStage, lbd, permanent, OWN_ORIGIN)
+    addGeneralLearnedRow(prop, initialStage, lbd, permanent, origin)
     learned.nonClauseCount++
     admittedPbRows++
     work++

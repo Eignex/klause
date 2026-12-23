@@ -280,4 +280,47 @@ class NativePbRowsTest {
         assertEquals(3, learned.literals.size)
         assertEquals(2L, learned.compactDegree)
     }
+
+    @Test
+    fun `native PB row root pin should survive compaction and backtrack recheck`() {
+        val session = nativeSession(12)
+        // Row 0: 3·x0 + x1 >= 3 (limit = 1) forces x0=true at root.
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(
+                longArrayOf(3L, 1L),
+                intArrayOf(Lit.make(0, true), Lit.make(1, true)),
+                degree = 3L,
+                lbd = 1,
+            ),
+        )
+        assertEquals(true, session.boolValue(0))
+        // Add idle rows so root reduction triggers compaction while row 0 holds a level-0 reason reference.
+        repeat(20) { i ->
+            assertIs<PropagationResult.Implied>(
+                session.addLearnedPb(
+                    longArrayOf(2L, 2L, 1L),
+                    intArrayOf(Lit.make(2 + (i % 3), true), Lit.make(5 + (i % 3), true), Lit.make(8 + (i % 3), true)),
+                    degree = 2L,
+                    lbd = 8,
+                ),
+            )
+        }
+        // Row 21: 2·x1 + 2·x2 + x3 >= 3 (limit = 2) survives compaction if kept as core.
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(
+                longArrayOf(2L, 2L, 1L),
+                intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
+                degree = 3L,
+                lbd = 1,
+            ),
+        )
+
+        val retired = session.reduceNativePb(cap = 5, tiered = true, glueThreshold = 2, midThreshold = 6,
+            retiredPerMille = 750)
+        assertTrue(retired > 0)
+        assertEquals(true, session.boolValue(0))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+        assertEquals(true, session.boolValue(2))
+        assertEquals(true, session.boolValue(3))
+    }
 }

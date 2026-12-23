@@ -393,7 +393,9 @@ class ClauseDbTest {
         assertEquals(true, native.boolValue(0))
         assertEquals(0, native.explanationState.boolReason[0])
         assertIs<PseudoBooleanPropagator>(native.explanationState.factorAt(0))
-        assertEquals(0, native.exportGlueClauses(Int.MAX_VALUE, Int.MAX_VALUE).size)
+        val exported = native.exportGlueClauses(Int.MAX_VALUE, Int.MAX_VALUE)
+        assertEquals(1, exported.size)
+        assertEquals(2L, exported.single().pb?.compactDegree)
     }
 
     @Test
@@ -506,7 +508,9 @@ class ClauseDbTest {
 
         assertEquals(true, session.boolValue(1))
         assertEquals(1L, session.learnedLifecycle()["learningPbConsumed"])
-        assertEquals(0, session.exportGlueClauses(10, 10).size)
+        val exported = session.exportGlueClauses(10, 10)
+        assertEquals(1, exported.size)
+        assertEquals(1L, exported.single().pb?.compactDegree)
     }
 
     @Test

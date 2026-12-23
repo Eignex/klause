@@ -330,6 +330,7 @@ internal class SharedClausePool(
             if (!booleanOnly && owners[ownerSlot(clause.atomQuads, budget)] == null) {
                 bytes += clause.atomQuads.size.toLong() * Long.SIZE_BYTES
             }
+            clause.pb?.let { bytes += it.payloadBytes }
             return bytes
         }
 
@@ -350,13 +351,14 @@ internal class SharedClausePool(
             val atomBytes = if (atomOwner >= 0 && owners[atomOwner] == null) {
                 clause.atomQuads.size.toLong() * Long.SIZE_BYTES
             } else 0L
-            if (ownedBytes + boolBytes + atomBytes > limit) return false
+            val pbBytes = clause.pb?.payloadBytes ?: 0L
+            if (ownedBytes + boolBytes + atomBytes + pbBytes > limit) return false
             budget.step()
             keys[key] = clause.key
             used[key] = true
             if (boolOwner >= 0) owners[boolOwner] = clause.boolLits
             if (atomOwner >= 0) owners[atomOwner] = clause.atomQuads
-            payloadBytes += boolBytes + atomBytes
+            payloadBytes += boolBytes + atomBytes + pbBytes
             clauses[size] = clause
             global[size] = isGlobal
             origins[size++] = origin
@@ -654,7 +656,7 @@ internal class PoolClauseExchange(
         if (pool.softLimitBytes == null) return session.exportGlueClausesBounded(
             maxLbd, maxLen, skipPermanent, alreadyShared = alreadyShared, cancelled = { false },
         )
-        val count = session.learnedClauseCount.toLong()
+        val count = session.learnedClauseCount.toLong() + session.learnedNativePbRowCount.toLong()
         val width = maxLen.coerceAtLeast(0).toLong() + 1L
         val workLimit = pool.reclamationWork
         val scratchLimit = pool.reclamationScratchEntries.toLong()
