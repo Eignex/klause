@@ -7,6 +7,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -43,15 +44,7 @@ class LinearOptimizationExecutionTest {
 
     @Test
     fun `cancelling a scoped portfolio should keep its checked incumbent and conditional root bound`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val request = OpenTheoryRequest(model, LinearObjective(realCoefficients = doubleArrayOf(1.0)))
         val original = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))
         val third = BigFraction.of(BIG_ONE, parseBigInt("3"))

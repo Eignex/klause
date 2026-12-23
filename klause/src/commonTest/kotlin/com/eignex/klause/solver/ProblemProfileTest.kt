@@ -12,6 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.realProblem
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
@@ -51,12 +52,7 @@ class ProblemProfileTest {
             ) to ProblemClass.PseudoBoolean,
             "finite integers" to ints(row) to ProblemClass.FiniteCp,
             "integers and reals" to ints(row, numRealVars = 1) to ProblemClass.MixedInteger,
-            "reals alone" to Problem(
-                0,
-                0,
-                emptyArray(),
-                emptyArray(),
-                numRealVars = 2,
+            "reals alone" to realProblem(
                 realLower = DoubleArray(2),
                 realUpper = DoubleArray(2) { 1.0 },
             ) to ProblemClass.Continuous,

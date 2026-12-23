@@ -29,6 +29,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.cpCutSources
 import com.eignex.klause.lp.relaxation.layoutFor
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -578,12 +579,7 @@ class SourceCutTest {
 
     @Test
     fun `split real components should decline instead of masquerading as direct real identities`() {
-        val p = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val p = realProblem(
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )

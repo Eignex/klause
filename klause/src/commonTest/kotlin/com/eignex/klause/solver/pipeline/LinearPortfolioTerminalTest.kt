@@ -11,6 +11,7 @@ import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -65,15 +66,7 @@ class LinearPortfolioTerminalTest {
 
     @Test
     fun `a rejected runtime binding should close the unbound retained handle`() {
-        val other = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val other = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val foreign = EngineInvocation(request.preparedPlan, ModelIdentity.of(other, objective), scope = source.scope)
         val descent = RationalTheoryDescent(model, objective, TheoryParams(), source)
 
@@ -233,12 +226,7 @@ class LinearPortfolioTerminalTest {
     fun `the shared pool should keep the captured non dyadic source objective value`() {
         val third = BigFraction.ofLong(3).reciprocal()
         val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val exactModel = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val exactModel = realProblem(
             realLower = doubleArrayOf(1.0 / 3.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
