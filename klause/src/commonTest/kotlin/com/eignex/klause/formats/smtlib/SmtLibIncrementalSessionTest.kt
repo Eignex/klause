@@ -395,7 +395,7 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
-    fun `incremental session should decline indirect non-uniform polymorphic recursion cleanly to fallback`() {
+    fun `incremental session should decline mutual non-uniform polymorphic recursion cleanly to fallback`() {
         var fallbackCalls = 0
         val replies = ArrayList<String>()
         val session = SmtLibSession.forIncremental(
@@ -409,11 +409,13 @@ class SmtLibIncrementalSessionTest {
             it.execute(
                 SExprReader(
                     """
-                    (declare-datatype Box (par (T) ((wrap (val T)))))
-                    (declare-datatype Rose (par (T) ((leaf (v T)) (node (child (Box (Rose (Array T T))))))))
+                    (declare-datatypes ((A 1) (B 1)) (
+                        (par (T) ((a0) (a1 (b (B (Array T T))))))
+                        (par (T) ((b0) (b1 (a (A T)))))
+                    ))
                     (push 1)
-                    (declare-const r (Rose Int))
-                    (assert (= r (leaf 1)))
+                    (declare-const r (A Int))
+                    (assert (= r (as a0 (A Int))))
                     (check-sat)
                     (pop 1)
                     (declare-const k Int)
