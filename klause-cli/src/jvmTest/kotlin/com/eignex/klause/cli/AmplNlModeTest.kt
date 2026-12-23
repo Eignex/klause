@@ -11,21 +11,42 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class AmplNlModeTest {
+    // The ten header rows of an NL source, each with its line end. A row left out states a text source of a linear
+    // model without discrete variables, nonzeros or common expressions.
+    //
+    // `dimensions` counts variables, constraints, objectives, ranges, equations and, when present, logical
+    // constraints. `nonlinear` counts nonlinear constraints and objectives, then any complementarity conditions, and
+    // `nonlinearVariables` counts the variables nonlinear in constraints, in objectives and in both. `nonzeros`
+    // counts Jacobian and gradient entries. `arithmetic` is the byte order of a binary `encoding`, 1 for little endian.
+    private fun nlHeaderRows(
+        dimensions: String,
+        nonlinear: String = "0 0",
+        nonlinearVariables: String = "0 0 0",
+        discrete: String = "0 0 0 0 0",
+        nonzeros: String = "0 0",
+        commonExpressions: String = "0 0 0 0 0",
+        encoding: Char = 'g',
+        arithmetic: Int = 0,
+    ): String = """
+        ${encoding}3 1 1 0
+         $dimensions
+         $nonlinear
+         0 0
+         $nonlinearVariables
+         0 0 $arithmetic 1
+         $discrete
+         $nonzeros
+         0 0
+         $commonExpressions
+    """.trimIndent() + "\n"
+
     @Test
     fun `a common logarithm used only by a free NL row should leave its argument unrestricted`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 1 0
+            nlHeaderRows(
+                "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+            ) + """
             V1 0 1
             o43
             v0
@@ -47,18 +68,7 @@ class AmplNlModeTest {
         val file = File.createTempFile("klause-nl", ".nl.gz").apply {
             deleteOnExit()
         }
-        val header = """
-            H3 1 1 0
-             1 0 0 0 0 1
-             0 0
-             0 0
-             0 0 0
-             0 0 2 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-        """.trimIndent().encodeToByteArray() + 10.toByte()
+        val header = nlHeaderRows("1 0 0 0 0 1", encoding = 'H', arithmetic = 2).encodeToByteArray()
         val records = ByteBuffer.allocate(96).order(ByteOrder.BIG_ENDIAN).apply {
             val suffix = "sstatus".encodeToByteArray()
             put('S'.code.toByte()).putLong(1).putLong(1).putInt(suffix.size).put(suffix).putLong(0).putLong(3)
@@ -83,17 +93,7 @@ class AmplNlModeTest {
     fun `the NL CLI should optimize a mixed affine objective in source units`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             2 1 1 0 0
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 1 0 0 0
-             2 2
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("2 1 1 0 0", discrete = "0 1 0 0 0", nonzeros = "2 2") + """
             C0
             n0
             O0 1
@@ -124,17 +124,7 @@ class AmplNlModeTest {
     fun `affine NL leaves should recover a point inside the original absolute bands`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             2 2 1 0 0
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 1 0 0 0
-             2 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("2 2 1 0 0", discrete = "0 1 0 0 0", nonzeros = "2 0") + """
             C0
             n0
             C1
@@ -165,17 +155,7 @@ class AmplNlModeTest {
     fun `a polynomial NL row and a logical row should share the same source coordinate`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             1 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1 1", nonlinear = "1 0", nonlinearVariables = "1 0 0", nonzeros = "1 0") + """
             C0
             o5
             v0
@@ -210,17 +190,9 @@ class AmplNlModeTest {
             val fixed = bound == "4 2"
             val output = solveSource(
                 ".nl",
-                """
-                g3 1 1 0
-                 1 ${if (fixed) 1 else 2} 0 0 0
-                 0 0 1 0 0 0
-                 0 0
-                 0 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 ${if (fixed) 0 else 1} 0
-                 0 0
-                 0 0 0 0 0
+                nlHeaderRows(
+                    "1 ${if (fixed) 1 else 2} 0 0 0", nonlinear = "0 0 1 0 0 0", nonzeros = "${if (fixed) 0 else 1} 0",
+                ) + """
                 C0
                 $body
                 r
@@ -239,17 +211,7 @@ class AmplNlModeTest {
     fun `an NL complementarity row should enforce its interior equality`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 0
-             0 0 1 0 0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             1 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 0", nonlinear = "0 0 1 0 0 0", nonzeros = "1 0") + """
             C0
             n-1
             r
@@ -271,17 +233,7 @@ class AmplNlModeTest {
     fun `a logarithm in an inactive NL branch should impose no domain restriction`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o35
             o29
@@ -310,17 +262,7 @@ class AmplNlModeTest {
     fun `an inverse hyperbolic operation should keep its domain inside the selected branch`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 0 1 0 0
-             0 1
-             0 0
-             0 1 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 0 1 0 0", nonlinear = "0 1", nonlinearVariables = "0 1 0") + """
             O0 0
             o35
             o29
@@ -342,17 +284,7 @@ class AmplNlModeTest {
     fun `an NL square root should determine its operand through an irrational value`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
             o39
@@ -373,17 +305,7 @@ class AmplNlModeTest {
     fun `an NL fixed fractional power should recover the original base`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
             v0
@@ -403,17 +325,7 @@ class AmplNlModeTest {
     fun `an NL quotient should determine its variable divisor`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o3
             n6
@@ -433,17 +345,7 @@ class AmplNlModeTest {
     fun `an evaluated NL quotient should require a nonzero divisor`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o3
             n0
@@ -463,17 +365,7 @@ class AmplNlModeTest {
     fun `an inactive NL quotient should permit a zero divisor`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o35
             o29
@@ -498,17 +390,7 @@ class AmplNlModeTest {
     fun `a numerical NL conditional should refute an active zero divisor`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 1 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0", discrete = "0 0 0 1 0") + """
             C0
             o35
             o28
@@ -552,19 +434,9 @@ class AmplNlModeTest {
         }
         return solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1 ${if (logical == null) 0 else 1}
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            """.trimIndent() + "\n$body\nr\n$row\nb\n$bound\n",
+            nlHeaderRows(
+                "1 1 0 0 1 ${if (logical == null) 0 else 1}", nonlinear = "1 0", nonlinearVariables = "1 0 0",
+            ) + listOf("C0", body, "r", row, "b", bound, "").joinToString("\n"),
             *mode.toTypedArray(), "-p", "1", "-e", "cp",
         )
     }
@@ -573,17 +445,7 @@ class AmplNlModeTest {
     fun `an NL quotient should share coordinates with real functions`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o3
             n6
@@ -804,17 +666,7 @@ class AmplNlModeTest {
     fun `a numerical NL logical disjunction should accept a decisive operand`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 0 0 0 0 1
-             0 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             2 0 0 0 0
+            nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0", commonExpressions = "2 0 0 0 0") + """
             V1 0 0
             o44
             n1
@@ -905,17 +757,7 @@ class AmplNlModeTest {
     fun `a numerical two argument arctangent should qualify a row with two bounded operands`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             2 1 0 0 1
-             1 0
-             0 0
-             2 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("2 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "2 0 0") + """
             C0
             o48
             v0
@@ -1004,17 +846,7 @@ class AmplNlModeTest {
     fun `an NL disjunction should leave its unused operands unevaluated`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 0 0 0 0 1
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 0 0 0 0 1") + """
             L0
             o20
             o24
@@ -1037,17 +869,7 @@ class AmplNlModeTest {
     fun `a singleton NL distinct operation should require a defined operand`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 0 0 0 0 1
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 0 0 0 0 1") + """
             L0
             o74
             1
@@ -1066,17 +888,7 @@ class AmplNlModeTest {
     fun `an empty NL numberof operation should require a defined target`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o60
             1
@@ -1097,17 +909,7 @@ class AmplNlModeTest {
     fun `an NL piecewise-linear term should keep its zero anchor between breakpoints`() {
         val output = solveSource(
             ".nl",
-            """
-            g3 1 1 0
-             1 1 0 0 1
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o64
             2
