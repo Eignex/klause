@@ -11,7 +11,6 @@ import com.eignex.klause.solver.pipeline.FiniteSolveShape
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.maximizeSourceObjective
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
 
@@ -74,6 +73,4 @@ internal sealed interface SourceRendering {
         SourceRendering
 
     data object FiniteCp : SourceRendering
-
-    data class Interrupted(val reason: TerminationReason) : SourceRendering
 }
