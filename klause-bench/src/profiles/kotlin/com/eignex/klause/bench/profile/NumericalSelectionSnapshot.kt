@@ -1,9 +1,9 @@
 package com.eignex.klause.bench.profile
 
-import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.coefficients
-import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.field
-import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.scope
-import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.system
+import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.coefficients
+import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.field
+import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.scope
+import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.system
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceDerivation
