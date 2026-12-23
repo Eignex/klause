@@ -2,9 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
-import kotlin.math.abs
-import kotlin.math.ulp
 
 internal enum class LpRootGuidancePhase { PREPARATION, FLOAT, CERTIFICATE, COMPLETE }
 
@@ -21,7 +18,6 @@ internal class LpRootGuidance(
     val conflict: BigRationalConflict? = null,
     val conflictSupport: LpExactSupport? = null,
     val probeBasis: Basis? = null,
-    val recognizedBound: BigFraction? = null,
 ) {
     private val values = primal?.copyOf()
     val primal: DoubleArray? get() = values?.copyOf()
@@ -35,7 +31,6 @@ internal fun LpScopedSolver.advanceRootGuidance(
     cancellation: ExecutionControl = ExecutionControl.Never,
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = proofPolicy,
-    checkedLower: BigFraction? = null,
     certificateFunding: (() -> LpCertificationGrant)? = null,
 ): LpRootGuidance {
     val token = cancellation or cancellationToken
@@ -68,15 +63,6 @@ internal fun LpScopedSolver.advanceRootGuidance(
             else LpRootGuidancePhase.FLOAT, floatPaused && !floatFundingStopped, lastFloatTermination)
     }
     val point = result.primal.takeIf { it.size == state.model.n && it.all(Double::isFinite) }
-    val expected = checkedLower?.toDouble()
-    // Floating agreement only decides whether to spend on a second certificate for the already checked bound.
-    if (point != null && result.optimal && expected != null && expected.isFinite() && result.objective.isFinite() &&
-        abs(expected - result.objective) <= 8.0 * maxOf(expected.ulp, result.objective.ulp)
-    ) {
-        return LpRootGuidance(point, null, LpRootGuidancePhase.COMPLETE, false, lastFloatTermination,
-            maxLuFill = result.luMaxFill, maxLuDensity = result.luMaxDensity, optimalCandidate = true,
-            probeBasis = result.basis, recognizedBound = checkedLower)
-    }
     val currentModel = requireNotNull(state.ownerWorkingModel())
     val checked = certifyLpBoundOnly(
         currentModel, result.duals, certificateLimitsFor(currentModel), token, observer, policy,
