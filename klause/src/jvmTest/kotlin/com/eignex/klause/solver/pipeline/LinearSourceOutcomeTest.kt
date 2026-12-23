@@ -211,6 +211,28 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     }
 
     @Test
+    fun `a decimal cost over integers should keep its proved optimum in a numerical solve`() {
+        val tenth = BigFraction.ofLong(10).reciprocal()
+        val objective = LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(tenth.num, tenth.den))))
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", true, SemanticRational.ONE, SemanticRational.ofLong(9))),
+            emptyList(), objective, semantics(),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val scale = assertNotNull(invocation.linearSource).view.objectiveScale
+        val native = OpenTheoryExecution.Optimize(OpenTheoryOptimum.Optimal(
+            OpenTheoryAssignment.Sampled(Sample(booleanArrayOf(), longArrayOf(1L), doubleArrayOf())), tenth * scale,
+            SolveStats.EMPTY))
+
+        val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, _ ->
+            SourceExecutionResult.Linear(invocation, native)
+        }
+
+        assertEquals(LinearSourceConclusion.OPTIMAL, assertNotNull(result.linearSource).conclusion)
+    }
+
+    @Test
     fun `an incumbent better than the proved optimum should be optimal in a numerical solve`() {
         val objective = LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)))
         val proved = BigFraction.ofLong(20_001)

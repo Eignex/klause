@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
-import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -133,7 +131,7 @@ internal class MeasuredToleranceWitness(
         if (cancellation()) return false
         val active = row.activator == LinearRow.ALWAYS || point.boolValue(row.activator)
         val measured = measure(row)
-        val difference = measured.activity - measured.bound
+        val difference = (measured.activity - measured.bound).settled(measured.scale)
         if (active && row.readsSlack) {
             val allowed = slack(measured.bound, measured.magnitude, exponent, exact)
             return when (row.relation) {
@@ -145,7 +143,7 @@ internal class MeasuredToleranceWitness(
         }
         // A row whose activator is false states its complement.
         val strict = row.strict == active
-        val sign = if (difference.isDecided) difference.measuredSign() else return false
+        val sign = difference.sign() ?: return false
         return when (if (active) row.relation else row.relation.complemented()) {
             LinearOp.LE -> sign < 0 || (sign == 0 && !strict)
             LinearOp.GE -> sign > 0 || (sign == 0 && !strict)
@@ -154,7 +152,12 @@ internal class MeasuredToleranceWitness(
         }
     }
 
-    private class MeasuredRow(val activity: MeasuredReal, val magnitude: MeasuredReal, val bound: MeasuredReal)
+    private class MeasuredRow(
+        val activity: MeasuredReal,
+        val magnitude: MeasuredReal,
+        val bound: MeasuredReal,
+        val scale: Double,
+    )
 
     private fun measure(row: LinearRow): MeasuredRow {
         val constants = row.constants
@@ -182,7 +185,7 @@ internal class MeasuredToleranceWitness(
             is IntegralConstants -> measured(constants.exactBound)
             is RealConstants -> MeasuredReal.exact(constants.bound)
         }
-        return MeasuredRow(activity.total(), magnitude.total(), bound)
+        return MeasuredRow(activity.total(), magnitude.total(), bound, activity.scale + bound.magnitude().hi)
     }
 
     private fun termValue(reference: Int): MeasuredReal = when {
@@ -199,9 +202,10 @@ internal class MeasuredToleranceWitness(
             operand.coefficients.forEachIndexed { index, coefficient ->
                 sum.addProduct(MeasuredReal.of(coefficient), termValue(references[index]))
             }
-            sum.total()
+            sum.settled()
         }.sorted()
-        val allDistinct = values.zipWithNext().all { (left, right) -> left.compareTo(right) != 0 }
+        val signs = values.zipWithNext { left, right -> MeasuredReal.Sum().add(right).add(-left).settled().sign() }
+        val allDistinct = if (signs.any { it == 0 }) false else if (signs.any { it == null }) return null else true
         return allDistinct == (factor.activator == LinearRow.ALWAYS || point.boolValue(factor.activator))
     }
 
@@ -274,16 +278,10 @@ internal class MeasuredToleranceWitness(
     }
 
     private fun realFunction(factor: RealFunction, exact: Boolean): Boolean? {
-        val arguments = List(factor.arguments.size) {
-            val argument = reals[factor.arguments[it]]
-            RealBox(argument.lower, argument.upper)
-        }
-        val image = NonlinearFunctionTable.forwardNumerical(factor.toNonlinearOperator(), arguments) {
-            cancellation.charge(1)
-        }
+        val arguments = List(factor.arguments.size) { reals[factor.arguments[it]] }
+        val value = measuredFunction(factor.toNonlinearOperator(), arguments) { cancellation.charge(1) }
         if (cancellation()) return null
-        if (image.isEmpty) return false
-        val value = MeasuredReal.within(image.lower, image.upper)
+        if (value == null) return false
         val result = reals[factor.result]
         return (result - value).magnitude()
             .coveredBy(slack(MeasuredReal.ZERO, result.magnitude() + value.magnitude(), exact = exact))

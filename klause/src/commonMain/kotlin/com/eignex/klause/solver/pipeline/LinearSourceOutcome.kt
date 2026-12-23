@@ -630,19 +630,23 @@ internal fun executeLinearSource(
     }.also { it.preparationStats = result.preparationStats }
 }
 
-// Whether `point` attains the native optimal value in the source objective. A numerical solve admits any better value,
-// which slack in the accepted point can give. A worse value over integer columns alone never attains it, since both
-// sides are evaluated exactly. The native optimal point's own value may be worse by the optimality gap, which scales
-// with its objective term magnitudes because evaluation noise does; any other accepted point may be worse by the
-// feasibility slack only, so the gap never makes a different point optimal.
+// Whether `point` attains the native optimal value in the source objective. A numerical solve reads both values in
+// binary64, where it reports them, and admits any better value, which slack in the accepted point can give. A worse
+// value over integer columns alone never attains it, since only rounding separates equal values there. The native
+// optimal point's own value may be worse by the optimality gap, which scales with its objective term magnitudes because
+// evaluation noise does; any other accepted point may be worse by the feasibility slack only, so the gap never makes a
+// different point optimal.
 private fun PreparedLinearSource.matchesNativeObjective(
     point: LinearSourceWitness,
     nativeValue: BigFraction?,
     samePoint: Boolean,
     stop: ExecutionControl,
 ): Boolean {
-    val value = point.objective ?: return false
-    val native = nativeValue?.let { it * view.objectiveScale.reciprocal() } ?: return false
+    fun reported(value: BigFraction): BigFraction =
+        if (acceptedModelExact || !view.source.semantics.relaxesFeasibility) value
+        else BigFraction.ofDouble(value.toDouble()) ?: value
+    val value = point.objective?.let(::reported) ?: return false
+    val native = nativeValue?.let { reported(it * view.objectiveScale.reciprocal()) } ?: return false
     if (value == native) return !stop()
     val objective = view.source.objective ?: return false
     val semantics = view.source.semantics.effective
@@ -656,7 +660,7 @@ private fun PreparedLinearSource.matchesNativeObjective(
     for (term in objective.termValues) {
         stop.charge(1L)
         if (stop()) return false
-        val coordinate = point.evaluatedCoordinate(term.column)
+        val coordinate = point.evaluatedCoordinate(term.column) ?: return false
         terms += (BigFraction.of(term.coefficient.numerator, term.coefficient.denominator) * coordinate).magnitude()
     }
     if (samePoint) return withinOptimalityGap(semantics.optimalityTolerance, value, native, terms) && !stop()

@@ -1,8 +1,6 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
-import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
@@ -30,7 +28,6 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.toLong
-import kotlin.math.nextUp
 
 // The acceptance of `checkLinearSourceWitness` for a numerical solve, with every residual measured in binary64. A
 // point is accepted when its slack covers each miss, rejected when some miss certainly exceeds its slack, and declined
@@ -90,8 +87,15 @@ private class NumericalSourcePoint(
         if (stop() || objective?.isDecided == false) decline()
         val missed = BigFraction.ofDouble(violation) ?: decline()
         return LinearSourceCheck.Accepted(LinearSourceWitness(
-            quadratic?.affine ?: source, originals, objective?.fraction(), missed.isZero, missed, scaledRows, quadratic,
+            quadratic?.affine ?: source, reportedCoordinates(), objective?.fraction(), missed.isZero, missed,
+            scaledRows, quadratic,
         ))
+    }
+
+    // The original coordinates, followed by the lifted ones when binary64 holds them all.
+    private fun reportedCoordinates(): List<BigFraction> {
+        val lifted = coordinates.drop(originals.size).map { it.fraction() ?: return originals }
+        return originals + lifted
     }
 
     private fun checkDeclarations() {
@@ -250,7 +254,7 @@ private class NumericalSourcePoint(
 
     private fun distinct(node: LinearSourcePredicate.Distinct): Boolean? {
         val ordered = node.operands.map(::affine).sorted()
-        val signs = ordered.zipWithNext { left, right -> (right - left).sign() }
+        val signs = ordered.zipWithNext { left, right -> MeasuredReal.Sum().add(right).add(-left).settled().sign() }
         return if (signs.any { it == 0 }) false else if (signs.any { it == null }) null else true
     }
 
@@ -263,7 +267,7 @@ private class NumericalSourcePoint(
             visit()
             sum.addProduct(term.coefficient.measured, coordinates[term.column])
         }
-        return sum.total()
+        return sum.settled()
     }
 
     private fun evaluate(definition: QuadraticSourceDefinition): MeasuredReal = when (definition) {
@@ -322,14 +326,10 @@ private class NumericalSourcePoint(
             sum.total()
         }
         is SourceExponentialFunction -> {
-            val argument = coordinates[function.input]
-            val exponent = function.base?.let { logarithm(MeasuredReal.of(it)) * argument } ?: argument
-            if (exponent.isZero()) MeasuredReal.ONE else image(NonlinearOperator.Exp, exponent)
+            image(function.base?.let(NonlinearOperator::ExpBase) ?: NonlinearOperator.Exp, coordinates[function.input])
         }
-        is SourceLogarithmFunction -> {
-            val natural = logarithm(coordinates[function.input])
-            function.base?.let { natural * logarithm(MeasuredReal.of(it)).reciprocal() } ?: natural
-        }
+        is SourceLogarithmFunction -> logarithm(coordinates[function.input],
+            function.base?.let(NonlinearOperator::LogBase) ?: NonlinearOperator.Log)
         is SourceLogisticFunction -> image(NonlinearOperator.Logistic, coordinates[function.input])
         is SourceCircularFunction -> image(function.function.toNonlinearOperator(), coordinates[function.input])
     }
@@ -363,29 +363,15 @@ private class NumericalSourcePoint(
         return radicand.squareRoot()
     }
 
-    // The table reads the leading double. For the rest, `r - r^2 <= ln(1 + r) <= r` holds while `|r| <= 1/2`, which
-    // keeps the digits of an argument close to one.
-    private fun logarithm(argument: MeasuredReal): MeasuredReal {
+    private fun logarithm(argument: MeasuredReal, operator: NonlinearOperator = NonlinearOperator.Log): MeasuredReal {
         val sign = argument.sign() ?: decline()
         if (sign <= 0) reject()
-        val leading = MeasuredReal.exact(argument.hi)
-        val rest = (argument - leading) * leading.reciprocal()
-        val reach = rest.magnitude().upper
-        if (!(reach <= MAX_LOGARITHM_REST)) return image(NonlinearOperator.Log, argument)
-        val natural = image(NonlinearOperator.Log, leading)
-        return if (rest.isZero()) natural
-        else natural + rest - MeasuredReal.within(0.0, (reach * reach).nextUp())
+        return image(operator, argument)
     }
 
-    // The value of a function from its outward image at the measured arguments; no image means outside its domain.
     private fun image(operator: NonlinearOperator, vararg arguments: MeasuredReal): MeasuredReal {
-        val boxes = arguments.map { argument ->
-            if (!argument.isDecided) decline()
-            RealBox(argument.lower, argument.upper)
-        }
-        val image = NonlinearFunctionTable.forwardNumerical(operator, boxes) { stop.charge(1L) }
-        if (image.isEmpty) reject()
-        return MeasuredReal.within(image.lower, image.upper)
+        if (arguments.any { !it.isDecided }) decline()
+        return measuredFunction(operator, arguments.asList()) { stop.charge(1L) } ?: reject()
     }
 
     // The extreme of measured values lies within the largest of their errors of the measured extreme.
@@ -425,4 +411,3 @@ private class NumericalSourcePoint(
 
 private const val NUMERICAL_POINT_POLL_BATCH = 64
 private const val SHORT_EXPONENT_BITS = 6
-private const val MAX_LOGARITHM_REST = 0.5
