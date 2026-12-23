@@ -13,8 +13,8 @@ import com.eignex.util.numbers.toLong
 import kotlin.jvm.JvmField
 
 internal data class ReconstructionLimits(
-    val maxCoordinates: Int = 4096,
-    val maxEntries: Int = 65536,
+    val maxCoordinates: Int = Int.MAX_VALUE,
+    val maxEntries: Int = Int.MAX_VALUE,
     val maxBits: Int = 4096,
     val maxWork: Long = 250000L,
     val maxAllocation: Long = 16L * 1024L * 1024L,
@@ -26,6 +26,50 @@ internal data class ReconstructionLimits(
         require(maxCoordinates >= 0 && maxEntries >= 0 && maxBits >= 24)
         require(maxBasisDimension >= 0 && maxBasisFill >= 0)
         require(maxWork >= 0L && maxAllocation >= 0L && maxAttempts in 0..64)
+    }
+
+    fun sizedFor(
+        model: LpModel,
+        work: Long? = null,
+        allocation: Long? = null,
+    ): ReconstructionLimits {
+        val workLimit = work?.coerceAtLeast(0L) ?: Long.MAX_VALUE
+        val allocationLimit = allocation?.coerceAtLeast(0L) ?: fundedAllocation(workLimit)
+        return copy(
+            maxCoordinates = model.numVars,
+            maxEntries = model.reconstructionEntries(),
+            maxWork = workLimit,
+            maxAllocation = allocationLimit,
+        )
+    }
+
+    private fun fundedAllocation(workLimit: Long): Long {
+        val scaled = if (workLimit >= Long.MAX_VALUE / RECONSTRUCTION_BYTES_PER_WORK) {
+            Long.MAX_VALUE
+        } else {
+            workLimit * RECONSTRUCTION_BYTES_PER_WORK
+        }
+        return maxOf(maxAllocation, scaled)
+    }
+}
+
+internal fun LpModel.reconstructionEntries(): Int {
+    val nonzeros = exactState?.model?.layoutStorage?.totalNonzeros
+        ?: (doubleView?.colVal?.size ?: csc.colVal.size).toLong()
+    return (nonzeros + m).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+}
+
+internal fun solveCertificationWork(
+    workLimit: Long,
+    spentWork: Long,
+    cancellation: ExecutionControl,
+): Long? {
+    val solveRemaining = if (workLimit > 0L) (workLimit - spentWork).coerceAtLeast(0L) else null
+    val quotaRemaining = cancellation.admission?.quotaRemaining?.coerceAtLeast(0L)
+    return when {
+        solveRemaining == null -> quotaRemaining
+        quotaRemaining == null -> solveRemaining
+        else -> minOf(solveRemaining, quotaRemaining)
     }
 }
 

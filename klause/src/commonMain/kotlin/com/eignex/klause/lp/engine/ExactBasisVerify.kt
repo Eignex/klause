@@ -17,7 +17,10 @@ import com.eignex.util.numbers.unaryMinus
 
 internal data class ExactBasisLimits(
     val factor: RationalBasisLimits = RationalBasisLimits(),
-    val verification: ReconstructionLimits = ReconstructionLimits(),
+    val verification: ReconstructionLimits = ReconstructionLimits(
+        maxWork = Long.MAX_VALUE,
+        maxAllocation = Long.MAX_VALUE,
+    ),
 )
 
 internal enum class ExactBasisPhase {

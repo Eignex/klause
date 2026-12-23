@@ -252,7 +252,11 @@ internal class LinearAuthoritySession(
             val preparation = current.metrics.preparationWork
             try {
                 val guidance = current.advanceRootGuidance(quantum, profile,
-                    policy.certificate, token, observer, checkedLower = checkedLower)
+                    policy.certificate ?: budget.context.reconstructionLimits, token, observer,
+                    checkedLower = checkedLower,
+                    certificateFunding = funding?.let { activeFunding ->
+                        { LpCertificationGrant(activeFunding.availableWork, activeFunding.remainingAllocation) }
+                    })
                     .also {
                         val work = it.certificateMetrics?.work ?: 0L
                         if (it.termination == LpFloatTermination.INFEASIBLE_CANDIDATE) {
@@ -371,7 +375,10 @@ internal class LinearAuthoritySession(
             val work = minOf(grant.work - 1024L, funding.availableWork)
             if (work <= 0L) return@resumeSparse null
             val model = current.state.ownerWorkingModel() ?: return@resumeSparse null
-            val limits = grant.restrict(policy.certificate)
+            val limits = grant.restrict(
+                policy.certificate ?: budget.context.reconstructionLimits(model, grant.work, grant.allocation)
+                    .copy(maxAttempts = 1),
+            )
             val pair = current.directionalBounds(LpProbeSource(model, basis), column, split, work,
                 minimumGain, limits, token, observe) ?: return@resumeSparse null
             consume(pair, prepared, token)

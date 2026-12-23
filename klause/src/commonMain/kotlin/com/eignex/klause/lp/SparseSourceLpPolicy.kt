@@ -7,13 +7,7 @@ internal data class SparseSourceLpPolicy(
     val preparation: SparseSourceLpLimits = SparseSourceLpLimits(2_000_000L, 64L * 1024L * 1024L),
     val floating: LpFloatAllowance = LpFloatAllowance(150_000_000L, 1024),
     val quantum: Long = SOURCE_LP_WORK_QUANTUM,
-    val certificate: ReconstructionLimits = ReconstructionLimits(
-        maxCoordinates = Int.MAX_VALUE,
-        maxEntries = Int.MAX_VALUE,
-        maxWork = 2_000_000L,
-        maxAllocation = 64L * 1024L * 1024L,
-        maxAttempts = 1,
-    ),
+    val certificate: ReconstructionLimits? = null,
     val rowPolicy: SparseSourceLpRowPolicy = SparseSourceLpRowPolicy.IDENTITY,
 ) {
     init {

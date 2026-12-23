@@ -60,7 +60,6 @@ internal const val GATED_UPDATE_LIMIT: Int = 400
 internal const val SPARSE_LP_MAX_WORK: Long = 150_000_000L
 internal const val SPARSE_LP_MAX_FACTOR_ENTRIES: Long = 2_000_000L
 internal const val SPARSE_LP_MAX_FACTOR_WORK: Long = 8_000_000L
-internal const val SPARSE_LP_CHECKING_ALLOCATION: Long = 16L * 1024L * 1024L
 internal const val SPARSE_LP_MAX_PREPARATION_WORK: Long = 8_000_000L
 internal const val ROOT_PRIMAL_GUIDANCE_BYTES: Long = 1024L * 1024L
 internal const val ROOT_PROGRESS_CHECK_WORK: Long = 16L

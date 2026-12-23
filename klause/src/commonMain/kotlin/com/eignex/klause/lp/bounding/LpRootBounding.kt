@@ -398,10 +398,9 @@ private fun LpEngine.retainedRootLowerBound(
     if (retainedRootRemainingWork() <= projectionWork + snapshotWork || cancellation.pollStop()) return null
     // Source-range and objective projection scans share the existing whole-model overhead charge.
     if (!pausedProposal && !numericalDeductions) model.alsoCharged(this)
-    val defaults = ReconstructionLimits()
-    val allocation = minOf(defaults.maxAllocation, SPARSE_LP_CHECKING_ALLOCATION)
     val candidateBytes = if (result == null) model.m.toLong() * Double.SIZE_BYTES else 0L
-    if (candidateBytes > allocation) return null
+    val candidateAllocation = solveContext.reconstructionLimits(model, retainedRootRemainingWork()).maxAllocation
+    if (candidateBytes > candidateAllocation) return null
     val proposal = if (pausedProposal) {
         noteNodeOverhead(snapshotWork)
         val copied = propagator.pausedDualProposal(cancellation) ?: return null
@@ -416,15 +415,12 @@ private fun LpEngine.retainedRootLowerBound(
         val cert = FloatDeductionCertificate.of(model, duals, null) ?: return null
         return if (cancellation.pollStop()) null else cert.roundedLowerBound
     }
+    val baseLimits = solveContext.reconstructionLimits(model, remaining)
+    if (candidateBytes > baseLimits.maxAllocation) return null
     val checked = checkRetainedRootBound(
         model,
         duals,
-        defaults.copy(
-            maxCoordinates = model.numVars,
-            maxEntries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n] + model.m,
-            maxWork = remaining,
-            maxAllocation = allocation - candidateBytes,
-        ),
+        baseLimits.copy(maxAllocation = baseLimits.maxAllocation - candidateBytes),
         cancellation,
     ) ?: return null
     if (cancellation.pollStop()) return null

@@ -399,6 +399,7 @@ private fun certifyAuthoritativeSolve(
         certification.certify(
             model, solver, result, cancellation, observer, counterResults,
             refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits,
+            workLimit = workLimit,
         )
     }
 }
@@ -420,7 +421,7 @@ internal fun certifyLpResult(
     refinement: LpRefinementRequest? = null,
     sparsePointRecovery: Boolean = false,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
-    reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
+    reconstructionLimits: ReconstructionLimits? = null,
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)? = null,
     boundTarget: BigFraction? = null,
@@ -432,10 +433,14 @@ internal fun certifyLpResult(
     var completed = false
     var failure: Throwable? = null
     try {
+        val effectiveLimits = reconstructionLimits ?: ReconstructionLimits().sizedFor(
+            model,
+            work = solveCertificationWork(0L, 0L, cancellation),
+        )
         val certified = certifyLpResultWithin(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
             continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
-            reconstructionLimits, basisLimits, certificationGrant, boundTarget,
+            effectiveLimits, basisLimits, certificationGrant, boundTarget,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -539,10 +544,10 @@ private fun certifyLpResultWithin(
                 ?: certifyLpBound(model, result.duals, observer, policy, cancellation)
                 ?: (solver as? ComponentLpSolverCapability)?.exactBound(observer, policy)
             val targeted = certifyLpBoundAtTarget(
-                model, result, direct, boundTarget, reconstructionLimits, cancellation, observer, policy,
+                model, result, direct, boundTarget, reconstructionGrant(), cancellation, observer, policy,
             )
             val checked = if (targeted == null && !stopped()) {
-                certifyLpBoundOnly(model, result.duals, reconstructionLimits, cancellation,
+                certifyLpBoundOnly(model, result.duals, reconstructionGrant(), cancellation,
                     observer, policy, result.basis)
             } else
                 null

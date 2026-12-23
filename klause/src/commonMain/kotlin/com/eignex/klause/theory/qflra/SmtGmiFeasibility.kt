@@ -173,6 +173,7 @@ private fun solveCutTrial(
         budget.record(meter.work, meter.allocation)
         onStage("GMI_TRIAL_PROJECTION_WORK", meter.work)
         if (model == null || budget()) return null
+        val certGrant = budget.grant()
         certifyLpResult(
             model, attempt.first, attempt.second, cancellation = numericalStop,
             policy = solveContext.certificationPolicy,
@@ -180,7 +181,7 @@ private fun solveCutTrial(
             continuationLimits = owner.continuationLimits,
             fullContinuation = false,
             refinement = LpRefinementRequest(owner, owner.refinementCache, solveContext.refinementLimits),
-            reconstructionLimits = solveContext.reconstructionLimits,
+            reconstructionLimits = solveContext.reconstructionLimits(model, certGrant.work, certGrant.allocation),
             basisLimits = solveContext.basisLimits,
             claim = LpClaim.FEASIBLE_COMPLETION,
             certificationGrant = budget::grant,

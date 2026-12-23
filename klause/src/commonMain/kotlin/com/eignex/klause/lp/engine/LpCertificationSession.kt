@@ -25,10 +25,12 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility: Boolean = false,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
+        workLimit: Long = 0L,
     ): CertifiedLpResult {
         val observation = observer?.let { LpClaimObservation(claim, it) }
         return certifyWithin(model, solver, result, cancellation, observation, counterResults,
-            refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits).also {
+            refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits,
+            workLimit).also {
             observation?.finish(it, it.certificationReused)
         }
     }
@@ -65,6 +67,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         claim: LpClaim,
         acceptFloatInfeasibility: Boolean,
         continuationLimits: ExactContinuationLimits,
+        workLimit: Long,
     ): CertifiedLpResult {
         if (context.numericalDeductions && acceptFloatInfeasibility) {
             numericalLpRefutation(model, solver, result, cancellation, observer)
@@ -103,12 +106,13 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         } else {
             null
         }
+        val certWork = solveCertificationWork(workLimit, solver.lastMetrics.workOps, cancellation)
         val certified = certifyLpResult(
             model, solver, result, cancellation, observer, context.certificationPolicy,
             counterResults ?: checked, continuationCache = continuation, refinement = refinement,
             continuationLimits = continuationLimits,
             sparsePointRecovery = context.sparsePointRecovery, claim = claim,
-            reconstructionLimits = context.reconstructionLimits,
+            reconstructionLimits = context.reconstructionLimits(model, certWork),
             basisLimits = context.basisLimits,
         )
         ladderTimer.finish(certified.verdict.name)
