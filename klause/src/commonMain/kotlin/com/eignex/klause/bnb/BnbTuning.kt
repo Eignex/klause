@@ -4,12 +4,7 @@ package com.eignex.klause.bnb
 // one place so that each can be read against the others. The float margins are in `BnbMargins.kt`.
 
 // Root cut rounds.
-internal const val DEFAULT_ROOT_CUT_ROUNDS: Int = 6
 internal const val AGGRESSIVE_ROOT_CUT_ROUNDS: Int = 10
-internal const val MAX_ROOT_CUTS_PER_ROUND: Int = 24
-internal const val MAX_ROOT_CUTS: Int = 128
-internal const val ROOT_CUT_WORK_LIMIT: Long = 2_000_000L
-internal const val ROOT_CUT_ROUND_WORK_LIMIT: Long = 400_000L
 internal const val ROOT_CUT_SLICE_FRACTION: Double = 0.4
 
 // Fractional LP points between two rounding dives below the top of the tree.
