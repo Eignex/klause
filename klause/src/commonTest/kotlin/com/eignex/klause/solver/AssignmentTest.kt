@@ -243,6 +243,14 @@ class AssignmentTest {
     }
 
     @Test
+    fun `reading a float point as exact should drop the sign of a negative zero`() {
+        val point = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(-0.0, -0.5)).exactly()
+
+        assertEquals(listOf(0.0, -0.5), point?.reals?.toList())
+        assertEquals(listOf(BigFraction.ZERO, BigFraction.of(-1L, 2L)), point?.exactReals)
+    }
+
+    @Test
     fun `exact real should survive an infinite double projection`() {
         val exact = BigFraction.of(BIG_ONE shl 1024, BIG_ONE)
 

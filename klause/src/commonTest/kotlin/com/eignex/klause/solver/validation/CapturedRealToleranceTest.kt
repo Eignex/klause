@@ -416,6 +416,15 @@ class CapturedRealToleranceTest {
     }
 
     @Test
+    fun `a numerical point may hold a negative zero`() {
+        val accepts = assertNotNull(
+            capturedRealAcceptance(source(Product.real(0, 1, 2), reals = 3), ExecutionControl.Never),
+        )
+
+        assertTrue(accepts(point(0.0, 0.5, -0.0)))
+    }
+
+    @Test
     fun `a zero tolerance should leave completion exact`() {
         val exact = source(row(LinearOp.EQ, 0.25), tolerance = SourceTolerance())
 

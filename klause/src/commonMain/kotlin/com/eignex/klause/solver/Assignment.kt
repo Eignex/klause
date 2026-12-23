@@ -360,6 +360,13 @@ class Sample private constructor(
     }
 }
 
+// The point read as exact coordinates at its binary64 values, or null when one is not finite. An exact zero has no
+// sign, so a negative zero reads as the positive one.
+internal fun Sample.exactly(): Sample? {
+    val values = DoubleArray(numRealVars) { approximateRealValue(it) + 0.0 }
+    return copy(reals = values, exactReals = values.map { BigFraction.ofDouble(it) ?: return null })
+}
+
 internal class SnapshotValues<T>(values: List<T>) : AbstractList<T>() {
     private val snapshot = values.toList()
     override val size: Int get() = snapshot.size
