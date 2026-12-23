@@ -1,6 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MIN_NORMAL
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -18,17 +20,6 @@ import kotlin.math.max
 import kotlin.math.nextUp
 import kotlin.math.round
 import kotlin.math.sign
-
-internal const val FLOAT_EVIDENCE_TOLERANCE: Double = 1e-7
-
-// Unit roundoff of binary64: a reduced cost summed from k terms, each a double standing in for an exact cost or
-// coefficient, carries at most about (k + 4)·u·Σ|terms| error.
-internal const val UNIT_ROUNDOFF: Double = 1.1102230246251565e-16
-
-// Duals from a float basis solve carry error relative to the terms they price, beyond the summation's own rounding.
-// Purely relative, so a column priced only by tiny terms keeps a tiny margin; capped by the float tolerance itself.
-// It is sound only multiplied by a finite range: a column whose step only rows limit gets that range implied first.
-private const val DUAL_NOISE: Double = 1e-12
 
 // Exact duals enter the float sums as their nearest doubles, each within an ulp.
 private const val EXACT_DUAL_ROUNDING: Int = 2
@@ -441,7 +432,6 @@ internal class RowView(private val exact: FloatEvidenceModel, keepMembers: Boole
     private fun subnormal(a: Double): Boolean = a != 0.0 && abs(a) < MIN_NORMAL
 }
 
-private const val MIN_NORMAL: Double = 2.2250738585072014e-308
 private const val NONE_CITED: Int = -1
 
 // Exact folds one Farkas ray may take before its check; each scales the ray, so more rarely settle within a Long.
@@ -970,10 +960,6 @@ private fun wholeMultiples(ray: DoubleArray): DoubleArray {
     }
 }
 
-// Multipliers of a ray with largest magnitude one that count as zero beside the rest.
-private const val RAY_NOISE: Double = 1e-12
-private const val WHOLE_MULTIPLE_TOLERANCE: Double = 1e-9
-
 // `ray` scaled to a largest magnitude of one; null when it is zero or not finite.
 private fun normalizedRay(ray: DoubleArray): DoubleArray? {
     var largest = 0.0
@@ -1396,13 +1382,6 @@ private fun equalityIntegralObjective(
     }
     return null
 }
-
-// Slack below a numerical bound before any integral rounding: float noise of this size is not an objective step.
-private const val INTEGRAL_SLACK: Double = 1e-6
-private const val INTEGRAL_SLACK_RELATIVE: Double = 1e-9
-
-// Duals this far below the largest carry no information a binary64 basis solve can resolve.
-private const val NEGLIGIBLE_DUAL: Double = 1e-15
 
 // For `LpSolveContext.numericalDeductions`: whether `direction` improves the objective without leaving the box. It
 // moves no column toward a finite bound, and c·d is negative beyond the rounding of its binary64 sum.

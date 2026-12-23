@@ -238,5 +238,4 @@ private fun provenFloatOptimum(
 }
 
 private const val EXACT_DUAL_BUDGET_FRACTION: Double = 0.5
-private const val CLEANUP_PRICING_TOLERANCE: Double = 1e-12
 private const val CLEANUP_PIVOTS: Int = 100

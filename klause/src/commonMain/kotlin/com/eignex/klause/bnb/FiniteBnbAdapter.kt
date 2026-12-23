@@ -614,7 +614,7 @@ internal class FiniteBnbAdapter(
                     val gain = nextRes.objective - prevObj
                     current = nextRes
                     val scale = maxOf(1.0, abs(prevObj))
-                    if (gain <= TAILING_OFF_REL * scale) {
+                    if (gain <= CUT_TAILING_OFF_RELATIVE * scale) {
                         stalledRounds++
                         if (stalledRounds >= 2) break
                     } else {
@@ -663,7 +663,7 @@ internal class FiniteBnbAdapter(
         val unroundedBound = cert.lowerBound + objectiveConstant
         if (!unroundedBound.isFinite()) return BnbPropagationOutcome.Consistent()
         val gap = cutoff - unroundedBound
-        if (gap < -RC_FIX_TOL) return BnbPropagationOutcome.Infeasible()
+        if (gap < -REDUCED_COST_FIXING_TOLERANCE) return BnbPropagationOutcome.Infeasible()
         val safeGap = maxOf(0.0, gap)
         val n = minOf(workingModel.n, relaxation.colVarId.size)
         val tightened = ArrayList<BnbBoundChange>()
@@ -673,10 +673,10 @@ internal class FiniteBnbAdapter(
             val v = relaxation.colVarId[col]
             if (v < 0 || relaxation.colRealId[col] >= 0) continue
             val rc = cert.reducedCost(col)
-            if (!rc.isFinite() || abs(rc) <= RC_FIX_TOL) continue
+            if (!rc.isFinite() || abs(rc) <= REDUCED_COST_FIXING_TOLERANCE) continue
             val moveLimit = safeGap / abs(rc)
             if (!moveLimit.isFinite()) continue
-            val intMove = floor(moveLimit.nextUp() + RC_FIX_SAFETY).toLong()
+            val intMove = floor(moveLimit.nextUp() + REDUCED_COST_FIXING_SAFETY).toLong()
             if (intMove < 0L) continue
             if (relaxation.colIsBool[col]) {
                 if (session.boolValue(v) != null) continue
@@ -796,7 +796,7 @@ internal class FiniteBnbAdapter(
                 is LeafOutcome.Feasible -> {
                     val fixedLeaf = allDiscreteFixed() && outcome.optimalCompletion
                     val numLpOptimal = numericalMode && outcome.optimalCompletion && result.objective.isFinite() &&
-                        outcome.check.objective <= result.objective + INTEGRALITY_TOL
+                        outcome.check.objective <= result.objective + BNB_INTEGRALITY_TOLERANCE
                     return outcome.check.copy(canCloseLeaf = fixedLeaf || numLpOptimal)
                 }
                 LeafOutcome.Paused -> return BnbIncumbentCheck.Paused
@@ -875,7 +875,7 @@ internal class FiniteBnbAdapter(
             if (columnKind(col) == BnbColumnKind.REAL) continue
             val v = primal[col]
             if (!v.isFinite()) return false
-            if (abs(v - round(v)) > INTEGRALITY_TOL) return false
+            if (abs(v - round(v)) > BNB_INTEGRALITY_TOLERANCE) return false
         }
         return true
     }
@@ -1229,9 +1229,6 @@ internal class FiniteBnbAdapter(
     }
 
     companion object {
-        private const val INTEGRALITY_TOL = 1e-6
-        private const val RC_FIX_TOL = 1e-7
-        private const val RC_FIX_SAFETY = 1e-6
         private const val ROUNDING_CADENCE = 8L
         private const val DEFAULT_ROOT_CUT_ROUNDS = 6
         private const val AGGRESSIVE_ROOT_CUT_ROUNDS = 10
@@ -1240,7 +1237,6 @@ internal class FiniteBnbAdapter(
         private const val ROOT_CUT_WORK_LIMIT = 2_000_000L
         private const val ROOT_ROUND_WORK_LIMIT = 400_000L
         private const val ROOT_CUT_SLICE_FRACTION = 0.4
-        private const val TAILING_OFF_REL = 1e-5
 
         // Attempt to open a `FiniteBnbAdapter` for `problem` + `objective`. Distinguishes proven root
         // infeasibility from models whose LP relaxation cannot be emitted.

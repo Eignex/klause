@@ -496,7 +496,7 @@ private fun LpEngine.perturbRounding(
         live.add(col)
         val t = targetOfCol(relaxation, intTarget, boolTarget, col) ?: continue
         val f = abs(primal[col] - t)
-        if (f > PUMP_FRAC_TOL) {
+        if (f > LP_INTEGRALITY_TOLERANCE) {
             cols.add(col)
             fracs.add(f)
         }
@@ -1051,7 +1051,5 @@ private const val PUMP_MAX_RESTARTS = 8
 
 // Flips per perturbation are this plus a random amount up to it.
 private const val PUMP_MIN_FLIP = 3
-
-private const val PUMP_FRAC_TOL = 1e-6
 
 private const val PUMP_ASSEMBLY_MAX_STORAGE_UNITS = 262_144L

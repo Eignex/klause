@@ -38,7 +38,7 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
         val initial = linearize(from, stop) ?: return null
         var system = initial
         var rounds = 0
-        while (system.error > SETTLED && rounds++ < MAX_ROUNDS) system = advance(system, stop) ?: break
+        while (system.error > POLISH_SETTLED && rounds++ < MAX_ROUNDS) system = advance(system, stop) ?: break
         return system.point.takeIf { system !== initial && !stop() }
     }
 
@@ -107,7 +107,7 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
             for (k in arguments.indices) {
                 if (!movable[op.arguments[k]]) continue
                 val at = arguments[k]
-                val width = SLOPE_WIDTH * max(1.0, abs(at))
+                val width = POLISH_SLOPE_WIDTH * max(1.0, abs(at))
                 arguments[k] = at + width
                 val above = value()
                 arguments[k] = at - width
@@ -156,7 +156,7 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
             val gradient = transposed(residual)
             val direction = gradient.copyOf()
             var energy = gradient.squared()
-            val settled = energy * GRADIENT_DECREASE * GRADIENT_DECREASE
+            val settled = energy * POLISH_GRADIENT_DECREASE * POLISH_GRADIENT_DECREASE
             for (iteration in 0 until minOf(rows, MAX_ITERATIONS)) {
                 if (energy <= settled) break
                 stop.charge(1L + columns.size / ENTRIES_PER_CHARGE)
@@ -205,9 +205,6 @@ internal class SpatialPointPolish(private val graph: SpatialExpressionGraph, pri
         const val MAX_ROUNDS = 12
         const val MAX_ITERATIONS = 200
         const val REQUIRED_DECREASE = 0.5
-        const val SETTLED = 1e-15
-        const val GRADIENT_DECREASE = 1e-8
-        const val SLOPE_WIDTH = 1e-6
         const val INITIAL_ENTRIES = 32
         const val INITIAL_ROWS = 16
         const val ENTRIES_PER_CHARGE = 16

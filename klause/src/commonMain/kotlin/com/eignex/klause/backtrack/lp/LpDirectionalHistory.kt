@@ -158,7 +158,7 @@ internal class LpDirectionalHistory(
         if (pointScope !== scope || !point.isFinite()) return
         val fraction = point - floor(point)
         val distance = if (up) 1.0 - fraction else fraction
-        if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return
+        if (distance <= LP_INTEGRALITY_TOLERANCE || distance >= 1.0 - LP_INTEGRALITY_TOLERANCE) return
         val gain = (bound - objective) / distance
         if (!gain.isFinite() || gain < 0.0) return
         recordGain(variable, up, gain, scope, probe = true)
@@ -237,7 +237,7 @@ internal class LpDirectionalHistory(
         trimParents(depth)
         if (depth !in 0 until MAX_DEPTH || !objective.isFinite() || !value.isFinite()) return
         val fraction = value - floor(value)
-        if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return
+        if (fraction <= LP_INTEGRALITY_TOLERANCE || fraction >= 1.0 - LP_INTEGRALITY_TOLERANCE) return
         val records = parents ?: run {
             charge(MAX_DEPTH.toLong())
             arrayOfNulls<Parent>(MAX_DEPTH).also { parents = it }
@@ -286,7 +286,7 @@ internal class LpDirectionalHistory(
             else -> return
         }
         val distance = if (up) floor + 1.0 - parent.value else parent.value - floor
-        if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return
+        if (distance <= LP_INTEGRALITY_TOLERANCE || distance >= 1.0 - LP_INTEGRALITY_TOLERANCE) return
         pending = Pending(parent, up, distance, level)
     }
 
@@ -339,7 +339,7 @@ internal class LpDirectionalHistory(
         expire(history.up)
         if (!history.down.stable || !history.up.stable) return null
         val fraction = value - floor(value)
-        if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return null
+        if (fraction <= LP_INTEGRALITY_TOLERANCE || fraction >= 1.0 - LP_INTEGRALITY_TOLERANCE) return null
         return history
     }
 
@@ -349,7 +349,7 @@ internal class LpDirectionalHistory(
         expire(history.down)
         expire(history.up)
         val fraction = value - floor(value)
-        if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return null
+        if (fraction <= LP_INTEGRALITY_TOLERANCE || fraction >= 1.0 - LP_INTEGRALITY_TOLERANCE) return null
         if (history.down.count == 0 || history.up.count == 0) return null
         if (history.down.count >= RELIABILITY && history.up.count >= RELIABILITY) return null
         if (history.down.count == history.up.count) return null
@@ -382,6 +382,5 @@ internal class LpDirectionalHistory(
         const val MAX_DEPTH = 128
         const val MAX_CANDIDATES = 8192
         const val RELIABILITY = 2
-        const val DISTANCE_TOL = 1e-6
     }
 }

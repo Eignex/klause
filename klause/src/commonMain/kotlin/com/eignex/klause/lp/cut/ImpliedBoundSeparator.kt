@@ -34,7 +34,7 @@ internal class ImpliedBoundSeparator(private val maxCandidates: Int = DEFAULT_MA
                 val cut = impliedBoundCut(fromLit, toLit, boolColOf) ?: continue
                 val fromVal = litValue(fromLit, boolColOf, ctx)
                 val toVal = litValue(toLit, boolColOf, ctx)
-                if (fromVal - toVal > VIOLATION_TOL) cuts.add(cut)
+                if (fromVal - toVal > CUT_VIOLATION_TOLERANCE) cuts.add(cut)
             }
         }
         return if (cancellation()) emptyList() else cuts
@@ -48,8 +48,6 @@ internal class ImpliedBoundSeparator(private val maxCandidates: Int = DEFAULT_MA
 
     internal companion object {
         const val DEFAULT_MAX_CANDIDATES: Int = 512
-
-        private const val VIOLATION_TOL: Double = 1e-6
 
         fun impliedBoundCut(fromLit: Int, toLit: Int, boolColOf: IntArray): Cut? {
             val fv = Lit.variable(fromLit)

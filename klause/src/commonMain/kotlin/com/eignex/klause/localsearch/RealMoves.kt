@@ -98,7 +98,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
     // line, and scale is a length that counts as an ordinary step.
     private fun explore(sink: MoveSink, driver: Int, real: Int, scale: Double) {
         load(1.0)
-        val least = BLOCKED * scale
+        val least = REAL_STEP_BLOCKED * scale
         measure()
         val ahead = if (forward <= least) forwardLimit else NO_LIMIT
         val behind = if (backward <= least) backwardLimit else NO_LIMIT
@@ -127,7 +127,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
                     }
                 }
                 measure()
-                if (forward > BLOCKED * scale) {
+                if (forward > REAL_STEP_BLOCKED * scale) {
                     climb(sink, forward, 0.0, scale)
                     return
                 }
@@ -154,7 +154,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
             if (!turn(limit)) return false
             measure()
             if (forwardLimit == NO_LIMIT && line.largest == 0.0) return false
-            if (forward > BLOCKED * scale) return true
+            if (forward > REAL_STEP_BLOCKED * scale) return true
             limit = forwardLimit
         }
     }
@@ -177,7 +177,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
                 if (drift != 0.0) change.addScaled(partners[k], -drift / partnerRates[k])
             }
             val partnerRate = rate(limit, change)
-            if (abs(partnerRate) <= PARALLEL * change.largest) continue
+            if (abs(partnerRate) <= REAL_RATE_PARALLEL * change.largest) continue
             val step = -approach / partnerRate
             val value = state.assignment.realValue(free)
             val atBound = if (step > 0.0) value >= problem.realUpper[free] else value <= problem.realLower[free]
@@ -200,7 +200,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
         forwardLimit = NO_LIMIT
         backwardLimit = NO_LIMIT
         measuredRows.clear()
-        val negligible = PARALLEL * line.largest
+        val negligible = REAL_RATE_PARALLEL * line.largest
         for (i in 0 until line.size) {
             val real = line.columnAt(i)
             val rate = line[real]
@@ -220,7 +220,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
                     sum += term
                     size += abs(term)
                 }
-                if (abs(sum) <= PARALLEL * size) continue
+                if (abs(sum) <= REAL_RATE_PARALLEL * size) continue
                 limit(
                     sum, row.room(state, factorId, rising = true), row.room(state, factorId, rising = false),
                     2 * (problem.numRealVars + factorId),
@@ -276,7 +276,7 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
         if (behind.isFinite() && behind > 0.0) step(sink, -behind)
         val open = OPEN_REACH * scale
         val span = (if (ahead.isFinite()) ahead else open) + (if (behind.isFinite()) behind else open)
-        val shortest = SHORTEST_STEP * minOf(span, scale)
+        val shortest = REAL_SHORTEST_STEP * minOf(span, scale)
         if (shortest <= 0.0) return
         var length = minOf(span, Double.MAX_VALUE) / 2
         while (length >= shortest) {
@@ -332,8 +332,8 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
         val upper = problem.realUpper[real]
         return when {
             value in lower..upper -> value
-            value > upper && value - upper <= BOUND_ROUNDING * maxOf(1.0, abs(upper)) -> upper
-            value < lower && lower - value <= BOUND_ROUNDING * maxOf(1.0, abs(lower)) -> lower
+            value > upper && value - upper <= REAL_BOUND_ROUNDING * maxOf(1.0, abs(upper)) -> upper
+            value < lower && lower - value <= REAL_BOUND_ROUNDING * maxOf(1.0, abs(lower)) -> lower
             else -> Double.NaN
         }
     }
@@ -345,13 +345,5 @@ internal class RealMoves(private val state: LocalSearchState, private val suppor
         // Ordinary steps an open side reaches in one move.
         const val OPEN_REACH = 8.0
         const val STEP_RATIO = 4.0
-        const val SHORTEST_STEP = 1e-8
-
-        // Share of an ordinary step below which a line goes nowhere.
-        const val BLOCKED = 1e-12
-
-        // Relative size below which a rate is rounding and the line runs parallel to a limit.
-        const val PARALLEL = 1e-12
-        const val BOUND_ROUNDING = 1e-12
     }
 }

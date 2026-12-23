@@ -45,8 +45,5 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
         cancelled = { params.cancellation() })
 }
 
-// Below this a variable is effectively LP-integral or cost-free, so the configured selector decides.
-private const val LP_BRANCH_MIN_SCORE = 1e-9
-
 // The per-decision scan is O(vars).
 private const val LP_BRANCH_SCAN_CAP = 8192

@@ -249,7 +249,7 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
                     val value = function.value(state, reader)
                     if (!value.isFinite()) return false
                     val remainder = value - reader.at(function.result)
-                    if (abs(remainder) <= SETTLED * maxOf(1.0, abs(value))) continue
+                    if (abs(remainder) <= REAL_EQUATION_SETTLED * maxOf(1.0, abs(value))) continue
                     settled = false
                     forEachDetermined(count + e) { real, slope -> point[real] = reader.at(real) + slope * remainder }
                 }
@@ -273,7 +273,7 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
                 else if (column in point) drift += weight * (point[column] - state.assignment.realValue(column))
             }
             val value = state.assignment.realValue(real) - drift / own
-            if (abs(own) >= RESOLVE_WEIGHT * largest && value.isFinite()) point[real] = value
+            if (abs(own) >= REAL_RESOLVE_WEIGHT * largest && value.isFinite()) point[real] = value
         }
 
         // Writes the computed reals themselves, because some relations compare them bit for bit.
@@ -372,7 +372,7 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
             solved[e].forEach { key, value ->
                 state.checkScoringWork()
                 val change = -weight * value
-                if (abs(row.addTo(key, change)) <= CANCELLED * abs(change)) row.remove(key)
+                if (abs(row.addTo(key, change)) <= REAL_WEIGHT_CANCELLED * abs(change)) row.remove(key)
             }
         }
 
@@ -381,12 +381,12 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
         private fun choosePivot(row: MutableIntDoubleMap, result: Int): Int {
             var largest = 0.0
             row.forEach { key, weight -> if (key < count) largest = maxOf(largest, abs(weight)) }
-            if (abs(row.getOrDefault(result, 0.0)) > RESULT_WEIGHT * largest) return result
+            if (abs(row.getOrDefault(result, 0.0)) > REAL_RESULT_WEIGHT * largest) return result
             var best = -1
             var bestRank = Int.MAX_VALUE
             var bestWeight = 0.0
             row.forEach { key, weight ->
-                if (key < count && weight != 0.0 && abs(weight) >= PIVOT_WEIGHT * largest) {
+                if (key < count && weight != 0.0 && abs(weight) >= REAL_PIVOT_WEIGHT * largest) {
                     val rank = (if (read[key]) 2 else 0) + (if (supported[key]) 1 else 0)
                     val heavier = abs(weight) > bestWeight || (abs(weight) == bestWeight && key < best)
                     if (rank < bestRank || (rank == bestRank && heavier)) {
@@ -419,14 +419,5 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
         const val OPENED: Byte = 1
         const val ORDERED: Byte = 2
         const val NEWTON_ROUNDS = 12
-
-        // Relative remainder at which a computed real counts as met.
-        const val SETTLED = 1e-14
-
-        // Relative size below which a difference of two weights is rounding.
-        const val CANCELLED = 1e-12
-        const val PIVOT_WEIGHT = 1e-2
-        const val RESULT_WEIGHT = 1e-6
-        const val RESOLVE_WEIGHT = 1e-3
     }
 }

@@ -80,8 +80,6 @@ internal object MatrixRowSweep {
     private const val DIOPHANTINE_SIZE_CAP = 4096L
     private const val POLL_STRIDE = 64
     private const val HALF_LONG_LIMIT = 1L shl 31
-    private const val SAFE_INT_DOUBLE_LIMIT = 4.5e15
-    private const val HIGHAM_U = 1.2e-16
 
     fun sweep(
         matrix: PresolveMatrix,

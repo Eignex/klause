@@ -30,7 +30,7 @@ import kotlin.math.floor
 internal fun reconstructRational(
     value: Double,
     maxDenominator: Long = DEFAULT_MAX_DENOMINATOR,
-    tolerance: Double = DEFAULT_TOLERANCE,
+    tolerance: Double = RECONSTRUCTION_TOLERANCE,
     onStep: (() -> Unit)? = null,
 ): Rational? {
     if (!value.isFinite() || maxDenominator < 1L || !tolerance.isFinite() || tolerance < 0.0) return null
@@ -85,7 +85,7 @@ private fun mulAdd(a: Long, b: Long, c: Long): Long? {
 internal fun reconstructIntegerVector(
     values: DoubleArray,
     maxDenominator: Long = DEFAULT_MAX_DENOMINATOR,
-    tolerance: Double = DEFAULT_TOLERANCE,
+    tolerance: Double = RECONSTRUCTION_TOLERANCE,
 ): LongArray? {
     val parts = arrayOfNulls<Rational>(values.size)
     var common = 1L
@@ -117,9 +117,6 @@ private fun lcm(a: Long, b: Long): Long? {
 // Denominators above this are not plausibly what a float was rounded from: well above the small determinants of a
 // sparse simplex basis, far below where the common denominator would overflow.
 private const val DEFAULT_MAX_DENOMINATOR = 1L shl 40
-
-// A float carries about sixteen digits; this leaves margin for the arithmetic that produced it.
-private const val DEFAULT_TOLERANCE = 1e-9
 
 // Convergent denominators grow at least as fast as the Fibonacci numbers, which pass 2⁴⁰ by the sixtieth.
 private const val MAX_TERMS = 64

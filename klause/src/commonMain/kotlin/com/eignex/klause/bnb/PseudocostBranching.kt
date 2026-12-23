@@ -31,7 +31,7 @@ internal class PseudocostStore(
     fun observe(column: Int, upper: Boolean, deltaObjective: Double, fraction: Double) {
         if (column < 0 || !deltaObjective.isFinite() || !fraction.isFinite()) return
         val dist = if (upper) fraction else 1.0 - fraction
-        if (dist <= FRACTION_EPS) return
+        if (dist <= PSEUDOCOST_FRACTION_FLOOR) return
         val gain = max(0.0, deltaObjective) / dist
         if (!gain.isFinite()) return
         if (upper) {
@@ -73,14 +73,12 @@ internal class PseudocostStore(
 
     // Achterberg product score: `max(d-, eps) * max(d+, eps)`.
     fun score(downGain: Double, upGain: Double): Double =
-        max(downGain, SCORE_EPS) * max(upGain, SCORE_EPS)
+        max(downGain, PSEUDOCOST_SCORE_FLOOR) * max(upGain, PSEUDOCOST_SCORE_FLOOR)
 
     fun estimatedScore(column: Int, fraction: Double): Double =
         score(estimatedDownGain(column, fraction), estimatedUpGain(column, fraction))
 
     companion object {
-        const val SCORE_EPS = 1e-6
-        const val FRACTION_EPS = 1e-9
         const val DEFAULT_PSEUDOCOST = 1.0
     }
 }

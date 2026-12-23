@@ -89,9 +89,6 @@ internal fun certifyLpBoundAtTarget(
     return if (rounded == null || accepted.value > rounded.value) accepted else rounded
 }
 
-// Decides only whether the exact solve is worth trying; the certified value decides the claim.
-private const val BOUND_TARGET_TOLERANCE = 1e-6
-
 internal fun LpModel.exactConflictSupport(conflict: BigRationalConflict): LpExactSupport? {
     val y = MutableList(m) { BigFraction.ZERO }
     for (i in conflict.rows.indices) y[conflict.rows[i]] -= conflict.multipliers[i]

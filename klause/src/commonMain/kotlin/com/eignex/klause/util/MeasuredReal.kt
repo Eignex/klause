@@ -177,13 +177,13 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
             var tail = productTail(left.hi, right.hi, leading)
             if (tail.isNaN()) {
                 tail = 0.0
-                inherited += abs(leading) * UNIT + Double.MIN_VALUE
+                inherited += abs(leading) * UNIT_ROUNDOFF + Double.MIN_VALUE
             }
             if (left.lo == 0.0 && right.lo == 0.0) return add(sign * leading, sign * tail, inherited)
             val first = left.hi * right.lo
             val second = left.lo * right.hi
             val third = left.lo * right.lo
-            inherited += widened((abs(first) + abs(second) + abs(third)) * UNIT + 3 * Double.MIN_VALUE)
+            inherited += widened((abs(first) + abs(second) + abs(third)) * UNIT_ROUNDOFF + 3 * Double.MIN_VALUE)
             add(sign * leading, sign * tail, inherited)
             return add(sign * first, sign * second, 0.0).add(sign * third, 0.0, 0.0)
         }
@@ -234,7 +234,7 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
             if (leading == value) return exact(high)
             val rest = value - leading
             val low = rest.toDouble()
-            val error = if (BigFraction.ofDouble(low) == rest) 0.0 else abs(low) * UNIT + Double.MIN_VALUE
+            val error = if (BigFraction.ofDouble(low) == rest) 0.0 else abs(low) * UNIT_ROUNDOFF + Double.MIN_VALUE
             return MeasuredReal(high, low, error)
         }
 
@@ -281,9 +281,8 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
             if (degree == 0) ONE else exact(degree.toDouble()).reciprocal()
         }
 
-        private const val UNIT = 1.1102230246251565E-16 // 2^-53
         private const val ERROR_ROUNDING = 1.7763568394002505E-15 // 2^-49
-        private const val CORRECTION_ROUNDING = 8.0 * UNIT
+        private const val CORRECTION_ROUNDING = 8.0 * UNIT_ROUNDOFF
         private const val VELTKAMP = 134_217_729.0 // 2^27 + 1
         private const val TINY_PRODUCT = 1e-250
         private const val PAIR_RESOLUTION = 8.271806125530277E-25 // 2^-80

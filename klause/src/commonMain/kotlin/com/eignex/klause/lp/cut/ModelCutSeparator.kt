@@ -65,8 +65,6 @@ internal class ModelCut(
 //    fractional variable.
 // 4. Efficacy ranking and orthogonality filtering via `selectNonparallelCuts`.
 internal object ModelCutSeparator {
-    private const val FRAC_TOL = 1e-6
-    private const val MIN_EFFICACY = 1e-4
     private const val MAX_COSINE = 0.95
     private const val MAX_MIR_ROWS = 512
     private const val MAX_PAIR_ROWS = 64
@@ -164,7 +162,7 @@ internal object ModelCutSeparator {
         val norm = sqrt(normSq)
         if (norm <= 0.0) return null
         val efficacy = (lhs - rhs) / norm
-        if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) return null
+        if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) return null
         val exactCoeffs = List(size) { idx ->
             val v = terms.coefficientAt(idx)
             BigFraction.ofLong(if (flip) -v else v)
@@ -253,7 +251,7 @@ internal object ModelCutSeparator {
                 if (model.column(col).integral) {
                     val v = if (col in primal.indices) primal[col] else 0.0
                     val f = v - floor(v)
-                    if (f > FRAC_TOL && f < 1.0 - FRAC_TOL) hasFracInt = true
+                    if (f > CUT_FRACTION_TOLERANCE && f < 1.0 - CUT_FRACTION_TOLERANCE) hasFracInt = true
                 } else {
                     pureInt = false
                 }
@@ -445,7 +443,7 @@ internal object ModelCutSeparator {
                 if (!model.column(pCol).integral) continue
                 val pv = if (pCol in primal.indices) primal[pCol] else 0.0
                 val pf = pv - floor(pv)
-                if (pf <= FRAC_TOL || pf >= 1.0 - FRAC_TOL) continue
+                if (pf <= CUT_FRACTION_TOLERANCE || pf >= 1.0 - CUT_FRACTION_TOLERANCE) continue
                 val d = abs(shiftedCoeff[pivot])
                 if (!d.isFinite() || d <= 1e-9) continue
                 divisorsTried++
@@ -546,7 +544,7 @@ internal object ModelCutSeparator {
                 val norm = sqrt(normSq)
                 if (norm <= 0.0) continue
                 val efficacy = (lhs - unshiftedRhs) / norm
-                if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) continue
+                if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) continue
 
                 val colArr = outCols.toIntArray()
                 val coeffArr = DoubleArray(outCoeffs.size) { outCoeffs[it] }
@@ -638,7 +636,7 @@ internal object ModelCutSeparator {
                 if (!model.column(pCol).integral) continue
                 val pv = if (pCol in primal.indices) primal[pCol] else 0.0
                 val pf = pv - floor(pv)
-                if (pf <= FRAC_TOL || pf >= 1.0 - FRAC_TOL) continue
+                if (pf <= CUT_FRACTION_TOLERANCE || pf >= 1.0 - CUT_FRACTION_TOLERANCE) continue
                 val rawD = shiftedCoeff[pivot]
                 val d = if (rawD.signum() < 0) rawD.negated() else rawD
                 if (d.isZero || !withinBitBudget(d)) continue
@@ -702,7 +700,7 @@ internal object ModelCutSeparator {
                 val norm = sqrt(normSq)
                 if (!rhsD.isFinite() || norm <= 0.0) continue
                 val efficacy = (lhs - rhsD) / norm
-                if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) continue
+                if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) continue
 
                 val colArr = outCols.toIntArray()
                 val coeffArr = DoubleArray(outDoubles.size) { outDoubles[it] }
@@ -812,7 +810,7 @@ internal object ModelCutSeparator {
                 if (norm <= 0.0) continue
                 val rhsD = rhsX.toDouble()
                 val efficacy = (lhs - rhsD) / norm
-                if (!efficacy.isFinite() || efficacy <= MIN_EFFICACY) continue
+                if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) continue
 
                 val colArr = cols.toIntArray()
                 val order = com.eignex.util.arrays.argsortBy(colArr.size) { a, b -> colArr[a].compareTo(colArr[b]) }

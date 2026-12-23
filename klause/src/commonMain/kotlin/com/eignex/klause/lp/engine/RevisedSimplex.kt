@@ -15,6 +15,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
@@ -73,7 +74,7 @@ internal class RevisedSimplex(
     private val pricing: LpPricingOptions = LpPricingOptions(),
     private val reuseRationalOrder: Boolean = true,
     private val scalingOptions: LpScalingOptions = LpScalingOptions(),
-    private val primalPricingTolerance: Double = TOL,
+    private val primalPricingTolerance: Double = SIMPLEX_TOLERANCE,
     private val syntheticWorkEnabled: Boolean = false,
     private val phaseOneLongSteps: Boolean = true,
     private val phaseOneIncrementalValues: Boolean = true,
@@ -168,8 +169,8 @@ internal class RevisedSimplex(
     internal val lastNumericalMetrics: SimplexNumericalMetrics get() = observations.numericalMetrics
     override val lastTermination: LpFloatTermination? get() = observations.termination
     private var numericalFailure = false
-    private val tolerance = TOL
-    private val feasibilityTolerance = FEAS_TOL
+    private val tolerance = SIMPLEX_TOLERANCE
+    private val feasibilityTolerance = SIMPLEX_FEASIBILITY_TOLERANCE
     private fun cost(column: Int): Double = numerical.costD(column)
     private val solveControl = SimplexSolveControl(model.m, model.numVars, iterationLimit, workLimit, cancellation)
     private val m = model.m
@@ -473,7 +474,7 @@ internal class RevisedSimplex(
         var count = 0
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
-            if (abs(cost(j) - products[j]) <= TOL) count++
+            if (abs(cost(j) - products[j]) <= SIMPLEX_TOLERANCE) count++
         }
         observations.degenerateColumns = count
     }
@@ -3258,12 +3259,6 @@ internal class RevisedSimplex(
     }
 
     private companion object {
-        const val TOL: Double = 1e-7
-
-        const val THEORY_SUPPORT_TOLERANCE: Double = 1e-7
-
-        const val FEAS_TOL: Double = 1e-7
-
         const val CANCEL_POLL: Int = 32
 
         const val MAX_SOLVE_RESTARTS: Int = 4

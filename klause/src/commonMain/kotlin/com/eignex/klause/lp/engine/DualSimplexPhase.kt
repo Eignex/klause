@@ -945,17 +945,12 @@ internal class DualSimplexPhase(
         // A Devex weight below this fraction of the computed pivotal-row norm is corrected.
         const val DEVEX_WEIGHT_THRESHOLD: Double = 0.25
 
-        // Theory pricing samples only pivots large enough to be meaningful at simplex tolerance.
-        const val THEORY_PIVOT_MAGNITUDE_FLOOR: Double = 1e-6
-
         const val THEORY_SAMPLE_LIMIT: Int = 8
 
         const val GOLDEN_GAMMA: Long = -7046029254386353131L
         const val MIX_MULTIPLIER_1: Long = -4658895280553007687L
         const val MIX_MULTIPLIER_2: Long = -7723592293110705685L
         const val CANCEL_POLL: Int = 32
-        const val PIVOT_RELATIVE_ERROR: Double = 1e-7
-        const val ROUNDING_MARGIN: Double = 1.0e-14
 
         // Widening rounds before the basis goes to the primal: past 1e15 a seat swamps double precision.
         const val MAX_ARTIFICIAL_WIDENINGS: Int = 2

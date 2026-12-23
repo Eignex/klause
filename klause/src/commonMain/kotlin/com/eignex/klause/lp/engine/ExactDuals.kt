@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.linalg.SparseMatrix
@@ -376,7 +377,7 @@ private class ExactDualRefinement(
             val above = quotientAbove(numerator.abs(), denominator) ?: throw ExactDualStop(ExactDualDecline.NONFINITE)
             val nearest = quotientNearest(numerator.abs(), denominator)
             // A subnormal loses the relative accuracy the check's rounding band assumes.
-            if (!nearest.isFinite() || nearest < MIN_NORMAL_DUAL) throw ExactDualStop(ExactDualDecline.NONFINITE)
+            if (!nearest.isFinite() || nearest < MIN_NORMAL) throw ExactDualStop(ExactDualDecline.NONFINITE)
             approximations[i] = if (numerator.signum() < 0) -nearest else nearest
             magnitudes[i] = above
         }
@@ -515,7 +516,6 @@ private const val POW2_STEP = 1000
 private const val POW2_LIMIT = 1L shl 20
 private const val LN2 = 0.6931471805599453
 private const val TERMS_FLOOR = 5.421010862427522e-20
-private const val MIN_NORMAL_DUAL = 2.2250738585072014e-308
 
 // Reconstruction first tries at this precision and then at each quarter more; the margin keeps the precision
 // estimate below the bits the residual actually vouches for.
