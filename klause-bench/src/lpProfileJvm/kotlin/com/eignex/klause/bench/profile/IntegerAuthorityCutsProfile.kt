@@ -43,9 +43,9 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
 
-/** Measures point separation or frontier traversal over the same exact binary source. */
+/** Measures the root bound with source cuts, or a frontier traversal, over the same exact binary source. */
 object IntegerAuthorityCutsProfile {
-    /** Verify the planned OPB bytes and measure one use of the point-selection policy. */
+    /** Verify the planned OPB bytes and measure one root bound or one traversal. */
     @JvmStatic
     fun main(args: Array<String>) {
         val bytes = Files.readAllBytes(Path.of(args[2]))
