@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -8,6 +7,7 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move.Compound
 import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import kotlin.random.Random
@@ -83,7 +83,7 @@ class IncreasingInvariantTest {
             factors = arrayOf<Factor>(Increasing(intArrayOf(0, 1, 2), strict = false)),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.startAt(5, 1, 3)
+        state.assignAndRecompute(5, 1, 3)
         val sink = MoveSink()
 
         state.factors[0].proposeRepairMoves(state, 0, sink)

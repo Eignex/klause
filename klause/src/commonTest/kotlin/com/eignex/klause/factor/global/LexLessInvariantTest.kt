@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -8,6 +7,7 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move.Compound
 import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import kotlin.random.Random
 import kotlin.test.Test
@@ -42,7 +42,7 @@ class LexLessInvariantTest {
             factors = arrayOf<Factor>(factor),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.startAt(3, 1, 2, 4)
+        state.assignAndRecompute(3, 1, 2, 4)
         assertTrue(state.factors[0].isViolated(state, 0))
         val sink = MoveSink()
         state.factors[0].proposeRepairMoves(state, 0, sink)
@@ -61,7 +61,7 @@ class LexLessInvariantTest {
             factors = arrayOf<Factor>(factor),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.startAt(4, 2)
+        state.assignAndRecompute(4, 2)
         assertTrue(state.factors[0].isViolated(state, 0))
         val sink = MoveSink()
         state.factors[0].proposeRepairMoves(state, 0, sink)
@@ -87,7 +87,7 @@ class LexLessInvariantTest {
             factors = arrayOf<Factor>(factor),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.startAt(4, 2)
+        state.assignAndRecompute(4, 2)
         val sink = MoveSink()
 
         state.factors[0].proposeRepairMoves(state, 0, sink)

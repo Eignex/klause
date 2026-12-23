@@ -1,11 +1,11 @@
 package com.eignex.klause.factor.table
 
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import kotlin.random.Random
 import kotlin.test.Test
@@ -29,7 +29,7 @@ class RegularInvariantTest {
     fun `reinitialization should forget accepting paths from the previous assignment`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(1, 2) }, arrayOf(endsWith2Factor(2)))
         val state = LocalSearchState(problem.bake(), Random(7))
-        state.startAt(1, 2)
+        state.assignAndRecompute(1, 2)
 
         state.assignment.setInt(1, 1)
         state.recompute()

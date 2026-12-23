@@ -1,12 +1,12 @@
 package com.eignex.klause.factor.circuit
 
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import kotlin.random.Random
 import kotlin.test.Test
@@ -29,7 +29,7 @@ class CircuitInvariantTest {
     fun `applying a move that breaks the cycle should raise the cost`() {
         val problem = fourNodeProblem()
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.startAt(1, 2, 3, 0)
+        state.assignAndRecompute(1, 2, 3, 0)
         assertEquals(0, state.cost)
         state.apply(IntSet(0, 2))
         assertTrue(state.cost > 0)

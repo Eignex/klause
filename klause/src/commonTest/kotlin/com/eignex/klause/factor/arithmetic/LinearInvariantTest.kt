@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.assertClears
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -10,6 +9,7 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import kotlin.random.Random
 import kotlin.test.Test
@@ -65,7 +65,7 @@ class LinearInvariantTest {
                     arrayOf<Factor>(Linear(intArrayOf(coefficient, coefficient), intArrayOf(0, 1), op, bound)),
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-                state.startAt(initial, initial)
+                state.assignAndRecompute(initial, initial)
 
                 state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
                 val moves = state.moveSink.list.toList()
@@ -76,7 +76,7 @@ class LinearInvariantTest {
                     "$op $coefficient",
                 )
                 for (move in moves) {
-                    state.startAt(initial, initial)
+                    state.assignAndRecompute(initial, initial)
                     val before = state.cost
                     val predicted = state.netDelta(move)
 
@@ -104,7 +104,7 @@ class LinearInvariantTest {
                     arrayOf<Factor>(Linear(intArrayOf(coefficient, coefficient), intArrayOf(0, 1), op, bound)),
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-                state.startAt(3L - target, if (decreasing) 10L else 0L)
+                state.assignAndRecompute(3L - target, if (decreasing) 10L else 0L)
                 val before = state.cost
 
                 state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
@@ -132,7 +132,7 @@ class LinearInvariantTest {
             factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 6)),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.startAt(4, 2)
+        state.assignAndRecompute(4, 2)
         assertTrue(state.factors[0].isViolated(state, 0))
         val sink = MoveSink()
 

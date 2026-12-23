@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.startAt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
@@ -8,6 +7,7 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -101,7 +101,7 @@ class AffineDistinctInvariantTest {
         })
         val source = Problem(0, 3, Array(3) { IntDomain(0, 2) }, arrayOf(factor))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
-        state.startAt(1, 2, 0)
+        state.assignAndRecompute(1, 2, 0)
         val move = Move.IntSet(0, 0)
 
         assertEquals(1L, state.cost)
@@ -122,7 +122,7 @@ class AffineDistinctInvariantTest {
             })
             val source = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, arrayOf(factor))
             val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
-            state.startAt(0, 1, 0)
+            state.assignAndRecompute(0, 1, 0)
             for (variable in 0..2) {
                 for (value in -2L..2L) {
                     val move = Move.IntSet(variable, value)
