@@ -1,11 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.LinearPropagator
-import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
-import com.eignex.klause.factor.arithmetic.internals.floorDivLong
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -175,7 +174,7 @@ internal class IntegerConflictRow private constructor(
             val coefficient = coefficients[index].toLongExact()
             if (residual == Long.MIN_VALUE && coefficient == -1L) return null
             visit(state, budget)
-            val next = if (coefficient > 0) floorDivLong(residual, coefficient) else ceilDivLong(residual, coefficient)
+            val next = if (coefficient > 0) residual.floorDiv(coefficient) else ceilDivLong(residual, coefficient)
             val domain = domains[index]
             val tightens = if (coefficient > 0) next < domain.max else next > domain.min
             if (tightens && state.inDomainAt(variables[index], next, trail, domain)) return true
@@ -674,7 +673,7 @@ internal class IntegerConflictRow private constructor(
             }
             if (divisor == 1L) return fromWords(kept, keptCoefficients, size, bound, guard)
             budget?.scalarWords()
-            return fromWords(kept, keptCoefficients, size, floorDivLong(bound, divisor), guard)
+            return fromWords(kept, keptCoefficients, size, bound.floorDiv(divisor), guard)
         }
 
         // [normalizedSorted] in words, as [sourceWords] returns.
@@ -700,7 +699,7 @@ internal class IntegerConflictRow private constructor(
                 coefficients[it] / divisor
             }
             budget?.scalarWords()
-            return fromWords(variables, normalized, size, floorDivLong(bound, divisor), guard)
+            return fromWords(variables, normalized, size, bound.floorDiv(divisor), guard)
         }
 
         private fun fromWords(variables: IntArray, coefficients: LongArray, size: Int, bound: Long,

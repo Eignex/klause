@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
@@ -51,12 +52,7 @@ internal fun rationalizedDualLowerBoundCeil(
         requireExactObjectiveConstant = true,
     ) ?: return null
     val scaled = integerCertify(r.model, y, scaleBits, observer)?.objectiveBoundCeil(0L) ?: return null
-    return if (model.hasIntegralObjective()) ceilDivPositive(scaled, r.scale) else null
-}
-
-private fun ceilDivPositive(a: Long, d: Long): Long {
-    val q = a / d
-    return if (a % d > 0L) q + 1L else q
+    return if (model.hasIntegralObjective()) ceilDivLong(scaled, r.scale) else null
 }
 
 internal class RoundedDuals(val scaleBits: Int, val scale: Long, val mult: LongArray)

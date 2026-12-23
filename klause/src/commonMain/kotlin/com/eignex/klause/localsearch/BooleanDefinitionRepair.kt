@@ -4,6 +4,8 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.ceilDivOrNull
+import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -548,19 +550,5 @@ internal class BooleanDefinitionRepair(
     private fun containsSorted(values: LongArray, target: Long): Boolean {
         for (v in values) if (v == target) return true
         return false
-    }
-
-    private fun floorDivOrNull(a: Long, b: Long): Long? {
-        if (b == 0L || (a == Long.MIN_VALUE && b == -1L)) return null
-        val q = a / b
-        val r = a % b
-        return if (r != 0L && (a xor b) < 0L) q - 1L else q
-    }
-
-    private fun ceilDivOrNull(a: Long, b: Long): Long? {
-        if (b == 0L || (a == Long.MIN_VALUE && b == -1L)) return null
-        val q = a / b
-        val r = a % b
-        return if (r != 0L && (a xor b) >= 0L) q + 1L else q
     }
 }

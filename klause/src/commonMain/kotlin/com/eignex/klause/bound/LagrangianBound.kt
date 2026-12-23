@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.MinCostAssignment
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.constructionIntArray
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.util.arrays.emptyIntArray
@@ -206,7 +207,7 @@ internal class LagrangianBound(
                 for (r in 0 until multiplierCount) num = subExact(num, mulExact(p[r], linkRhs[r]))
                 num = addExact(num, mulExact(LAGRANGIAN_SCALE, rest))
                 if (num > bestNum) bestNum = num
-                if (ceilDivLocal(num, LAGRANGIAN_SCALE) >= incumbentCeil(incumbent)) {
+                if (ceilDivLong(num, LAGRANGIAN_SCALE) >= incumbentCeil(incumbent)) {
                     return LagrangianResult(true, num, LAGRANGIAN_SCALE, p)
                 }
                 if (!incumbent.isFinite() || multiplierCount == 0) return@repeat
@@ -307,10 +308,4 @@ internal class LagrangianBound(
 
     private fun incumbentCeil(incumbent: Double): Long =
         if (incumbent.isFinite()) ceil(incumbent).toLong() else Long.MAX_VALUE
-}
-
-private fun ceilDivLocal(a: Long, b: Long): Long {
-    val q = a / b
-    val r = a % b
-    return if (r > 0L) q + 1 else q
 }

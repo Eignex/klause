@@ -4,6 +4,8 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.VELTKAMP_SPLIT
+import com.eignex.klause.util.ceilDivOrNull
+import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -717,15 +719,6 @@ private fun exactBinary64Quotient(num: Double, den: Double): Double? {
     return if (roundTrip == frac) MatrixColumns.normalizeZero(d) else null
 }
 
-private fun floorDivLong(a: Long, b: Long): Long? =
-    if (a == Long.MIN_VALUE && b == -1L) null else a.floorDiv(b)
-
-private fun ceilDivLong(a: Long, b: Long): Long? {
-    if (a == Long.MIN_VALUE && b == -1L) return null
-    val q = a.floorDiv(b)
-    return if (a % b != 0L) (if (q == Long.MAX_VALUE) null else q + 1L) else q
-}
-
 private fun complementRow(row: MatrixRow): MatrixRow = when (row) {
     is MatrixRow.LongRow -> when {
         row.excluded -> MatrixRow.ofLong(
@@ -1304,9 +1297,9 @@ private fun foldSingleIntLong(
             row.lower
         }
         if (a > 0L) {
-            newLo = ceilDivLong(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            newLo = ceilDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
         } else {
-            newHi = floorDivLong(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            newHi = floorDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
         }
     }
     if (row.hasUpper) {
@@ -1316,10 +1309,10 @@ private fun foldSingleIntLong(
             row.upper
         }
         if (a > 0L) {
-            val cand = floorDivLong(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            val cand = floorDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
             newHi = if (newHi == null) cand else minOf(newHi, cand)
         } else {
-            val cand = ceilDivLong(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            val cand = ceilDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
             newLo = if (newLo == null) cand else maxOf(newLo, cand)
         }
     }

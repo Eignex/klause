@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -472,16 +473,9 @@ private fun emitGeCut(
     if (g > 1L) {
         for (idx in 0 until count) outVals[idx] /= g
         // Σ (vals/g) x ≥ rhs/g, integral LHS ⇒ ≥ ⌈rhs/g⌉.
-        rhs = ceilDiv(rhs, g)
+        rhs = ceilDivLong(rhs, g)
     }
     return Cut(SparseLongRow.takeSorted(outCols, outVals), Relation.GE, rhs, tableau = provenance.reduced(g))
-}
-
-// b > 0.
-private fun ceilDiv(a: Long, b: Long): Long {
-    val q = a / b
-    val r = a % b
-    return if (r > 0L) q + 1L else q
 }
 
 private class TableauProofRow(rhs: Long) {

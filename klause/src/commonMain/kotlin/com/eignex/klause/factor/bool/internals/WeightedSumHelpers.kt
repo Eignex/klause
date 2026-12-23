@@ -1,8 +1,6 @@
 package com.eignex.klause.factor.bool.internals
 
 import com.eignex.klause.factor.CoeffLookup
-import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
-import com.eignex.klause.factor.arithmetic.internals.floorDivLong
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -13,6 +11,7 @@ import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -82,15 +81,15 @@ internal fun snapLinearTarget(op: LinearOp, bound: Long, coeff: Long, sumWithout
         }
 
         LinearOp.LE -> if (wantHolds) {
-            if (coeff > 0) floorDivLong(numerator, c) else ceilDivLong(numerator, c)
+            if (coeff > 0) numerator.floorDiv(c) else ceilDivLong(numerator, c)
         } else {
-            if (coeff > 0) floorDivLong(numerator, c) + 1 else ceilDivLong(numerator, c) - 1
+            if (coeff > 0) numerator.floorDiv(c) + 1 else ceilDivLong(numerator, c) - 1
         }
 
         LinearOp.GE -> if (wantHolds) {
-            if (coeff > 0) ceilDivLong(numerator, c) else floorDivLong(numerator, c)
+            if (coeff > 0) ceilDivLong(numerator, c) else numerator.floorDiv(c)
         } else {
-            if (coeff > 0) ceilDivLong(numerator, c) - 1 else floorDivLong(numerator, c) + 1
+            if (coeff > 0) ceilDivLong(numerator, c) - 1 else numerator.floorDiv(c) + 1
         }
 
         LinearOp.NE -> when {

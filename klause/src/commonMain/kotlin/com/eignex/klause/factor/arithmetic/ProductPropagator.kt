@@ -1,12 +1,11 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
-import com.eignex.klause.factor.arithmetic.internals.floorDivLong
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.numbers.saturatedMul
 
 internal class ProductPropagator(
@@ -97,7 +96,7 @@ internal class ProductPropagator(
         for (rn in longArrayOf(rLo, rHi)) {
             for (dn in longArrayOf(dLo, dHi)) {
                 val c = ceilDivLong(rn, dn)
-                val f = floorDivLong(rn, dn)
+                val f = rn.floorDiv(dn)
                 if (c < tLo) tLo = c
                 if (f > tHi) tHi = f
             }
@@ -114,10 +113,10 @@ internal class ProductPropagator(
         val hi: Long
         if (divisor > 0) {
             lo = ceilDivLong(rLo, divisor)
-            hi = floorDivLong(rHi, divisor)
+            hi = rHi.floorDiv(divisor)
         } else {
             lo = ceilDivLong(rHi, divisor)
-            hi = floorDivLong(rLo, divisor)
+            hi = rLo.floorDiv(divisor)
         }
         if (lo > hi) return false
         val reason = state.composeIntVarAtomAntecedents(if (target == a) b else a, result)
