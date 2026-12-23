@@ -136,7 +136,7 @@ internal fun PropagationState.prepareReclamation(
     nativeEngine?.prepareReclamation(budget, retained, keep)?.let { return retained }
     for (i in 0 until count) {
         budget.visit()
-        val kept = i != expiredSubtreeIntegerRowIndex && !learned.retiredOf(i) &&
+        val kept = !learned.retiredOf(i) &&
             (learned.store[i, GeneralLearnedRows.PERMANENT] == 1 || keep(i, learned.store[i, GeneralLearnedRows.LBD]))
         retained[i] = retained[i] || i <= objectiveCutoffIndex || kept
     }

@@ -656,16 +656,13 @@ internal class ResumableMinimize(
                 cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
                 rebindable = rebindable,
             )).also {
-                if (params.integerRowLearning) it.enableIntegerRowLearning()
+                val integerRowLearning = params.effectiveIntegerRowLearning(problem)
+                if (integerRowLearning) it.enableIntegerRowLearning()
                 if (cutoffRow) it.holdObjectiveCutoff(objective.boolWeightValues, objective.intCoefficientValues)
                 // A repair's row rests on its caller's cutoff, which no peer shares.
                 if (cutoffRow && rebindable) it.withholdsExports = true
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
                 it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
-                it.configureFirstIntegerRowSubtree(
-                    solver.scopeFirstIntegerRow && !rebindable &&
-                        params.integerRowLearning && params.integerRowAdmission,
-                )
                 it.configureScheduling(params.costAwarePropagation)
             },
             branching = CpBranching.None,
@@ -753,7 +750,7 @@ internal class ResumableMinimize(
         ).session(
             cancellation = params.cancellation,
             learnedDb = params.sharedLearnedDb(),
-            atoms = if (params.integerRowLearning || (rebindable && problem.numIntVars > 0)) {
+            atoms = if (params.effectiveIntegerRowLearning(problem) || (rebindable && problem.numIntVars > 0)) {
                 SearchAtomRegistry(problem.numBoolVars)
             } else {
                 null

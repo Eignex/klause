@@ -28,7 +28,6 @@ internal class LearnedIntegerPropagator(
     internal var directionNext: LearnedIntegerPropagator? = null
     internal var samePrevious: LearnedIntegerPropagator? = null
     internal var sameNext: LearnedIntegerPropagator? = null
-    internal var outsidePublicationSubtree = false
     private var fired = false
     internal val boolTermCount: Int = run {
         var count = 0
@@ -78,7 +77,6 @@ internal class LearnedIntegerPropagator(
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        if (outsidePublicationSubtree) return true
         val initial = !fired
         fired = true
         if (!initial) state.integerRowPostInitialFires++
@@ -199,12 +197,12 @@ internal class LearnedIntegerPropagator(
     // moves neither leaves the row where its last fire or a pending one puts it. Once synced the activity is exact,
     // and slack covering every term width leaves no bound to tighten.
     override fun advise(state: PropagationState, term: Int): Boolean {
-        val summed = activity ?: return !outsidePublicationSubtree
-        if (!summed.synced) return !outsidePublicationSubtree
+        val summed = activity ?: return true
+        if (!summed.synced) return true
         state.work++
         state.integerRowPropagationWork++
         if (!summed.advance(term)) return false
-        if (outsidePublicationSubtree || !state.integerGuardTrueAt(row.guard)) return false
+        if (!state.integerGuardTrueAt(row.guard)) return false
         return !summed.slackCovers(compactBound)
     }
 

@@ -200,7 +200,7 @@ private data class RetainedSearchConfig(
     val pooledIncumbents: IncumbentSource<Sample, Double>?,
     val nativeSat: Boolean?,
     val pbLearning: Boolean?,
-    val integerRowLearning: Boolean,
+    val integerRowLearning: Boolean?,
     val integerRowAdmission: Boolean,
     val integerRowReuse: Boolean,
     val arithmeticLearningWork: Long,

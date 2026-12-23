@@ -63,7 +63,6 @@ class BacktrackSolver internal constructor(
     override val problem: BakedProblem,
     internal val lpSolveContext: LpSolveContext,
     private val nativeProjection: PropagationProblem? = null,
-    internal val scopeFirstIntegerRow: Boolean = false,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,

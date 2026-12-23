@@ -41,7 +41,7 @@ internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean
         IndexedPseudoBooleanPropagator, is ExactPseudoBooleanPropagator,
         is ReifiedPseudoBooleanPropagator, is CardinalityPropagator,
         is PseudoBooleanPropagator -> factorId < baseFactorCount
-        is LearnedIntegerPropagator -> integerRowReuse && !factor.outsidePublicationSubtree
+        is LearnedIntegerPropagator -> integerRowReuse
         is ObjectiveCutoffPropagator -> factor.bound != null
         else -> false
     }
@@ -159,7 +159,6 @@ internal class GuardedIntegerSource(
             if (!state.integerRowReuse) return decline("retained-reuse-disabled", factorId)
             val retained = state.factorAt(factorId) as? LearnedIntegerPropagator
                 ?: return decline("not-arithmetic", factorId)
-            if (retained.outsidePublicationSubtree) return decline("retained-subtree-ended", factorId)
             if (!state.integerGuardTrueAt(retained.row.guard, trail)) return decline("guard-history", factorId)
             return IntegerSourceRow(retained.row)
         }

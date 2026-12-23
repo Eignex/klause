@@ -1,7 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.RuntimeInitializedTest
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.effectiveIntegerRowLearning
+import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
@@ -18,6 +21,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
@@ -977,43 +981,53 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `a subtree scoped row should stop tightening after backtracking below publication`() {
-        val native = PropagationSession(doublingProblem(numBoolVars = 1), pbLearning = false).apply {
-            enableIntegerRowLearning()
-            configureFirstIntegerRowSubtree(enabled = true)
-        }
-        val dummy = native.learnedClauseCount
-        native.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))), lbd = 3)
-        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
-        val row = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
-        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(row))
-        assertEquals(1L, native.intDomain(0).max)
-        native.forgetLearnedClauses { index, _ -> index != dummy }
+    fun `default backtrack params enable integer row learning only when integer variables exist`() {
+        val intModel = doublingProblem().bake()
+        val boolModel = Problem(
+            2,
+            0,
+            emptyArray(),
+            listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
+        ).bake()
+        val defaults = BacktrackParams()
 
-        native.popToLevel(0)
-        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 11))
-
-        assertEquals(5L, native.intDomain(0).max)
+        assertTrue(defaults.effectiveIntegerRowLearning(intModel))
+        assertFalse(defaults.effectiveIntegerRowLearning(boolModel))
+        assertFalse(defaults.copy(integerRowLearning = false).effectiveIntegerRowLearning(intModel))
+        assertTrue(defaults.copy(integerRowLearning = true).effectiveIntegerRowLearning(boolModel))
     }
 
     @Test
-    fun `compaction can reclaim an expired integer row with its fallback retained`() {
-        val native = PropagationSession(doublingProblem(), pbLearning = false).apply {
-            enableIntegerRowLearning()
-            configureFirstIntegerRowSubtree(enabled = true)
+    fun `default backtrack minimization should enable integer rows without opting in`() {
+        val problem = doublingProblem().bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1L, 0L, 0L))
+        fun runWith(integerRowLearning: Boolean?): Pair<MinimizeResult, Boolean> {
+            var enabled = false
+            val base = BacktrackParams(
+                randomSeed = 0L,
+                pbLearning = false,
+                integerRowLearning = integerRowLearning,
+                valueSelector = IndomainMax,
+                assumptions = Assumptions.None.withInt(2, 7L),
+            )
+            val delegate = base.variableSelector
+            val observer = object : VariableSelector by delegate {
+                override fun fresh(): VariableSelector = this
+                override fun onSessionCreated(session: PropagationSession) {
+                    enabled = session.explanationState.integerRowLearning
+                    delegate.onSessionCreated(session)
+                }
+            }
+            return BacktrackSolver(problem).minimize(objective, base.copy(variableSelector = observer)) to enabled
         }
-        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
-        val row = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
-        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(row))
-        native.popToLevel(0)
 
-        native.forgetLearnedClauses { _, _ -> true }
+        val (defaultResult, defaultEnabled) = runWith(null)
+        val (disabledResult, disabledEnabled) = runWith(false)
 
-        assertEquals(1L, native.learnedLifecycle()["learningIntegerRetired"])
-        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
-        assertEquals(1L, native.intDomain(0).max)
+        assertEquals(1L, assertIs<MinimizeResult.Optimal>(defaultResult).sample.intValue(0))
+        assertEquals(1L, assertIs<MinimizeResult.Optimal>(disabledResult).sample.intValue(0))
+        assertTrue(defaultEnabled)
+        assertFalse(disabledEnabled)
     }
 
     @Test

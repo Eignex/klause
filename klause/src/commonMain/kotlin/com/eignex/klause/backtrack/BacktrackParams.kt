@@ -21,6 +21,7 @@ import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
 import com.eignex.klause.solution.Sample
@@ -327,8 +328,12 @@ data class BacktrackParams(
      * mixed models; an integer atom in any reached reason keeps the clause fallback.
      */
     val pbLearning: Boolean? = null,
-    /** Learn exact mandatory integer rows from finite conflicts; disabled by default. */
-    val integerRowLearning: Boolean = false,
+    /**
+     * Whether to learn exact mandatory integer rows from finite conflicts, by combination and rounding with a
+     * clause fallback. `null` (default) enables it on problems with integer variables, leaving pure-Boolean
+     * problems on [pbLearning].
+     */
+    val integerRowLearning: Boolean? = null,
     /**
      * Objective-guided value selection on the minimization path: try each variable's objective-improving value
      * first (the cost-minimizing polarity or domain end), replacing [valueSelector]. Disabled by default because
@@ -416,3 +421,6 @@ internal val BacktrackParams.useCumulativeUnarySubsets: Boolean
         lpConfig.let { config ->
             config == null || (config.emphasis == LpEmphasis.OFF && config.overrides.values.none { it })
         }
+
+internal fun BacktrackParams.effectiveIntegerRowLearning(problem: BakedProblem): Boolean =
+    integerRowLearning ?: (problem.numIntVars > 0)

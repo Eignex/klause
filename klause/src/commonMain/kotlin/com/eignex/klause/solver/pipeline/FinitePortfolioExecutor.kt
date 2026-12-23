@@ -91,7 +91,6 @@ internal fun FinitePipeline.portfolioExecutor(
     onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
     onSession: ((String, PropagationSession) -> Unit)? = null,
     onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
-    automaticIntegerRows: Boolean = false,
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
 ): PortfolioInvocation {
@@ -122,7 +121,6 @@ internal fun FinitePipeline.portfolioExecutor(
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
         },
         onGuidance = onGuidance, onSession = onSession, onRootPoint = onRootPoint,
-        automaticIntegerRows = automaticIntegerRows,
         weightedSource = weightedSource,
         weightedCancellation = cancellation,
         scorer = scorer,

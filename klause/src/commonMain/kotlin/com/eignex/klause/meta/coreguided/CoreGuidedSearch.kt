@@ -94,7 +94,7 @@ internal class CoreGuidedSearch(
     private val retainedClauseLimit = minOf(params.maxLearnedClauses ?: 16, 16)
     private val queryLearning = if (retainQueryLearning && base.numIntVars == 0 &&
         !base.hasSymmetryBreaking && params.componentFactory == null && params.lpConfig == null &&
-        params.lpPlan.hasDefaultNumericalSettings() && !params.integerRowLearning &&
+        params.lpPlan.hasDefaultNumericalSettings() && params.integerRowLearning != true &&
         params.learnedMemoryBytes == null && retainedClauseLimit > 0
     ) CoreQueryLearning(retainedClauseLimit) else null
     private var factors = ArrayList<Factor>().apply {

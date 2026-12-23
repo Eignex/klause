@@ -143,7 +143,7 @@ internal class CpSatisfactionTraversal(
             onPropagationWork = onPropagationWork,
             retainedRootClauses = retainedRootClauses,
         )).also {
-            if (params.integerRowLearning) it.enableIntegerRowLearning()
+            if (params.effectiveIntegerRowLearning(problem)) it.enableIntegerRowLearning()
             it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
             it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
             it.configureScheduling(params.costAwarePropagation)
@@ -283,7 +283,7 @@ internal class CpSatisfactionTraversal(
             val session = SearchComponentSet(components, branchers = listOf(traversal.brancher)).session(
                 cancellation = sharedCancellation,
                 learnedDb = params.sharedLearnedDb(),
-                atoms = if (params.integerRowLearning || (rebindable && problem.numIntVars > 0)) {
+                atoms = if (params.effectiveIntegerRowLearning(problem) || (rebindable && problem.numIntVars > 0)) {
                     SearchAtomRegistry(problem.numBoolVars)
                 } else {
                     null
