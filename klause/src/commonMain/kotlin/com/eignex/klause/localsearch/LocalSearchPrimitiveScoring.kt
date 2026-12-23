@@ -110,49 +110,27 @@ internal fun LocalSearchState.feasibleObjectiveDeltaAt(obj: Objective?, sink: Mo
 
 internal fun LocalSearchState.netDeltaAt(sink: MoveSink, index: Int): Long {
     if (feedsDefinitionsAt(sink, index)) return evaluateMove(sink.moveAt(index)).netDelta
-    return when {
-        sink.isIntSetAt(index) -> {
-            var sum = 0L
-            forEachIntFactorDelta(sink.varIdAt(index), sink.intValueAt(index)) { _, d -> sum += d }
-            sum
-        }
-        sink.isRealSetAt(index) -> {
-            var sum = 0L
-            forEachRealFactorDelta(sink.varIdAt(index), sink.realValueAt(index)) { _, d -> sum += d }
-            sum
-        }
-        else -> {
-            var sum = 0L
-            forEachBoolFactorDelta(sink.varIdAt(index)) { _, d -> sum += d }
-            sum
-        }
-    }
+    var sum = 0L
+    forEachFactorDeltaAt(sink, index) { _, d -> sum += d }
+    return sum
 }
 
 internal fun LocalSearchState.weightedNetDeltaAt(sink: MoveSink, index: Int): Double {
     val w = weights.factorWeights
     if (feedsDefinitionsAt(sink, index)) return evaluateMove(sink.moveAt(index)).weightedNetDelta
-    return when {
-        sink.isIntSetAt(index) -> {
-            var sum = 0.0
-            forEachIntFactorDelta(sink.varIdAt(index), sink.intValueAt(index)) { fid, d ->
-                if (d != 0) sum += w[fid] * d
-            }
-            sum
-        }
-        sink.isRealSetAt(index) -> {
-            var sum = 0.0
-            forEachRealFactorDelta(sink.varIdAt(index), sink.realValueAt(index)) { fid, d ->
-                if (d != 0) sum += w[fid] * d
-            }
-            sum
-        }
-        else -> {
-            var sum = 0.0
-            forEachBoolFactorDelta(sink.varIdAt(index)) { fid, d -> if (d != 0) sum += w[fid] * d }
-            sum
-        }
-    }
+    var sum = 0.0
+    forEachFactorDeltaAt(sink, index) { fid, d -> if (d != 0) sum += w[fid] * d }
+    return sum
+}
+
+private inline fun LocalSearchState.forEachFactorDeltaAt(
+    sink: MoveSink,
+    index: Int,
+    action: (factorId: Int, delta: Int) -> Unit,
+) = when {
+    sink.isIntSetAt(index) -> forEachIntFactorDelta(sink.varIdAt(index), sink.intValueAt(index), action)
+    sink.isRealSetAt(index) -> forEachRealFactorDelta(sink.varIdAt(index), sink.realValueAt(index), action)
+    else -> forEachBoolFactorDelta(sink.varIdAt(index), action)
 }
 
 internal fun LocalSearchState.repairNetDeltaAt(sink: MoveSink, index: Int, weighted: Boolean): Double {
