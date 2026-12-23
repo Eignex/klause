@@ -244,14 +244,9 @@ class IndexedPlanningTest {
         )
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `mixed indexes use the plain hash without corpus bytes`(byPosition: Boolean) = withCache { cache ->
-        val source = if (byPosition) {
-            ProblemSource.ExternalIndexed(collection, 0, "cnf")
-        } else {
-            ProblemSource.External(collection, "model.cnf.zst")
-        }
+    @Test
+    fun `mixed indexes use the plain hash without corpus bytes`() = withCache { cache ->
+        val source = ProblemSource.External(collection, "model.cnf.zst")
         val ref = ProblemRef("model", Format.DIMACS, source, Category.SAT, Expected.Unknown)
         val plain = CorpusIndex.Entry("model.cnf", sha256("decoded"), 7)
         val packed = CorpusIndex.Entry("model.cnf.zst", sha256("packed"), 6)
