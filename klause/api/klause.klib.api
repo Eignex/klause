@@ -6,23 +6,6 @@
 // - Show declarations: true
 
 // Library unique name: <com.eignex:klause>
-final enum class com.eignex.klause.arithmetic.real/ExactRealFunction : kotlin/Enum<com.eignex.klause.arithmetic.real/ExactRealFunction> { // com.eignex.klause.arithmetic.real/ExactRealFunction|null[0]
-    enum entry ACOS // com.eignex.klause.arithmetic.real/ExactRealFunction.ACOS|null[0]
-    enum entry ASIN // com.eignex.klause.arithmetic.real/ExactRealFunction.ASIN|null[0]
-    enum entry ATAN // com.eignex.klause.arithmetic.real/ExactRealFunction.ATAN|null[0]
-    enum entry COS // com.eignex.klause.arithmetic.real/ExactRealFunction.COS|null[0]
-    enum entry EXP // com.eignex.klause.arithmetic.real/ExactRealFunction.EXP|null[0]
-    enum entry LOG // com.eignex.klause.arithmetic.real/ExactRealFunction.LOG|null[0]
-    enum entry LOGISTIC // com.eignex.klause.arithmetic.real/ExactRealFunction.LOGISTIC|null[0]
-    enum entry SIN // com.eignex.klause.arithmetic.real/ExactRealFunction.SIN|null[0]
-
-    final val entries // com.eignex.klause.arithmetic.real/ExactRealFunction.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.arithmetic.real/ExactRealFunction> // com.eignex.klause.arithmetic.real/ExactRealFunction.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.arithmetic.real/ExactRealFunction // com.eignex.klause.arithmetic.real/ExactRealFunction.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.arithmetic.real/ExactRealFunction> // com.eignex.klause.arithmetic.real/ExactRealFunction.values|values#static(){}[0]
-}
-
 final enum class com.eignex.klause.backtrack/TierVarSelect : kotlin/Enum<com.eignex.klause.backtrack/TierVarSelect> { // com.eignex.klause.backtrack/TierVarSelect|null[0]
     enum entry InputOrder // com.eignex.klause.backtrack/TierVarSelect.InputOrder|null[0]
     enum entry LargestDomain // com.eignex.klause.backtrack/TierVarSelect.LargestDomain|null[0]
@@ -1190,6 +1173,23 @@ final enum class com.eignex.klause.theory/EncoderSupport : kotlin/Enum<com.eigne
     final fun values(): kotlin/Array<com.eignex.klause.theory/EncoderSupport> // com.eignex.klause.theory/EncoderSupport.values|values#static(){}[0]
 }
 
+final enum class com.eignex.klause.util/ExactRealFunction : kotlin/Enum<com.eignex.klause.util/ExactRealFunction> { // com.eignex.klause.util/ExactRealFunction|null[0]
+    enum entry ACOS // com.eignex.klause.util/ExactRealFunction.ACOS|null[0]
+    enum entry ASIN // com.eignex.klause.util/ExactRealFunction.ASIN|null[0]
+    enum entry ATAN // com.eignex.klause.util/ExactRealFunction.ATAN|null[0]
+    enum entry COS // com.eignex.klause.util/ExactRealFunction.COS|null[0]
+    enum entry EXP // com.eignex.klause.util/ExactRealFunction.EXP|null[0]
+    enum entry LOG // com.eignex.klause.util/ExactRealFunction.LOG|null[0]
+    enum entry LOGISTIC // com.eignex.klause.util/ExactRealFunction.LOGISTIC|null[0]
+    enum entry SIN // com.eignex.klause.util/ExactRealFunction.SIN|null[0]
+
+    final val entries // com.eignex.klause.util/ExactRealFunction.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.util/ExactRealFunction> // com.eignex.klause.util/ExactRealFunction.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.util/ExactRealFunction // com.eignex.klause.util/ExactRealFunction.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.util/ExactRealFunction> // com.eignex.klause.util/ExactRealFunction.values|values#static(){}[0]
+}
+
 abstract fun interface <#A: kotlin/Any?, #B: kotlin/Any?> com.eignex.klause.solver.incumbent/CandidateVerifier { // com.eignex.klause.solver.incumbent/CandidateVerifier|null[0]
     abstract fun verify(com.eignex.klause.solver.incumbent/Candidate<#A, #B>): com.eignex.klause.solver.incumbent/Verification<#A, #B> // com.eignex.klause.solver.incumbent/CandidateVerifier.verify|verify(com.eignex.klause.solver.incumbent.Candidate<1:0,1:1>){}[0]
 
@@ -1537,8 +1537,8 @@ abstract interface com.eignex.klause.formats.smtlib/SmtModelValues { // com.eign
     abstract fun value(kotlin/String): com.eignex.klause.formats.smtlib/SmtValue // com.eignex.klause.formats.smtlib/SmtModelValues.value|value(kotlin.String){}[0]
     open fun equal(com.eignex.klause.formats.smtlib/SmtValue, com.eignex.klause.formats.smtlib/SmtValue): kotlin/Boolean? // com.eignex.klause.formats.smtlib/SmtModelValues.equal|equal(com.eignex.klause.formats.smtlib.SmtValue;com.eignex.klause.formats.smtlib.SmtValue){}[0]
     open fun equal(kotlin/String, kotlin/String): kotlin/Boolean? // com.eignex.klause.formats.smtlib/SmtModelValues.equal|equal(kotlin.String;kotlin.String){}[0]
-    open fun exactReal(com.eignex.klause.formats.smtlib/SmtValue.Real): com.eignex.klause.arithmetic.real/ExactRealValue? // com.eignex.klause.formats.smtlib/SmtModelValues.exactReal|exactReal(com.eignex.klause.formats.smtlib.SmtValue.Real){}[0]
-    open fun exactReal(kotlin/String): com.eignex.klause.arithmetic.real/ExactRealValue? // com.eignex.klause.formats.smtlib/SmtModelValues.exactReal|exactReal(kotlin.String){}[0]
+    open fun exactReal(com.eignex.klause.formats.smtlib/SmtValue.Real): com.eignex.klause.util/ExactRealValue? // com.eignex.klause.formats.smtlib/SmtModelValues.exactReal|exactReal(com.eignex.klause.formats.smtlib.SmtValue.Real){}[0]
+    open fun exactReal(kotlin/String): com.eignex.klause.util/ExactRealValue? // com.eignex.klause.formats.smtlib/SmtModelValues.exactReal|exactReal(kotlin.String){}[0]
 }
 
 abstract interface com.eignex.klause.formats.smtlib/SmtSessionModel { // com.eignex.klause.formats.smtlib/SmtSessionModel|null[0]
@@ -2264,75 +2264,6 @@ sealed interface <#A: out kotlin/Any?> com.eignex.klause.theory/TheoryCheck { //
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.theory/TheoryCheck.Cancelled.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.theory/TheoryCheck.Cancelled.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.theory/TheoryCheck.Cancelled.toString|toString(){}[0]
-    }
-}
-
-sealed interface com.eignex.klause.arithmetic.real/ExactRealExpression { // com.eignex.klause.arithmetic.real/ExactRealExpression|null[0]
-    final class Algebraic : com.eignex.klause.arithmetic.real/ExactRealExpression { // com.eignex.klause.arithmetic.real/ExactRealExpression.Algebraic|null[0]
-        constructor <init>(com.eignex.klause.arithmetic.polynomial/AlgebraicReal) // com.eignex.klause.arithmetic.real/ExactRealExpression.Algebraic.<init>|<init>(com.eignex.klause.arithmetic.polynomial.AlgebraicReal){}[0]
-
-        final val value // com.eignex.klause.arithmetic.real/ExactRealExpression.Algebraic.value|{}value[0]
-            final fun <get-value>(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal // com.eignex.klause.arithmetic.real/ExactRealExpression.Algebraic.value.<get-value>|<get-value>(){}[0]
-
-        final fun component1(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal // com.eignex.klause.arithmetic.real/ExactRealExpression.Algebraic.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.arithmetic.polynomial/AlgebraicReal = ...): com.eignex.klause.arithmetic.real/ExactRealExpression.Algebraic // com.eignex.klause.arithmetic.real/ExactRealExpression.Algebraic.copy|copy(com.eignex.klause.arithmetic.polynomial.AlgebraicReal){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.arithmetic.real/ExactRealExpression.Algebraic.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.arithmetic.real/ExactRealExpression.Algebraic.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.arithmetic.real/ExactRealExpression.Algebraic.toString|toString(){}[0]
-    }
-
-    final class Function : com.eignex.klause.arithmetic.real/ExactRealExpression { // com.eignex.klause.arithmetic.real/ExactRealExpression.Function|null[0]
-        constructor <init>(com.eignex.klause.arithmetic.real/ExactRealFunction, com.eignex.klause.arithmetic.real/ExactRealExpression) // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.<init>|<init>(com.eignex.klause.arithmetic.real.ExactRealFunction;com.eignex.klause.arithmetic.real.ExactRealExpression){}[0]
-
-        final val argument // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.argument|{}argument[0]
-            final fun <get-argument>(): com.eignex.klause.arithmetic.real/ExactRealExpression // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.argument.<get-argument>|<get-argument>(){}[0]
-        final val function // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.function|{}function[0]
-            final fun <get-function>(): com.eignex.klause.arithmetic.real/ExactRealFunction // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.function.<get-function>|<get-function>(){}[0]
-
-        final fun component1(): com.eignex.klause.arithmetic.real/ExactRealFunction // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.component1|component1(){}[0]
-        final fun component2(): com.eignex.klause.arithmetic.real/ExactRealExpression // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.component2|component2(){}[0]
-        final fun copy(com.eignex.klause.arithmetic.real/ExactRealFunction = ..., com.eignex.klause.arithmetic.real/ExactRealExpression = ...): com.eignex.klause.arithmetic.real/ExactRealExpression.Function // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.copy|copy(com.eignex.klause.arithmetic.real.ExactRealFunction;com.eignex.klause.arithmetic.real.ExactRealExpression){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.arithmetic.real/ExactRealExpression.Function.toString|toString(){}[0]
-    }
-
-    final class Power : com.eignex.klause.arithmetic.real/ExactRealExpression { // com.eignex.klause.arithmetic.real/ExactRealExpression.Power|null[0]
-        final val base // com.eignex.klause.arithmetic.real/ExactRealExpression.Power.base|{}base[0]
-            final fun <get-base>(): com.eignex.klause.arithmetic.real/ExactRealExpression // com.eignex.klause.arithmetic.real/ExactRealExpression.Power.base.<get-base>|<get-base>(){}[0]
-        final val exponent // com.eignex.klause.arithmetic.real/ExactRealExpression.Power.exponent|{}exponent[0]
-            final fun <get-exponent>(): kotlin/Int // com.eignex.klause.arithmetic.real/ExactRealExpression.Power.exponent.<get-exponent>|<get-exponent>(){}[0]
-
-        final fun component1(): com.eignex.klause.arithmetic.real/ExactRealExpression // com.eignex.klause.arithmetic.real/ExactRealExpression.Power.component1|component1(){}[0]
-        final fun component2(): kotlin/Int // com.eignex.klause.arithmetic.real/ExactRealExpression.Power.component2|component2(){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.arithmetic.real/ExactRealExpression.Power.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.arithmetic.real/ExactRealExpression.Power.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.arithmetic.real/ExactRealExpression.Power.toString|toString(){}[0]
-    }
-
-    final class Product : com.eignex.klause.arithmetic.real/ExactRealExpression { // com.eignex.klause.arithmetic.real/ExactRealExpression.Product|null[0]
-        final val operands // com.eignex.klause.arithmetic.real/ExactRealExpression.Product.operands|{}operands[0]
-            final fun <get-operands>(): kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealExpression> // com.eignex.klause.arithmetic.real/ExactRealExpression.Product.operands.<get-operands>|<get-operands>(){}[0]
-    }
-
-    final class Root : com.eignex.klause.arithmetic.real/ExactRealExpression { // com.eignex.klause.arithmetic.real/ExactRealExpression.Root|null[0]
-        final val definingCoefficients // com.eignex.klause.arithmetic.real/ExactRealExpression.Root.definingCoefficients|{}definingCoefficients[0]
-            final fun <get-definingCoefficients>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.arithmetic.real/ExactRealExpression.Root.definingCoefficients.<get-definingCoefficients>|<get-definingCoefficients>(){}[0]
-        final val rootIndex // com.eignex.klause.arithmetic.real/ExactRealExpression.Root.rootIndex|{}rootIndex[0]
-            final fun <get-rootIndex>(): kotlin/Int // com.eignex.klause.arithmetic.real/ExactRealExpression.Root.rootIndex.<get-rootIndex>|<get-rootIndex>(){}[0]
-
-        final fun toExactString(): kotlin/String // com.eignex.klause.arithmetic.real/ExactRealExpression.Root.toExactString|toExactString(){}[0]
-    }
-
-    final class Sum : com.eignex.klause.arithmetic.real/ExactRealExpression { // com.eignex.klause.arithmetic.real/ExactRealExpression.Sum|null[0]
-        final val operands // com.eignex.klause.arithmetic.real/ExactRealExpression.Sum.operands|{}operands[0]
-            final fun <get-operands>(): kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealExpression> // com.eignex.klause.arithmetic.real/ExactRealExpression.Sum.operands.<get-operands>|<get-operands>(){}[0]
-    }
-
-    final object Pi : com.eignex.klause.arithmetic.real/ExactRealExpression { // com.eignex.klause.arithmetic.real/ExactRealExpression.Pi|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.arithmetic.real/ExactRealExpression.Pi.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.arithmetic.real/ExactRealExpression.Pi.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.arithmetic.real/ExactRealExpression.Pi.toString|toString(){}[0]
     }
 }
 
@@ -4583,13 +4514,13 @@ sealed interface com.eignex.klause.solver.evidence/SourceValue { // com.eignex.k
     abstract interface Extension : com.eignex.klause.solver.evidence/SourceValue // com.eignex.klause.solver.evidence/SourceValue.Extension|null[0]
 
     final class Algebraic : com.eignex.klause.solver.evidence/SourceValue { // com.eignex.klause.solver.evidence/SourceValue.Algebraic|null[0]
-        constructor <init>(com.eignex.klause.arithmetic.polynomial/AlgebraicReal) // com.eignex.klause.solver.evidence/SourceValue.Algebraic.<init>|<init>(com.eignex.klause.arithmetic.polynomial.AlgebraicReal){}[0]
+        constructor <init>(com.eignex.klause.util/AlgebraicReal) // com.eignex.klause.solver.evidence/SourceValue.Algebraic.<init>|<init>(com.eignex.klause.util.AlgebraicReal){}[0]
 
         final val value // com.eignex.klause.solver.evidence/SourceValue.Algebraic.value|{}value[0]
-            final fun <get-value>(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal // com.eignex.klause.solver.evidence/SourceValue.Algebraic.value.<get-value>|<get-value>(){}[0]
+            final fun <get-value>(): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.solver.evidence/SourceValue.Algebraic.value.<get-value>|<get-value>(){}[0]
 
-        final fun component1(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal // com.eignex.klause.solver.evidence/SourceValue.Algebraic.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.arithmetic.polynomial/AlgebraicReal = ...): com.eignex.klause.solver.evidence/SourceValue.Algebraic // com.eignex.klause.solver.evidence/SourceValue.Algebraic.copy|copy(com.eignex.klause.arithmetic.polynomial.AlgebraicReal){}[0]
+        final fun component1(): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.solver.evidence/SourceValue.Algebraic.component1|component1(){}[0]
+        final fun copy(com.eignex.klause.util/AlgebraicReal = ...): com.eignex.klause.solver.evidence/SourceValue.Algebraic // com.eignex.klause.solver.evidence/SourceValue.Algebraic.copy|copy(com.eignex.klause.util.AlgebraicReal){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.evidence/SourceValue.Algebraic.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.evidence/SourceValue.Algebraic.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.evidence/SourceValue.Algebraic.toString|toString(){}[0]
@@ -4609,13 +4540,13 @@ sealed interface com.eignex.klause.solver.evidence/SourceValue { // com.eignex.k
     }
 
     final class Symbolic : com.eignex.klause.solver.evidence/SourceValue.Extension { // com.eignex.klause.solver.evidence/SourceValue.Symbolic|null[0]
-        constructor <init>(com.eignex.klause.arithmetic.real/ExactRealValue) // com.eignex.klause.solver.evidence/SourceValue.Symbolic.<init>|<init>(com.eignex.klause.arithmetic.real.ExactRealValue){}[0]
+        constructor <init>(com.eignex.klause.util/ExactRealValue) // com.eignex.klause.solver.evidence/SourceValue.Symbolic.<init>|<init>(com.eignex.klause.util.ExactRealValue){}[0]
 
         final val value // com.eignex.klause.solver.evidence/SourceValue.Symbolic.value|{}value[0]
-            final fun <get-value>(): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.solver.evidence/SourceValue.Symbolic.value.<get-value>|<get-value>(){}[0]
+            final fun <get-value>(): com.eignex.klause.util/ExactRealValue // com.eignex.klause.solver.evidence/SourceValue.Symbolic.value.<get-value>|<get-value>(){}[0]
 
-        final fun component1(): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.solver.evidence/SourceValue.Symbolic.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.arithmetic.real/ExactRealValue = ...): com.eignex.klause.solver.evidence/SourceValue.Symbolic // com.eignex.klause.solver.evidence/SourceValue.Symbolic.copy|copy(com.eignex.klause.arithmetic.real.ExactRealValue){}[0]
+        final fun component1(): com.eignex.klause.util/ExactRealValue // com.eignex.klause.solver.evidence/SourceValue.Symbolic.component1|component1(){}[0]
+        final fun copy(com.eignex.klause.util/ExactRealValue = ...): com.eignex.klause.solver.evidence/SourceValue.Symbolic // com.eignex.klause.solver.evidence/SourceValue.Symbolic.copy|copy(com.eignex.klause.util.ExactRealValue){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.evidence/SourceValue.Symbolic.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.evidence/SourceValue.Symbolic.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.evidence/SourceValue.Symbolic.toString|toString(){}[0]
@@ -6525,6 +6456,75 @@ sealed interface com.eignex.klause.solver/SolveResult { // com.eignex.klause.sol
     }
 }
 
+sealed interface com.eignex.klause.util/ExactRealExpression { // com.eignex.klause.util/ExactRealExpression|null[0]
+    final class Algebraic : com.eignex.klause.util/ExactRealExpression { // com.eignex.klause.util/ExactRealExpression.Algebraic|null[0]
+        constructor <init>(com.eignex.klause.util/AlgebraicReal) // com.eignex.klause.util/ExactRealExpression.Algebraic.<init>|<init>(com.eignex.klause.util.AlgebraicReal){}[0]
+
+        final val value // com.eignex.klause.util/ExactRealExpression.Algebraic.value|{}value[0]
+            final fun <get-value>(): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.util/ExactRealExpression.Algebraic.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.util/ExactRealExpression.Algebraic.component1|component1(){}[0]
+        final fun copy(com.eignex.klause.util/AlgebraicReal = ...): com.eignex.klause.util/ExactRealExpression.Algebraic // com.eignex.klause.util/ExactRealExpression.Algebraic.copy|copy(com.eignex.klause.util.AlgebraicReal){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.util/ExactRealExpression.Algebraic.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.util/ExactRealExpression.Algebraic.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.util/ExactRealExpression.Algebraic.toString|toString(){}[0]
+    }
+
+    final class Function : com.eignex.klause.util/ExactRealExpression { // com.eignex.klause.util/ExactRealExpression.Function|null[0]
+        constructor <init>(com.eignex.klause.util/ExactRealFunction, com.eignex.klause.util/ExactRealExpression) // com.eignex.klause.util/ExactRealExpression.Function.<init>|<init>(com.eignex.klause.util.ExactRealFunction;com.eignex.klause.util.ExactRealExpression){}[0]
+
+        final val argument // com.eignex.klause.util/ExactRealExpression.Function.argument|{}argument[0]
+            final fun <get-argument>(): com.eignex.klause.util/ExactRealExpression // com.eignex.klause.util/ExactRealExpression.Function.argument.<get-argument>|<get-argument>(){}[0]
+        final val function // com.eignex.klause.util/ExactRealExpression.Function.function|{}function[0]
+            final fun <get-function>(): com.eignex.klause.util/ExactRealFunction // com.eignex.klause.util/ExactRealExpression.Function.function.<get-function>|<get-function>(){}[0]
+
+        final fun component1(): com.eignex.klause.util/ExactRealFunction // com.eignex.klause.util/ExactRealExpression.Function.component1|component1(){}[0]
+        final fun component2(): com.eignex.klause.util/ExactRealExpression // com.eignex.klause.util/ExactRealExpression.Function.component2|component2(){}[0]
+        final fun copy(com.eignex.klause.util/ExactRealFunction = ..., com.eignex.klause.util/ExactRealExpression = ...): com.eignex.klause.util/ExactRealExpression.Function // com.eignex.klause.util/ExactRealExpression.Function.copy|copy(com.eignex.klause.util.ExactRealFunction;com.eignex.klause.util.ExactRealExpression){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.util/ExactRealExpression.Function.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.util/ExactRealExpression.Function.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.util/ExactRealExpression.Function.toString|toString(){}[0]
+    }
+
+    final class Power : com.eignex.klause.util/ExactRealExpression { // com.eignex.klause.util/ExactRealExpression.Power|null[0]
+        final val base // com.eignex.klause.util/ExactRealExpression.Power.base|{}base[0]
+            final fun <get-base>(): com.eignex.klause.util/ExactRealExpression // com.eignex.klause.util/ExactRealExpression.Power.base.<get-base>|<get-base>(){}[0]
+        final val exponent // com.eignex.klause.util/ExactRealExpression.Power.exponent|{}exponent[0]
+            final fun <get-exponent>(): kotlin/Int // com.eignex.klause.util/ExactRealExpression.Power.exponent.<get-exponent>|<get-exponent>(){}[0]
+
+        final fun component1(): com.eignex.klause.util/ExactRealExpression // com.eignex.klause.util/ExactRealExpression.Power.component1|component1(){}[0]
+        final fun component2(): kotlin/Int // com.eignex.klause.util/ExactRealExpression.Power.component2|component2(){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.util/ExactRealExpression.Power.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.util/ExactRealExpression.Power.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.util/ExactRealExpression.Power.toString|toString(){}[0]
+    }
+
+    final class Product : com.eignex.klause.util/ExactRealExpression { // com.eignex.klause.util/ExactRealExpression.Product|null[0]
+        final val operands // com.eignex.klause.util/ExactRealExpression.Product.operands|{}operands[0]
+            final fun <get-operands>(): kotlin.collections/List<com.eignex.klause.util/ExactRealExpression> // com.eignex.klause.util/ExactRealExpression.Product.operands.<get-operands>|<get-operands>(){}[0]
+    }
+
+    final class Root : com.eignex.klause.util/ExactRealExpression { // com.eignex.klause.util/ExactRealExpression.Root|null[0]
+        final val definingCoefficients // com.eignex.klause.util/ExactRealExpression.Root.definingCoefficients|{}definingCoefficients[0]
+            final fun <get-definingCoefficients>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.util/ExactRealExpression.Root.definingCoefficients.<get-definingCoefficients>|<get-definingCoefficients>(){}[0]
+        final val rootIndex // com.eignex.klause.util/ExactRealExpression.Root.rootIndex|{}rootIndex[0]
+            final fun <get-rootIndex>(): kotlin/Int // com.eignex.klause.util/ExactRealExpression.Root.rootIndex.<get-rootIndex>|<get-rootIndex>(){}[0]
+
+        final fun toExactString(): kotlin/String // com.eignex.klause.util/ExactRealExpression.Root.toExactString|toExactString(){}[0]
+    }
+
+    final class Sum : com.eignex.klause.util/ExactRealExpression { // com.eignex.klause.util/ExactRealExpression.Sum|null[0]
+        final val operands // com.eignex.klause.util/ExactRealExpression.Sum.operands|{}operands[0]
+            final fun <get-operands>(): kotlin.collections/List<com.eignex.klause.util/ExactRealExpression> // com.eignex.klause.util/ExactRealExpression.Sum.operands.<get-operands>|<get-operands>(){}[0]
+    }
+
+    final object Pi : com.eignex.klause.util/ExactRealExpression { // com.eignex.klause.util/ExactRealExpression.Pi|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.util/ExactRealExpression.Pi.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.util/ExactRealExpression.Pi.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.util/ExactRealExpression.Pi.toString|toString(){}[0]
+    }
+}
+
 abstract class com.eignex.klause.localsearch.schedule/AbstractSchedule : com.eignex.klause.localsearch.schedule/Schedule { // com.eignex.klause.localsearch.schedule/AbstractSchedule|null[0]
     constructor <init>(kotlin/Double, kotlin/Double, kotlin/Double = ...) // com.eignex.klause.localsearch.schedule/AbstractSchedule.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double){}[0]
 
@@ -6914,30 +6914,6 @@ final class <#A: out kotlin/Any?> com.eignex.klause.ir/SemanticSource : com.eign
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/SemanticSource.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.ir/SemanticSource.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.ir/SemanticSource.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.arithmetic.polynomial/AlgebraicReal { // com.eignex.klause.arithmetic.polynomial/AlgebraicReal|null[0]
-    final val definingCoefficients // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.definingCoefficients|{}definingCoefficients[0]
-        final fun <get-definingCoefficients>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.definingCoefficients.<get-definingCoefficients>|<get-definingCoefficients>(){}[0]
-    final val lowerBound // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.lowerBound|{}lowerBound[0]
-        final fun <get-lowerBound>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.lowerBound.<get-lowerBound>|<get-lowerBound>(){}[0]
-    final val rational // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.rational|{}rational[0]
-        final fun <get-rational>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.rational.<get-rational>|<get-rational>(){}[0]
-    final val rootIndex // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.rootIndex|{}rootIndex[0]
-        final fun <get-rootIndex>(): kotlin/Int // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.rootIndex.<get-rootIndex>|<get-rootIndex>(){}[0]
-    final val upperBound // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.upperBound|{}upperBound[0]
-        final fun <get-upperBound>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.upperBound.<get-upperBound>|<get-upperBound>(){}[0]
-
-    final fun toExactString(): kotlin/String // com.eignex.klause.arithmetic.polynomial/AlgebraicReal.toExactString|toExactString(){}[0]
-}
-
-final class com.eignex.klause.arithmetic.real/ExactRealValue { // com.eignex.klause.arithmetic.real/ExactRealValue|null[0]
-    final val algebraic // com.eignex.klause.arithmetic.real/ExactRealValue.algebraic|{}algebraic[0]
-        final fun <get-algebraic>(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal? // com.eignex.klause.arithmetic.real/ExactRealValue.algebraic.<get-algebraic>|<get-algebraic>(){}[0]
-    final val expression // com.eignex.klause.arithmetic.real/ExactRealValue.expression|{}expression[0]
-        final fun <get-expression>(): com.eignex.klause.arithmetic.real/ExactRealExpression // com.eignex.klause.arithmetic.real/ExactRealValue.expression.<get-expression>|<get-expression>(){}[0]
-    final val rational // com.eignex.klause.arithmetic.real/ExactRealValue.rational|{}rational[0]
-        final fun <get-rational>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.arithmetic.real/ExactRealValue.rational.<get-rational>|<get-rational>(){}[0]
 }
 
 final class com.eignex.klause.backtrack.selector/Chb : com.eignex.klause.backtrack.selector/VariableSelector { // com.eignex.klause.backtrack.selector/Chb|null[0]
@@ -7886,12 +7862,12 @@ final class com.eignex.klause.factor.arithmetic/DivMod : com.eignex.klause.ir/Fa
 }
 
 final class com.eignex.klause.factor.arithmetic/ExactRealEquality : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/ExactRealEquality|null[0]
-    constructor <init>(com.eignex.klause.ir/SourceRealId, com.eignex.klause.arithmetic.real/ExactRealValue) // com.eignex.klause.factor.arithmetic/ExactRealEquality.<init>|<init>(com.eignex.klause.ir.SourceRealId;com.eignex.klause.arithmetic.real.ExactRealValue){}[0]
+    constructor <init>(com.eignex.klause.ir/SourceRealId, com.eignex.klause.util/ExactRealValue) // com.eignex.klause.factor.arithmetic/ExactRealEquality.<init>|<init>(com.eignex.klause.ir.SourceRealId;com.eignex.klause.util.ExactRealValue){}[0]
 
     final val id // com.eignex.klause.factor.arithmetic/ExactRealEquality.id|{}id[0]
         final fun <get-id>(): com.eignex.klause.ir/SourceRealId // com.eignex.klause.factor.arithmetic/ExactRealEquality.id.<get-id>|<get-id>(){}[0]
     final val value // com.eignex.klause.factor.arithmetic/ExactRealEquality.value|{}value[0]
-        final fun <get-value>(): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.factor.arithmetic/ExactRealEquality.value.<get-value>|<get-value>(){}[0]
+        final fun <get-value>(): com.eignex.klause.util/ExactRealValue // com.eignex.klause.factor.arithmetic/ExactRealEquality.value.<get-value>|<get-value>(){}[0]
     final val variables // com.eignex.klause.factor.arithmetic/ExactRealEquality.variables|{}variables[0]
         final fun <get-variables>(): com.eignex.klause.ir/RealVars // com.eignex.klause.factor.arithmetic/ExactRealEquality.variables.<get-variables>|<get-variables>(){}[0]
 
@@ -16671,7 +16647,7 @@ final class com.eignex.klause.solver.pipeline/TranscendentalAssignment : com.eig
         final fun <get-sample>(): com.eignex.klause.solver/Sample // com.eignex.klause.solver.pipeline/TranscendentalAssignment.sample.<get-sample>|<get-sample>(){}[0]
 
     final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.pipeline/TranscendentalAssignment.boolValue|boolValue(kotlin.Int){}[0]
-    final fun exactRealValue(kotlin/Int): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.solver.pipeline/TranscendentalAssignment.exactRealValue|exactRealValue(kotlin.Int){}[0]
+    final fun exactRealValue(kotlin/Int): com.eignex.klause.util/ExactRealValue // com.eignex.klause.solver.pipeline/TranscendentalAssignment.exactRealValue|exactRealValue(kotlin.Int){}[0]
     final fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.pipeline/TranscendentalAssignment.intValue|intValue(kotlin.Int){}[0]
     final fun realValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.pipeline/TranscendentalAssignment.realValue|realValue(kotlin.Int){}[0]
 }
@@ -16832,35 +16808,35 @@ final class com.eignex.klause.solver.result/QuadraticCertificate { // com.eignex
 }
 
 final class com.eignex.klause.solver.result/QuadraticIncumbent { // com.eignex.klause.solver.result/QuadraticIncumbent|null[0]
-    constructor <init>(com.eignex.klause.solver/Sample, com.eignex.klause.arithmetic.polynomial/AlgebraicReal) // com.eignex.klause.solver.result/QuadraticIncumbent.<init>|<init>(com.eignex.klause.solver.Sample;com.eignex.klause.arithmetic.polynomial.AlgebraicReal){}[0]
+    constructor <init>(com.eignex.klause.solver/Sample, com.eignex.klause.util/AlgebraicReal) // com.eignex.klause.solver.result/QuadraticIncumbent.<init>|<init>(com.eignex.klause.solver.Sample;com.eignex.klause.util.AlgebraicReal){}[0]
 
     final val sample // com.eignex.klause.solver.result/QuadraticIncumbent.sample|{}sample[0]
         final fun <get-sample>(): com.eignex.klause.solver/Sample // com.eignex.klause.solver.result/QuadraticIncumbent.sample.<get-sample>|<get-sample>(){}[0]
     final val value // com.eignex.klause.solver.result/QuadraticIncumbent.value|{}value[0]
-        final fun <get-value>(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal // com.eignex.klause.solver.result/QuadraticIncumbent.value.<get-value>|<get-value>(){}[0]
+        final fun <get-value>(): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.solver.result/QuadraticIncumbent.value.<get-value>|<get-value>(){}[0]
 
     final fun component1(): com.eignex.klause.solver/Sample // com.eignex.klause.solver.result/QuadraticIncumbent.component1|component1(){}[0]
-    final fun component2(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal // com.eignex.klause.solver.result/QuadraticIncumbent.component2|component2(){}[0]
-    final fun copy(com.eignex.klause.solver/Sample = ..., com.eignex.klause.arithmetic.polynomial/AlgebraicReal = ...): com.eignex.klause.solver.result/QuadraticIncumbent // com.eignex.klause.solver.result/QuadraticIncumbent.copy|copy(com.eignex.klause.solver.Sample;com.eignex.klause.arithmetic.polynomial.AlgebraicReal){}[0]
+    final fun component2(): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.solver.result/QuadraticIncumbent.component2|component2(){}[0]
+    final fun copy(com.eignex.klause.solver/Sample = ..., com.eignex.klause.util/AlgebraicReal = ...): com.eignex.klause.solver.result/QuadraticIncumbent // com.eignex.klause.solver.result/QuadraticIncumbent.copy|copy(com.eignex.klause.solver.Sample;com.eignex.klause.util.AlgebraicReal){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.result/QuadraticIncumbent.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solver.result/QuadraticIncumbent.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.solver.result/QuadraticIncumbent.toString|toString(){}[0]
 }
 
 final class com.eignex.klause.solver.result/QuadraticObjectiveBound { // com.eignex.klause.solver.result/QuadraticObjectiveBound|null[0]
-    constructor <init>(com.eignex.klause.arithmetic.polynomial/AlgebraicReal, kotlin/Boolean, com.eignex.klause.solver.result/QuadraticCertificate) // com.eignex.klause.solver.result/QuadraticObjectiveBound.<init>|<init>(com.eignex.klause.arithmetic.polynomial.AlgebraicReal;kotlin.Boolean;com.eignex.klause.solver.result.QuadraticCertificate){}[0]
+    constructor <init>(com.eignex.klause.util/AlgebraicReal, kotlin/Boolean, com.eignex.klause.solver.result/QuadraticCertificate) // com.eignex.klause.solver.result/QuadraticObjectiveBound.<init>|<init>(com.eignex.klause.util.AlgebraicReal;kotlin.Boolean;com.eignex.klause.solver.result.QuadraticCertificate){}[0]
 
     final val certificate // com.eignex.klause.solver.result/QuadraticObjectiveBound.certificate|{}certificate[0]
         final fun <get-certificate>(): com.eignex.klause.solver.result/QuadraticCertificate // com.eignex.klause.solver.result/QuadraticObjectiveBound.certificate.<get-certificate>|<get-certificate>(){}[0]
     final val strict // com.eignex.klause.solver.result/QuadraticObjectiveBound.strict|{}strict[0]
         final fun <get-strict>(): kotlin/Boolean // com.eignex.klause.solver.result/QuadraticObjectiveBound.strict.<get-strict>|<get-strict>(){}[0]
     final val value // com.eignex.klause.solver.result/QuadraticObjectiveBound.value|{}value[0]
-        final fun <get-value>(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal // com.eignex.klause.solver.result/QuadraticObjectiveBound.value.<get-value>|<get-value>(){}[0]
+        final fun <get-value>(): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.solver.result/QuadraticObjectiveBound.value.<get-value>|<get-value>(){}[0]
 
-    final fun component1(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal // com.eignex.klause.solver.result/QuadraticObjectiveBound.component1|component1(){}[0]
+    final fun component1(): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.solver.result/QuadraticObjectiveBound.component1|component1(){}[0]
     final fun component2(): kotlin/Boolean // com.eignex.klause.solver.result/QuadraticObjectiveBound.component2|component2(){}[0]
     final fun component3(): com.eignex.klause.solver.result/QuadraticCertificate // com.eignex.klause.solver.result/QuadraticObjectiveBound.component3|component3(){}[0]
-    final fun copy(com.eignex.klause.arithmetic.polynomial/AlgebraicReal = ..., kotlin/Boolean = ..., com.eignex.klause.solver.result/QuadraticCertificate = ...): com.eignex.klause.solver.result/QuadraticObjectiveBound // com.eignex.klause.solver.result/QuadraticObjectiveBound.copy|copy(com.eignex.klause.arithmetic.polynomial.AlgebraicReal;kotlin.Boolean;com.eignex.klause.solver.result.QuadraticCertificate){}[0]
+    final fun copy(com.eignex.klause.util/AlgebraicReal = ..., kotlin/Boolean = ..., com.eignex.klause.solver.result/QuadraticCertificate = ...): com.eignex.klause.solver.result/QuadraticObjectiveBound // com.eignex.klause.solver.result/QuadraticObjectiveBound.copy|copy(com.eignex.klause.util.AlgebraicReal;kotlin.Boolean;com.eignex.klause.solver.result.QuadraticCertificate){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.result/QuadraticObjectiveBound.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solver.result/QuadraticObjectiveBound.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.solver.result/QuadraticObjectiveBound.toString|toString(){}[0]
@@ -17114,11 +17090,11 @@ final class com.eignex.klause.solver.search/SearchComponentStop { // com.eignex.
     }
 }
 
-final class com.eignex.klause.solver.search/SearchExactAlgebraicRealValue : com.eignex.klause.solver.search/TypedSearchValueKey<com.eignex.klause.arithmetic.polynomial/AlgebraicReal> { // com.eignex.klause.solver.search/SearchExactAlgebraicRealValue|null[0]
+final class com.eignex.klause.solver.search/SearchExactAlgebraicRealValue : com.eignex.klause.solver.search/TypedSearchValueKey<com.eignex.klause.util/AlgebraicReal> { // com.eignex.klause.solver.search/SearchExactAlgebraicRealValue|null[0]
     constructor <init>(com.eignex.klause.ir/SourceRealId) // com.eignex.klause.solver.search/SearchExactAlgebraicRealValue.<init>|<init>(com.eignex.klause.ir.SourceRealId){}[0]
 
     final val valueType // com.eignex.klause.solver.search/SearchExactAlgebraicRealValue.valueType|{}valueType[0]
-        final fun <get-valueType>(): kotlin.reflect/KClass<com.eignex.klause.arithmetic.polynomial/AlgebraicReal> // com.eignex.klause.solver.search/SearchExactAlgebraicRealValue.valueType.<get-valueType>|<get-valueType>(){}[0]
+        final fun <get-valueType>(): kotlin.reflect/KClass<com.eignex.klause.util/AlgebraicReal> // com.eignex.klause.solver.search/SearchExactAlgebraicRealValue.valueType.<get-valueType>|<get-valueType>(){}[0]
     final val variable // com.eignex.klause.solver.search/SearchExactAlgebraicRealValue.variable|{}variable[0]
         final fun <get-variable>(): com.eignex.klause.ir/SourceRealId // com.eignex.klause.solver.search/SearchExactAlgebraicRealValue.variable.<get-variable>|<get-variable>(){}[0]
 
@@ -17144,11 +17120,11 @@ final class com.eignex.klause.solver.search/SearchExactIntValue : com.eignex.kla
     final fun toString(): kotlin/String // com.eignex.klause.solver.search/SearchExactIntValue.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.solver.search/SearchExactRealExpressionValue : com.eignex.klause.solver.search/TypedSearchValueKey<com.eignex.klause.arithmetic.real/ExactRealValue> { // com.eignex.klause.solver.search/SearchExactRealExpressionValue|null[0]
+final class com.eignex.klause.solver.search/SearchExactRealExpressionValue : com.eignex.klause.solver.search/TypedSearchValueKey<com.eignex.klause.util/ExactRealValue> { // com.eignex.klause.solver.search/SearchExactRealExpressionValue|null[0]
     constructor <init>(com.eignex.klause.ir/SourceRealId) // com.eignex.klause.solver.search/SearchExactRealExpressionValue.<init>|<init>(com.eignex.klause.ir.SourceRealId){}[0]
 
     final val valueType // com.eignex.klause.solver.search/SearchExactRealExpressionValue.valueType|{}valueType[0]
-        final fun <get-valueType>(): kotlin.reflect/KClass<com.eignex.klause.arithmetic.real/ExactRealValue> // com.eignex.klause.solver.search/SearchExactRealExpressionValue.valueType.<get-valueType>|<get-valueType>(){}[0]
+        final fun <get-valueType>(): kotlin.reflect/KClass<com.eignex.klause.util/ExactRealValue> // com.eignex.klause.solver.search/SearchExactRealExpressionValue.valueType.<get-valueType>|<get-valueType>(){}[0]
     final val variable // com.eignex.klause.solver.search/SearchExactRealExpressionValue.variable|{}variable[0]
         final fun <get-variable>(): com.eignex.klause.ir/SourceRealId // com.eignex.klause.solver.search/SearchExactRealExpressionValue.variable.<get-variable>|<get-variable>(){}[0]
 
@@ -17417,7 +17393,7 @@ final class com.eignex.klause.solver.search/Vsids : com.eignex.klause.solver.sea
 
 final class com.eignex.klause.solver.validation/LinearSourceWitness { // com.eignex.klause.solver.validation/LinearSourceWitness|null[0]
     final val algebraicObjective // com.eignex.klause.solver.validation/LinearSourceWitness.algebraicObjective|{}algebraicObjective[0]
-        final fun <get-algebraicObjective>(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal? // com.eignex.klause.solver.validation/LinearSourceWitness.algebraicObjective.<get-algebraicObjective>|<get-algebraicObjective>(){}[0]
+        final fun <get-algebraicObjective>(): com.eignex.klause.util/AlgebraicReal? // com.eignex.klause.solver.validation/LinearSourceWitness.algebraicObjective.<get-algebraicObjective>|<get-algebraicObjective>(){}[0]
     final val checkedObjective // com.eignex.klause.solver.validation/LinearSourceWitness.checkedObjective|{}checkedObjective[0]
         final fun <get-checkedObjective>(): com.eignex.klause.solver.evidence/SourceValue? // com.eignex.klause.solver.validation/LinearSourceWitness.checkedObjective.<get-checkedObjective>|<get-checkedObjective>(){}[0]
     final val exact // com.eignex.klause.solver.validation/LinearSourceWitness.exact|{}exact[0]
@@ -17518,10 +17494,10 @@ final class com.eignex.klause.solver/PreparedFactorProjections { // com.eignex.k
 }
 
 final class com.eignex.klause.solver/Sample { // com.eignex.klause.solver/Sample|null[0]
-    constructor <init>(kotlin/BooleanArray, kotlin/LongArray, kotlin/DoubleArray = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction>? = ..., kotlin.collections/List<com.eignex.util.numbers/BigInt>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.polynomial/AlgebraicReal>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealValue>? = ...) // com.eignex.klause.solver/Sample.<init>|<init>(kotlin.BooleanArray;kotlin.LongArray;kotlin.DoubleArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>?;kotlin.collections.List<com.eignex.util.numbers.BigInt>?;kotlin.collections.List<com.eignex.klause.arithmetic.polynomial.AlgebraicReal>?;kotlin.collections.List<com.eignex.klause.arithmetic.real.ExactRealValue>?){}[0]
+    constructor <init>(kotlin/BooleanArray, kotlin/LongArray, kotlin/DoubleArray = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction>? = ..., kotlin.collections/List<com.eignex.util.numbers/BigInt>? = ..., kotlin.collections/List<com.eignex.klause.util/AlgebraicReal>? = ..., kotlin.collections/List<com.eignex.klause.util/ExactRealValue>? = ...) // com.eignex.klause.solver/Sample.<init>|<init>(kotlin.BooleanArray;kotlin.LongArray;kotlin.DoubleArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>?;kotlin.collections.List<com.eignex.util.numbers.BigInt>?;kotlin.collections.List<com.eignex.klause.util.AlgebraicReal>?;kotlin.collections.List<com.eignex.klause.util.ExactRealValue>?){}[0]
 
     final val algebraicReals // com.eignex.klause.solver/Sample.algebraicReals|{}algebraicReals[0]
-        final fun <get-algebraicReals>(): kotlin.collections/List<com.eignex.klause.arithmetic.polynomial/AlgebraicReal>? // com.eignex.klause.solver/Sample.algebraicReals.<get-algebraicReals>|<get-algebraicReals>(){}[0]
+        final fun <get-algebraicReals>(): kotlin.collections/List<com.eignex.klause.util/AlgebraicReal>? // com.eignex.klause.solver/Sample.algebraicReals.<get-algebraicReals>|<get-algebraicReals>(){}[0]
     final val bools // com.eignex.klause.solver/Sample.bools|{}bools[0]
         final fun <get-bools>(): kotlin/BooleanArray // com.eignex.klause.solver/Sample.bools.<get-bools>|<get-bools>(){}[0]
     final val coordinateFrame // com.eignex.klause.solver/Sample.coordinateFrame|{}coordinateFrame[0]
@@ -17543,11 +17519,11 @@ final class com.eignex.klause.solver/Sample { // com.eignex.klause.solver/Sample
     final val semantics // com.eignex.klause.solver/Sample.semantics|{}semantics[0]
         final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics? // com.eignex.klause.solver/Sample.semantics.<get-semantics>|<get-semantics>(){}[0]
     final val symbolicReals // com.eignex.klause.solver/Sample.symbolicReals|{}symbolicReals[0]
-        final fun <get-symbolicReals>(): kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealValue>? // com.eignex.klause.solver/Sample.symbolicReals.<get-symbolicReals>|<get-symbolicReals>(){}[0]
+        final fun <get-symbolicReals>(): kotlin.collections/List<com.eignex.klause.util/ExactRealValue>? // com.eignex.klause.solver/Sample.symbolicReals.<get-symbolicReals>|<get-symbolicReals>(){}[0]
 
     final fun approximateRealValue(kotlin/Int): kotlin/Double // com.eignex.klause.solver/Sample.approximateRealValue|approximateRealValue(kotlin.Int){}[0]
     final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver/Sample.boolValue|boolValue(kotlin.Int){}[0]
-    final fun copy(kotlin/BooleanArray = ..., kotlin/LongArray = ..., kotlin/DoubleArray = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction>? = ..., kotlin.collections/List<com.eignex.util.numbers/BigInt>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.polynomial/AlgebraicReal>? = ..., kotlin.collections/List<com.eignex.klause.arithmetic.real/ExactRealValue>? = ...): com.eignex.klause.solver/Sample // com.eignex.klause.solver/Sample.copy|copy(kotlin.BooleanArray;kotlin.LongArray;kotlin.DoubleArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>?;kotlin.collections.List<com.eignex.util.numbers.BigInt>?;kotlin.collections.List<com.eignex.klause.arithmetic.polynomial.AlgebraicReal>?;kotlin.collections.List<com.eignex.klause.arithmetic.real.ExactRealValue>?){}[0]
+    final fun copy(kotlin/BooleanArray = ..., kotlin/LongArray = ..., kotlin/DoubleArray = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction>? = ..., kotlin.collections/List<com.eignex.util.numbers/BigInt>? = ..., kotlin.collections/List<com.eignex.klause.util/AlgebraicReal>? = ..., kotlin.collections/List<com.eignex.klause.util/ExactRealValue>? = ...): com.eignex.klause.solver/Sample // com.eignex.klause.solver/Sample.copy|copy(kotlin.BooleanArray;kotlin.LongArray;kotlin.DoubleArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>?;kotlin.collections.List<com.eignex.util.numbers.BigInt>?;kotlin.collections.List<com.eignex.klause.util.AlgebraicReal>?;kotlin.collections.List<com.eignex.klause.util.ExactRealValue>?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver/Sample.equals|equals(kotlin.Any?){}[0]
     final fun exactIntValue(kotlin/Int): com.eignex.util.numbers/BigInt // com.eignex.klause.solver/Sample.exactIntValue|exactIntValue(kotlin.Int){}[0]
     final fun hammingDistanceTo(com.eignex.klause.solver/Sample): kotlin/Int // com.eignex.klause.solver/Sample.hammingDistanceTo|hammingDistanceTo(com.eignex.klause.solver.Sample){}[0]
@@ -19540,7 +19516,7 @@ final class com.eignex.klause.theory.qflra/IncrementalLiraComponent : com.eignex
 }
 
 final class com.eignex.klause.theory.qfnra/ExactNraAssignment { // com.eignex.klause.theory.qfnra/ExactNraAssignment|null[0]
-    constructor <init>(kotlin/BooleanArray, kotlin.collections/List<com.eignex.klause.arithmetic.polynomial/AlgebraicReal>) // com.eignex.klause.theory.qfnra/ExactNraAssignment.<init>|<init>(kotlin.BooleanArray;kotlin.collections.List<com.eignex.klause.arithmetic.polynomial.AlgebraicReal>){}[0]
+    constructor <init>(kotlin/BooleanArray, kotlin.collections/List<com.eignex.klause.util/AlgebraicReal>) // com.eignex.klause.theory.qfnra/ExactNraAssignment.<init>|<init>(kotlin.BooleanArray;kotlin.collections.List<com.eignex.klause.util.AlgebraicReal>){}[0]
 
     final val boolCount // com.eignex.klause.theory.qfnra/ExactNraAssignment.boolCount|{}boolCount[0]
         final fun <get-boolCount>(): kotlin/Int // com.eignex.klause.theory.qfnra/ExactNraAssignment.boolCount.<get-boolCount>|<get-boolCount>(){}[0]
@@ -19549,10 +19525,10 @@ final class com.eignex.klause.theory.qfnra/ExactNraAssignment { // com.eignex.kl
     final val realCount // com.eignex.klause.theory.qfnra/ExactNraAssignment.realCount|{}realCount[0]
         final fun <get-realCount>(): kotlin/Int // com.eignex.klause.theory.qfnra/ExactNraAssignment.realCount.<get-realCount>|<get-realCount>(){}[0]
     final val reals // com.eignex.klause.theory.qfnra/ExactNraAssignment.reals|{}reals[0]
-        final fun <get-reals>(): kotlin.collections/List<com.eignex.klause.arithmetic.polynomial/AlgebraicReal> // com.eignex.klause.theory.qfnra/ExactNraAssignment.reals.<get-reals>|<get-reals>(){}[0]
+        final fun <get-reals>(): kotlin.collections/List<com.eignex.klause.util/AlgebraicReal> // com.eignex.klause.theory.qfnra/ExactNraAssignment.reals.<get-reals>|<get-reals>(){}[0]
 
     final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.qfnra/ExactNraAssignment.boolValue|boolValue(kotlin.Int){}[0]
-    final fun realValue(kotlin/Int): com.eignex.klause.arithmetic.polynomial/AlgebraicReal // com.eignex.klause.theory.qfnra/ExactNraAssignment.realValue|realValue(kotlin.Int){}[0]
+    final fun realValue(kotlin/Int): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.theory.qfnra/ExactNraAssignment.realValue|realValue(kotlin.Int){}[0]
 }
 
 final class com.eignex.klause.theory/Encoder { // com.eignex.klause.theory/Encoder|null[0]
@@ -19658,6 +19634,30 @@ final class com.eignex.klause.theory/EncodingNamespace { // com.eignex.klause.th
 final class com.eignex.klause.theory/EncodingRealAuxiliary { // com.eignex.klause.theory/EncodingRealAuxiliary|null[0]
     final val coordinate // com.eignex.klause.theory/EncodingRealAuxiliary.coordinate|{}coordinate[0]
         final fun <get-coordinate>(): com.eignex.klause.theory/TheoryRealId // com.eignex.klause.theory/EncodingRealAuxiliary.coordinate.<get-coordinate>|<get-coordinate>(){}[0]
+}
+
+final class com.eignex.klause.util/AlgebraicReal { // com.eignex.klause.util/AlgebraicReal|null[0]
+    final val definingCoefficients // com.eignex.klause.util/AlgebraicReal.definingCoefficients|{}definingCoefficients[0]
+        final fun <get-definingCoefficients>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.util/AlgebraicReal.definingCoefficients.<get-definingCoefficients>|<get-definingCoefficients>(){}[0]
+    final val lowerBound // com.eignex.klause.util/AlgebraicReal.lowerBound|{}lowerBound[0]
+        final fun <get-lowerBound>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.util/AlgebraicReal.lowerBound.<get-lowerBound>|<get-lowerBound>(){}[0]
+    final val rational // com.eignex.klause.util/AlgebraicReal.rational|{}rational[0]
+        final fun <get-rational>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.util/AlgebraicReal.rational.<get-rational>|<get-rational>(){}[0]
+    final val rootIndex // com.eignex.klause.util/AlgebraicReal.rootIndex|{}rootIndex[0]
+        final fun <get-rootIndex>(): kotlin/Int // com.eignex.klause.util/AlgebraicReal.rootIndex.<get-rootIndex>|<get-rootIndex>(){}[0]
+    final val upperBound // com.eignex.klause.util/AlgebraicReal.upperBound|{}upperBound[0]
+        final fun <get-upperBound>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.util/AlgebraicReal.upperBound.<get-upperBound>|<get-upperBound>(){}[0]
+
+    final fun toExactString(): kotlin/String // com.eignex.klause.util/AlgebraicReal.toExactString|toExactString(){}[0]
+}
+
+final class com.eignex.klause.util/ExactRealValue { // com.eignex.klause.util/ExactRealValue|null[0]
+    final val algebraic // com.eignex.klause.util/ExactRealValue.algebraic|{}algebraic[0]
+        final fun <get-algebraic>(): com.eignex.klause.util/AlgebraicReal? // com.eignex.klause.util/ExactRealValue.algebraic.<get-algebraic>|<get-algebraic>(){}[0]
+    final val expression // com.eignex.klause.util/ExactRealValue.expression|{}expression[0]
+        final fun <get-expression>(): com.eignex.klause.util/ExactRealExpression // com.eignex.klause.util/ExactRealValue.expression.<get-expression>|<get-expression>(){}[0]
+    final val rational // com.eignex.klause.util/ExactRealValue.rational|{}rational[0]
+        final fun <get-rational>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.util/ExactRealValue.rational.<get-rational>|<get-rational>(){}[0]
 }
 
 final class com.eignex.klause.util/FloatInterval { // com.eignex.klause.util/FloatInterval|null[0]
@@ -20108,10 +20108,10 @@ sealed class com.eignex.klause.theory/LinearEncodingFormula { // com.eignex.klau
 }
 
 final object com.eignex.klause.arithmetic.json/ExactRealJson { // com.eignex.klause.arithmetic.json/ExactRealJson|null[0]
-    final fun decodeFromJsonElement(kotlinx.serialization.json/JsonElement): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.arithmetic.json/ExactRealJson.decodeFromJsonElement|decodeFromJsonElement(kotlinx.serialization.json.JsonElement){}[0]
-    final fun decodeFromString(kotlin/String): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.arithmetic.json/ExactRealJson.decodeFromString|decodeFromString(kotlin.String){}[0]
-    final fun encodeToJsonElement(com.eignex.klause.arithmetic.real/ExactRealValue): kotlinx.serialization.json/JsonElement // com.eignex.klause.arithmetic.json/ExactRealJson.encodeToJsonElement|encodeToJsonElement(com.eignex.klause.arithmetic.real.ExactRealValue){}[0]
-    final fun encodeToString(com.eignex.klause.arithmetic.real/ExactRealValue): kotlin/String // com.eignex.klause.arithmetic.json/ExactRealJson.encodeToString|encodeToString(com.eignex.klause.arithmetic.real.ExactRealValue){}[0]
+    final fun decodeFromJsonElement(kotlinx.serialization.json/JsonElement): com.eignex.klause.util/ExactRealValue // com.eignex.klause.arithmetic.json/ExactRealJson.decodeFromJsonElement|decodeFromJsonElement(kotlinx.serialization.json.JsonElement){}[0]
+    final fun decodeFromString(kotlin/String): com.eignex.klause.util/ExactRealValue // com.eignex.klause.arithmetic.json/ExactRealJson.decodeFromString|decodeFromString(kotlin.String){}[0]
+    final fun encodeToJsonElement(com.eignex.klause.util/ExactRealValue): kotlinx.serialization.json/JsonElement // com.eignex.klause.arithmetic.json/ExactRealJson.encodeToJsonElement|encodeToJsonElement(com.eignex.klause.util.ExactRealValue){}[0]
+    final fun encodeToString(com.eignex.klause.util/ExactRealValue): kotlin/String // com.eignex.klause.arithmetic.json/ExactRealJson.encodeToString|encodeToString(com.eignex.klause.util.ExactRealValue){}[0]
 }
 
 final object com.eignex.klause.backtrack.selector/DomainMaxRegret : com.eignex.klause.backtrack.selector/VariableSelector { // com.eignex.klause.backtrack.selector/DomainMaxRegret|null[0]
@@ -20512,10 +20512,6 @@ final val com.eignex.klause.solver.pipeline/sourceObjective // com.eignex.klause
 final val com.eignex.klause.solver.pipeline/sourceQuadraticObjective // com.eignex.klause.solver.pipeline/sourceQuadraticObjective|@com.eignex.klause.solver.pipeline.PreparedSourceInvocation{}sourceQuadraticObjective[0]
     final fun (com.eignex.klause.solver.pipeline/PreparedSourceInvocation).<get-sourceQuadraticObjective>(): com.eignex.klause.ir/QuadraticObjectiveSpec? // com.eignex.klause.solver.pipeline/sourceQuadraticObjective.<get-sourceQuadraticObjective>|<get-sourceQuadraticObjective>@com.eignex.klause.solver.pipeline.PreparedSourceInvocation(){}[0]
 
-final fun (com.eignex.klause.arithmetic.polynomial/AlgebraicReal).com.eignex.klause.arithmetic.real/toExactRealValue(): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.arithmetic.real/toExactRealValue|toExactRealValue@com.eignex.klause.arithmetic.polynomial.AlgebraicReal(){}[0]
-final fun (com.eignex.klause.arithmetic.real/ExactRealValue).com.eignex.klause.arithmetic.real/approximate(): kotlin/Double // com.eignex.klause.arithmetic.real/approximate|approximate@com.eignex.klause.arithmetic.real.ExactRealValue(){}[0]
-final fun (com.eignex.klause.arithmetic.real/ExactRealValue).com.eignex.klause.arithmetic.real/compareExactly(com.eignex.klause.arithmetic.real/ExactRealValue): kotlin/Int? // com.eignex.klause.arithmetic.real/compareExactly|compareExactly@com.eignex.klause.arithmetic.real.ExactRealValue(com.eignex.klause.arithmetic.real.ExactRealValue){}[0]
-final fun (com.eignex.klause.arithmetic.real/ExactRealValue).com.eignex.klause.solver.pipeline/toExactString(): kotlin/String // com.eignex.klause.solver.pipeline/toExactString|toExactString@com.eignex.klause.arithmetic.real.ExactRealValue(){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/linearObjective(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.formats.flatzinc/linearObjective|linearObjective@com.eignex.klause.formats.flatzinc.FlatZincProgram(){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/prepareSourceExecution(com.eignex.klause.solver.pipeline/SourceSetupRequest): com.eignex.klause.solver.pipeline/PreparedSourceInvocation // com.eignex.klause.formats.flatzinc/prepareSourceExecution|prepareSourceExecution@com.eignex.klause.formats.flatzinc.FlatZincProgram(com.eignex.klause.solver.pipeline.SourceSetupRequest){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/prepareSourceExecution(com.eignex.klause.solver.pipeline/SourceSetupRequest, kotlin/Function1<com.eignex.klause.stats/LpStats, kotlin/Unit>): com.eignex.klause.solver.pipeline/PreparedSourceInvocation // com.eignex.klause.formats.flatzinc/prepareSourceExecution|prepareSourceExecution@com.eignex.klause.formats.flatzinc.FlatZincProgram(com.eignex.klause.solver.pipeline.SourceSetupRequest;kotlin.Function1<com.eignex.klause.stats.LpStats,kotlin.Unit>){}[0]
@@ -20668,8 +20664,8 @@ final fun (com.eignex.klause.solver.pipeline/FinitePipeline).com.eignex.klause.s
 final fun (com.eignex.klause.solver.pipeline/FinitePipeline).com.eignex.klause.solver.pipeline/portfolioExecutor(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.portfolio/PortfolioScenario, com.eignex.klause.solver.objective/LinearObjective?, com.eignex.klause.solver.objective/IncrementalObjective?, com.eignex.klause.localsearch/DefinitionalSweep?, kotlin/Function2<kotlin/String, com.eignex.klause.solver.result/SearchEvent, kotlin/Unit>?, kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? = ...): com.eignex.klause.portfolio/PortfolioExecutor // com.eignex.klause.solver.pipeline/portfolioExecutor|portfolioExecutor@com.eignex.klause.solver.pipeline.FinitePipeline(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.portfolio.PortfolioScenario;com.eignex.klause.solver.objective.LinearObjective?;com.eignex.klause.solver.objective.IncrementalObjective?;com.eignex.klause.localsearch.DefinitionalSweep?;kotlin.Function2<kotlin.String,com.eignex.klause.solver.result.SearchEvent,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.portfolio.ArmFault,kotlin.Unit>?){}[0]
 final fun (com.eignex.klause.solver.pipeline/FinitePipeline).com.eignex.klause.solver.pipeline/solve(com.eignex.klause.solver.pipeline/FiniteSolveRequest, com.eignex.klause.solver.pipeline/FiniteSolveCallbacks): com.eignex.klause.solver.pipeline/FiniteSolveResult // com.eignex.klause.solver.pipeline/solve|solve@com.eignex.klause.solver.pipeline.FinitePipeline(com.eignex.klause.solver.pipeline.FiniteSolveRequest;com.eignex.klause.solver.pipeline.FiniteSolveCallbacks){}[0]
 final fun (com.eignex.klause.solver.pipeline/OpenTheoryAssignment).com.eignex.klause.formats.smtlib/smtRealValue(kotlin/Int, com.eignex.klause.util/ExecutionControl = ...): kotlin/String // com.eignex.klause.formats.smtlib/smtRealValue|smtRealValue@com.eignex.klause.solver.pipeline.OpenTheoryAssignment(kotlin.Int;com.eignex.klause.util.ExecutionControl){}[0]
-final fun (com.eignex.klause.solver.pipeline/OpenTheoryAssignment).com.eignex.klause.solver.pipeline/algebraicRealValue(kotlin/Int): com.eignex.klause.arithmetic.polynomial/AlgebraicReal? // com.eignex.klause.solver.pipeline/algebraicRealValue|algebraicRealValue@com.eignex.klause.solver.pipeline.OpenTheoryAssignment(kotlin.Int){}[0]
-final fun (com.eignex.klause.solver.pipeline/OpenTheoryAssignment).com.eignex.klause.solver.pipeline/symbolicRealValue(kotlin/Int): com.eignex.klause.arithmetic.real/ExactRealValue? // com.eignex.klause.solver.pipeline/symbolicRealValue|symbolicRealValue@com.eignex.klause.solver.pipeline.OpenTheoryAssignment(kotlin.Int){}[0]
+final fun (com.eignex.klause.solver.pipeline/OpenTheoryAssignment).com.eignex.klause.solver.pipeline/algebraicRealValue(kotlin/Int): com.eignex.klause.util/AlgebraicReal? // com.eignex.klause.solver.pipeline/algebraicRealValue|algebraicRealValue@com.eignex.klause.solver.pipeline.OpenTheoryAssignment(kotlin.Int){}[0]
+final fun (com.eignex.klause.solver.pipeline/OpenTheoryAssignment).com.eignex.klause.solver.pipeline/symbolicRealValue(kotlin/Int): com.eignex.klause.util/ExactRealValue? // com.eignex.klause.solver.pipeline/symbolicRealValue|symbolicRealValue@com.eignex.klause.solver.pipeline.OpenTheoryAssignment(kotlin.Int){}[0]
 final fun (com.eignex.klause.solver.pipeline/OpenTheoryPipeline).com.eignex.klause.solver.pipeline/execute(com.eignex.klause.solver.pipeline/NonlinearIntegerTheoryRequest, com.eignex.klause.solver.pipeline/NonlinearIntegerTheoryParams = ..., com.eignex.klause.solver.pipeline/FiniteEngine = ...): com.eignex.klause.solver.pipeline/PolynomialTheoryExecution // com.eignex.klause.solver.pipeline/execute|execute@com.eignex.klause.solver.pipeline.OpenTheoryPipeline(com.eignex.klause.solver.pipeline.NonlinearIntegerTheoryRequest;com.eignex.klause.solver.pipeline.NonlinearIntegerTheoryParams;com.eignex.klause.solver.pipeline.FiniteEngine){}[0]
 final fun (com.eignex.klause.solver.pipeline/OpenTheoryPipeline).com.eignex.klause.solver.pipeline/execute(com.eignex.klause.solver.pipeline/NonlinearIntegerTheoryRequest, com.eignex.klause.solver.pipeline/NonlinearIntegerTheoryParams, com.eignex.klause.solver.pipeline/FiniteEngine, kotlin/Int): com.eignex.klause.solver.pipeline/PolynomialTheoryExecution // com.eignex.klause.solver.pipeline/execute|execute@com.eignex.klause.solver.pipeline.OpenTheoryPipeline(com.eignex.klause.solver.pipeline.NonlinearIntegerTheoryRequest;com.eignex.klause.solver.pipeline.NonlinearIntegerTheoryParams;com.eignex.klause.solver.pipeline.FiniteEngine;kotlin.Int){}[0]
 final fun (com.eignex.klause.solver.pipeline/OpenTheoryPipeline).com.eignex.klause.solver.pipeline/execute(com.eignex.klause.solver.pipeline/PolynomialTheoryRequest, com.eignex.klause.solver.pipeline/PolynomialTheoryParams = ..., com.eignex.klause.solver.pipeline/FiniteEngine = ...): com.eignex.klause.solver.pipeline/PolynomialTheoryExecution // com.eignex.klause.solver.pipeline/execute|execute@com.eignex.klause.solver.pipeline.OpenTheoryPipeline(com.eignex.klause.solver.pipeline.PolynomialTheoryRequest;com.eignex.klause.solver.pipeline.PolynomialTheoryParams;com.eignex.klause.solver.pipeline.FiniteEngine){}[0]
@@ -20696,12 +20692,16 @@ final fun (com.eignex.klause.solver.result/QuadraticOptimizationResult).com.eign
 final fun (com.eignex.klause.solver.search/SearchContext).com.eignex.klause.solver.search/explainAtoms(com.eignex.klause.solver.search/SearchAtomPremise, com.eignex.klause.solver.search/SearchDecision? = ..., kotlin/Int = ...): com.eignex.klause.solver.search/SearchExplanation? // com.eignex.klause.solver.search/explainAtoms|explainAtoms@com.eignex.klause.solver.search.SearchContext(com.eignex.klause.solver.search.SearchAtomPremise;com.eignex.klause.solver.search.SearchDecision?;kotlin.Int){}[0]
 final fun (com.eignex.klause.solver.search/VariableBranching<com.eignex.klause.solver.search/BranchingState>).com.eignex.klause.backtrack.selector/asSelector(): com.eignex.klause.backtrack.selector/VariableSelector // com.eignex.klause.backtrack.selector/asSelector|asSelector@com.eignex.klause.solver.search.VariableBranching<com.eignex.klause.solver.search.BranchingState>(){}[0]
 final fun (com.eignex.klause.solver/Sample).com.eignex.klause.formats.smtlib/smtRealValue(kotlin/Int, com.eignex.klause.util/ExecutionControl = ...): kotlin/String // com.eignex.klause.formats.smtlib/smtRealValue|smtRealValue@com.eignex.klause.solver.Sample(kotlin.Int;com.eignex.klause.util.ExecutionControl){}[0]
-final fun (com.eignex.klause.solver/Sample).com.eignex.klause.solver/exactRealValue(kotlin/Int): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.solver/exactRealValue|exactRealValue@com.eignex.klause.solver.Sample(kotlin.Int){}[0]
+final fun (com.eignex.klause.solver/Sample).com.eignex.klause.solver/exactRealValue(kotlin/Int): com.eignex.klause.util/ExactRealValue // com.eignex.klause.solver/exactRealValue|exactRealValue@com.eignex.klause.solver.Sample(kotlin.Int){}[0]
 final fun (com.eignex.klause.solver/SourceStrategy).com.eignex.klause.solver/solveSample(com.eignex.klause.backtrack/BacktrackParams = ...): com.eignex.klause.solver/SolveResult // com.eignex.klause.solver/solveSample|solveSample@com.eignex.klause.solver.SourceStrategy(com.eignex.klause.backtrack.BacktrackParams){}[0]
+final fun (com.eignex.klause.util/AlgebraicReal).com.eignex.klause.arithmetic.real/toExactRealValue(): com.eignex.klause.util/ExactRealValue // com.eignex.klause.arithmetic.real/toExactRealValue|toExactRealValue@com.eignex.klause.util.AlgebraicReal(){}[0]
+final fun (com.eignex.klause.util/ExactRealValue).com.eignex.klause.arithmetic.real/approximate(): kotlin/Double // com.eignex.klause.arithmetic.real/approximate|approximate@com.eignex.klause.util.ExactRealValue(){}[0]
+final fun (com.eignex.klause.util/ExactRealValue).com.eignex.klause.arithmetic.real/compareExactly(com.eignex.klause.util/ExactRealValue): kotlin/Int? // com.eignex.klause.arithmetic.real/compareExactly|compareExactly@com.eignex.klause.util.ExactRealValue(com.eignex.klause.util.ExactRealValue){}[0]
+final fun (com.eignex.klause.util/ExactRealValue).com.eignex.klause.solver.pipeline/toExactString(): kotlin/String // com.eignex.klause.solver.pipeline/toExactString|toExactString@com.eignex.klause.util.ExactRealValue(){}[0]
 final fun (com.eignex.klause.util/ExecutionControl).com.eignex.klause.util/withBoundedPolling(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.util/withBoundedPolling|withBoundedPolling@com.eignex.klause.util.ExecutionControl(){}[0]
 final fun (com.eignex.skema/SchemaDef<com.eignex.klause.model/SchemaEntry>).com.eignex.klause.compile/compile(com.eignex.klause.config/KlauseConfig = ..., com.eignex.klause.ir/SemanticOverrides = ..., com.eignex.klause.factor.codec/FactorCodecs = ...): com.eignex.klause.compile/CompiledSchema // com.eignex.klause.compile/compile|compile@com.eignex.skema.SchemaDef<com.eignex.klause.model.SchemaEntry>(com.eignex.klause.config.KlauseConfig;com.eignex.klause.ir.SemanticOverrides;com.eignex.klause.factor.codec.FactorCodecs){}[0]
 final fun (com.eignex.skema/SchemaDef<com.eignex.klause.model/SchemaEntry>).com.eignex.klause.model/renameDeclarations(kotlin/Function1<kotlin/String, kotlin/String>): com.eignex.skema/SchemaDef<com.eignex.klause.model/SchemaEntry> // com.eignex.klause.model/renameDeclarations|renameDeclarations@com.eignex.skema.SchemaDef<com.eignex.klause.model.SchemaEntry>(kotlin.Function1<kotlin.String,kotlin.String>){}[0]
-final fun (com.eignex.util.numbers/BigFraction).com.eignex.klause.arithmetic.real/toExactRealValue(): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.arithmetic.real/toExactRealValue|toExactRealValue@com.eignex.util.numbers.BigFraction(){}[0]
+final fun (com.eignex.util.numbers/BigFraction).com.eignex.klause.arithmetic.real/toExactRealValue(): com.eignex.klause.util/ExactRealValue // com.eignex.klause.arithmetic.real/toExactRealValue|toExactRealValue@com.eignex.util.numbers.BigFraction(){}[0]
 final fun (kotlin/Double).com.eignex.klause.schema/eq(com.eignex.klause.schema/FloatTerm): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/eq|eq@kotlin.Double(com.eignex.klause.schema.FloatTerm){}[0]
 final fun (kotlin/Double).com.eignex.klause.schema/ge(com.eignex.klause.schema/FloatTerm): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/ge|ge@kotlin.Double(com.eignex.klause.schema.FloatTerm){}[0]
 final fun (kotlin/Double).com.eignex.klause.schema/gt(com.eignex.klause.schema/FloatTerm): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/gt|gt@kotlin.Double(com.eignex.klause.schema.FloatTerm){}[0]
@@ -20741,10 +20741,10 @@ final fun com.eignex.klause.formats.flatzinc/parseFlatZinc(com.eignex.util.io/Ch
 final fun com.eignex.klause.formats.flatzinc/parseFlatZinc(kotlin/String, kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Boolean = ..., com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.flatzinc/FlatZincProgram // com.eignex.klause.formats.flatzinc/parseFlatZinc|parseFlatZinc(kotlin.String;kotlin.Boolean;kotlin.Long?;kotlin.Long?;kotlin.Boolean;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
 final fun com.eignex.klause.formats.flatzinc/writeFlatZincSolution(com.eignex.klause.formats.flatzinc/FlatZincProgram, com.eignex.klause.solver.pipeline/OpenTheoryAssignment, kotlin/Boolean = ...): kotlin/String // com.eignex.klause.formats.flatzinc/writeFlatZincSolution|writeFlatZincSolution(com.eignex.klause.formats.flatzinc.FlatZincProgram;com.eignex.klause.solver.pipeline.OpenTheoryAssignment;kotlin.Boolean){}[0]
 final fun com.eignex.klause.formats.flatzinc/writeFlatZincSolution(com.eignex.klause.formats.flatzinc/FlatZincProgram, com.eignex.klause.solver/Sample, kotlin/Boolean = ...): kotlin/String // com.eignex.klause.formats.flatzinc/writeFlatZincSolution|writeFlatZincSolution(com.eignex.klause.formats.flatzinc.FlatZincProgram;com.eignex.klause.solver.Sample;kotlin.Boolean){}[0]
-final fun com.eignex.klause.formats.smtlib/smtAlgebraicTerm(com.eignex.klause.arithmetic.polynomial/AlgebraicReal, com.eignex.klause.util/ExecutionControl = ...): kotlin/String // com.eignex.klause.formats.smtlib/smtAlgebraicTerm|smtAlgebraicTerm(com.eignex.klause.arithmetic.polynomial.AlgebraicReal;com.eignex.klause.util.ExecutionControl){}[0]
+final fun com.eignex.klause.formats.smtlib/smtAlgebraicTerm(com.eignex.klause.util/AlgebraicReal, com.eignex.klause.util/ExecutionControl = ...): kotlin/String // com.eignex.klause.formats.smtlib/smtAlgebraicTerm|smtAlgebraicTerm(com.eignex.klause.util.AlgebraicReal;com.eignex.klause.util.ExecutionControl){}[0]
 final fun com.eignex.klause.formats.smtlib/smtRealTerm(kotlin/String): kotlin/String // com.eignex.klause.formats.smtlib/smtRealTerm|smtRealTerm(kotlin.String){}[0]
 final fun com.eignex.klause.formats.smtlib/smtRootTerm(kotlin.collections/List<com.eignex.util.numbers/BigFraction>, kotlin/Int, com.eignex.klause.util/ExecutionControl = ...): kotlin/String // com.eignex.klause.formats.smtlib/smtRootTerm|smtRootTerm(kotlin.collections.List<com.eignex.util.numbers.BigFraction>;kotlin.Int;com.eignex.klause.util.ExecutionControl){}[0]
-final fun com.eignex.klause.formats.smtlib/smtSymbolicTerm(com.eignex.klause.arithmetic.real/ExactRealValue, com.eignex.klause.util/ExecutionControl = ...): kotlin/String // com.eignex.klause.formats.smtlib/smtSymbolicTerm|smtSymbolicTerm(com.eignex.klause.arithmetic.real.ExactRealValue;com.eignex.klause.util.ExecutionControl){}[0]
+final fun com.eignex.klause.formats.smtlib/smtSymbolicTerm(com.eignex.klause.util/ExactRealValue, com.eignex.klause.util/ExecutionControl = ...): kotlin/String // com.eignex.klause.formats.smtlib/smtSymbolicTerm|smtSymbolicTerm(com.eignex.klause.util.ExactRealValue;com.eignex.klause.util.ExecutionControl){}[0]
 final fun com.eignex.klause.formats.smtlib/solveSmtRecursiveSession(kotlin/String, kotlin/Function1<kotlin/String, com.eignex.klause.formats.smtlib/SmtSessionResult>, com.eignex.klause.util/ExecutionControl = ..., kotlin/Int? = ...): com.eignex.klause.formats.smtlib/SmtSessionResult // com.eignex.klause.formats.smtlib/solveSmtRecursiveSession|solveSmtRecursiveSession(kotlin.String;kotlin.Function1<kotlin.String,com.eignex.klause.formats.smtlib.SmtSessionResult>;com.eignex.klause.util.ExecutionControl;kotlin.Int?){}[0]
 final fun com.eignex.klause.formats.xcsp3/parseXml(kotlin/String): com.eignex.klause.formats.xcsp3/XmlElement // com.eignex.klause.formats.xcsp3/parseXml|parseXml(kotlin.String){}[0]
 final fun com.eignex.klause.ir/constsOf(kotlin/IntArray): com.eignex.klause.ir/LongConstList // com.eignex.klause.ir/constsOf|constsOf(kotlin.IntArray){}[0]
