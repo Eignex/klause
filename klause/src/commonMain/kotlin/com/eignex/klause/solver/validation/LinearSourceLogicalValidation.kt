@@ -3,6 +3,7 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.holds
 import com.eignex.util.numbers.BigFraction
 
 internal fun LinearSourceExtension.Logical.holds(
@@ -85,15 +86,6 @@ private fun PolynomialRelation.constantTruth(atBase: Int, slope: Int): Boolean? 
         return base.takeIf { atBase == slope }
     }
     return base.takeIf { it == holds(slope) }
-}
-
-internal fun PolynomialRelation.holds(sign: Int): Boolean = when (this) {
-    PolynomialRelation.EQ -> sign == 0
-    PolynomialRelation.NE -> sign != 0
-    PolynomialRelation.LT -> sign < 0
-    PolynomialRelation.LE -> sign <= 0
-    PolynomialRelation.GT -> sign > 0
-    PolynomialRelation.GE -> sign >= 0
 }
 
 private fun LinearSourcePredicate.Distinct.distinctTruth(

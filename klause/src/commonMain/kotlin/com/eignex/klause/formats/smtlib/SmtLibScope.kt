@@ -3,6 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.foldTree
 import com.eignex.util.runtime.identityHash
 
 internal class SmtExpressionIdentity(val expression: SExpr) {
@@ -788,26 +789,17 @@ internal fun factorSourceSymbol(text: String): String {
 }
 
 internal fun SExpr.factorSourceSymbols(cancellation: ExecutionControl): SExpr {
-    val work = ArrayDeque<Pair<SExpr, Boolean>>()
-    val values = ArrayDeque<SExpr>()
-    work.addLast(this to false)
-    while (work.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        val (node, combine) = work.removeLast()
+    val step = { cancellation.polynomialSourceCheckpoint(1) }
+    return foldTree(this, step, { (it as? SExpr.SList)?.items.orEmpty() }) { node, operands ->
         when (node) {
             is SExpr.Atom -> {
                 val name = factorSourceSymbol(node.text)
-                values.addLast(if (name != node.text) SExpr.Atom(name) else node)
+                if (name != node.text) SExpr.Atom(name) else node
             }
-            is SExpr.SList -> if (combine) {
-                val children = List(node.items.size) { values.removeLast() }.reversed()
-                val unchanged = children.indices.all { children[it] === node.items[it] }
-                values.addLast(if (unchanged) node else SExpr.SList(children))
-            } else {
-                work.addLast(node to true)
-                for (child in node.items.asReversed()) work.addLast(child to false)
+            is SExpr.SList -> {
+                val unchanged = operands.indices.all { operands[it] === node.items[it] }
+                if (unchanged) node else SExpr.SList(operands)
             }
         }
     }
-    return values.single()
 }

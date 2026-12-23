@@ -348,14 +348,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             step()
             val sort = work.removeLast()
             if (smtSortParameters(sort, source.sortParameters, cancellation).isEmpty()) sorts += sort
-            when (sort) {
-                is SmtSort.Array -> {
-                    work.addLast(sort.index)
-                    work.addLast(sort.element)
-                }
-                is SmtSort.Uninterpreted -> for (argument in sort.arguments) work.addLast(argument)
-                else -> Unit
-            }
+            work.addAll(sort.children())
         }
         return sorts.toList()
     }

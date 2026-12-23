@@ -9,7 +9,9 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.children
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.foldGraph
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.unaryMinus
 
@@ -30,50 +32,30 @@ private fun PolynomialRealFormula.liftLogicalRow(
     stop: ExecutionControl,
 ): LinearSourceExtension.Logical {
     val nodes = ArrayList<LinearSourcePredicate>()
-    val indices = HashMap<PolynomialRealFormula, Int>()
-    val work = ArrayDeque<Pair<PolynomialRealFormula, Boolean>>()
-    work.addLast(this to false)
-    while (work.isNotEmpty()) {
-        stop.polynomialSourceCheckpoint(1L)
-        val (formula, ready) = work.removeLast()
-        if (formula in indices) continue
-        val children = formula.logicalChildren()
-        if (!ready && children.isNotEmpty()) {
-            work.addLast(formula to true)
-            for (child in children.asReversed()) work.addLast(child to false)
-            continue
-        }
-        val node = when (formula) {
+    val root = foldGraph(this, { stop.polynomialSourceCheckpoint(1L) }, { it.children() }) { formula, operands ->
+        nodes += when (formula) {
             is PolynomialRealFormula.Constant -> LinearSourcePredicate.Fixed(formula.value)
-            is PolynomialRealFormula.Not -> LinearSourcePredicate.Not(indices.getValue(formula.operand))
+            is PolynomialRealFormula.Not -> LinearSourcePredicate.Not(operands.single())
             is PolynomialRealFormula.And, is PolynomialRealFormula.Or ->
-                LinearSourcePredicate.Junction(children.map(indices::getValue), formula is PolynomialRealFormula.And)
+                LinearSourcePredicate.Junction(operands, formula is PolynomialRealFormula.And)
             is PolynomialRealFormula.Atom -> {
                 val difference = PolynomialRealLowering.sum(listOf(formula.left,
                     PolynomialRealLowering.negate(formula.right, stop)), stop)
                 LinearSourcePredicate.Comparison(capture(difference).logicalOperand(stop), formula.relation)
             }
             is PolynomialDistinct -> {
-                val operands = formula.operands.map { capture(it).logicalOperand(stop) }
-                if (operands.any { operand -> operand.terms.any { isRealColumn(it.column) } }) {
-                    linearDistinct(operands, nodes, stop)
+                val affine = formula.operands.map { capture(it).logicalOperand(stop) }
+                if (affine.any { operand -> operand.terms.any { isRealColumn(it.column) } }) {
+                    linearDistinct(affine, nodes, stop)
                 } else {
-                    LinearSourcePredicate.Distinct(operands)
+                    LinearSourcePredicate.Distinct(affine)
                 }
             }
             else -> error("unsupported logical source node")
         }
-        indices[formula] = nodes.size
-        nodes += node
+        nodes.lastIndex
     }
-    return LinearSourceExtension.Logical(nodes, indices.getValue(this))
-}
-
-private fun PolynomialRealFormula.logicalChildren(): List<PolynomialRealFormula> = when (this) {
-    is PolynomialRealFormula.Not -> listOf(operand)
-    is PolynomialRealFormula.And -> operands
-    is PolynomialRealFormula.Or -> operands
-    else -> emptyList()
+    return LinearSourceExtension.Logical(nodes, root)
 }
 
 private fun PolynomialQuadraticLifting.Affine.logicalOperand(stop: ExecutionControl): LinearSourcePredicate.Affine =

@@ -1,5 +1,7 @@
 package com.eignex.klause.ir
 
+import com.eignex.klause.util.foldGraph
+
 /** Exact comparison of polynomial expressions. */
 enum class PolynomialRelation {
     /** Equality. */
@@ -19,6 +21,15 @@ enum class PolynomialRelation {
 
     /** Greater or equal. */
     GE,
+}
+
+internal fun PolynomialRelation.holds(sign: Int): Boolean = when (this) {
+    PolynomialRelation.EQ -> sign == 0
+    PolynomialRelation.NE -> sign != 0
+    PolynomialRelation.LT -> sign < 0
+    PolynomialRelation.LE -> sign <= 0
+    PolynomialRelation.GT -> sign > 0
+    PolynomialRelation.GE -> sign >= 0
 }
 
 /** Immutable Boolean structure over exact polynomial relations in one coordinate scope. */
@@ -96,70 +107,34 @@ internal class PolynomialSelection(
     override fun equals(other: Any?): Boolean = other is PolynomialSelection && polynomialFormulasEqual(this, other)
 }
 
-internal fun PolynomialRealFormula.remap(remap: VarRemap): PolynomialRealFormula {
-    val work = ArrayDeque<Pair<PolynomialRealFormula, Boolean>>()
-    val values = ArrayDeque<PolynomialRealFormula>()
-    val remapped = HashMap<PolynomialRealFormula, PolynomialRealFormula>()
-    work.addLast(this to false)
-    while (work.isNotEmpty()) {
-        val (node, combine) = work.removeLast()
-        val retained = remapped[node]
-        if (!combine && retained != null) {
-            values.addLast(retained)
-            continue
-        }
+// The formulas a node combines; polynomial operands of atoms and selections are not included.
+internal fun PolynomialRealFormula.children(): List<PolynomialRealFormula> = when (this) {
+    is PolynomialRealFormula.And -> operands
+    is PolynomialRealFormula.Or -> operands
+    is PolynomialRealFormula.Not -> listOf(operand)
+    is PolynomialSelection -> listOf(condition)
+    else -> emptyList()
+}
+
+internal fun PolynomialRealFormula.remap(remap: VarRemap): PolynomialRealFormula =
+    foldGraph(this, {}, { it.children() }) { node, operands ->
         when (node) {
-            is PolynomialRealFormula.Constant -> values.addLast(node)
-            is PolynomialRealFormula.BooleanVariable -> values.addLast(
-                PolynomialRealFormula.BooleanVariable(
-                    requireNotNull(remap.bool(node.id)) { "removed polynomial Boolean variable" },
-                ),
+            is PolynomialRealFormula.Constant -> node
+            is PolynomialRealFormula.BooleanVariable -> PolynomialRealFormula.BooleanVariable(
+                requireNotNull(remap.bool(node.id)) { "removed polynomial Boolean variable" },
             )
-            is PolynomialRealFormula.Atom -> values.addLast(
-                PolynomialRealFormula.Atom(node.left.remap(remap), node.relation, node.right.remap(remap)),
+            is PolynomialRealFormula.Atom ->
+                PolynomialRealFormula.Atom(node.left.remap(remap), node.relation, node.right.remap(remap))
+            is PolynomialDistinct -> PolynomialDistinct(node.operands.map { it.remap(remap) })
+            is PolynomialSelection -> PolynomialSelection(
+                requireNotNull(remap.real(node.result)) { "removed polynomial selection result" },
+                operands.single(), node.whenTrue.remap(remap), node.whenFalse.remap(remap),
             )
-            is PolynomialDistinct -> values.addLast(PolynomialDistinct(node.operands.map { it.remap(remap) }))
-            is PolynomialSelection -> if (combine) {
-                values.addLast(PolynomialSelection(
-                    requireNotNull(remap.real(node.result)) { "removed polynomial selection result" },
-                    values.removeLast(), node.whenTrue.remap(remap), node.whenFalse.remap(remap),
-                ))
-            } else {
-                work.addLast(node to true)
-                work.addLast(node.condition to false)
-            }
-            is PolynomialRealFormula.Not -> if (combine) {
-                values.addLast(PolynomialRealFormula.Not(values.removeLast()))
-            } else {
-                work.addLast(node to true)
-                work.addLast(node.operand to false)
-            }
-            is PolynomialRealFormula.And, is PolynomialRealFormula.Or -> {
-                val operands = when (node) {
-                    is PolynomialRealFormula.And -> node.operands
-                    is PolynomialRealFormula.Or -> node.operands
-                }
-                if (combine) {
-                    val args = List(operands.size) { values.removeLast() }.reversed()
-                    values.addLast(
-                        if (node is PolynomialRealFormula.And) PolynomialRealFormula.And(args)
-                        else PolynomialRealFormula.Or(args),
-                    )
-                } else {
-                    work.addLast(node to true)
-                    for (operand in operands.asReversed()) work.addLast(operand to false)
-                }
-            }
-        }
-        if (combine || node is PolynomialRealFormula.Constant ||
-            node is PolynomialRealFormula.BooleanVariable || node is PolynomialRealFormula.Atom ||
-            node is PolynomialDistinct
-        ) {
-            remapped[node] = values.last()
+            is PolynomialRealFormula.Not -> PolynomialRealFormula.Not(operands.single())
+            is PolynomialRealFormula.And -> PolynomialRealFormula.And(operands)
+            is PolynomialRealFormula.Or -> PolynomialRealFormula.Or(operands)
         }
     }
-    return values.single()
-}
 
 internal fun PolynomialRealFormula.requireVariableCounts(
     boolCount: Int,
