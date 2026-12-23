@@ -783,6 +783,20 @@ private fun isTermSubstitutable(row: MatrixRow, k: Int, columns: MatrixColumns):
     }
 }
 
+// The value an integral row substitutes for a term, or null while the term stays. A real column counts only when
+// its fixed value is an integer in the range where binary64 holds every integer.
+private fun fixedIntegerOrNull(ref: Int, columns: MatrixColumns): Long? {
+    if (Term.isBool(ref)) return columns.boolValueOrNull(Lit.variable(Term.lit(ref)))?.let { if (it) 1L else 0L }
+    if (Term.isInt(ref)) {
+        val v = Term.intVar(ref)
+        return if (columns.isIntFixed(v)) columns.intFixedValue(v) else null
+    }
+    val r = Term.realVar(ref)
+    if (!columns.isRealFixed(r)) return null
+    val value = columns.realLower(r)
+    return if (value == floor(value) && abs(value) <= SAFE_INT_DOUBLE_LIMIT) value.toLong() else null
+}
+
 private fun substituteLongRow(
     row: MatrixRow.LongRow,
     nextActivator: Int,
@@ -795,22 +809,7 @@ private fun substituteLongRow(
     for (k in 0 until row.size) {
         val ref = row.refs[k]
         val c = row.coeffs[k]
-        val fixedVal: Long? = when {
-            Term.isBool(ref) -> columns.boolValueOrNull(Lit.variable(Term.lit(ref)))?.let { if (it) 1L else 0L }
-            Term.isInt(ref) -> {
-                val v = Term.intVar(ref)
-                if (columns.isIntFixed(v)) columns.intFixedValue(v) else null
-            }
-            else -> {
-                val r = Term.realVar(ref)
-                if (columns.isRealFixed(r)) {
-                    val d = columns.realLower(r)
-                    if (d == floor(d) && abs(d) <= SAFE_INT_DOUBLE_LIMIT) d.toLong() else null
-                } else {
-                    null
-                }
-            }
-        }
+        val fixedVal = fixedIntegerOrNull(ref, columns)
         if (fixedVal == null) {
             keepRefs[kept] = ref
             keepCoeffs[kept] = c
@@ -857,30 +856,12 @@ private fun substituteWideRow(
     for (k in 0 until row.size) {
         val ref = row.refs[k]
         val c = row.coeffs[k]
-        val fixedVal: BigInt? = when {
-            Term.isBool(ref) -> columns.boolValueOrNull(Lit.variable(Term.lit(ref)))?.let {
-                if (it) BIG_ONE else BIG_ZERO
-            }
-            Term.isInt(ref) -> if (columns.isIntFixed(Term.intVar(ref))) {
-                bigIntOf(columns.intFixedValue(Term.intVar(ref)))
-            } else {
-                null
-            }
-            else -> {
-                val r = Term.realVar(ref)
-                if (columns.isRealFixed(r)) {
-                    val d = columns.realLower(r)
-                    if (d == floor(d) && abs(d) <= SAFE_INT_DOUBLE_LIMIT) bigIntOf(d.toLong()) else null
-                } else {
-                    null
-                }
-            }
-        }
+        val fixedVal = fixedIntegerOrNull(ref, columns)
         if (fixedVal == null) {
             keepRefs[keepCoeffs.size] = ref
             keepCoeffs.add(c)
-        } else if (!fixedVal.isZero()) {
-            shift += c * fixedVal
+        } else if (fixedVal != 0L) {
+            shift += c * bigIntOf(fixedVal)
         }
     }
     return MatrixRow.ofWide(
