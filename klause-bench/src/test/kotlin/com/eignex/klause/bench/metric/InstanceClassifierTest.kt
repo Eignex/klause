@@ -305,7 +305,7 @@ class InstanceClassifierTest {
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_uflira")?.themes,
         )
         assertEquals(
-            setOf("free-functions", "nonlinear-int", "nonlinear-real"),
+            setOf("free-functions", "open-int", "nonlinear-int", "nonlinear-real"),
             InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_ufnira")?.themes,
         )
         for (collection in allCollections) {
