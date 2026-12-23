@@ -30,7 +30,7 @@ class LearnedStoreScheduleTest {
         var sweepsAfterIncumbent = 0
 
         val result = BacktrackSolver(problem.bake()).minimize(objective, BacktrackParams(randomSeed = 1L,
-            nativeSat = false, maxLearnedClauses = 16, onEvent = {
+            nativeSat = false, integerRowLearning = false, maxLearnedClauses = 16, onEvent = {
                 when (it) {
                     is SearchEvent.Incumbent -> incumbent = true
                     is SearchEvent.Restart -> restarts++
