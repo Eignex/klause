@@ -70,9 +70,8 @@ class SourceIntegerAggregateSplitTest {
         val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         for (row in listOf(
             SourceInequality(mapOf(x to quarter, y to BigFraction.ONE), BigFraction.ZERO),
-            SourceInequality(mapOf(real to BigFraction.ONE), BigFraction.ZERO),
-            SourceInequality(mapOf(SourceCoordinate(SourceCoordinate.Kind.Integer, 2) to BigFraction.ONE),
-                BigFraction.ZERO),
+            inequality(0L, real to 1L),
+            inequality(0L, SourceCoordinate(SourceCoordinate.Kind.Integer, 2) to 1L),
             SourceInequality(form, quarter),
             SourceInequality(form, BigFraction.ZERO, strict = true),
         )) {

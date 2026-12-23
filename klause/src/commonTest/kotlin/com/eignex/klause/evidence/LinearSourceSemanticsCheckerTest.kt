@@ -17,7 +17,7 @@ class LinearSourceSemanticsCheckerTest {
         SourceRevision("source-hash", "exact-affine-v1"),
         objective = SourceObjective("objective-hash", ObjectiveSense.MINIMIZE),
     )
-    private val lower = SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE))
+    private val lower = premise(-1L, x to -1L)
     private val checker = LinearSourceSemanticsChecker(setOf(x), listOf(lower), mapOf(x to BigFraction.MINUS_ONE))
 
     @Test
@@ -112,7 +112,7 @@ class LinearSourceSemanticsCheckerTest {
 
     @Test
     fun `an improving direction should preserve every original source row`() {
-        val upper = SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE), BigFraction.ofLong(2)))
+        val upper = premise(2L, x to 1L)
         val checker = LinearSourceSemanticsChecker(setOf(x), listOf(lower, upper), mapOf(x to BigFraction.MINUS_ONE))
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
 
@@ -130,13 +130,7 @@ class LinearSourceSemanticsCheckerTest {
 
     @Test
     fun `strict source rows should reject their boundary`() {
-        val row = SourcePremise(
-            SourceInequality(
-                mapOf(x to BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE,
-                strict = true,
-            ),
-        )
+        val row = premise(-1L, x to -1L, strict = true)
         val checker = LinearSourceSemanticsChecker(setOf(x), listOf(row))
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
 

@@ -6,17 +6,17 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceObjective
-import com.eignex.klause.evidence.SourcePremise
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.evidence.SourceResultCapture
@@ -42,13 +42,7 @@ class CompletedEngineResultTest {
     fun `completed certificate should not confer derivation coverage by itself`() {
         val completion = CompletedEngineResult.Solve(scope, SolveResult.Unsat())
         val certificate = assertNotNull(EvidenceCertificate.completed(identity, EvidenceKind.Infeasible, completion))
-        val context = SourceProofContext(
-            scope,
-            emptySet(),
-            mapOf(
-                "contradiction" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE)),
-            ),
-        )
+        val context = SourceProofContext(scope, emptySet(), mapOf("contradiction" to premise(-1L)))
 
         assertIs<SourceEvidenceCheck.Unavailable>(certificate.verifyDerivation(SourceClaim.Refutation, context))
     }
@@ -134,15 +128,7 @@ class CompletedEngineResultTest {
 
     @Test
     fun `unbounded completion should check its witness point`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val scoped = SourceScope(
             SourceRevision("original-ir", "klause-ir-exact-v1"),
             objective = SourceObjective("negative-x", ObjectiveSense.MINIMIZE),
@@ -196,15 +182,7 @@ class CompletedEngineResultTest {
 
     @Test
     fun `captured ray should snapshot its direction`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
         val scoped = SourceScope(
             SourceRevision("ray-source", "klause-ir-exact-v1"),

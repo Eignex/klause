@@ -14,6 +14,7 @@ import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -54,9 +55,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `ordinary linear optimization should cross the former cumulative defaults`() {
         val source = SourceProofContext(scope, setOf(bool, real), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
-            "guarded" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ofLong(-2)),
-                mapOf(0 to true)),
+            "lower" to premise(-1L, real to -1L),
+            "guarded" to premise(-2L, real to -1L, guards = mapOf(0 to true)),
         ), mapOf(real to BigFraction.ONE))
         val params = TheoryParams()
         val formerWork = 1_000_000_000L
@@ -78,7 +78,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `a caller limit should end an ordinary query without a renewed slice`() {
         val source = SourceProofContext(scope, setOf(real), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+            "lower" to premise(-1L, real to -1L),
         ), mapOf(real to BigFraction.ONE))
 
         for (params in listOf(TheoryParams(sourceLpWorkLimit = 1), TheoryParams(sourceLpOperations = 0))) {
@@ -96,7 +96,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `an unfunded coverage split should leave both alternatives unclaimed`() {
         val source = SourceProofContext(scope, setOf(bool, real), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+            "lower" to premise(-1L, real to -1L),
         ), mapOf(real to BigFraction.ONE))
         val params = TheoryParams(sourceLpAllocationLimit = 1023L)
 
@@ -112,7 +112,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `a caller allocation refusal should precede sparse owner construction`() {
         val source = SourceProofContext(scope, setOf(real), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+            "lower" to premise(-1L, real to -1L),
         ), mapOf(real to BigFraction.ONE))
         val params = TheoryParams(sourceLpAllocationLimit = 1023L, sourceCuts = false)
 
@@ -128,7 +128,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `a sparse allocation guard should leave the caller budget available`() {
         val source = SourceProofContext(scope, setOf(real), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+            "lower" to premise(-1L, real to -1L),
         ), mapOf(real to BigFraction.ONE))
         val params = TheoryParams(sourceCuts = false)
         val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
@@ -151,8 +151,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `an ordinary strict leaf should finish its certificate across a grant boundary`() {
         val source = SourceProofContext(scope, setOf(real), mapOf(
-            "positive" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO,
-                strict = true)),
+            "positive" to premise(0L, real to -1L, strict = true),
         ), mapOf(real to BigFraction.ONE))
         val params = TheoryParams(sourceLpWorkLimit = 100_000L)
         val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
@@ -176,7 +175,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `cancelling a paused sparse query should spend no further funding`() {
         val source = SourceProofContext(scope, setOf(real), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)),
+            "lower" to premise(-1L, real to -1L),
         ), mapOf(real to BigFraction.ONE))
         val params = TheoryParams(sourceLpWorkLimit = 100_000L, sourceCuts = false)
         val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
@@ -201,8 +200,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `a checked root incumbent should survive a stop raised by its publication`() {
         val source = SourceProofContext(scope, setOf(integer), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE)),
+            "lower" to premise(-1L, integer to -1L),
         ), mapOf(integer to BigFraction.ONE))
         for (timeout in listOf(false, true)) {
             var publications = 0
@@ -233,8 +231,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
                 feasibilityTolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(1000))),
                 optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve()
             val source = SourceProofContext(scope.copy(objective = SourceObjective("gap", sense)), setOf(integer),
-                mapOf("lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)),
-                    BigFraction.MINUS_ONE))), mapOf(integer to sign), semantics = semantics)
+                mapOf("lower" to premise(-1L, integer to -2L)), mapOf(integer to sign), semantics = semantics)
             val point = Sample(booleanArrayOf(), longArrayOf(1))
 
             val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false), external = { point })
@@ -257,8 +254,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             semantics.effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true)
         for (interpretation in listOf(semantics, envelope)) {
             val source = SourceProofContext(scope, setOf(integer),
-                mapOf("lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE),
-                    BigFraction.MINUS_ONE))), mapOf(integer to BigFraction.ONE), semantics = interpretation)
+                mapOf("lower" to premise(-1L, integer to -1L)), mapOf(integer to BigFraction.ONE),
+                semantics = interpretation)
 
             val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true,
                 proofLearning = true).use { it.run { _, _ -> } }
@@ -272,8 +269,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = SourceTolerance(),
             optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve()
         val source = SourceProofContext(scope, setOf(integer),
-            mapOf("lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)),
-                BigFraction.MINUS_ONE))), mapOf(integer to BigFraction.ONE), semantics = semantics)
+            mapOf("lower" to premise(-1L, integer to -2L)), mapOf(integer to BigFraction.ONE), semantics = semantics)
 
         val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false),
             external = { Sample(booleanArrayOf(), longArrayOf(1)) }).use { it.run { _, _ -> } }
@@ -286,8 +282,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `a numerical companion should apply the mapped gap in working objective units`() {
         val source = SourceProofContext(scope, setOf(integer),
-            mapOf("lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)),
-                BigFraction.MINUS_ONE))), mapOf(integer to BigFraction.ONE))
+            mapOf("lower" to premise(-1L, integer to -2L)), mapOf(integer to BigFraction.ONE))
         val policy = OptimalityTolerance(relative = SemanticRational.of(bigIntOf(1), bigIntOf(10)))
         val gap = OptimalityGap(policy, scale = BigFraction.ofLong(10), offset = BigFraction.ofLong(90))
         val result = LinearAuthorityInvocation(source, TheoryParams(sourceCuts = false), boundOrdered = true,
@@ -305,9 +300,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `a paid root relaxation should supply advisory guidance to its captured context`() {
         val source = SourceProofContext(scope, setOf(integer), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)),
-                BigFraction.MINUS_ONE)),
-            "upper" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ONE), BigFraction.ONE)),
+            "lower" to premise(-1L, integer to -2L),
+            "upper" to premise(1L, integer to 1L),
         ), mapOf(integer to BigFraction.ONE))
         val guidance = LinearRepairGuidance()
 
@@ -321,7 +315,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `external admission should distinguish missing exact coordinates from rejected points`() {
         val source = SourceProofContext(scope, setOf(real), mapOf(
-            "upper" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE), BigFraction.ZERO)),
+            "upper" to premise(0L, real to 1L),
         ), mapOf(real to BigFraction.ONE))
         for ((exact, stage) in listOf(null to "MissingExactReals", listOf(BigFraction.ONE) to "PointRejected")) {
             val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = exact)
@@ -336,8 +330,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `an accepted external incumbent should reach the retained bound consumer`() {
         val source = SourceProofContext(scope, setOf(real), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "upper" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE), BigFraction.ofLong(2))),
+            "lower" to premise(0L, real to -1L),
+            "upper" to premise(2L, real to 1L),
         ), mapOf(real to BigFraction.ONE))
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
         val events = mutableListOf<String>()
@@ -353,8 +347,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `opt in active rows should close a contradiction before any Boolean decision`() {
         val source = SourceProofContext(scope, setOf(real, bool), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "upper" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE), BigFraction.MINUS_ONE)),
+            "lower" to premise(0L, real to -1L),
+            "upper" to premise(-1L, real to 1L),
         ), mapOf(bool to BigFraction.ONE))
 
         val result = LinearAuthorityInvocation(source, TheoryParams(), activeRows = true).use {
@@ -375,10 +369,9 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `retained frontier should consume checked mixed source cuts`() {
         val source = SourceProofContext(scope, setOf(integer, real), mapOf(
-            "mixed" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2),
-                real to BigFraction.MINUS_ONE), BigFraction.ofLong(-3))),
-            "integer" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "real" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "mixed" to premise(-3L, integer to -2L, real to -1L),
+            "integer" to premise(0L, integer to -1L),
+            "real" to premise(0L, real to -1L),
         ), mapOf(integer to BigFraction.ONE, real to BigFraction.ONE))
 
         val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true).use {
@@ -435,9 +428,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     fun `checked source cuts should close a sparse integer contradiction at the root`() {
         val reals = (0 until 128).map { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
         val source = SourceProofContext(scope, (listOf(integer) + reals).toSet(), mapOf(
-            "upper" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(2)), BigFraction.ONE)),
-            "lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)),
-                BigFraction.MINUS_ONE)),
+            "upper" to premise(1L, integer to 2L),
+            "lower" to premise(-1L, integer to -2L),
         ), mapOf(integer to BigFraction.ONE))
 
         val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true).use {
@@ -457,8 +449,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `borrowed source cut work should be reported only by the traversal that spent it`() {
         val source = SourceProofContext(scope, setOf(integer), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)),
-                BigFraction.MINUS_ONE)),
+            "lower" to premise(-1L, integer to -2L),
         ), mapOf(integer to BigFraction.ONE))
 
         LinearAuthority(SourceLpBudget(maxOperations = 1), retainLp = true).use { authority ->
@@ -492,10 +483,9 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     fun `unsliced numerical execution should resume sparse guidance pauses`() {
         val other = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
         val source = SourceProofContext(scope, setOf(real, other), mapOf(
-            "sum" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE,
-                other to BigFraction.MINUS_ONE), BigFraction.ofLong(-3))),
-            "x" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "y" to SourcePremise(SourceInequality(mapOf(other to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "sum" to premise(-3L, real to -1L, other to -1L),
+            "x" to premise(0L, real to -1L),
+            "y" to premise(0L, other to -1L),
         ), mapOf(real to BigFraction.ONE, other to BigFraction.ofLong(2)))
         val budget = SourceLpBudget(maxOperations = 1)
 
@@ -517,10 +507,9 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     fun `another grant should resume the same sparse query under one cumulative allowance`() {
         val other = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
         val source = SourceProofContext(scope, setOf(real, other), mapOf(
-            "sum" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE,
-                other to BigFraction.MINUS_ONE), BigFraction.ofLong(-3))),
-            "x" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "y" to SourcePremise(SourceInequality(mapOf(other to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "sum" to premise(-3L, real to -1L, other to -1L),
+            "x" to premise(0L, real to -1L),
+            "y" to premise(0L, other to -1L),
         ), mapOf(real to BigFraction.ONE, other to BigFraction.ofLong(2)))
         val params = TheoryParams(sourceLpWorkLimit = 100_000L, sourceCuts = false)
         fun solve(pauseAfterAdmission: Boolean): LinearInvocationResult {
@@ -564,10 +553,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `frontier should close inherited bounds after an incumbent improves without new LP checks`() {
         val source = SourceProofContext(scope, setOf(bool, integer), mapOf(
-            "false" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)),
-                BigFraction.ofLong(-21)), mapOf(0 to false)),
-            "true" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE), mapOf(0 to true)),
+            "false" to premise(-21L, integer to -2L, guards = mapOf(0 to false)),
+            "true" to premise(-1L, integer to -1L, guards = mapOf(0 to true)),
         ), mapOf(integer to BigFraction.ONE))
 
         val result = LinearAuthorityInvocation(source, TheoryParams(maxLeaves = 2), boundOrdered = true,
@@ -590,10 +577,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val other = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
         val reals = (0 until 127).map { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
         val source = SourceProofContext(scope, (listOf(integer, other) + reals).toSet(), mapOf(
-            "first" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ofLong(-2)),
-                BigFraction.MINUS_ONE)),
-            "second" to SourcePremise(SourceInequality(mapOf(other to BigFraction.ofLong(-2)),
-                BigFraction.MINUS_ONE)),
+            "first" to premise(-1L, integer to -2L),
+            "second" to premise(-1L, other to -2L),
         ), mapOf(integer to BigFraction.ONE, other to BigFraction.ONE))
 
         val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true, cuts = false).use {
@@ -615,8 +600,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val reals = (0 until 127).map { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
         val coefficients = mapOf(integer to BigFraction.ofLong(2), other to BigFraction.ofLong(2))
         val source = SourceProofContext(scope, (listOf(integer, other) + reals).toSet(), mapOf(
-            "left" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "right" to SourcePremise(SourceInequality(mapOf(other to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "left" to premise(0L, integer to -1L),
+            "right" to premise(0L, other to -1L),
             "upper" to SourcePremise(SourceInequality(coefficients, BigFraction.ONE)),
             "lower" to SourcePremise(SourceInequality(coefficients.mapValues { it.value.negated() },
                 BigFraction.MINUS_ONE)),
@@ -639,8 +624,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     fun `sparse frontier should publish a recovered strict residual point`() {
         val reals = (0 until 129).map { SourceCoordinate(SourceCoordinate.Kind.Real, it) }
         val source = SourceProofContext(scope, reals.toSet(), mapOf(
-            "positive" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE),
-                BigFraction.ZERO, strict = true)),
+            "positive" to premise(0L, real to -1L, strict = true),
         ), emptyMap())
 
         val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true).use {
@@ -686,10 +670,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `bound frontier should withhold a global bound for an unchecked Boolean sibling`() {
         val source = SourceProofContext(scope, setOf(bool, real), mapOf(
-            "false" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE), mapOf(0 to false)),
-            "true" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE),
-                BigFraction.ofLong(-10)), mapOf(0 to true)),
+            "false" to premise(-1L, real to -1L, guards = mapOf(0 to false)),
+            "true" to premise(-10L, real to -1L, guards = mapOf(0 to true)),
         ), mapOf(real to BigFraction.ONE))
 
         LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true).use { invocation ->
@@ -741,11 +723,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val source = SourceProofContext(
             scope,
             setOf(integer),
-            mapOf(
-                "positive" to SourcePremise(
-                    SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-                ),
-            ),
+            mapOf("positive" to premise(0L, integer to -1L, strict = true)),
             mapOf(integer to BigFraction.ONE),
         )
 
@@ -763,20 +741,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             scope,
             setOf(bool, real),
             mapOf(
-                "false" to SourcePremise(
-                    SourceInequality(
-                        mapOf(real to BigFraction.MINUS_ONE),
-                        BigFraction.MINUS_ONE,
-                    ),
-                    mapOf(0 to false),
-                ),
-                "true" to SourcePremise(
-                    SourceInequality(
-                        mapOf(real to BigFraction.MINUS_ONE),
-                        BigFraction.ZERO,
-                    ),
-                    mapOf(0 to true),
-                ),
+                "false" to premise(-1L, real to -1L, guards = mapOf(0 to false)),
+                "true" to premise(0L, real to -1L, guards = mapOf(0 to true)),
             ),
             mapOf(real to BigFraction.ONE),
         )
@@ -795,20 +761,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             scope,
             setOf(bool, real),
             mapOf(
-                "false" to SourcePremise(
-                    SourceInequality(
-                        mapOf(real to BigFraction.MINUS_ONE),
-                        BigFraction.MINUS_ONE,
-                    ),
-                    mapOf(0 to false),
-                ),
-                "true" to SourcePremise(
-                    SourceInequality(
-                        mapOf(real to BigFraction.MINUS_ONE),
-                        BigFraction.ZERO,
-                    ),
-                    mapOf(0 to true),
-                ),
+                "false" to premise(-1L, real to -1L, guards = mapOf(0 to false)),
+                "true" to premise(0L, real to -1L, guards = mapOf(0 to true)),
             ),
             mapOf(real to BigFraction.ONE),
         )
@@ -828,21 +782,8 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             scope,
             setOf(bool, real),
             mapOf(
-                "false" to SourcePremise(
-                    SourceInequality(
-                        mapOf(real to BigFraction.MINUS_ONE),
-                        BigFraction.ZERO,
-                        strict = true,
-                    ),
-                    mapOf(0 to false),
-                ),
-                "true" to SourcePremise(
-                    SourceInequality(
-                        mapOf(real to BigFraction.MINUS_ONE),
-                        BigFraction.MINUS_ONE,
-                    ),
-                    mapOf(0 to true),
-                ),
+                "false" to premise(0L, real to -1L, strict = true, guards = mapOf(0 to false)),
+                "true" to premise(-1L, real to -1L, guards = mapOf(0 to true)),
             ),
             mapOf(real to BigFraction.ONE),
         )
@@ -878,14 +819,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     @Test
     fun `cancellation after acceptance should keep a checked global bound`() {
         val source = SourceProofContext(
-            scope,
-            setOf(real),
-            mapOf(
-                "lower" to SourcePremise(
-                    SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
-                ),
-            ),
-            mapOf(real to BigFraction.ONE),
+            scope, setOf(real), mapOf("lower" to premise(-1L, real to -1L)), mapOf(real to BigFraction.ONE),
         )
         var stop = false
         val invocation = LinearAuthorityInvocation(source, TheoryParams())
@@ -907,9 +841,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             scope,
             setOf(integer),
             mapOf(
-                "positive" to SourcePremise(
-                    SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-                ),
+                "positive" to premise(0L, integer to -1L, strict = true),
             ),
             mapOf(integer to BigFraction.ONE),
         )

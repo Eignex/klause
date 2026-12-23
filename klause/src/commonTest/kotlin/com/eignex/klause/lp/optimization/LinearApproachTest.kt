@@ -7,13 +7,14 @@ import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceEvidenceVerifier
-import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourcePremise
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.inequality
+import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
@@ -31,11 +32,7 @@ class LinearApproachTest {
     private val source = SourceProofContext(
         scope,
         setOf(real),
-        mapOf(
-            "positive" to SourcePremise(
-                SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-            ),
-        ),
+        mapOf("positive" to premise(0L, real to -1L, strict = true)),
         mapOf(real to BigFraction.ONE),
     ).withLinearAuthority()
 
@@ -84,11 +81,7 @@ class LinearApproachTest {
         val integerSource = SourceProofContext(
             scope,
             setOf(integer),
-            mapOf(
-                "positive" to SourcePremise(
-                    SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-                ),
-            ),
+            mapOf("positive" to premise(0L, integer to -1L, strict = true)),
             mapOf(integer to BigFraction.ONE),
         ).withLinearAuthority()
         val evidence = SourceEvidence(
@@ -138,7 +131,7 @@ class LinearApproachTest {
     @Test
     fun `numeric projection should retain integer premise activation across scopes`() {
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val row = SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)
+        val row = inequality(-1L, real to -1L)
         val original = SourceProofContext(scope, setOf(real, integer), mapOf(
             "pinned" to SourcePremise(row, emptyMap(), mapOf(integer to BigFraction.ONE)),
         ), mapOf(real to BigFraction.ONE))

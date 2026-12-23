@@ -32,11 +32,15 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpExactCapture
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
@@ -67,13 +71,12 @@ class SourceExecutionTest {
     @Test
     fun `mixed source observations should retain the selected native worker binding`() {
         val source = LinearSourceProblem(listOf(
-            LinearSourceVariable("i", true, SemanticRational.ZERO, SemanticRational.ONE),
-            LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
-            LinearSourceVariable("s", false, SemanticRational.ZERO, SemanticRational.ONE),
+            sourceVariable("i", true, 0L, 1L),
+            sourceVariable("r", false, 0L, 1L),
+            sourceVariable("s", false, 0L, 1L),
         ), listOf(LinearSourceRow(List(3) { LinearSourceTerm(it, SemanticRational.ONE) },
             lower = SemanticRational.ONE)),
-            LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE),
-                LinearSourceTerm(2, SemanticRational.ONE))))
+            LinearSourceObjective(sourceTerms(1 to 1L, 2 to 1L)))
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
         val workers = mutableListOf<String>()
         val captures = mutableListOf<Pair<Long, ByteArray>>()
@@ -348,21 +351,8 @@ class SourceExecutionTest {
 
     @Test
     fun `linear dispatch should retain exact source values and accepted publications`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(3.0),
-                    op = LinearOp.EQ,
-                    bound = 1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -391,12 +381,8 @@ class SourceExecutionTest {
 
     @Test
     fun `polynomial dispatch should retain its native completion and resource telemetry`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -413,12 +399,8 @@ class SourceExecutionTest {
 
     @Test
     fun `polynomial maximization should retain original objective direction and native optimum`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -437,15 +419,7 @@ class SourceExecutionTest {
 
     @Test
     fun `a stopped source invocation should not resume through fresh execution controls`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(1.0))
         var stopped = false
         val invocation = prepareSource(SourceAttachment(source), cancellation = ExecutionControl { stopped })
         stopped = true
@@ -463,15 +437,7 @@ class SourceExecutionTest {
 
     @Test
     fun `nonfinite enumeration should decline without constructing an execution consumer`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val invocation = prepareSource(SourceAttachment(source), ExecutionOperation.ENUMERATE, FiniteEngine.MIXED)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
@@ -560,10 +526,7 @@ class SourceExecutionTest {
 
     @Test
     fun `a captured source deadline should retain its native timeout reason`() {
-        val source = Problem(
-            0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val invocation = prepareSource(SourceAttachment(source), cancellation = ExecutionControl.after(Duration.ZERO))
 
         val result = assertIs<SourceExecutionResult.Linear>(

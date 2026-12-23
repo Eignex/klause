@@ -6,11 +6,11 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.QuadraticCoefficient
@@ -23,6 +23,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.NoPropagator
@@ -132,12 +133,11 @@ class QuadraticOptimizationExecutionTest {
     @Test
     fun `quadratic finite preparation should open the selected source deduction`() {
         val clause = Clause(intArrayOf(0))
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(1, 1)),
-            arrayOf(clause, Product.mixed(0, 0, 0)),
-            numRealVars = 1,
+        val source = realProblem(
+            clause,
+            Product.mixed(0, 0, 0),
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(1, 1)),
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -197,15 +197,7 @@ class QuadraticOptimizationExecutionTest {
     @Test
     fun `strict source boundary should publish an unattained infimum with a feasible incumbent`() {
         val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0)) (check-sat)")
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        )
+        val source = parsed.realSource(defaultIrSemantics)
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
 
@@ -289,15 +281,7 @@ class QuadraticOptimizationExecutionTest {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (and (= (* x x) 2) (> x 0))) (check-sat)",
         )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        ).pipelineRequest()
+        val source = parsed.realSource(defaultIrSemantics).pipelineRequest()
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x)))
 
@@ -377,15 +361,7 @@ class QuadraticOptimizationExecutionTest {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (or (= x 1) (= x 2))) (check-sat)",
         )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        ).pipelineRequest()
+        val source = parsed.realSource(defaultIrSemantics).pipelineRequest()
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
 
@@ -397,12 +373,8 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `sliced quadratic traversal should preserve exact completion and native accounting`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            emptyArray(),
-            numRealVars = 1,
+        val source = realProblem(
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(-2.0),
             realUpper = doubleArrayOf(3.0),
         )
@@ -499,15 +471,7 @@ class QuadraticOptimizationExecutionTest {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (and (= (* x x) 2) (> x 0))) (check-sat)",
         )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        ).pipelineRequest()
+        val source = parsed.realSource(defaultIrSemantics).pipelineRequest()
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x)))
         val published = mutableListOf<QuadraticIncumbentPublication>()

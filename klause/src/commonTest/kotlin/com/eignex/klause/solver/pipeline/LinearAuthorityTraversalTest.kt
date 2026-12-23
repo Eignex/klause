@@ -16,6 +16,7 @@ import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.optimization.withLinearAuthority
@@ -107,14 +108,9 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
             scope,
             setOf(integer, real),
             mapOf(
-                "mixed" to SourcePremise(
-                    SourceInequality(
-                        mapOf(integer to BigFraction.ofLong(-2), real to BigFraction.MINUS_ONE),
-                        BigFraction.ofLong(-3),
-                    ),
-                ),
-                "integer" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-                "real" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+                "mixed" to premise(-3L, integer to -2L, real to -1L),
+                "integer" to premise(0L, integer to -1L),
+                "real" to premise(0L, real to -1L),
             ),
             mapOf(integer to BigFraction.ONE, real to BigFraction.ONE),
         )

@@ -1,14 +1,13 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceObjective
-import com.eignex.klause.evidence.SourcePremise
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
@@ -28,15 +27,7 @@ class LinearSourceWitnessTest {
 
     @Test
     fun `an IR witness attestation should not admit a strict source closure endpoint`() {
-        val weak = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val weak = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val result = RationalTheoryDescent(weak, objective, TheoryParams()).use {
             it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) { _ -> }
@@ -45,11 +36,7 @@ class LinearSourceWitnessTest {
         val source = SourceProofContext(
             scope,
             setOf(real),
-            mapOf(
-                "positive" to SourcePremise(
-                    SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-                ),
-            ),
+            mapOf("positive" to premise(0L, real to -1L, strict = true)),
             mapOf(real to BigFraction.ONE),
         )
 
@@ -64,12 +51,7 @@ class LinearSourceWitnessTest {
         val source = SourceProofContext(
             scope,
             setOf(bool, real),
-            mapOf(
-                "positive" to SourcePremise(
-                    SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-                    mapOf(0 to false),
-                ),
-            ),
+            mapOf("positive" to premise(0L, real to -1L, strict = true, guards = mapOf(0 to false))),
             mapOf(real to BigFraction.ONE),
         )
         for (value in listOf(false, true)) {
