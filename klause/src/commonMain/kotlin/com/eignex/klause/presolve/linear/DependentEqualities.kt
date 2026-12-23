@@ -90,19 +90,8 @@ internal object DependentEqualities {
         return PresolveScan(control).use { scan -> dropImpliedWithin(matrix, cursor, scan) }
     }
 
-    private fun isUnconditionalExactEquality(row: MatrixRow): Boolean = when (row) {
-        is MatrixRow.LongRow -> row.isUnconditional && !row.excluded &&
-            row.hasLower && row.hasUpper && row.lower == row.upper &&
-            !row.lowerStrict && !row.upperStrict &&
-            row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE
-        is MatrixRow.WideRow -> row.isUnconditional && !row.excluded &&
-            row.lower != null && row.upper != null && row.lower == row.upper &&
-            !row.lowerStrict && !row.upperStrict &&
-            row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE
-        is MatrixRow.DoubleRow -> row.isUnconditional && !row.excluded &&
-            row.lower.isFinite() && row.upper.isFinite() && row.lower == row.upper &&
-            !row.lowerStrict && !row.upperStrict
-    }
+    fun isUnconditionalExactEquality(row: MatrixRow): Boolean =
+        row.lowerDivisor == BIG_ONE && FloatDependentEqualities.isUnconditionalNumericalEquality(row)
 
     private fun dropImpliedWithin(
         matrix: PresolveMatrix,

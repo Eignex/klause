@@ -22,14 +22,9 @@ import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 
-internal fun isAffineDefinition(row: MatrixRow?): Boolean {
-    if (row !is MatrixRow.LongRow) return false
-    return row.isUnconditional && row.isIntOnly && row.size >= 2 &&
-        !row.excluded && row.hasLower && row.hasUpper && row.lower == row.upper &&
-        !row.lowerStrict && !row.upperStrict &&
-        row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-        row.lower != Long.MIN_VALUE
-}
+internal fun isAffineDefinition(row: MatrixRow?): Boolean =
+    row is MatrixRow.LongRow && row.isIntOnly && row.size >= 2 && row.lower != Long.MIN_VALUE &&
+        DependentEqualities.isUnconditionalExactEquality(row)
 
 internal fun isAffineFoldableRow(row: MatrixRow?, rewriteStructured: Boolean): Boolean {
     if (row !is MatrixRow.LongRow) return false
