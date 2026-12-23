@@ -126,18 +126,8 @@ internal class BooleanReasons private constructor(
         }
 
         fun preparation(assignments: BooleanAssignments, size: Int): Sequence<BooleanReasons?> = sequence {
-            val levels = IntArray(size)
-            yield(null)
-            for (v in levels.indices) {
-                levels[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            val factors = IntArray(size)
-            yield(null)
-            for (v in factors.indices) {
-                factors[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
+            val levels = prepareAbsentColumn(size)
+            val factors = prepareAbsentColumn(size)
             val premises = arrayOfNulls<IntArray>(size)
             yield(null)
             val positions = IntArray(size)

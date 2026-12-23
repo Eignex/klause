@@ -77,36 +77,11 @@ internal class PropagationBuffers(
                 if (next != null) booleanReasons = next
                 yield(null)
             }
-            val intLevel = IntArray(problem.numIntVars)
-            yield(null)
-            for (v in intLevel.indices) {
-                intLevel[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            val intMinLevel = IntArray(problem.numIntVars)
-            yield(null)
-            for (v in intMinLevel.indices) {
-                intMinLevel[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            val intMaxLevel = IntArray(problem.numIntVars)
-            yield(null)
-            for (v in intMaxLevel.indices) {
-                intMaxLevel[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            val intMinReason = IntArray(problem.numIntVars)
-            yield(null)
-            for (v in intMinReason.indices) {
-                intMinReason[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            val intMaxReason = IntArray(problem.numIntVars)
-            yield(null)
-            for (v in intMaxReason.indices) {
-                intMaxReason[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
+            val intLevel = prepareAbsentColumn(problem.numIntVars)
+            val intMinLevel = prepareAbsentColumn(problem.numIntVars)
+            val intMaxLevel = prepareAbsentColumn(problem.numIntVars)
+            val intMinReason = prepareAbsentColumn(problem.numIntVars)
+            val intMaxReason = prepareAbsentColumn(problem.numIntVars)
             var boundHistory: BoundHistory? = null
             for (next in BoundHistory.preparation(problem.numIntVars)) {
                 if (next != null) boundHistory = next

@@ -138,3 +138,14 @@ internal class PropagationPreparation(
         }
     }
 }
+
+// A column of -1 entries, filled a batch per step.
+internal suspend fun <T> SequenceScope<T?>.prepareAbsentColumn(size: Int): IntArray {
+    val column = IntArray(size)
+    yield(null)
+    for (i in column.indices) {
+        column[i] = -1
+        if ((i + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+    }
+    return column
+}

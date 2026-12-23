@@ -114,7 +114,7 @@ internal fun PropagationState.addLearnedPb(
 ): Int {
     nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent) }
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-    val (sortedWeights, sortedLiterals) = GeneralPbRows.sortDescending(weights, literals)
+    val (sortedWeights, sortedLiterals) = PbSlackRows.sortDescending(weights, literals)
     val prop = WatchedPseudoBooleanPropagator(
         sortedLiterals.litVars(),
         sortedWeights,
