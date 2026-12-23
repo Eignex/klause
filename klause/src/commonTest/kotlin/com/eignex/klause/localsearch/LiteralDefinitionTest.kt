@@ -63,15 +63,7 @@ class LiteralDefinitionTest {
 
     @Test
     fun `clipped channels should preserve source predicates during seeding`() {
-        val problem = Problem(
-            1,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(1, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ),
-        )
+        val problem = indicatorChannelProblem(arrayOf(IntDomain(0, 2), IntDomain(1, 1)), source = 0, channel = 0)
         val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1)))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignment.setInt(0, 0)
@@ -89,15 +81,11 @@ class LiteralDefinitionTest {
 
     @Test
     fun `predicates constrained outside channel cones should retain Boolean repairs`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = indicatorChannelProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Clause(intArrayOf(Lit.make(0, true))),
-            ),
+            source = 0,
+            channel = 1,
+            Clause(intArrayOf(Lit.make(0, true))),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
