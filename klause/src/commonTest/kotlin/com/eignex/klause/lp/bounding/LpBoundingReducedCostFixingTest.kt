@@ -27,6 +27,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import kotlin.test.Test
@@ -40,12 +41,8 @@ class LpBoundingReducedCostFixingTest {
 
     @Test
     fun `integral continuous objective should use a strict integer fixing cutoff`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            emptyArray(),
-            numRealVars = 1,
+        val problem = realProblem(
+            intDomains = arrayOf(IntDomain(0, 10)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         )

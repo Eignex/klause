@@ -21,6 +21,7 @@ import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.tightenOpenIntBounds
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -408,14 +409,8 @@ class LpEngineContextTest {
     @Test
     fun `leaf certification should report unbounded only with a ray the factors keep`() {
         // r >= 0 with no row above it: minimizing -r descends without limit, minimizing nothing does not.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 1L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 1L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -437,12 +432,8 @@ class LpEngineContextTest {
 
     @Test
     fun `leaf certification should accept numerical refutations only for tolerance requests`() {
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.GE, 4L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.GE, 4L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -461,14 +452,8 @@ class LpEngineContextTest {
     @Test
     fun `leaf certification should report an accepted float optimum as a tolerance optimum`() {
         // 3x = 1 with x in [0, 2], minimizing x; every exact certifier is vetoed, so only float evidence can decide.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 1L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 1L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )

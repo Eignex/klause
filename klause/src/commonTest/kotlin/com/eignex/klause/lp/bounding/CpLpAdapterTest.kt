@@ -40,6 +40,8 @@ import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
@@ -342,22 +344,9 @@ class CpLpAdapterTest {
 
     @Test
     fun `real activation should extend the retained layout and keep strict sibling certificates valid`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            numBoolVars = 1,
             realLower = doubleArrayOf(-2.0),
             realUpper = doubleArrayOf(5.0),
         )
@@ -392,21 +381,16 @@ class CpLpAdapterTest {
 
     @Test
     fun `mixed integer real tableau route should decline both cut families`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(1, 5), IntDomain(1, 5)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0, 1),
-                    doubleArrayOf(2.0, 2.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    7.0,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0, 1),
+                doubleArrayOf(2.0, 2.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.LE,
+                7.0,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(1, 5), IntDomain(1, 5)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -892,12 +876,8 @@ class CpLpAdapterTest {
 
     @Test
     fun `split negative real columns should keep their root bounds in the fixed adapter`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val problem = realProblem(
             intDomains = arrayOf(IntDomain(0, 5)),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(2.0),
         )
@@ -1045,12 +1025,9 @@ class CpLpAdapterTest {
 
     @Test
     fun `mixed product factors should stay off the fixed persistent layout`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val problem = realProblem(
+            Product.mixed(result = 0, intOperand = 0, realOperand = 1),
             intDomains = arrayOf(IntDomain(0, 5)),
-            factors = arrayOf(Product.mixed(result = 0, intOperand = 0, realOperand = 1)),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 2.0),
         )
@@ -1067,22 +1044,18 @@ class CpLpAdapterTest {
 
     @Test
     fun `mixed integer region emission should record no template preparation declines`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    2.0,
-                ),
+        val problem = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.GE,
+                2.0,
             ),
-            numRealVars = 1,
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(5.0),
         )

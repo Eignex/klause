@@ -17,6 +17,7 @@ import com.eignex.klause.lp.engine.solveLp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.util.numbers.BigFraction
@@ -169,27 +170,23 @@ class CpLpAdapterRebuildTest {
 
     @Test
     fun `adapter should reproduce a mixed integer per-node rebuild bit for bit`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(
-                Linear.exact(
-                    intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0), Term.ofRealVar(0)),
-                    listOf(BigFraction.ONE, BigFraction.ofLong(2L), assertNotNull(BigFraction.ofDouble(0.5))),
-                    LinearOp.GE,
-                    assertNotNull(BigFraction.ofDouble(3.5)),
-                ),
-                Linear(
-                    intArrayOf(1),
-                    doubleArrayOf(1.0),
-                    intArrayOf(1),
-                    doubleArrayOf(-1.0),
-                    LinearOp.LE,
-                    4.0,
-                ),
+        val problem = realProblem(
+            Linear.exact(
+                intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, BigFraction.ofLong(2L), assertNotNull(BigFraction.ofDouble(0.5))),
+                LinearOp.GE,
+                assertNotNull(BigFraction.ofDouble(3.5)),
             ),
-            numRealVars = 2,
+            Linear(
+                intArrayOf(1),
+                doubleArrayOf(1.0),
+                intArrayOf(1),
+                doubleArrayOf(-1.0),
+                LinearOp.LE,
+                4.0,
+            ),
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
             realLower = doubleArrayOf(0.25, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 5.5),
         )
