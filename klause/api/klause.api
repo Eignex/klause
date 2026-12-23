@@ -17211,9 +17211,7 @@ public final class com/eignex/klause/stats/OpenTheoryWorkSink {
 	public final fun getExhausted ()Z
 	public final fun getSpent ()J
 	public final fun hasAllowance ()Z
-	public final fun hintMoves (J)V
 	public final fun intDecision ()Z
-	public final fun remaining ()J
 	public final fun snapshot ()Lcom/eignex/klause/stats/OpenTheoryWorkStats;
 	public final fun theoryCheck ()Z
 	public final fun theoryDecision ()Z

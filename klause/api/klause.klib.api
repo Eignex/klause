@@ -18193,9 +18193,7 @@ final class com.eignex.klause.stats/OpenTheoryWorkSink { // com.eignex.klause.st
 
     final fun boolDecision(): kotlin/Boolean // com.eignex.klause.stats/OpenTheoryWorkSink.boolDecision|boolDecision(){}[0]
     final fun hasAllowance(): kotlin/Boolean // com.eignex.klause.stats/OpenTheoryWorkSink.hasAllowance|hasAllowance(){}[0]
-    final fun hintMoves(kotlin/Long) // com.eignex.klause.stats/OpenTheoryWorkSink.hintMoves|hintMoves(kotlin.Long){}[0]
     final fun intDecision(): kotlin/Boolean // com.eignex.klause.stats/OpenTheoryWorkSink.intDecision|intDecision(){}[0]
-    final fun remaining(): kotlin/Long // com.eignex.klause.stats/OpenTheoryWorkSink.remaining|remaining(){}[0]
     final fun snapshot(): com.eignex.klause.stats/OpenTheoryWorkStats // com.eignex.klause.stats/OpenTheoryWorkSink.snapshot|snapshot(){}[0]
     final fun theoryCheck(): kotlin/Boolean // com.eignex.klause.stats/OpenTheoryWorkSink.theoryCheck|theoryCheck(){}[0]
     final fun theoryDecision(): kotlin/Boolean // com.eignex.klause.stats/OpenTheoryWorkSink.theoryDecision|theoryDecision(){}[0]
