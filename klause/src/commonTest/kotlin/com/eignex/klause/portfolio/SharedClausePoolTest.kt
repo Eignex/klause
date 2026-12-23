@@ -759,6 +759,32 @@ class SharedClausePoolTest {
         }
     }
 
+    @Test
+    fun `publication and reclamation work should not depend on payload array identity`() {
+        fun runOnce(booleanOnly: Boolean, softLimitBytes: Long?): Long {
+            val pool = SharedClausePool(cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly)
+            val batch = List(48) { i ->
+                val bools = intArrayOf(i * 2, (i * 2) + 3)
+                val atoms = if (booleanOnly || i % 2 == 0) LongArray(0)
+                else longArrayOf(i.toLong(), 0L, (i + 1).toLong(), 0L)
+                SharedClause(bools, atoms, lbd = (i % 4) + 1)
+            }
+            var charged = 0L
+            pool.publish(batch, origin = 1, charge = { charged++ })
+            pool.reclaim(charge = { charged++ })
+            return charged
+        }
+
+        for (booleanOnly in listOf(false, true)) {
+            for (softLimitBytes in listOf(null, 8192L)) {
+                val expected = runOnce(booleanOnly, softLimitBytes)
+                repeat(15) {
+                    assertEquals(expected, runOnce(booleanOnly, softLimitBytes))
+                }
+            }
+        }
+    }
+
     private class PortfolioExchangeFixture(problem: Problem, pool: SharedClausePool) {
         val session = PropagationSession(problem)
         val exchange = PoolClauseExchange(pool)
