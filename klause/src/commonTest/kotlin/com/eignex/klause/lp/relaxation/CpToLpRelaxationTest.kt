@@ -107,11 +107,6 @@ class CpToLpRelaxationTest {
         return solveLp(relaxation.model) to relaxation
     }
 
-    private fun intCol(r: LpRelaxation, v: Int): Int {
-        for (c in r.colVarId.indices) if (!r.colIsBool[c] && r.colVarId[c] == v) return c
-        return -1
-    }
-
     @Test
     fun `linear constraints should bound the objective`() {
         val p = Problem(
@@ -127,7 +122,7 @@ class CpToLpRelaxationTest {
 
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
         assertEquals(2.0, sol.objectiveValue, eps)
-        assertEquals(2.0, sol.primal(intCol(r, 0)), eps)
+        assertEquals(2.0, sol.primal(r.intColOf[0]), eps)
     }
 
     @Test
@@ -142,48 +137,28 @@ class CpToLpRelaxationTest {
     }
 
     @Test
-    fun `free reification should not force its linear constraint`() {
-        val p = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = arrayOf<Factor>(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.GE,
-                    bound = 8,
+    fun `reification should enforce its linear constraint only when pinned`() {
+        for ((pinned, optimum) in listOf(false to 0.0, true to 8.0)) {
+            val p = Problem(
+                numBoolVars = 1,
+                numIntVars = 1,
+                intDomains = arrayOf(IntDomain(0, 10)),
+                factors = listOfNotNull<Factor>(
+                    Clause(intArrayOf(Lit.make(0, true))).takeIf { pinned },
+                    Linear.reified(
+                        activatorLit = Lit.make(0, true),
+                        coeffs = intArrayOf(1),
+                        vars = intArrayOf(0),
+                        op = LinearOp.GE,
+                        bound = 8,
+                    ),
                 ),
-            ),
-        )
-        val (sol, r) = solve(p, LinearObjective(intCoefficients = longArrayOf(1L)))
+            )
+            val (sol, r) = solve(p, LinearObjective(intCoefficients = longArrayOf(1L)))
 
-        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(0.0, sol.primal(intCol(r, 0)), eps)
-    }
-
-    @Test
-    fun `pinned reification should enforce its linear constraint`() {
-        val p = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.GE,
-                    bound = 8,
-                ),
-            ),
-        )
-        val (sol, r) = solve(p, LinearObjective(intCoefficients = longArrayOf(1L)))
-
-        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(8.0, sol.primal(intCol(r, 0)), eps)
+            assertEquals(FloatLpStatus.OPTIMAL, sol.status)
+            assertEquals(optimum, sol.primal(r.intColOf[0]), eps)
+        }
     }
 
     @Test
