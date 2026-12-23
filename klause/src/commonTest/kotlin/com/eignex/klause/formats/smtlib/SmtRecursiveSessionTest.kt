@@ -154,6 +154,21 @@ class SmtRecursiveSessionTest {
         assertEquals("sat", result.status)
     }
 
+    @Test
+    fun `recursive match catch all binders shadow parameters even when matching another datatype constructor`() {
+        val source = """
+            (declare-datatype A ((a1) (a2)))
+            (declare-datatype B ((b)))
+            (define-fun-rec f ((b A)) A (match a1 ((b b))))
+            (assert (= (f a2) a1))
+            (check-sat)
+        """.trimIndent()
+
+        val result = solveSmtRecursiveSession(source, ::solve)
+
+        assertEquals("sat", result.status)
+    }
+
     // Stands in for a solve that needs [required] nodes, or never ends on its own.
     private fun SmtSessionSnapshot.spendShare(required: Long = Long.MAX_VALUE): SmtSessionResult? {
         val budget = requireNotNull(nodeBudget(null))

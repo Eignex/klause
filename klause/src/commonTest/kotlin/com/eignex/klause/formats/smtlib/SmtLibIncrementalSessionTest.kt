@@ -326,4 +326,104 @@ class SmtLibIncrementalSessionTest {
         assertEquals("unsat", replies[2])
         assertEquals("sat", replies[3])
     }
+
+    @Test
+    fun `incremental session should ignore popped datatype selectors on subsequent checkSat`() {
+        var fallbackCalls = 0
+        val replies = ArrayList<String>()
+        val session = SmtLibSession.forIncremental(
+            fallbackSolve = {
+                fallbackCalls++
+                error("snapshot fallback must not run for popped local datatype")
+            },
+            respond = replies::add,
+        )
+        session.use {
+            it.execute(
+                SExprReader(
+                    """
+                    (set-option :produce-models true)
+                    (push 1)
+                    (declare-datatype Box ((box (field Int))))
+                    (declare-const x Box)
+                    (assert (= (field x) 1))
+                    (check-sat)
+                    (get-value ((field x)))
+                    (pop 1)
+                    (declare-const y Int)
+                    (assert (= y 2))
+                    (check-sat)
+                    (get-value (y))
+                    """.trimIndent(),
+                ),
+            )
+        }
+        assertEquals(0, fallbackCalls)
+        assertEquals(listOf("sat", "(((field x) 1))", "sat", "((y 2))"), replies)
+    }
+
+    @Test
+    fun `incremental session should decline non-uniform polymorphic recursion cleanly to fallback`() {
+        var fallbackCalls = 0
+        val replies = ArrayList<String>()
+        val session = SmtLibSession.forIncremental(
+            fallbackSolve = {
+                fallbackCalls++
+                SmtSessionResult("sat")
+            },
+            respond = replies::add,
+        )
+        session.use {
+            it.execute(
+                SExprReader(
+                    """
+                    (declare-datatype D (par (T) ((nil) (cons (tail (D (Array T T)))))))
+                    (push 1)
+                    (declare-const x (D Bool))
+                    (assert (= x (as nil (D Bool))))
+                    (check-sat)
+                    (pop 1)
+                    (declare-const k Int)
+                    (assert (= k 7))
+                    (check-sat)
+                    """.trimIndent(),
+                ),
+            )
+        }
+        assertEquals(1, fallbackCalls)
+        assertEquals(listOf("sat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should decline indirect non-uniform polymorphic recursion cleanly to fallback`() {
+        var fallbackCalls = 0
+        val replies = ArrayList<String>()
+        val session = SmtLibSession.forIncremental(
+            fallbackSolve = {
+                fallbackCalls++
+                SmtSessionResult("sat")
+            },
+            respond = replies::add,
+        )
+        session.use {
+            it.execute(
+                SExprReader(
+                    """
+                    (declare-datatype Box (par (T) ((wrap (val T)))))
+                    (declare-datatype Rose (par (T) ((leaf (v T)) (node (child (Box (Rose (Array T T))))))))
+                    (push 1)
+                    (declare-const r (Rose Int))
+                    (assert (= r (leaf 1)))
+                    (check-sat)
+                    (pop 1)
+                    (declare-const k Int)
+                    (assert (= k 3))
+                    (check-sat)
+                    """.trimIndent(),
+                ),
+            )
+        }
+        assertEquals(1, fallbackCalls)
+        assertEquals(listOf("sat", "sat"), replies)
+    }
 }

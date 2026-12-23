@@ -425,6 +425,15 @@ internal class SmtLibIncrementalBackend(
                 if (datatypes.instance(sort) != null) {
                     val dtSort = makeDatatypeTermSort(sort, pendingDatatypes)
                     if (dtSort !in pendingDatatypes && !termSession.isDatatypeDeclared(dtSort)) {
+                        val depth = sortDepth(sort)
+                        // Indirect non-uniform polymorphic recursion through an enclosing sort can expand unboundedly.
+                        if (pendingDatatypes.any { pending ->
+                                pending.name == dtSort.name &&
+                                    termSortToSmtSort[pending]?.let { depth > sortDepth(it) } == true
+                            }
+                        ) {
+                            bail()
+                        }
                         declareDatatypeGroup(sort, pendingDatatypes)
                     }
                     dtSort
@@ -460,21 +469,31 @@ internal class SmtLibIncrementalBackend(
     ) {
         val groupNames = datatypes.group(rootSort)
         val collected = LinkedHashMap<SmtTermSort.Datatype, SmtSort.Uninterpreted>()
+        val firstDepthForHead = HashMap<String, Int>()
         val queue = ArrayDeque<SmtSort.Uninterpreted>()
         val rootTermSort = makeDatatypeTermSort(rootSort, outerPending)
         collected[rootTermSort] = rootSort
+        firstDepthForHead[smtSessionSymbol(rootSort.name)] = sortDepth(rootSort)
         queue.addLast(rootSort)
 
         while (queue.isNotEmpty()) {
+            cancellation.charge(1L)
+            if (cancellation()) bail()
             val current = queue.removeFirst()
             val instance = datatypes.instance(current) ?: bail()
             for (ctor in instance.constructors) {
                 for (field in ctor.fields) {
                     val fieldNamed = field.sort as? SmtSort.Uninterpreted ?: continue
-                    if (smtSessionSymbol(fieldNamed.name) in groupNames) {
+                    val fieldHead = smtSessionSymbol(fieldNamed.name)
+                    if (fieldHead in groupNames) {
                         val fieldDtSort = makeDatatypeTermSort(fieldNamed, outerPending)
                         if (fieldDtSort !in collected) {
+                            val depth = sortDepth(fieldNamed)
+                            val initialDepth = firstDepthForHead[fieldHead]
+                            // Non-uniform polymorphic recursion can expand unboundedly; decline incremental mode.
+                            if (initialDepth != null && depth > initialDepth) bail()
                             collected[fieldDtSort] = fieldNamed
+                            if (initialDepth == null) firstDepthForHead[fieldHead] = depth
                             queue.addLast(fieldNamed)
                         }
                     }
@@ -1097,6 +1116,7 @@ internal class SmtLibIncrementalBackend(
         val selectorGroups = LinkedHashMap<String, Pair<SmtSort, ArrayList<Pair<List<SmtValue>, SmtValue>>>>()
         val selectorSeen = HashMap<String, HashSet<List<SmtValue>>>()
         for (sel in termModel.datatypeSelectors) {
+            if (!isActiveDatatypeSort(sel.datatypeSort) || !isActiveDatatypeSort(sel.result.sort)) continue
             val argSmtSort = termSortToSmtSort[sel.datatypeSort] ?: continue
             val resSmtSort = toSmtSort(sel.result.sort)
             val key = smtSelectorInterpretationKey(sel.selectorName, argSmtSort, resSmtSort)
@@ -1207,6 +1227,43 @@ internal class SmtLibIncrementalBackend(
             }
         }
         return resolved[root.sort] ?: bail()
+    }
+
+    private fun sortDepth(sort: SmtSort): Int {
+        var maxDepth = 0
+        val stack = ArrayDeque<Pair<SmtSort, Int>>()
+        stack.addLast(sort to 1)
+        while (stack.isNotEmpty()) {
+            val (cur, depth) = stack.removeLast()
+            if (depth > maxDepth) maxDepth = depth
+            when (cur) {
+                is SmtSort.Array -> {
+                    stack.addLast(cur.index to depth + 1)
+                    stack.addLast(cur.element to depth + 1)
+                }
+
+                is SmtSort.Uninterpreted -> {
+                    for (arg in cur.arguments) stack.addLast(arg to depth + 1)
+                }
+
+                else -> Unit
+            }
+        }
+        return maxDepth
+    }
+
+    private fun isActiveDatatypeSort(sort: SmtTermSort): Boolean = when (sort) {
+        SmtTermSort.Bool, SmtTermSort.Int, SmtTermSort.Real -> true
+        is SmtTermSort.Uninterpreted -> sort.arguments.all(::isActiveDatatypeSort)
+        is SmtTermSort.Array -> isActiveDatatypeSort(sort.index) && isActiveDatatypeSort(sort.element)
+        is SmtTermSort.Datatype -> {
+            val smtSort = termSortToSmtSort[sort] ?: return false
+            val key = smtSessionSymbol(smtSort.name)
+            val activeEpoch = findDatatypeEpoch(key) ?: return false
+            sort.name == "$key#$activeEpoch" &&
+                datatypes.instance(smtSort) != null &&
+                sort.arguments.all(::isActiveDatatypeSort)
+        }
     }
 
     private fun findDatatypeEpoch(key: String): Int? {
