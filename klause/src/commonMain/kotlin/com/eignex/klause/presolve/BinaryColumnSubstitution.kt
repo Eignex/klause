@@ -401,6 +401,20 @@ internal object BinaryColumnSubstitution {
         }
     }
 
+    // Appends one row term as a positive weight, negating the literal of a term whose sign is negative.
+    private fun addLiteralTerm(
+        coeff: Long,
+        value: Int,
+        flip: Boolean,
+        weights: LongArrayList,
+        literals: IntArrayList,
+    ) {
+        val a = if (flip) -coeff else coeff
+        if (a == 0L) return
+        weights.add(if (a < 0L) -a else a)
+        literals.add(if (a > 0L) value else Lit.negate(value))
+    }
+
     private fun lowerImpliedSide(
         vars: IntArray,
         coeffs: LongArray,
@@ -414,14 +428,7 @@ internal object BinaryColumnSubstitution {
         val negGuard = Lit.negate(guard)
         val weights = LongArrayList(vars.size + 1)
         val literals = IntArrayList(vars.size + 1)
-        for (i in vars.indices) {
-            val raw = coeffs[i]
-            val a = if (flip) -raw else raw
-            if (a == 0L) continue
-            weights.add(if (a < 0L) -a else a)
-            val value = valueLiterals[vars[i]]
-            literals.add(if (a > 0L) value else Lit.negate(value))
-        }
+        for (i in vars.indices) addLiteralTerm(coeffs[i], valueLiterals[vars[i]], flip, weights, literals)
         if (literals.isEmpty()) return listOf(Clause(intArrayOf(negGuard)))
         var unit = true
         for (i in 0 until weights.size) {
@@ -493,12 +500,7 @@ internal object BinaryColumnSubstitution {
         val weights = LongArrayList(refs.size)
         val literals = IntArrayList(refs.size)
         for (i in refs.indices) {
-            val raw = coeffs[i]
-            val a = if (flip) -raw else raw
-            if (a == 0L) continue
-            weights.add(if (a < 0L) -a else a)
-            val value = valueLiterals[Term.intVar(refs[i])]
-            literals.add(if (a > 0L) value else Lit.negate(value))
+            addLiteralTerm(coeffs[i], valueLiterals[Term.intVar(refs[i])], flip, weights, literals)
         }
         if (literals.isEmpty()) return emptyList()
         val lits = literals.toIntArray()

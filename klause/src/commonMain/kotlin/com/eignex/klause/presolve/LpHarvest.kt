@@ -301,37 +301,19 @@ fun lpHarvestReporting(
         objLb?.let { (varId, lb) -> domains[varId] = domains[varId].withMinAtLeast(lb) }
         // Both keep the variable space, so no reconstruction is needed here.
         val factors = if (redundantCount == 0 && equalities.isEmpty()) {
-            problem.factors
+            problem.factors.asList()
         } else {
             val dropped = redundant?.droppedIndices
             val replacements = redundant?.replacements.orEmpty()
-            (problem.factors.filterIndexed { idx, _ -> dropped?.contains(idx) != true } + replacements + equalities)
-                .toTypedArray()
+            problem.factors.filterIndexed { idx, _ -> dropped?.contains(idx) != true } + replacements + equalities
         }
-        val transformed = RootBaker.reseed(
-            BakedProblem(
-                settings = problem.settings,
-                semantics = problem.semantics,
-                numBoolVars = problem.numBoolVars,
-                numIntVars = problem.numIntVars,
-                intDomains = domains,
-                factors = factors,
-                seedDeductions = problem.rootDeductions,
-                cancellation = cancellation,
-                // The LP-only continuous columns are a namespace the harvest never touches; carrying them
-                // through is what keeps the leaf's exact verdict on them after a shave.
-                numRealVars = problem.numRealVars,
-                realLower = problem.realLower,
-                realUpper = problem.realUpper,
-                // See PresolveShared.rebuildProblem: the open-side marks address a namespace presolve keeps.
-                packedOpenIntLo = problem.intBounds.openLowerBits,
-                packedOpenIntHi = problem.intBounds.openUpperBits,
-                projectionProviders = problem.projectionProviders,
-                projectionSelection = problem.factorProjections?.let { captured ->
-                    { view -> captured.forEngineView(view) }
-                },
-            ),
+        val transformed = PresolveShared.rebuildProblem(
+            problem,
+            factors,
+            domains,
             bakeConfig,
+            seedDeductions = problem.rootDeductions,
+            cancellation = cancellation,
         )
         LpHarvestResult(transformed, report, sink.snapshot().lp)
     } ?: unchanged()

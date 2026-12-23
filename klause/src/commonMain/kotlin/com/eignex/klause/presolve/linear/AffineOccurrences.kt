@@ -157,24 +157,23 @@ internal class MatrixAffineState(
         return (1 + row.size).toLong()
     }
 
-    fun otherOccurrencesAllLinear(defSlot: Int, x: Int, scan: PresolveScan): Boolean {
-        var allLinear = true
+    // True when `accepts` holds for every live slot mentioning `x` besides `defSlot`; a stopped scan is false.
+    private inline fun everyOtherSlot(defSlot: Int, x: Int, scan: PresolveScan, accepts: (Int) -> Boolean): Boolean {
+        var accepted = true
         matrix.occurrences.forEachIntSlot(x, matrix, scan) { slot ->
-            if (slot == defSlot) return@forEachIntSlot true
-            scan.charge(AFFINE_WORK_WEIGHT)
-            if (scan.poll()) {
-                allLinear = false
-                return@forEachIntSlot false
+            if (slot != defSlot) {
+                scan.charge(AFFINE_WORK_WEIGHT)
+                accepted = !scan.poll() && accepts(slot)
             }
-            val row = matrix.readRow(slot, scan)
-            if (!isAffineFoldableRow(row, rewriteStructured)) {
-                allLinear = false
-                return@forEachIntSlot false
-            }
-            true
+            accepted
         }
-        return allLinear && !scan.stopped
+        return accepted && !scan.stopped
     }
+
+    fun otherOccurrencesAllLinear(defSlot: Int, x: Int, scan: PresolveScan): Boolean =
+        everyOtherSlot(defSlot, x, scan) { slot ->
+            isAffineFoldableRow(matrix.readRow(slot, scan), rewriteStructured)
+        }
 
     fun otherOccurrencesAffineSubstitutable(
         defSlot: Int,
@@ -183,36 +182,16 @@ internal class MatrixAffineState(
         offset: Int,
         replacement: Int,
         scan: PresolveScan,
-    ): Boolean {
-        var ok = true
-        matrix.occurrences.forEachIntSlot(x, matrix, scan) { slot ->
-            if (slot == defSlot) return@forEachIntSlot true
-            scan.charge(AFFINE_WORK_WEIGHT)
-            if (scan.poll()) {
-                ok = false
-                return@forEachIntSlot false
-            }
-            val row = matrix.readRow(slot, scan)
-            if (row != null) {
-                if (!isAffineFoldableRow(row, rewriteStructured)) {
-                    ok = false
-                    return@forEachIntSlot false
-                }
-                return@forEachIntSlot true
-            }
-            val factor = matrix.factorOrNull(slot) ?: return@forEachIntSlot true
-            val accepted = if (factor is ComparisonClause) {
+    ): Boolean = everyOtherSlot(defSlot, x, scan) { slot ->
+        val row = matrix.readRow(slot, scan)
+        val factor = if (row == null) matrix.factorOrNull(slot) else null
+        when {
+            row != null -> isAffineFoldableRow(row, rewriteStructured)
+            factor == null -> true
+            factor is ComparisonClause ->
                 rewriteStructured && factor.canSubstituteAffine(x, scale, offset, scan)
-            } else {
-                factor.canSubstituteAffine(x, scale, offset, replacement)
-            }
-            if (!accepted) {
-                ok = false
-                return@forEachIntSlot false
-            }
-            true
+            else -> factor.canSubstituteAffine(x, scale, offset, replacement)
         }
-        return ok && !scan.stopped
     }
 
     fun foldOverflowsLong(
@@ -224,52 +203,23 @@ internal class MatrixAffineState(
         scan: PresolveScan,
     ): Boolean {
         val termsSmall = termsFitHalfLong(constTerm, termCoeffs)
-        var overflows = false
-        matrix.occurrences.forEachIntSlot(x, matrix, scan) { slot ->
-            if (slot == defSlot) return@forEachIntSlot true
-            scan.charge(AFFINE_WORK_WEIGHT)
-            if (scan.poll()) {
-                overflows = true
-                return@forEachIntSlot false
-            }
-            val row = matrix.readRow(slot, scan) ?: return@forEachIntSlot true
-            if (isAffineFoldableRow(row, rewriteStructured) &&
-                foldMatrixRowOverflowsLong(row as MatrixRow.LongRow, x, termVars, termCoeffs, constTerm, termsSmall)
-            ) {
-                overflows = true
-                return@forEachIntSlot false
-            }
-            true
+        return !everyOtherSlot(defSlot, x, scan) { slot ->
+            val row = matrix.readRow(slot, scan)
+            row == null || !isAffineFoldableRow(row, rewriteStructured) ||
+                !foldMatrixRowOverflowsLong(row as MatrixRow.LongRow, x, termVars, termCoeffs, constTerm, termsSmall)
         }
-        return overflows || scan.stopped
     }
 
-    fun aliasOverflowsLong(defSlot: Int, x: Int, replacement: Int, scan: PresolveScan): Boolean {
-        var overflows = false
-        matrix.occurrences.forEachIntSlot(x, matrix, scan) { slot ->
-            if (slot == defSlot) return@forEachIntSlot true
-            scan.charge(AFFINE_WORK_WEIGHT)
-            if (scan.poll()) {
-                overflows = true
-                return@forEachIntSlot false
-            }
+    fun aliasOverflowsLong(defSlot: Int, x: Int, replacement: Int, scan: PresolveScan): Boolean =
+        !everyOtherSlot(defSlot, x, scan) { slot ->
             val row = matrix.readRow(slot, scan)
             if (row != null) {
-                if (aliasMatrixRowOverflows(row, x, replacement)) {
-                    overflows = true
-                    return@forEachIntSlot false
-                }
-                return@forEachIntSlot true
+                !aliasMatrixRowOverflows(row, x, replacement)
+            } else {
+                val factor = matrix.factorOrNull(slot)
+                factor == null || !aliasFactorOverflowsLong(factor, x, replacement)
             }
-            val factor = matrix.factorOrNull(slot) ?: return@forEachIntSlot true
-            if (aliasFactorOverflowsLong(factor, x, replacement)) {
-                overflows = true
-                return@forEachIntSlot false
-            }
-            true
         }
-        return overflows || scan.stopped
-    }
 
     fun anyOtherLinearAtAbsorbCap(defSlot: Int, x: Int): Boolean {
         val total = atCapCount[x]
@@ -292,6 +242,15 @@ internal class MatrixAffineState(
         for (k in 0 until row.size) {
             val ref = row.refs[k]
             if (Term.isInt(ref)) atCapCount[Term.intVar(ref)] += delta
+        }
+    }
+
+    // The eliminated variable's domain survives as rows over the terms that replace it.
+    private fun addDomainBounds(c: AffineCandidate, scan: PresolveScan) {
+        if (matrix.infeasible) return
+        for (boundRow in domainBoundsOnTerms(matrix.columns, c)) {
+            matrix.addRow(boundRow, foldSingleVar = true, control = scan)
+            if (matrix.infeasible) break
         }
     }
 
@@ -339,12 +298,7 @@ internal class MatrixAffineState(
             }
         }
         dropDefinition(c.defIdx, scan)
-        if (!matrix.infeasible) {
-            for (boundRow in domainBoundsOnTerms(matrix.columns, c)) {
-                matrix.addRow(boundRow, foldSingleVar = true, control = scan)
-                if (matrix.infeasible) break
-            }
-        }
+        addDomainBounds(c, scan)
         return minTouched
     }
 
@@ -385,12 +339,7 @@ internal class MatrixAffineState(
         }
         dropDefinition(c.defIdx, scan)
         atCapCount[c.x] = 0
-        if (!matrix.infeasible) {
-            for (boundRow in domainBoundsOnTerms(matrix.columns, c)) {
-                matrix.addRow(boundRow, foldSingleVar = true, control = scan)
-                if (matrix.infeasible) break
-            }
-        }
+        addDomainBounds(c, scan)
         return minTouched
     }
 

@@ -190,17 +190,9 @@ internal class LocalSearchWorkerConfig private constructor(
             pooledIncumbents = matchedPools?.solutions,
             nodeBudget = nodeBudget,
         )
-        return PortfolioWorker.of(
-            workerLabel,
-            armId,
-            session,
-            params,
-            objective = objective,
-            withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
-            withInstructionBudget = { p, limit ->
-                p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
-            },
-        ).alsoClose(completion).bindEvidence(evidenceModel)
+        return localSearchWorker(workerLabel, armId, session, params, objective)
+            .alsoClose(completion)
+            .bindEvidence(evidenceModel)
     }
 
     // No completion is supplied for real columns: the engine then builds the one that keeps the values the score
@@ -239,17 +231,8 @@ internal class LocalSearchWorkerConfig private constructor(
             pooledIncumbents = pools?.solutions,
             nodeBudget = nodeBudget,
         )
-        return PortfolioWorker.of(
-            workerLabel,
-            armId,
-            solver.session(),
-            params,
-            scorer,
-            withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
-            withInstructionBudget = { p, limit ->
-                p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
-            },
-        ).bindEvidence(ModelIdentity.of(problem, scorer.objective))
+        return localSearchWorker(workerLabel, armId, solver.session(), params, scorer)
+            .bindEvidence(ModelIdentity.of(problem, scorer.objective))
     }
 
     companion object {
