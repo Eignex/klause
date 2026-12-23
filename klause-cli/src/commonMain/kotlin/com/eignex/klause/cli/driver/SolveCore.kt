@@ -17,7 +17,7 @@ import com.eignex.klause.cli.usageError
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline

@@ -2,7 +2,7 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport

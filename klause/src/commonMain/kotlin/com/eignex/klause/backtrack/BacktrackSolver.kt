@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.schema.VariableSchema
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.PullSearchStream
 import com.eignex.klause.solver.RepairSearch
@@ -19,7 +20,6 @@ import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.ResumableSolver
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchStream
 import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.SolveResult

@@ -14,7 +14,7 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult

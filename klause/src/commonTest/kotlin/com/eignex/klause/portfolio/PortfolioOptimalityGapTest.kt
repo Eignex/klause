@@ -2,9 +2,9 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.MinimizeResult

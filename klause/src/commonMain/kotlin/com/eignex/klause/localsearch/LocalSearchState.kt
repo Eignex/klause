@@ -15,8 +15,8 @@ import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.movesource.ViolatedRepairs
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.objective.BooleanObjectiveDelta
 import com.eignex.klause.solver.objective.FunctionalObjective

@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.acceptsPublished
 import com.eignex.klause.solver.validation.adjacentPublishedReals

@@ -4,9 +4,9 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.RepairSearch
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.result.MinimizeResult

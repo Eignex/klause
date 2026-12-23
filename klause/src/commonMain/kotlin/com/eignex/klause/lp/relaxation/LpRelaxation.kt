@@ -22,8 +22,8 @@ import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.propagation.CpIntId
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.selectedFactorProjections

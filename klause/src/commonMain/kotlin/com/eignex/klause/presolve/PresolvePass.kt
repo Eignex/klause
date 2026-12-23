@@ -15,7 +15,7 @@ import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 
 internal class MatrixPassResult(

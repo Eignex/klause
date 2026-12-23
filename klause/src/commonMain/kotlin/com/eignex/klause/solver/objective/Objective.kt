@@ -3,8 +3,8 @@ package com.eignex.klause.solver.objective
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Move
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Sample
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList

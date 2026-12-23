@@ -3,7 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.holds
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt

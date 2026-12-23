@@ -2,7 +2,7 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtLibMode
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import java.io.File

@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.incumbent
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 
 internal sealed interface CompletedEnginePublication {
     val invocation: EngineInvocation

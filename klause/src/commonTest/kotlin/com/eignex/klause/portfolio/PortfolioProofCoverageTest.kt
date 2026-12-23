@@ -1,7 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason

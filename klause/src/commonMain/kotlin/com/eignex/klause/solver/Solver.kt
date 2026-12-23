@@ -15,6 +15,7 @@ import com.eignex.klause.count.countingScope
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.SourceResultEvidence
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective

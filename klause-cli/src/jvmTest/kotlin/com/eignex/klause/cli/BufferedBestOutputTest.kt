@@ -5,7 +5,7 @@ import com.eignex.klause.cli.mode.WcnfMode
 import com.eignex.klause.cli.mode.renderPbModel
 import com.eignex.klause.cli.mode.renderWcnfModel
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized

@@ -37,7 +37,7 @@ import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -1046,7 +1046,7 @@ class BnbEngineTest {
             ),
             mapOf(x to BigFraction.ofLong(3L), y to BigFraction.ofLong(4L)),
         )
-        var standing: Pair<com.eignex.klause.solver.Sample, BigFraction>? = null
+        var standing: Pair<com.eignex.klause.solution.Sample, BigFraction>? = null
         lateinit var engine: BnbEngine
         com.eignex.klause.solver.pipeline.LinearAuthorityTraversal(
             source = source,

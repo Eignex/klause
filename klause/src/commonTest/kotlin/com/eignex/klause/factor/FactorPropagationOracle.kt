@@ -10,7 +10,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.propagate
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

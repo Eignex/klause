@@ -12,7 +12,7 @@ import com.eignex.klause.cli.output.parseXcspWitness
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.formats.xcsp3.xcsp3Semantics
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.util.io.useSource
 

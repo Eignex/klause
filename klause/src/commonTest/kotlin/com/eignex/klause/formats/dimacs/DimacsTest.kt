@@ -187,7 +187,7 @@ class DimacsTest {
         assertIs<PropagationResult.Unsat>(
             w.problem.propagate(Assumptions(bools = mapOf(0 to false, 1 to false))),
         )
-        val assignment = com.eignex.klause.solver.Sample(booleanArrayOf(true, true, false), longArrayOf())
+        val assignment = com.eignex.klause.solution.Sample(booleanArrayOf(true, true, false), longArrayOf())
         assertEquals(BigFraction.of(3L, 1L), w.evaluateCost(assignment))
     }
 
@@ -233,7 +233,7 @@ class DimacsTest {
         assertIs<PropagationResult.Unsat>(
             w.problem.propagate(Assumptions(bools = mapOf(0 to false, 1 to false))),
         )
-        val bothTrue = com.eignex.klause.solver.Sample(booleanArrayOf(true, true), longArrayOf())
+        val bothTrue = com.eignex.klause.solution.Sample(booleanArrayOf(true, true), longArrayOf())
         assertEquals(BigFraction.of(8L, 1L), w.evaluateCost(bothTrue))
     }
 
@@ -242,7 +242,7 @@ class DimacsTest {
         val w = prepareWcnf("h 1 0\n4 0\n2 -1 0\n")
         assertEquals(1, w.numOriginalBoolVars)
         assertEquals(4L, w.fixedCost)
-        val x1True = com.eignex.klause.solver.Sample(booleanArrayOf(true), longArrayOf())
+        val x1True = com.eignex.klause.solution.Sample(booleanArrayOf(true), longArrayOf())
         assertEquals(BigFraction.of(6L, 1L), w.evaluateCost(x1True))
     }
 

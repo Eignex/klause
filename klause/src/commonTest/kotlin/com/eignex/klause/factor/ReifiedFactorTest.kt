@@ -13,7 +13,7 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals

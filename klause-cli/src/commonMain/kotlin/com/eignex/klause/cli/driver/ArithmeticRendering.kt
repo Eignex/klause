@@ -1,6 +1,6 @@
 package com.eignex.klause.cli.driver
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.result.TerminationReason
 

@@ -3,8 +3,8 @@ package com.eignex.klause.brute
 import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.Optimizer
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SolverParams

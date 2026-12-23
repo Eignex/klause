@@ -7,9 +7,9 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.selectedFactorProjections

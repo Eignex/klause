@@ -11,7 +11,7 @@ import com.eignex.klause.formats.flatzinc.FlatZincParseException
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest

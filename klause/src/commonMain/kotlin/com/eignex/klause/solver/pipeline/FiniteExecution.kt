@@ -20,10 +20,10 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.linear.hasNominalFloatOperands
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.encodingPreparationScope
-import com.eignex.klause.solver.exactly
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.MinimizeResult

@@ -5,7 +5,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import kotlin.test.assertTrue
 
 object ConflictReasonOracle {

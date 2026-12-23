@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.solver.Assignment
+import com.eignex.klause.solution.Assignment
 import com.eignex.util.collections.Bits
 
 // Cached evaluations belong to one state; coordinate writes invalidate direct readers, including on rollback.

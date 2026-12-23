@@ -18,7 +18,7 @@ import com.eignex.klause.lp.exactForm
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.validation.strictRowMargin

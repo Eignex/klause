@@ -26,8 +26,8 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.resources.NodeAllowance
 import com.eignex.klause.solver.result.TerminationReason

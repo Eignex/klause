@@ -1,8 +1,8 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.InstructionSlicedSolve
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.TerminationReason

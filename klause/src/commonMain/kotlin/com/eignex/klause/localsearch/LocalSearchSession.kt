@@ -1,9 +1,9 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.count.SamplingConfig
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchStream
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.StatelessSession

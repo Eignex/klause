@@ -11,7 +11,7 @@ import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective

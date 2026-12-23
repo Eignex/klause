@@ -417,7 +417,7 @@ class MatrixBooleanPassesTest {
         // Reconstruct (b0=false, b1=true) -> (x0=0, x1=1), truncated back to 1 source Boolean.
         val lift = assertNotNull(rebuild.asSampleLift())
         val lifted = lift(
-            com.eignex.klause.solver.Sample(booleanArrayOf(false, true), longArrayOf(0L, 0L)),
+            com.eignex.klause.solution.Sample(booleanArrayOf(false, true), longArrayOf(0L, 0L)),
         )
         assertEquals(1, lifted.bools.size)
         assertEquals(false, lifted.bools[0])
