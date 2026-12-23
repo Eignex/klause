@@ -87,9 +87,7 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
         }
 
         is Or -> {
-            val lits = IntArray(expr.children.size)
-            for (i in expr.children.indices) lits[i] = lowerToLit(expr.children[i])
-            factors += Clause(lits)
+            factors += Clause(lowerAllBool(expr.children))
         }
 
         is AtMost -> {
@@ -308,15 +306,9 @@ internal fun Lowering.assertCumulative(expr: CumulativeExpr) {
     )
 }
 
-internal fun Lowering.lowerPresences(presents: List<BoolExpr>): IntArray {
-    val out = IntArray(presents.size)
-    for (i in presents.indices) out[i] = lowerToLit(presents[i])
-    return out
-}
-
 internal fun Lowering.assertAllDifferentOpt(expr: AllDifferentOpt) {
     val lifted = expr.terms.map { lift(it) }
-    val presentLits = lowerPresences(expr.presents)
+    val presentLits = lowerAllBool(expr.presents)
     if (lifted.all { it is IntColumn }) {
         val ids = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
         if (ids.toSet().size == ids.size) {
@@ -340,7 +332,7 @@ internal fun Lowering.assertCumulativeOpt(expr: CumulativeExprOpt) {
         durations = LongArray(expr.durations.size) { expr.durations[it].toLong() },
         resources = LongArray(expr.resources.size) { expr.resources[it].toLong() },
         capacity = expr.capacity.toLong(),
-        presents = lowerPresences(expr.presents),
+        presents = lowerAllBool(expr.presents),
     )
 }
 
@@ -349,7 +341,7 @@ internal fun Lowering.assertDisjunctiveOpt(expr: DisjunctiveExprOpt) {
     factors += CumulativeFactor.unary(
         starts = ids,
         durations = LongArray(expr.durations.size) { expr.durations[it].toLong() },
-        presents = lowerPresences(expr.presents),
+        presents = lowerAllBool(expr.presents),
     )
 }
 
@@ -361,7 +353,7 @@ internal fun Lowering.assertNValueOpt(expr: NValueExprOpt) {
         n = nLifted.id,
         xs = xsIds,
         mode = expr.mode.toFactorMode(),
-        presents = lowerPresences(expr.presents),
+        presents = lowerAllBool(expr.presents),
     )
 }
 
@@ -379,7 +371,7 @@ internal fun Lowering.assertGccOpt(expr: GccExprOpt) {
         countLow = expr.low.toIntArray(),
         countHigh = expr.high.toIntArray(),
         closed = expr.closed,
-        presents = lowerPresences(expr.presents),
+        presents = lowerAllBool(expr.presents),
     )
 }
 

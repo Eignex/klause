@@ -62,7 +62,7 @@ internal fun Lowering.reifyAllDifferent(terms: List<IntExpr>): Int {
 
 internal fun Lowering.reifyAllDifferentOpt(expr: AllDifferentOpt): Int {
     val terms = expr.terms.map { lift(it) }
-    val presentLits = IntArray(expr.presents.size) { lowerToLit(expr.presents[it]) }
+    val presentLits = lowerAllBool(expr.presents)
     witnessAllDifferentOpt(terms, presentLits)?.let { return it }
     val pairs = mutableListOf<BoolExpr>()
     for (i in terms.indices) {
@@ -153,7 +153,7 @@ private fun Lowering.presenceSubstituted(
 internal fun Lowering.reifyNValueOpt(expr: NValueExprOpt): Int {
     val xsIds = IntArray(expr.xs.size) { varIdOfLifted(expr.xs[it]) }
     val nId = varIdOfLifted(expr.n)
-    val presentLits = lowerPresences(expr.presents)
+    val presentLits = lowerAllBool(expr.presents)
     val aux = newBoolVar()
     factors += Reified(aux, NValue(nId, xsIds, expr.mode.toFactorMode(), presentLits))
     return Lit.make(aux, positive = true)
@@ -269,7 +269,7 @@ private fun Lowering.reifyCumulativeFactor(
     presents: List<BoolExpr>?,
 ): Int {
     val startIds = IntArray(starts.size) { varIdOfLifted(starts[it]) }
-    val presentLits = if (presents == null) emptyIntArray() else lowerPresences(presents)
+    val presentLits = if (presents == null) emptyIntArray() else lowerAllBool(presents)
     val aux = newBoolVar()
     factors += Reified(
         auxBoolVar = aux,
