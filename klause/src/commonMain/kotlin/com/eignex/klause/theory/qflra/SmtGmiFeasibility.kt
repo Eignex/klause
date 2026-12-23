@@ -222,6 +222,3 @@ private class GmiTrialProofWork(
         onStage("GMI_TRIAL_PROOF_WORK", work)
     }
 }
-
-private const val GMI_WORK = 250_000L
-private const val GMI_ALLOCATION = 16L * 1024L * 1024L

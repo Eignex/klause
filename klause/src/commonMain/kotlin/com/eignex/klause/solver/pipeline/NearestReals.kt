@@ -42,10 +42,8 @@ internal fun Sample.withNearestReals(
 // narrowing neither debits a search nor depends on a token that has already stopped.
 internal fun publicationNarrowing(): ExecutionControl {
     var polls = 0
-    return ExecutionControl { ++polls > PUBLICATION_POLLS }
+    return ExecutionControl { ++polls > PUBLICATION_NARROWING_POLLS }
 }
-
-private const val PUBLICATION_POLLS = 1 shl 16
 
 internal fun AlgebraicReal.publishedDouble(): Double =
     narrowToNearestDoubles(listOf(this), publicationNarrowing()).single().approximateDouble

@@ -1336,6 +1336,5 @@ class SearchSession(
         const val UNASSIGNED = -1
         const val FALSE = 0
         const val TRUE = 1
-        const val DYNAMIC_ATOM_ALLOCATION_WORK = 16L
     }
 }

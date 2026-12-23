@@ -297,7 +297,7 @@ internal class TranscendentalTheoryService(
         if (source.integerCoordinates.any { point[it] != center[it] }) return null
         // Move toward the known feasible point if the relaxation's point violates a source function.
         var candidate = point.take(center.size)
-        repeat(TranscendentalObjectiveQuery.INTERPOLATION_STEPS) {
+        repeat(INCUMBENT_INTERPOLATION_STEPS) {
             candidate = candidate.indices.map { id ->
                 transcendental.divide(transcendental.add(candidate[id], center[id]), BigFraction.ofLong(2))
             }

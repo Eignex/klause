@@ -11,17 +11,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.util.numbers.BigFraction
 
-internal const val MAX_WITNESS_WORK = 65_536L
-internal const val MAX_WITNESS_REALS = 32
-internal const val MAX_WITNESS_BOOLS = 64
-internal const val MAX_WITNESS_ATOMS = 128
-internal const val MAX_WITNESS_TERMS = 2048
-internal const val MAX_WITNESS_DEGREE = 8
-internal const val MAX_WITNESS_BITS = 4096
-private const val MAX_WITNESS_AXES = 32
-private const val MAX_WITNESS_PROPOSALS = 64
-internal const val MAX_WITNESS_PASSES = 4
-
 internal fun probeInequalityWitness(
     guides: List<PolynomialAtom>,
     realCount: Int,

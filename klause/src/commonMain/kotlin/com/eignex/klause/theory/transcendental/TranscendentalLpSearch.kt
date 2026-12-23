@@ -347,8 +347,4 @@ internal class TranscendentalLpSearch(
             exactFinished = true
         }
     }
-
-    private companion object {
-        const val MAX_REGION_LP_NODES = 24
-    }
 }

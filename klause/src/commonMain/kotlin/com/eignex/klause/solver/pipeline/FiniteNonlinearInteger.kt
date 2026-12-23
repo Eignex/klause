@@ -149,11 +149,6 @@ internal class FiniteNonlinearIntegerWork(
             remaining--
         }
     }
-
-    private companion object {
-        const val INITIAL_LEAF_CANDIDATES = 64L
-        const val LEAF_CANDIDATE_GROWTH = 4L
-    }
 }
 
 private class FiniteNonlinearIntegerComponent(

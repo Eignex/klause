@@ -16,7 +16,4 @@ internal data class CellResult(
 
 internal fun cellCount(ctx: CellContext, hashes: List<Xor>, cap: Int): CellResult = ctx.countCell(hashes, cap)
 
-// An interrupted cell supplies only a lower bound.
-internal const val CELL_DECISION_BUDGET: Long = 500_000L
-
 internal fun Problem.allBoolVars(): IntArray = IntArray(numBoolVars) { it }

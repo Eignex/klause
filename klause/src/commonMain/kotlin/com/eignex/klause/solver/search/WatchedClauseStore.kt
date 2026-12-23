@@ -429,7 +429,6 @@ internal class WatchedClauseStore(
     private companion object {
         const val UNASSIGNED_WATCH_RANK = Int.MAX_VALUE - 1
         const val SATISFIED_WATCH_RANK = Int.MAX_VALUE
-        const val INITIAL_WATCH_CAPACITY = 2
         const val SIGNATURE_SIZE_FACTOR = 31
         const val SHIFT_HIGH = 16
         const val SHIFT_MID = 13

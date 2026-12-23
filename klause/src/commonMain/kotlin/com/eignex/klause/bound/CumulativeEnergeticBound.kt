@@ -48,7 +48,7 @@ internal class CumulativeEnergeticBound(
 
     private fun overSubscribedChecked(c: Cumulative, session: PropagationSession): Boolean {
         val n = c.starts.size
-        if (n == 0 || n > MAX_TASKS) return false
+        if (n == 0 || n > ENERGETIC_MAX_TASKS) return false
         val capacity = if (c.capacityVar >= 0) session.intDomain(c.capacityVar).max else c.capacity
 
         val est = LongArray(n)
@@ -92,7 +92,7 @@ internal class CumulativeEnergeticBound(
 
     private fun explainChecked(c: Cumulative, session: PropagationSession): IntArray? {
         val n = c.starts.size
-        if (n == 0 || n > MAX_TASKS) return null
+        if (n == 0 || n > ENERGETIC_MAX_TASKS) return null
         val capacity = if (c.capacityVar >= 0) session.intDomain(c.capacityVar).max else c.capacity
         val est = LongArray(n)
         val lst = LongArray(n)
@@ -168,10 +168,5 @@ internal class CumulativeEnergeticBound(
         val right = subExact(t2, lst)
         val m = minOf(minOf(dur, subExact(t2, t1)), minOf(left, right))
         return if (m > 0L) m else 0L
-    }
-
-    internal companion object {
-        // Larger factors are skipped entirely and cost nothing, which the auto-config cadence estimate relies on.
-        internal const val MAX_TASKS: Int = 256
     }
 }

@@ -2,6 +2,7 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.bound.CumulativeEnergeticBound
 import com.eignex.klause.bound.CumulativeFlowBound
+import com.eignex.klause.bound.FLOW_MAX_TASKS
 import com.eignex.klause.bound.LagrangianBound
 import com.eignex.klause.bound.LagrangianDualBound
 import com.eignex.klause.bound.SchedulingFeasibilityBound
@@ -2564,7 +2565,7 @@ internal class LpEngine(
             val views = prepareSchedulingViews(problem)
             val bounded = ArrayList<com.eignex.klause.lp.relaxation.SchedulingView>()
             for (i in views.indices) {
-                if (views[i].starts.size in 2..CumulativeFlowBound.MAX_TASKS) bounded.add(views[i])
+                if (views[i].starts.size in 2..FLOW_MAX_TASKS) bounded.add(views[i])
                 if ((i + 1) % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
             }
             cumulativeFlowBound = CumulativeFlowBound(problem, bounded).takeIf { it.applicable }

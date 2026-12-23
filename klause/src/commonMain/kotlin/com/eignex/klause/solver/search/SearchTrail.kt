@@ -144,7 +144,7 @@ internal class SearchTrail {
     }
 
     fun retainPublisher(variable: Int, publisher: SearchComponent) {
-        if (variable in 0 until DENSE_BOOL_LIMIT) {
+        if (variable in 0 until TRAIL_DENSE_BOOL_LIMIT) {
             val code = publisherCode(publisher)
             if (code > 0) {
                 ensureDensePublishers(variable)
@@ -299,7 +299,7 @@ internal class SearchTrail {
     }
 
     private fun putPackedAssignment(variable: Int, packed: Long) {
-        if (variable in 0 until DENSE_BOOL_LIMIT) {
+        if (variable in 0 until TRAIL_DENSE_BOOL_LIMIT) {
             ensureDenseAssignments(variable)
             denseBoolAssignments[variable] = packed
             return
@@ -347,7 +347,7 @@ internal class SearchTrail {
 
     private fun nextDenseCapacity(current: Int, required: Int): Int {
         val grown = current + (current ushr 1) + 16
-        return maxOf(required, grown).coerceAtMost(DENSE_BOOL_LIMIT)
+        return maxOf(required, grown).coerceAtMost(TRAIL_DENSE_BOOL_LIMIT)
     }
 
     private fun SearchDecision.intVariable(): Int = when (this) {
@@ -365,7 +365,6 @@ internal class SearchTrail {
     )
 
     private companion object {
-        const val DENSE_BOOL_LIMIT = 4_194_304
         const val MAX_DENSE_PUBLISHERS = 127
         val EMPTY_LONG_ARRAY = LongArray(0)
         val EMPTY_BYTE_ARRAY = ByteArray(0)

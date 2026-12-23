@@ -137,10 +137,6 @@ sealed interface SearchAtomPremise {
     data object Unavailable : SearchAtomPremise
 }
 
-// A replay walks native history as an eager publication built its proof, under the same allowance. The reader's
-// node allowance counts only the terms the replay yields, so a proof reads at the cost of its eager form.
-private const val PREMISE_REPLAY_VISITS = 4096
-
 internal class SearchPremiseReplayBudget(var remaining: Int) {
     // Whether the publication's historical state no longer reproduces the replayed bound.
     var historyLost = false

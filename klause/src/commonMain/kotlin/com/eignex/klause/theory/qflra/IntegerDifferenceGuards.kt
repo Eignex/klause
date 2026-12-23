@@ -67,13 +67,13 @@ internal class IntegerDifferenceGuards private constructor(
         imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult {
         var interrupted = false
-        var remaining = POLL_INTERVAL
+        var remaining = DIFFERENCE_GUARD_POLL_INTERVAL
         fun nativeStop(): Boolean {
             if (!interrupted) interrupted = context.executionControls.exhausted
             return interrupted
         }
         fun forcePoll(): Boolean {
-            remaining = POLL_INTERVAL
+            remaining = DIFFERENCE_GUARD_POLL_INTERVAL
             if (!nativeStop()) interrupted = context.cancelled() || owner.isCancelled()
             return nativeStop()
         }
@@ -147,7 +147,7 @@ internal class IntegerDifferenceGuards private constructor(
         imply: (Int, SearchExplanation) -> ComponentResult,
     ): ComponentResult {
         var heads = 0
-        while (cursor < base.numNodes && heads < HEAD_SWEEP_BUDGET) {
+        while (cursor < base.numNodes && heads < DIFFERENCE_GUARD_HEAD_SWEEP_BUDGET) {
             if (stop()) return ComponentResult.Indeterminate
             val origin = cursor++
             val first = bucketStart[origin]
@@ -232,15 +232,6 @@ internal class IntegerDifferenceGuards private constructor(
     }
 
     internal companion object {
-        // External cancellation is polled every POLL_INTERVAL units; an attached work meter after every debit.
-        private const val POLL_INTERVAL = 64
-
-        // Each open origin costs one sparse query; matches the finite difference propagator's sweep budget.
-        private const val HEAD_SWEEP_BUDGET = 64
-
-        // Optional index: declined above this edge count, like the other private difference indexes.
-        private const val MAX_EDGES = 65_536
-
         private fun nodeOf(fragment: DifferenceFragment, endpoint: Int, stop: ExecutionControl): Int {
             if (endpoint == DifferenceFragment.ZERO) return fragment.zeroNode
             if (stop()) return 0
@@ -264,7 +255,7 @@ internal class IntegerDifferenceGuards private constructor(
             base: DifferenceFragment,
             numBools: Int,
             stop: ExecutionControl,
-            maxEdges: Int = MAX_EDGES,
+            maxEdges: Int = MAX_DIFFERENCE_INDEX_EDGES,
         ): IntegerDifferenceGuards? {
             if (base.edges.size > maxEdges) return null
             var guarded = false

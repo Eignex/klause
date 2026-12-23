@@ -53,8 +53,6 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.parseBigInt
 import kotlin.time.TimeSource
 
-private const val REAL_LINEAR_RESTART_DECISIONS = 768L
-
 /** A complete witness emitted by an open-model theory route. */
 sealed interface OpenTheoryAssignment {
     /** Boolean value at source variable [id]. */

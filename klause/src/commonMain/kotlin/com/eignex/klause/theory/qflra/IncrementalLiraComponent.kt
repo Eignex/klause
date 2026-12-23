@@ -1206,6 +1206,5 @@ class IncrementalLiraComponent :
 
     private companion object {
         const val MARGIN_COLUMN = 0
-        const val LATTICE_REDUCTION_THRESHOLD = 4
     }
 }

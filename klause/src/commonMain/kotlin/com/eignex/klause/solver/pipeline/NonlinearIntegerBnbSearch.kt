@@ -705,8 +705,8 @@ private class NonlinearIntegerBnbAdapter(
         val fl = floor(value)
         val frac = value - fl
         return value.isFinite() &&
-            frac > BRANCH_TOL && frac < 1.0 - BRANCH_TOL &&
-            fl >= columnLower(col) - BRANCH_TOL && fl + 1.0 <= columnUpper(col) + BRANCH_TOL &&
+            frac > NONLINEAR_BRANCH_TOL && frac < 1.0 - NONLINEAR_BRANCH_TOL &&
+            fl >= columnLower(col) - NONLINEAR_BRANCH_TOL && fl + 1.0 <= columnUpper(col) + NONLINEAR_BRANCH_TOL &&
             fl >= Long.MIN_VALUE.toDouble() && fl < Long.MAX_VALUE.toDouble()
     }
 
@@ -741,10 +741,6 @@ private class NonlinearIntegerBnbAdapter(
         }
         activeQueries.clear()
         boundsInvocation.close()
-    }
-
-    companion object {
-        private const val BRANCH_TOL = 1e-6
     }
 }
 

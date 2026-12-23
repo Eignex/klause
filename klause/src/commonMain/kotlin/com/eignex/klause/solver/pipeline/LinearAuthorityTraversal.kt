@@ -1165,8 +1165,4 @@ internal class LinearAuthorityTraversal(
             above: ProofNode,
         ) : ProofSplit(below, above)
     }
-
-    private companion object {
-        private const val MAX_RETAINED_COVERAGE_BYTES = 512L * 1024L * 1024L
-    }
 }
