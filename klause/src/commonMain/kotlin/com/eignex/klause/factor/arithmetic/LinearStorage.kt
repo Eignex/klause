@@ -652,7 +652,7 @@ internal fun emitLinearKey(
     when (storage) {
         is LinearStorage.Int64 -> {
             sink.int(0)
-            emitInt64BoundsKey(sink, storage)
+            emitBoundsKey(sink, storage, storage.accepted, { sink.long(it) }, { sink.long(it) })
             if (boolLits.isEmpty() && realVars.isEmpty()) {
                 sink.pairsByVarKeyCoalescing(vars) { storage.coefficients.at(it) }
             } else {
@@ -662,13 +662,21 @@ internal fun emitLinearKey(
 
         is LinearStorage.Wide -> {
             sink.int(1)
-            emitWideBoundsKey(sink, storage)
+            emitBoundsKey(
+                sink, storage, storage.accepted,
+                emitSingle = { sink.constLongs(storage.primaryConstants.keyDigits[0]) },
+                emitEnd = { sink.constInts(exactLinearKeyDigits(it)) },
+            )
             emitMultiNamespaceWideTerms(sink, boolLits, vars, realVars, storage, mapping)
         }
 
         is LinearStorage.Float64 -> {
             sink.int(2)
-            emitFloat64BoundsKey(sink, storage)
+            emitBoundsKey(
+                sink, storage, storage.accepted,
+                emitSingle = { sink.long(normalizeZeroDouble(it).toRawBits()) },
+                emitEnd = { sink.long(normalizeZeroDouble(it).toRawBits()) },
+            )
             val (boolCoeffs, intCoeffs) = splitRealConsts(storage.discreteCoefficients, boolLits.size)
             RealTerms(boolLits, boolCoeffs).emitKey(sink)
             RealTerms(vars, intCoeffs).emitKey(sink)
@@ -677,65 +685,33 @@ internal fun emitLinearKey(
     }
 }
 
-private fun emitInt64BoundsKey(sink: KeySink, storage: LinearStorage.Int64) {
-    val a = storage.accepted
+// [emitSingle] writes the bound of a single comparison and [emitEnd] each end of an interval. A binary64 row states no
+// source divisors.
+private inline fun <T : Any> emitBoundsKey(
+    sink: KeySink,
+    storage: LinearStorage,
+    accepted: LinearRowSet<T>,
+    emitSingle: (T) -> Unit,
+    emitEnd: (T) -> Unit,
+) {
     if (!storage.isRange && !storage.hasDistinctDivisors) {
         sink.int(0)
-        sink.enum(a.singleRelation)
-        sink.bool(a.singleStrict)
-        sink.long(a.singleBound)
-    } else {
-        sink.int(1)
-        val iv = a as LinearRowSet.Interval<Long>
-        sink.bool(iv.lower != null)
-        iv.lower?.let { sink.long(it) }
-        sink.bool(iv.lowerStrict)
-        sink.bool(iv.upper != null)
-        iv.upper?.let { sink.long(it) }
-        sink.bool(iv.upperStrict)
-        sink.constInts(exactLinearKeyDigits(storage.lowerDivisor))
-        sink.constInts(exactLinearKeyDigits(storage.upperDivisor))
+        sink.enum(accepted.singleRelation)
+        sink.bool(accepted.singleStrict)
+        emitSingle(accepted.singleBound)
+        return
     }
-}
-
-private fun emitWideBoundsKey(sink: KeySink, storage: LinearStorage.Wide) {
-    val a = storage.accepted
-    if (!storage.isRange && !storage.hasDistinctDivisors) {
-        sink.int(0)
-        sink.enum(a.singleRelation)
-        sink.bool(a.singleStrict)
-        sink.constLongs(storage.primaryConstants.keyDigits[0])
-    } else {
-        sink.int(1)
-        val iv = a as LinearRowSet.Interval<BigInt>
-        sink.bool(iv.lower != null)
-        iv.lower?.let { sink.constInts(exactLinearKeyDigits(it)) }
-        sink.bool(iv.lowerStrict)
-        sink.bool(iv.upper != null)
-        iv.upper?.let { sink.constInts(exactLinearKeyDigits(it)) }
-        sink.bool(iv.upperStrict)
-        sink.constInts(exactLinearKeyDigits(storage.lowerDivisor))
-        sink.constInts(exactLinearKeyDigits(storage.upperDivisor))
-    }
-}
-
-private fun emitFloat64BoundsKey(sink: KeySink, storage: LinearStorage.Float64) {
-    val a = storage.accepted
-    if (!storage.isRange) {
-        sink.int(0)
-        sink.enum(a.singleRelation)
-        sink.bool(a.singleStrict)
-        sink.long(normalizeZeroDouble(a.singleBound).toRawBits())
-    } else {
-        sink.int(1)
-        val iv = a as LinearRowSet.Interval<Double>
-        sink.bool(iv.lower != null)
-        iv.lower?.let { sink.long(normalizeZeroDouble(it).toRawBits()) }
-        sink.bool(iv.lowerStrict)
-        sink.bool(iv.upper != null)
-        iv.upper?.let { sink.long(normalizeZeroDouble(it).toRawBits()) }
-        sink.bool(iv.upperStrict)
-    }
+    sink.int(1)
+    val interval = accepted as LinearRowSet.Interval<T>
+    sink.bool(interval.lower != null)
+    interval.lower?.let { emitEnd(it) }
+    sink.bool(interval.lowerStrict)
+    sink.bool(interval.upper != null)
+    interval.upper?.let { emitEnd(it) }
+    sink.bool(interval.upperStrict)
+    if (storage is LinearStorage.Float64) return
+    sink.constInts(exactLinearKeyDigits(storage.lowerDivisor))
+    sink.constInts(exactLinearKeyDigits(storage.upperDivisor))
 }
 
 private fun emitMultiNamespaceLongTerms(
