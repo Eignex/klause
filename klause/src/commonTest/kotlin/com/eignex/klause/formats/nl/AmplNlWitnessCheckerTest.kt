@@ -15,17 +15,7 @@ import kotlin.test.assertNotNull
 class AmplNlWitnessCheckerTest {
     @Test
     fun `a binary witness must respect the implicit range even with free written bounds`() {
-        val source = """
-            g3 1 1 0
-             1 0 0 0 0
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             1 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val source = nlHeaderRows("1 0 0 0 0", discrete = "1 0 0 0 0") + """
             b
             3
         """.trimIndent()
@@ -37,17 +27,7 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `a binary witness can activate its implicit lower bound in a complementarity row`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             0 0 1 0
-             0 0
-             0 0 0
-             0 0 0 1
-             1 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val source = nlHeaderRows("1 1 0 0 0", nonlinear = "0 0 1 0", discrete = "1 0 0 0 0") + """
             C0
             n1
             r
@@ -63,17 +43,7 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `a free row imposes no domain restriction on its witness`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val source = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o43
             v0
@@ -90,17 +60,9 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `an undefined common expression used only by a free row permits the witness`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 1 0
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+        ) + """
             V1 0 1
             o43
             v0
@@ -119,17 +81,9 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `the objective still requires a common expression shared with a free row`() {
-        val source = """
-            g3 1 1 0
-             1 1 1 0 0
-             1 1
-             0 0
-             1 1 1
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             1 0 0 0 0
+        val source = nlHeaderRows(
+            "1 1 1 0 0", nonlinear = "1 1", nonlinearVariables = "1 1 1", commonExpressions = "1 0 0 0 0",
+        ) + """
             V1 0 0
             o43
             v0
@@ -151,17 +105,7 @@ class AmplNlWitnessCheckerTest {
     @Test
     fun `text column counts in either case and an advisory suffix should leave the witness unchanged`() {
         for (tag in listOf("k", "K")) {
-            val source = """
-                g3 1 1 0
-                 2 1 0 0 0
-                 0 0
-                 0 0
-                 0 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 2 0
-                 0 0
-                 0 0 0 0 0
+            val source = nlHeaderRows("2 1 0 0 0", nonzeros = "2 0") + """
                 S0 1 priority
                 0 7
                 C0
@@ -185,18 +129,7 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `binary column counts and an advisory suffix should leave the witness unchanged`() {
-        val header = """
-            b3 1 1 0
-             1 1 0 0 0
-             0 0
-             0 0
-             0 0 0
-             0 0 1 1
-             0 0 0 0 0
-             1 0
-             0 0
-             0 0 0 0 0
-        """.trimIndent().encodeToByteArray() + 10.toByte()
+        val header = nlHeaderRows("1 1 0 0 0", nonzeros = "1 0", encoding = 'b', arithmetic = 1).encodeToByteArray()
         val suffix = "53" + "00000000" + "01000000" + "08000000" + "7072696f72697479" + "00000000" + "07000000"
         val body = "4300000000" + "730100"
         val bounds = "72" + "34" + "0000000000000840" + "62" + "33"
@@ -211,17 +144,7 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `a suffix the reader refuses should leave the witness undecided`() {
-        val source = """
-            g3 1 1 0
-             1 0 0 0 0
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val source = nlHeaderRows("1 0 0 0 0") + """
             S0 1 sosno
             0 1
             b
@@ -382,18 +305,7 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `zero tolerance should read the binary64 numbers a binary source stores`() {
-        val header = """
-            b3 1 1 0
-             1 1 0 0 0
-             0 0
-             0 0
-             0 0 0
-             0 0 1 1
-             0 0 0 0 0
-             1 0
-             0 0
-             0 0 0 0 0
-        """.trimIndent().encodeToByteArray() + 10.toByte()
+        val header = nlHeaderRows("1 1 0 0 0", nonzeros = "1 0", encoding = 'b', arithmetic = 1).encodeToByteArray()
         val tenth = "9a9999999999b93f"
         val threeTenths = "333333333333d33f"
         val body = "4300000000" + "730000"
@@ -423,34 +335,12 @@ class AmplNlWitnessCheckerTest {
         }
     }
 
-    private fun singleVariable(discrete: String, bound: String): String = """
-        g3 1 1 0
-         1 0 0 0 0
-         0 0
-         0 0
-         0 0 0
-         0 0 0 1
-         $discrete
-         0 0
-         0 0
-         0 0 0 0 0
-        b
-        $bound
-    """.trimIndent()
+    private fun singleVariable(discrete: String, bound: String): String =
+        nlHeaderRows("1 0 0 0 0", discrete = discrete) + "b\n$bound"
 
-    private fun twoVariableRow(body: String, row: String, linear: List<String>, bound: String = "3"): String = """
-        g3 1 1 0
-         2 1 0 0 0
-         1 0
-         0 0
-         2 0 0
-         0 0 0 1
-         0 0 0 0 0
-         2 0
-         0 0
-         0 0 0 0 0
-    """.trimIndent() + listOf(
-        "", "C0", body.replace(' ', '\n'), "r", row, "b", bound, "3", "k1", "1", "J0 2",
-        "0 ${linear[0]}", "1 ${linear[1]}",
-    ).joinToString("\n")
+    private fun twoVariableRow(body: String, row: String, linear: List<String>, bound: String = "3"): String =
+        nlHeaderRows("2 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "2 0 0", nonzeros = "2 0") + listOf(
+            "C0", body.replace(' ', '\n'), "r", row, "b", bound, "3", "k1", "1", "J0 2",
+            "0 ${linear[0]}", "1 ${linear[1]}",
+        ).joinToString("\n")
 }

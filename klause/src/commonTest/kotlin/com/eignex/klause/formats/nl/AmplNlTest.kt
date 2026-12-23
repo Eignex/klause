@@ -69,22 +69,11 @@ class AmplNlTest {
 
     @Test
     fun `a numerical numberof objective should retain its source optimum`() {
-        val header = """
-            g3 1 1 0
-             1 0 1 0 0
-             0 1
-             0 0
-             0 1 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-        """.trimIndent()
+        val header = nlHeaderRows("1 0 1 0 0", nonlinear = "0 1", nonlinearVariables = "0 1 0")
         val body = "o60\n2\nn1\nv0\nb\n0 0 2"
 
         for ((sense, value) in listOf(0 to 0L, 1 to 1L)) {
-            val model = AmplNl.parse("$header\nO0 $sense\n$body")
+            val model = AmplNl.parse("${header}O0 $sense\n$body")
             val invocation = prepareSource(
                 SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = sense == 1,
             )
@@ -166,17 +155,7 @@ class AmplNlTest {
 
     @Test
     fun `a numerical real comparison should compose with discrete distinctness`() {
-        val text = """
-            g3 1 1 0
-             3 0 0 0 0 2
-             0 0
-             0 0
-             3 0 0
-             0 0 0 1
-             0 0 0 2 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val text = nlHeaderRows("3 0 0 0 0 2", nonlinearVariables = "3 0 0", discrete = "0 0 0 2 0") + """
             L0
             o29
             v0
@@ -199,17 +178,7 @@ class AmplNlTest {
 
     @Test
     fun `a numerical real comparison should compose with bounded complementarity`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0 1
-             0 0 1 0 0 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val text = nlHeaderRows("1 1 0 0 0 1", nonlinear = "0 0 1 0 0 0", nonlinearVariables = "1 0 0") + """
             C0
             n0
             L0
@@ -246,33 +215,13 @@ class AmplNlTest {
         }
     }
 
-    private fun logicalModel(body: String, bound: String = "0 -2 2"): String = """
-        g3 1 1 0
-         1 0 0 0 0 1
-         0 0
-         0 0
-         1 0 0
-         0 0 0 1
-         0 0 0 0 0
-         0 0
-         0 0
-         0 0 0 0 0
-        L0
-    """.trimIndent() + "\n$body\nb\n$bound\n"
+    private fun logicalModel(body: String, bound: String = "0 -2 2"): String =
+        nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0") +
+            listOf("L0", body, "b", bound, "").joinToString("\n")
 
     @Test
     fun `an exact complementarity row should accept coincident variable bounds`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             0 0 1 0 0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val text = nlHeaderRows("1 1 0 0 0", nonlinear = "0 0 1 0 0 0") + """
             C0
             n1
             r
@@ -289,17 +238,7 @@ class AmplNlTest {
     @Test
     fun `a numerical complementarity row should qualify the body against its active bound`() {
         val source = prepareNumericalSource(AmplNl.parse(
-            """
-            g3 1 1 0
-             2 1 0 0 0
-             0 0 1 0 0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             1 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("2 1 0 0 0", nonlinear = "0 0 1 0 0 0", nonzeros = "1 0") + """
             C0
             n1
             r
@@ -476,17 +415,7 @@ class AmplNlTest {
     @Test
     fun `a numerical square root objective should be reported as its binary64 value`() {
         val model = AmplNl.parse(
-            """
-            g3 1 1 0
-             0 0 1 0 0
-             0 1
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("0 0 1 0 0", nonlinear = "0 1") + """
             O0 1
             o39
             n2
@@ -531,19 +460,9 @@ class AmplNlTest {
     }
 
     private fun prepareExpression(body: String, row: String, bound: String): PreparedLinearSource {
-        val header = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-        """.trimIndent()
-        return prepareNumericalSource(AmplNl.parse(listOf(header, "C0", body, "r", row, "b", bound).joinToString("\n")))
+        val header = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0")
+        val records = listOf("C0", body, "r", row, "b", bound).joinToString("\n")
+        return prepareNumericalSource(AmplNl.parse(header + records))
     }
 
     private fun prepareNumericalSource(model: AmplNlModel): PreparedLinearSource {
@@ -602,17 +521,9 @@ class AmplNlTest {
     @Test
     fun `a constant offset should not widen the relative tolerance of a numerical NL row`() {
         val model = AmplNl.parse(
-            """
-            g3 1 1 0
-             1 2 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 1 0
-             1 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows(
+                "1 2 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", discrete = "0 0 0 1 0", nonzeros = "1 0",
+            ) + """
             C0
             n1000000
             C1
@@ -643,17 +554,7 @@ class AmplNlTest {
     @Test
     fun `numerical polynomial lifting should observe cancellation`() {
         val model = AmplNl.parse(
-            """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
             v0
@@ -674,17 +575,7 @@ class AmplNlTest {
 
     @Test
     fun `parsing a large constant power should defer evaluation until controlled preparation`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val text = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o0
             v0
@@ -767,17 +658,7 @@ class AmplNlTest {
 
     @Test
     fun `a deferred constant power should fold into row offset without inflating relative tolerance`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val text = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o0
             v0
@@ -811,17 +692,7 @@ class AmplNlTest {
 
     @Test
     fun `atan2 with piecewise ordinate and deferred positive constant abscissa should prepare cleanly`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val text = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o48
             o64
@@ -846,17 +717,7 @@ class AmplNlTest {
 
     @Test
     fun `exact transcendental NL lowering should observe preparation cancellation`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val text = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o41
             o0
@@ -917,17 +778,7 @@ class AmplNlTest {
 
     @Test
     fun `a power whose fixed integer exponent is itself a power should allow negative bases`() {
-        val literalBase = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val literalBase = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o0
             v0
@@ -941,17 +792,7 @@ class AmplNlTest {
             b
             0 -1 1
         """.trimIndent()
-        val variableBase = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val variableBase = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
             v0
@@ -976,17 +817,9 @@ class AmplNlTest {
 
     @Test
     fun `an oversized power inside an exponent should parse and decline during preparation`() {
-        fun nlWithExponent(base: Int, exponent: Int): String = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        fun nlWithExponent(base: Int, exponent: Int): String = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0",
+        ) + """
             C0
             o0
             v0
@@ -1016,17 +849,7 @@ class AmplNlTest {
     @Test
     fun `the discrete header should preserve linear variable order`() {
         val model = AmplNl.parse(
-            """
-            g3 1 1 0
-             3 0 0 0 0
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             1 1 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("3 0 0 0 0", discrete = "1 1 0 0 0") + """
             b
             3
             0 0 1
@@ -1051,18 +874,9 @@ class AmplNlTest {
             "62343fb999999999999a",
         )
         for ((index, body) in bodies.withIndex()) {
-            val header = """
-                ${if (index == 0) 'b' else 'B'}3 1 1 0
-                 1 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0
-                 0 0 ${index + 1} 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-            """.trimIndent().encodeToByteArray() + 10.toByte()
+            val header = nlHeaderRows(
+                "1 0 0 0 0", encoding = if (index == 0) 'b' else 'B', arithmetic = index + 1,
+            ).encodeToByteArray()
             val overrides = SemanticOverrides(feasibilityTolerance = SourceTolerance())
             val bytes = (header + body.hexToByteArray()).iterator()
             val chunks = object : ByteSource {
@@ -1089,18 +903,9 @@ class AmplNlTest {
                 "4a0000000000000001000000004000000000000000470000000000000001000000013ff8000000000000",
         )
         for ((index, body) in bodies.withIndex()) {
-            val header = """
-                ${if (index == 0) 'z' else 'Z'}3 1 1 0
-                 2 1 1 0 1
-                 0 0
-                 0 0
-                 0 0 0
-                 0 0 ${index + 1} 1
-                 0 0 0 0 0
-                 1 1
-                 0 0
-                 0 0 0 0 0
-            """.trimIndent().encodeToByteArray() + 10.toByte()
+            val header = nlHeaderRows(
+                "2 1 1 0 1", nonzeros = "1 1", encoding = if (index == 0) 'z' else 'Z', arithmetic = index + 1,
+            ).encodeToByteArray()
 
             val source = AmplNl.parse(header + body.hexToByteArray()).preparedSource() as LinearSourceProblem
 
@@ -1177,18 +982,8 @@ class AmplNlTest {
         assertTrue("invalid binary NL suffix name length" in error.message.orEmpty())
     }
 
-    private fun singleRowHeader(encoding: Char, arithmetic: Int): String = """
-        ${encoding}3 1 1 0
-         1 1 0 0 0
-         0 0
-         0 0
-         0 0 0
-         0 0 $arithmetic 1
-         0 0 0 0 0
-         1 0
-         0 0
-         0 0 0 0 0
-    """.trimIndent() + "\n"
+    private fun singleRowHeader(encoding: Char, arithmetic: Int): String =
+        nlHeaderRows("1 1 0 0 0", nonzeros = "1 0", encoding = encoding, arithmetic = arithmetic)
 
     @Test
     fun `character sources should reject binary input explicitly`() {
@@ -1199,17 +994,9 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should ignore common expressions referenced only by free rows`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 1 0
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+        ) + """
             V1 0 1
             o43
             v0
@@ -1227,17 +1014,9 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should retain common expressions required by the objective`() {
-        val source = """
-            g3 1 1 0
-             1 1 1 0 0
-             1 1
-             0 0
-             1 1 1
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             1 0 0 0 0
+        val source = nlHeaderRows(
+            "1 1 1 0 0", nonlinear = "1 1", nonlinearVariables = "1 1 1", commonExpressions = "1 0 0 0 0",
+        ) + """
             V1 0 0
             o43
             v0
@@ -1260,17 +1039,9 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should retain common expressions referenced inside folded active powers`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 1 0
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+        ) + """
             V1 0 1
             o43
             v0
@@ -1290,17 +1061,9 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should preserve common dependencies referenced by atan2 signed zero`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 3 0
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 3 0",
+        ) + """
             V1 0 1
             n-1
             V2 0 1
@@ -1323,17 +1086,7 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should evaluate zero raised to a positive variable exponent`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val source = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
             n0
@@ -1349,17 +1102,7 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should evaluate zero raised to a zero variable exponent`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val source = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
             n0
@@ -1375,17 +1118,7 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should reject zero raised to a negative variable exponent`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val source = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
             C0
             o5
             n0
