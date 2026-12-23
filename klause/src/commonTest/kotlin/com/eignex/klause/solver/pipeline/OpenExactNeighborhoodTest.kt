@@ -3,10 +3,10 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.SolveResult
@@ -19,7 +19,6 @@ import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -454,10 +453,9 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `a wide integer objective cutoff should keep its exact threshold`() {
         val wide = parseBigInt("9223372036854775808")
-        val open = Bits(1).also { it.set(0) }
         val model = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            intBounds = openBounds(),
             factors = arrayOf(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide)),
         )
         val adapter = OpenExactNeighborhood(model, TheoryParams(), LinearObjective(intCoefficients = longArrayOf(1)))
@@ -490,10 +488,9 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `integer repair should publish a source coordinate beyond Long`() {
         val wide = parseBigInt("9223372036854775808")
-        val open = Bits(1).also { it.set(0) }
         val model = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            intBounds = openBounds(),
             factors = arrayOf(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide)),
         )
         val search = OpenExactNeighborhood(model, TheoryParams()).search(true, maximumMoves = 3)

@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.openBounds
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -175,12 +176,7 @@ class OpenWitnessTest {
         val third = BigFraction.ofLong(3).reciprocal()
         val source = realProblem(
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1).also { it.set(0) },
-                Bits(1).also { it.set(0) },
-            ),
+            intBounds = openBounds(),
         )
         val witness = OpenTheoryAssignment.ExactLira(
             ExactLiraAssignment(booleanArrayOf(true), arrayOf(wide), listOf(third)),

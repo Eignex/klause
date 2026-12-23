@@ -6,10 +6,10 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
@@ -21,7 +21,6 @@ import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
-import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -66,11 +65,10 @@ class ExecutionCapabilitiesTest {
 
     @Test
     fun `unsupported open polynomial ownership should stay distinct from exhausted arithmetic work`() {
-        val open = Bits(1).also { it.set(0) }
         val source = realProblem(
             Product.real(0, 0, 0),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            intBounds = openBounds(),
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )

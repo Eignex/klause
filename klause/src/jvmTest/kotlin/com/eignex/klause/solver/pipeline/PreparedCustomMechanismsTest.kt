@@ -24,6 +24,7 @@ import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -120,8 +121,7 @@ class PreparedCustomMechanismsTest(
             })
             "inert-propagation", "missing-check" -> FactorProjectionProviders(
                 propagation = PropagationProjectionProvider {
-                    PropagationProjection(PropagationCapability.INERT, AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The original source must certify the candidate.") { NoPropagator }
+                    inertPropagation("The original source must certify the candidate.")
                 })
             "custom-check" -> FactorProjectionProviders(propagation = PropagationProjectionProvider { factor ->
                 if (factor === relation) PropagationProjection(PropagationCapability.SOUND_FILTERING,

@@ -3,12 +3,12 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -22,25 +22,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 class LinearRuntimeTerminalAcceptanceTest {
-    private val model = Problem(
-        0,
-        0,
-        emptyArray(),
-        arrayOf(
-            Linear(
-                intArrayOf(),
-                doubleArrayOf(),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.GE,
-                0.0,
-                strict = true,
-            ),
-        ),
-        numRealVars = 1,
-        realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-        realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-    )
+    private val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true))
     private val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
     private val plan = model.prepareExecutionPlan(objective)
     private val source = assertNotNull(

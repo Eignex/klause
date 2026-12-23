@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
+import com.eignex.klause.realProblem
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
@@ -102,8 +103,7 @@ class SharedPolynomialModelTest {
     fun `a polynomial installer observing a transient stop should withhold its completed emissions`() {
         val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.GE, BigFraction.ZERO)
-        val source = Problem(0, 0, emptyArray(), arrayOf(row), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val source = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         var stopNext = false
         val stop = ExecutionControl { stopNext.also { stopNext = false } }
         val projections = FactorProjectionProviders(encoder = EncoderProvider { _, _ ->
@@ -147,8 +147,7 @@ class SharedPolynomialModelTest {
     fun `a polynomial installer emitting no relation should not produce a model`() {
         val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.GE, BigFraction.ZERO)
-        val source = Problem(0, 0, emptyArray(), arrayOf(row), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val source = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         var decline: EncoderDecline? = null
         val projections = FactorProjectionProviders(encoder = EncoderProvider { _, _ ->
             Encoder(EncoderSupport.EQUIVALENT) { _, _ -> null }
@@ -164,10 +163,8 @@ class SharedPolynomialModelTest {
     fun `a polynomial receiver should reject another source capture before installing`() {
         val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.GE, BigFraction.ZERO)
-        val source = Problem(0, 0, emptyArray(), arrayOf(row), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val foreign = Problem(0, 0, emptyArray(), arrayOf(row), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val source = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val foreign = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         var installed = 0
         val projections = FactorProjectionProviders(encoder = EncoderProvider { _, _ ->
             Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->

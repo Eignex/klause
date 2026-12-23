@@ -15,7 +15,6 @@ import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.realProblem
@@ -101,7 +100,7 @@ class LinearOptimizationExecutionTest {
 
     @Test
     fun `ordinary complete routes should preserve captured exact coordinate pins and source receipts`() {
-        val model = Problem(
+        val model = realProblem(
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(
                 longArrayOf(0),
@@ -109,8 +108,6 @@ class LinearOptimizationExecutionTest {
                 Bits(1),
                 Bits(1).also { it.set(0) },
             ),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -164,21 +161,13 @@ class LinearOptimizationExecutionTest {
     @Test
     fun `ordinary witness only routes should keep exact scoped receipts without terminal claims`() {
         val third = BigFraction.of(BIG_ONE, parseBigInt("3"))
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                ExactSearchRow.of(
-                    intArrayOf(Term.ofRealVar(0)),
-                    listOf(BigFraction.ONE),
-                    LinearOp.EQ,
-                    third,
-                ),
+        val model = realProblem(
+            ExactSearchRow.of(
+                intArrayOf(Term.ofRealVar(0)),
+                listOf(BigFraction.ONE),
+                LinearOp.EQ,
+                third,
             ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
         val request = OpenTheoryRequest(model, LinearObjective(realCoefficients = doubleArrayOf(1.0)))
         val original = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))

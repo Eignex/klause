@@ -18,6 +18,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
@@ -313,11 +314,9 @@ class ComponentPlanTest {
 
     @Test
     fun `an installed difference encoder should constrain an improving cutoff`() {
-        val bounds = Bits.full(2)
         val minimum = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0)
         val placeholder = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1)
-        val source = Problem(0, IntBounds.fromModelBounds(LongArray(2), LongArray(2), bounds, bounds),
-            arrayOf(minimum, placeholder))
+        val source = Problem(0, openBounds(2), arrayOf(minimum, placeholder))
         val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
             if (factor === minimum && target == EncodingTarget.LINEAR) {
                 Encoder(EncoderSupport.EQUIVALENT) { _, _ -> EncoderDecline.UNSUPPORTED }
@@ -346,12 +345,7 @@ class ComponentPlanTest {
     fun `forObjectiveRound should reject holes in an open declaration`() {
         val source = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                LongArray(1),
-                LongArray(1),
-                Bits(1).also { it.set(0) },
-                Bits(1).also { it.set(0) },
-            ),
+            intBounds = openBounds(),
             factors = tighteningFactors().toTypedArray(),
         )
         val holed = Problem(0, 1, arrayOf(IntDomain(0, 3).excludeValue(1)), source.factors)

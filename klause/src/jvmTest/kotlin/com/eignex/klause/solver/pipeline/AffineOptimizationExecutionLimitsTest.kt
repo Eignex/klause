@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
@@ -137,12 +136,8 @@ class AffineOptimizationExecutionLimitsTest(private val sense: ObjectiveSense, p
 
     @Test
     fun `affine objective values should keep exact algebraic authority`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(0.0, 2.0),
             realUpper = doubleArrayOf(2.0, 2.0),
         )

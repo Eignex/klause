@@ -21,6 +21,7 @@ import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -39,25 +40,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LinearPortfolioTerminalTest {
-    private val model = Problem(
-        0,
-        0,
-        emptyArray(),
-        arrayOf(
-            Linear(
-                intArrayOf(),
-                doubleArrayOf(),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.GE,
-                0.0,
-                strict = true,
-            ),
-        ),
-        numRealVars = 1,
-        realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-        realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-    )
+    private val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true))
     private val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
     private val request = OpenTheoryRequest(model, objective)
     private val source = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))
@@ -140,25 +123,21 @@ class LinearPortfolioTerminalTest {
 
     @Test
     fun `a moving integer ray should keep its full direction through shared terminal acceptance`() {
-        val mixed = Problem(
-            numBoolVars = 0,
+        val mixed = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(-1.0),
+                intArrayOf(0),
+                doubleArrayOf(10.0),
+                LinearOp.GE,
+                0.0,
+            ),
             intBounds = IntBounds.fromModelBounds(
                 longArrayOf(0),
                 longArrayOf(0),
                 Bits(1),
                 Bits(1).also { it.set(0) },
             ),
-            factors = arrayOf(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(10.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -185,25 +164,7 @@ class LinearPortfolioTerminalTest {
 
     @Test
     fun `a maximized strict limit should keep original units through the shared hook`() {
-        val upper = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    1.0,
-                    strict = true,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val upper = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0, strict = true))
         val maximized = OpenTheoryRequest(upper, objective, maximize = true)
         val original = assertNotNull(maximized.linearAuthorityContext(ExecutionControl.Never))
         val minimized = assertNotNull(maximized.minimizedObjective)

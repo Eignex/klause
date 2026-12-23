@@ -10,10 +10,12 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -115,21 +117,8 @@ class ProblemPipelineTest {
 
     @Test
     fun `stop after unchanged bounds should not reuse runnable preparation`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.EQ,
-                    bound = 1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val model = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -166,13 +155,9 @@ class ProblemPipelineTest {
 
     @Test
     fun `optional bound work exhaustion should retain complete linear admission`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val model = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
         )
         val budget = PresolveBudget(1)
@@ -193,13 +178,9 @@ class ProblemPipelineTest {
 
     @Test
     fun `containing cancellation after optional work should decline complete admission`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val model = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
         )
         val budget = PresolveBudget(1)
@@ -379,12 +360,9 @@ class ProblemPipelineTest {
     fun `shared polynomial routing should keep the affine objective and source direction`() {
         for (factor in listOf(Product.real(0, 0, 1), Product.mixed(0, 0, 1))) {
             for (maximize in listOf(false, true)) {
-                val source = Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(0, 1)),
-                    arrayOf(factor),
-                    numRealVars = 2,
+                val source = realProblem(
+                    factor,
+                    intDomains = arrayOf(IntDomain(0, 1)),
                     realLower = doubleArrayOf(-1.0, Double.NEGATIVE_INFINITY),
                     realUpper = doubleArrayOf(1.0, Double.POSITIVE_INFINITY),
                 )

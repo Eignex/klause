@@ -1,13 +1,13 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
@@ -19,24 +19,7 @@ import kotlin.test.assertTrue
 class LinearNeighborhoodInvocationTest {
     @Test
     fun `linear real strategies should keep the same exact source witness`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val request = OpenTheoryRequest(source)
         val params = TheoryParams(openWorkLimit = 1000, maxFlips = 20, randomSeed = 17, alnsIterations = 2)
 
@@ -55,13 +38,9 @@ class LinearNeighborhoodInvocationTest {
 
     @Test
     fun `open integer repair should search coupled coordinates without changing source domains`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4)),
         )
         val request = OpenTheoryRequest(source)
@@ -82,10 +61,9 @@ class LinearNeighborhoodInvocationTest {
     @Test
     fun `wide integer objectives should keep exact values across strategy families`() {
         val value = parseBigInt("9223372036854775808")
-        val open = Bits(1).also { it.set(0) }
         val source = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            intBounds = openBounds(),
             factors = arrayOf(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, value)),
         )
         val request = OpenTheoryRequest(source, LinearObjective(intCoefficients = longArrayOf(1)))

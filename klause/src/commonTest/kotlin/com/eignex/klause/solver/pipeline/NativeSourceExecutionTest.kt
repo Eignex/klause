@@ -7,14 +7,13 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.smtLibSemantics
+import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
@@ -304,16 +303,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (= (* x x) 1)) (assert (> x 0))",
         )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-            smtLibSemantics.resolve(),
-        )
+        val source = parsed.realSource()
         val settings = ProblemSettings(lpMaxTableauCells = 8192)
         val attachment = SourceAttachment(source, settings)
         val invocation = prepareSource(attachment)
@@ -379,16 +369,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `native polynomial maximization should retain exact coefficients and accepted publications`() {
         val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (and (>= x 1) (<= x 2)))")
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-            smtLibSemantics.resolve(),
-        )
+        val source = parsed.realSource()
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
@@ -631,16 +612,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `native controls for a foreign source family should reject before worker execution`() {
         val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 1))")
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-            smtLibSemantics.resolve(),
-        )
+        val source = parsed.realSource()
         val invocation = prepareSource(SourceAttachment(source, ProblemSettings()))
 
         assertFailsWith<IllegalArgumentException> {
@@ -651,16 +623,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `native enumeration should decline without constructing a finite consumer`() {
         val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 1))")
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-            smtLibSemantics.resolve(),
-        )
+        val source = parsed.realSource()
         val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), ExecutionOperation.ENUMERATE)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,

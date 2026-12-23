@@ -16,6 +16,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.realProblem
@@ -75,15 +76,7 @@ class OpenTheoryRequestTest {
     fun `exact declarative rows should keep constant objective authority without finite propagation`() {
         val third = BigFraction.ofLong(3).reciprocal()
         val row = ExactSearchRow.of(intArrayOf(Term.ofRealVar(0)), listOf(third), LinearOp.EQ, BigFraction.ONE)
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(row),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(row)
         val request = OpenTheoryRequest(model, LinearObjective(constant = 7))
 
         val result = assertIs<OpenTheoryExecution.Optimize>(OpenTheoryPipeline.execute(request)).result
@@ -135,15 +128,11 @@ class OpenTheoryRequestTest {
 
     @Test
     fun `preparation should report LP work used to close an open side`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         // Fully open diamond keeps single-row FBBT and dual fixing from closing any side before LP runs.
         val request = OpenTheoryRequest(
             model = Problem(
                 numBoolVars = 0,
-                intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+                intBounds = openBounds(2),
                 factors = arrayOf<Factor>(
                     Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 7),
                     Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3),
