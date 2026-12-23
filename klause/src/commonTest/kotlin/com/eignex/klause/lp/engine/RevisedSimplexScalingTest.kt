@@ -235,14 +235,12 @@ class RevisedSimplexScalingTest {
         return builder.build(Sense.MINIMIZE)
     }
 
-    private fun exactScaledModel(): ExactLpModel {
-        return exactModel(
-            listOf(exactColumn(0L, 10L), exactColumn(0L, 10L), exactColumn(0L)),
-            matrix = listOf(exactEntries(1L), exactEntries(1_000_000L)),
-            rhs = longArrayOf(3_000_000L),
-            costs = longArrayOf(1L, 2L, 0L),
-        )
-    }
+    private fun exactScaledModel() = exactModel(
+        listOf(exactColumn(0L, 10L), exactColumn(0L, 10L), exactColumn(0L)),
+        matrix = listOf(exactEntries(1L), exactEntries(1_000_000L)),
+        rhs = longArrayOf(3_000_000L),
+        costs = longArrayOf(1L, 2L, 0L),
+    )
 }
 
 private class FallbackCleanupTracker {

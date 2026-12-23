@@ -188,7 +188,7 @@ class LpRowBoundsTest {
         val source = exactModel(
             listOf(exactColumn(0L, 2L)) +
                 List(3) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(wide)), integral = false) } +
-                    exactColumn(0L),
+                exactColumn(0L),
             matrix = List(4) { column -> listOf(ExactLpEntry(0, if (column == 0) one else wide)) },
             rhs = longArrayOf(1L),
         )
