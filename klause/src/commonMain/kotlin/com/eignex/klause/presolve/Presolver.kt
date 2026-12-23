@@ -292,11 +292,7 @@ private class MatrixRoundHost(
 
     private fun updateStrengthenRevision(m: PresolveMatrix): Long {
         val log = m.changeLog
-        if (!log.hasPendingSlots(strengthenWatchCursor) &&
-            !log.hasPendingBoolCols(strengthenWatchCursor) &&
-            !log.hasPendingIntCols(strengthenWatchCursor) &&
-            !log.hasPendingRealCols(strengthenWatchCursor)
-        ) {
+        if (log.unchangedSince(strengthenWatchCursor, bools = true, ints = true, reals = true)) {
             return strengthenRevision
         }
         var relevant = log.hasPendingIntCols(strengthenWatchCursor) ||
@@ -347,10 +343,7 @@ private class MatrixRoundHost(
 
     private fun updateParityRevision(m: PresolveMatrix): Long {
         val log = m.changeLog
-        if (!log.hasPendingSlots(parityWatchCursor) &&
-            !log.hasPendingBoolCols(parityWatchCursor) &&
-            !log.hasPendingIntCols(parityWatchCursor)
-        ) {
+        if (log.unchangedSince(parityWatchCursor, bools = true, ints = true)) {
             return parityRevision
         }
         var relevant = false

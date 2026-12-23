@@ -53,10 +53,7 @@ internal object DuplicateColumns {
             matrix.syncCursor(cursor)
             return DuplicateColumnsResult(changed = false, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
             return DuplicateColumnsResult(changed = false, interrupted = false)
         }
         if (control()) return DuplicateColumnsResult(changed = false, interrupted = true)
