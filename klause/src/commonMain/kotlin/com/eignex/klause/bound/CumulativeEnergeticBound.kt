@@ -23,32 +23,29 @@ internal class CumulativeEnergeticBound(
 
     val applicable: Boolean get() = factors.isNotEmpty()
 
-    override fun isInfeasible(session: PropagationSession): Boolean = factors.any { overSubscribed(it, session) }
+    override fun isInfeasible(session: PropagationSession): Boolean =
+        factors.any { overloadedWindow(it, session) != null }
 
     // The nogood negates the bound atoms that pin each contributing task's mandatory overlap and the max
     // capacity. It follows from the constraint alone, so it is global and can be registered lazily at a restart.
     override fun explain(session: PropagationSession): IntArray? {
         for (c in factors) {
-            val clause = try {
-                explainChecked(c, session)
-            } catch (_: CheckedLongOverflowException) {
-                null
-            }
-            if (clause != null) return clause
+            val window = overloadedWindow(c, session) ?: continue
+            return windowClause(c, session, window)
         }
         return null
     }
 
     // An overflow must not wrap into a spurious "infeasible", so it reports "cannot prove infeasible".
-    private fun overSubscribed(c: Cumulative, session: PropagationSession): Boolean = try {
-        overSubscribedChecked(c, session)
+    private fun overloadedWindow(c: Cumulative, session: PropagationSession): OverloadedWindow? = try {
+        findOverloadedWindow(c, session)
     } catch (_: CheckedLongOverflowException) {
-        false
+        null
     }
 
-    private fun overSubscribedChecked(c: Cumulative, session: PropagationSession): Boolean {
+    private fun findOverloadedWindow(c: Cumulative, session: PropagationSession): OverloadedWindow? {
         val n = c.starts.size
-        if (n == 0 || n > ENERGETIC_MAX_TASKS) return false
+        if (n == 0 || n > ENERGETIC_MAX_TASKS) return null
         val capacity = if (c.capacityVar >= 0) session.intDomain(c.capacityVar).max else c.capacity
 
         val est = LongArray(n)
@@ -84,79 +81,29 @@ internal class CumulativeEnergeticBound(
                     val overlap = mandatoryOverlap(est[i], lst[i], dur[i], t1, t2)
                     if (overlap > 0L) required = addExact(required, mulExact(dem[i], overlap))
                 }
-                if (required > mulExact(capacity, width)) return true
-            }
-        }
-        return false
-    }
-
-    private fun explainChecked(c: Cumulative, session: PropagationSession): IntArray? {
-        val n = c.starts.size
-        if (n == 0 || n > ENERGETIC_MAX_TASKS) return null
-        val capacity = if (c.capacityVar >= 0) session.intDomain(c.capacityVar).max else c.capacity
-        val est = LongArray(n)
-        val lst = LongArray(n)
-        val dur = LongArray(n)
-        val dem = LongArray(n)
-        val present = BooleanArray(n)
-        val starts = LongArrayList()
-        val ends = LongArrayList()
-        for (i in 0 until n) {
-            if (c.presents.isNotEmpty() && session.litTruth(c.presents[i]) != true) continue
-            val sd = session.intDomain(c.starts[i])
-            est[i] = sd.min
-            lst[i] = sd.max
-            dur[i] = minOrConst(session, c.durationVars, i, c.durations[i])
-            dem[i] = minOrConst(session, c.resourceVars, i, c.resources[i])
-            if (dur[i] <= 0L || dem[i] <= 0L) continue
-            present[i] = true
-            starts.add(est[i])
-            ends.add(addExact(lst[i], dur[i]))
-        }
-        for (a in 0 until starts.size) {
-            val t1 = starts[a]
-            for (b in 0 until ends.size) {
-                val t2 = ends[b]
-                if (t2 <= t1) continue
-                val width = subExact(t2, t1)
-                var required = 0L
-                for (i in 0 until n) {
-                    if (!present[i]) continue
-                    val overlap = mandatoryOverlap(est[i], lst[i], dur[i], t1, t2)
-                    if (overlap > 0L) required = addExact(required, mulExact(dem[i], overlap))
-                }
                 if (required > mulExact(capacity, width)) {
-                    return windowClause(c, session, est, lst, dur, dem, present, t1, t2, capacity)
+                    val contributes = BooleanArray(n) {
+                        present[it] && mandatoryOverlap(est[it], lst[it], dur[it], t1, t2) > 0L
+                    }
+                    return OverloadedWindow(est, lst, dur, dem, contributes, capacity)
                 }
             }
         }
         return null
     }
 
-    @Suppress("LongParameterList")
-    private fun windowClause(
-        c: Cumulative,
-        session: PropagationSession,
-        est: LongArray,
-        lst: LongArray,
-        dur: LongArray,
-        dem: LongArray,
-        present: BooleanArray,
-        t1: Long,
-        t2: Long,
-        capacity: Long,
-    ): IntArray {
+    private fun windowClause(c: Cumulative, session: PropagationSession, window: OverloadedWindow): IntArray {
         val lits = IntArrayList()
         fun geNot(v: Int, k: Long) = lits.add(session.boundGeLit(v, k, positive = false))
         for (i in c.starts.indices) {
-            if (!present[i] || mandatoryOverlap(est[i], lst[i], dur[i], t1, t2) <= 0L) continue
+            if (!window.contributes[i]) continue
             if (c.presents.isNotEmpty()) lits.add(Lit.negate(c.presents[i]))
-            geNot(c.starts[i], est[i])
-            lits.add(session.boundLeLit(c.starts[i], lst[i], positive = false))
-            if (c.durationVars.isNotEmpty()) geNot(c.durationVars[i], dur[i])
-            if (c.resourceVars.isNotEmpty()) geNot(c.resourceVars[i], dem[i])
+            geNot(c.starts[i], window.est[i])
+            lits.add(session.boundLeLit(c.starts[i], window.lst[i], positive = false))
+            if (c.durationVars.isNotEmpty()) geNot(c.durationVars[i], window.dur[i])
+            if (c.resourceVars.isNotEmpty()) geNot(c.resourceVars[i], window.dem[i])
         }
-        if (c.capacityVar >= 0) lits.add(session.boundLeLit(c.capacityVar, capacity, positive = false))
+        if (c.capacityVar >= 0) lits.add(session.boundLeLit(c.capacityVar, window.capacity, positive = false))
         return lits.toIntArray()
     }
 
@@ -170,3 +117,13 @@ internal class CumulativeEnergeticBound(
         return if (m > 0L) m else 0L
     }
 }
+
+// A window whose mandatory energy exceeds its capacity, with the bounds that place each contributing task in it.
+private class OverloadedWindow(
+    val est: LongArray,
+    val lst: LongArray,
+    val dur: LongArray,
+    val dem: LongArray,
+    val contributes: BooleanArray,
+    val capacity: Long,
+)
