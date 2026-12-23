@@ -15,6 +15,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.isClausal
 import com.eignex.klause.solver.selectedFactorProjections
+import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
@@ -110,6 +111,9 @@ class PropagationProblem private constructor(
         }
         Compiled(propagators, linkedDiffnBoxes)
     }
+
+    // Rows no propagator enforces; a leaf or point check reads them.
+    internal val discreteFloatRows: DiscreteFloatRows by lazy { DiscreteFloatRows(problem) }
 
     internal val enginePropagators: Array<out Propagator> get() = preparedPropagators ?: compiled.propagators
 

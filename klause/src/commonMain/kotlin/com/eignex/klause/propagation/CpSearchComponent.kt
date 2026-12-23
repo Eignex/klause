@@ -77,9 +77,11 @@ class CpSearchComponent(
         session.releaseRetainedState()
     }
     private var sourceChecks = session.projection.selection?.originalChecks
+    private var enforcingPeers: Set<Int> = emptySet()
 
     internal fun useEnforcingPeers(factorIds: Set<Int>) {
         check(sharedContext == null)
+        enforcingPeers = factorIds
         if (sourceChecks == null || factorIds.isEmpty()) return
         val selection = session.projection.selection ?: return
         sourceChecks = SelectedProjectionChecks(selection, factorIds)
@@ -650,7 +652,8 @@ class CpSearchComponent(
      * by the under-propagated state.
      */
     override fun check(context: com.eignex.klause.solver.search.SearchContext): ComponentCheck =
-        if (session.fixpointCancelled) ComponentCheck.Indeterminate else session.checkSelectedProjection(sourceChecks)
+        if (session.fixpointCancelled) ComponentCheck.Indeterminate
+        else session.checkSelectedProjection(sourceChecks, enforcingPeers)
 
     // The clause a consumed model is excluded by, given the model and its native assignment, for a search whose
     // objective rules out more than the model itself; null, or a null clause, excludes its exact assignment.

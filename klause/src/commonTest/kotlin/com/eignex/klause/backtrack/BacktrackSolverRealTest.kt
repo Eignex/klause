@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
@@ -152,6 +153,46 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
                 BacktrackSolver(problem(0, emptyArray(), 0.0, 1.0, infeasible).bake()).solve(params),
             )
         }
+    }
+
+    // The integer exceeds one through a strict fractional row beside `extra` over two reals in [0, 10].
+    private fun aboveOne(vararg extra: Factor) = Problem(
+        numBoolVars = 0,
+        numIntVars = 1,
+        intDomains = arrayOf(IntDomain(0, 3)),
+        factors = arrayOf(
+            Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.5, strict = true),
+            *extra,
+        ),
+        numRealVars = 2,
+        realLower = doubleArrayOf(0.0, 0.0),
+        realUpper = doubleArrayOf(10.0, 10.0),
+    )
+
+    @Test
+    fun `minimize should enforce a strict fractional row over integers beside reals`() {
+        val sum = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0)
+        for (relation in listOf(sum, Abs.real(0, 1))) for (bounding in listOf(false, true)) {
+            for (realCost in listOf(0.0, 1.0)) {
+                val objective = LinearObjective(
+                    intCoefficients = longArrayOf(1L), realCoefficients = doubleArrayOf(realCost, 0.0),
+                )
+                val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = bounding))
+
+                val result = BacktrackSolver(aboveOne(relation).bake()).minimize(objective, params)
+
+                assertEquals(2.0, assertIs<MinimizeResult.Optimal>(result).objective)
+            }
+        }
+    }
+
+    @Test
+    fun `solve should satisfy a strict fractional row over integers beside reals`() {
+        val params = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMin)
+
+        val result = BacktrackSolver(aboveOne(Abs.real(0, 1)).bake()).solve(params)
+
+        assertEquals(2L, assertIs<SolveResult.Sat>(result).assignment.intValue(0))
     }
 
     @Test

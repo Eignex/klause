@@ -1594,9 +1594,9 @@ internal class ResumableMinimize(
         return recordIfImproving(accepted, objective.evaluate(accepted), startingWitness = !rebindable)
     }
 
-    // A sample whose discrete part an engine already propagated outside this run's assumptions: only those pins and
-    // the real completion remain. A checked ray is kept in unboundedLeaf. Null, with the reason given to onDecline,
-    // when either refuses it or the token stops it.
+    // A sample whose discrete part an engine already propagated outside this run's assumptions: only those pins, the
+    // rows propagation leaves to a check, and the real completion remain. A checked ray is kept in unboundedLeaf. Null,
+    // with the reason given to onDecline, when any refuses it or the token stops it.
     private fun engineLeaf(sample: Sample, token: ExecutionControl, onDecline: (String) -> Unit = {}): Sample? {
         fun decline(outcome: String): Sample? {
             onDecline(if (token()) "CANCELLED" else outcome)
@@ -1608,6 +1608,9 @@ internal class ResumableMinimize(
             return decline("INVALID_COORDINATES")
         }
         if (checkPointRestrictions(sample, currentAssumptions, token) != null) return decline("PINS_REJECTED")
+        if (session.projection.discreteFloatRows.violatedBy(sample, token)?.isEmpty() != true) {
+            return decline("ROWS_REJECTED")
+        }
         val leaf = if (problem.numRealVars == 0)
             sample else {
             val real = completeLeaf(sample, token)

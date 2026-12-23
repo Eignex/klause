@@ -39,6 +39,21 @@ class RealWitnessVerificationTest {
     }
 
     @Test
+    fun `a violated fractional row over integers should reject the point with and without reals`() {
+        val row = Linear(intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.GE, 0.5,
+            strict = true)
+        for (reals in 0..1) {
+            val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf(row), numRealVars = reals,
+                realLower = DoubleArray(reals), realUpper = DoubleArray(reals) { 1.0 })
+            fun check(value: Long) = verifyRealCoordinates(source, Sample(booleanArrayOf(), longArrayOf(value),
+                DoubleArray(reals), exactReals = List(reals) { BigFraction.ZERO }))
+
+            assertIs<Verification.Rejected>(check(1L))
+            assertIs<Verification.Accepted<*, *>>(check(2L))
+        }
+    }
+
+    @Test
     fun `power checking should retain exact rational and one bit boundary equalities`() {
         for ((base, exponent, result) in listOf(
             Triple(BigFraction.ofLong(2), 3, BigFraction.ofLong(8)),

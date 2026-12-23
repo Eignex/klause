@@ -70,6 +70,15 @@ internal fun verifyRealCoordinates(
             return Verification.Rejected("integer factor $id refutes the assignment")
         }
     }
+    val discreteRows = DiscreteFloatRows(model)
+    if (!discreteRows.isEmpty) {
+        if (sample.numIntVars != model.numIntVars || sample.numBoolVars != model.numBoolVars) {
+            return Verification.Rejected("assignment does not cover the discrete variables")
+        }
+        val violated = discreteRows.violatedBy(sample, cancellation)
+            ?: return Verification.Indeterminate("discrete row check undecided or cancelled")
+        if (violated.isNotEmpty()) return Verification.Rejected("factor ${violated[0]} refutes the assignment")
+    }
     if (model.numRealVars == 0) return Verification.Accepted(Candidate(sample, Unit))
     val reals = if (model.factors.any { it is RealFiniteDomain }) {
         when (val membership = checkRealFiniteDomains(model, sample, cancellation)) {
