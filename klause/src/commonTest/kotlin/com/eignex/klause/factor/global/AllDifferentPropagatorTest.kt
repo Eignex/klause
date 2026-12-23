@@ -2,9 +2,9 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationResult
@@ -13,7 +13,6 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
-import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.random.Random
@@ -173,9 +172,9 @@ class AllDifferentPropagatorTest {
 
     @Test
     fun `a matching prune should cite only how its hall set is confined`() {
-        val (state, problem) = alldiffAfter(boundsConsistent = false)
+        val state = alldiffAfter(boundsConsistent = false)
 
-        val cited = citedBounds(state, problem, 2)
+        val cited = state.citedAtoms(state.intMinAntecedents[2]).toSet()
 
         assertEquals(
             setOf(Triple(0, AtomKind.LE, 1L), Triple(1, AtomKind.LE, 1L), Triple(2, AtomKind.GE, 1L)),
@@ -185,14 +184,14 @@ class AllDifferentPropagatorTest {
 
     @Test
     fun `a bounds-consistent move should cite only the hall interval it crossed`() {
-        val (state, problem) = alldiffAfter(boundsConsistent = true)
+        val state = alldiffAfter(boundsConsistent = true)
 
-        val cited = citedBounds(state, problem, 2)
+        val cited = state.citedAtoms(state.intMinAntecedents[2]).toSet()
 
         assertEquals(setOf(Triple(0, AtomKind.LE, 1L), Triple(1, AtomKind.LE, 1L)), cited)
     }
 
-    private fun alldiffAfter(boundsConsistent: Boolean): Pair<PropagationState, Problem> {
+    private fun alldiffAfter(boundsConsistent: Boolean): PropagationState {
         val problem = intProblem(
             AllDifferent(IntArray(4) { it }, domainMin = 0, domainSize = 6, boundsConsistent = boundsConsistent),
             *Array(4) { IntDomain(0, 5) },
@@ -203,14 +202,8 @@ class AllDifferentPropagatorTest {
         check(state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.excludeIntValue(3, 4))
         state.currentFactor = 0
         check(state.factorAt(0).propagate(state, 0))
-        return state to problem
+        return state
     }
-
-    private fun citedBounds(state: PropagationState, problem: Problem, v: Int) =
-        state.reasonOf(state.intMinAntecedents[v])!!.map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }.toSet()
 
     @Test
     fun `alldifferent matching deductions should be implied by their reasons with and without an excepted zero`() {
