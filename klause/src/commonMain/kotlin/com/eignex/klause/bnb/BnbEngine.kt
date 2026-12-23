@@ -326,6 +326,9 @@ internal class BnbEngine(
                 if (confirmed != null) {
                     return NodeOutcome.Done(BnbTerminal.Unbounded(confirmed).also { terminal = it })
                 }
+                adapter.unboundedIncumbent(node, lpResult, sliceStop)?.let {
+                    acceptIncumbent(it.objective, it.exactObjective, it.witness)
+                }
                 val relaxationBranch = adapter.onUnboundedRelaxation(node, lpResult, sliceStop)
                 if (relaxationBranch != null && relaxationBranch.children.isNotEmpty()) {
                     stats.adapterDecisions++

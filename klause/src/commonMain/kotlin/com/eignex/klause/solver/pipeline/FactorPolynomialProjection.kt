@@ -112,8 +112,7 @@ internal fun Problem.integerPolynomialProjection(
         val request = projections.requestEncoders(EncodingTarget.POLYNOMIAL, selected,
             fixedIntegers = fixedIntegers, cancellation = stop, onFailure = onFailure, onDecline = onDecline)
             ?: return null
-        val numericalFlatZinc = original.semantics.relaxesFeasibility &&
-            original.semantics.effective.format == SourceFormat.FLATZINC
+        val numericalFlatZinc = original.numericalFlatZinc
         val discreteChecks = if (numericalFlatZinc && numRealVars > 0) ArrayList<PolynomialRealFormula>() else null
         var discreteEncoding = false
         val lowering = PolynomialRealLowering(numIntVars + numRealVars) { definition ->
@@ -237,6 +236,9 @@ internal fun Problem.integerPolynomialProjection(
     }
 }
 
+internal val Problem.numericalFlatZinc: Boolean
+    get() = semantics.relaxesFeasibility && semantics.effective.format == SourceFormat.FLATZINC
+
 internal fun FactorPolynomialProjection.prepareExecutionPlan(): PreparedSourcePlan {
     val ownership = finiteOwnership
     val arithmetic = ExecutionComponentDescriptor(
@@ -269,7 +271,8 @@ internal fun FactorPolynomialProjection.prepareExecutionPlan(): PreparedSourcePl
         model.numBoolVars, model.numIntVars, model.numRealVars,
         integerCoordinates = formula.integerCoordinates,
         realCoordinates = formula.realCoordinates,
-        operations = if (ownership != null) setOf(ExecutionOperation.SATISFY) else sourceOperations,
+        operations = if (ownership != null && !original.numericalFlatZinc) setOf(ExecutionOperation.SATISFY)
+        else sourceOperations,
         factorProjections = projections,
     )
 }

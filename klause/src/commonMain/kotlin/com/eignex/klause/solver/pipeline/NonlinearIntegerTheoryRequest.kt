@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.NonlinearIntegerProblem
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.solver.Sample
@@ -12,6 +11,7 @@ import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.RunStats
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -84,10 +84,9 @@ fun OpenTheoryPipeline.execute(
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
     val semantics = request.preparedPlan.sourceSemantics
     if (semantics?.relaxesFeasibility == true) {
-        val result = if (projection != null && semantics.effective.format == SourceFormat.FLATZINC &&
-            !engine.pureLocalSearch
-        ) {
-            executeNumericalNonlinearInteger(projection, params)
+        val numerical = request.numericalProjection
+        val result = if (numerical != null && !engine.pureLocalSearch) {
+            executeNumericalNonlinearInteger(numerical, params)
         } else {
             PolynomialTheoryExecution(OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY),
                 PolynomialTheoryStats())
@@ -110,6 +109,26 @@ fun OpenTheoryPipeline.execute(
 
 // Bounds one neighborhood completion, so an undecidable one yields to the next move.
 private const val NEIGHBORHOOD_CANDIDATES = 16L
+
+/** Projection searched over floating-point boxes, or null when the source keeps exact semantics. */
+internal val NonlinearIntegerTheoryRequest.numericalProjection: FactorPolynomialProjection?
+    get() = (preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection?.takeIf {
+        it.original.numericalFlatZinc
+    }
+
+internal fun NonlinearIntegerTheoryRequest.optimizeNumerically(
+    projection: FactorPolynomialProjection,
+    objective: LinearObjective,
+    maximize: Boolean,
+    params: NonlinearIntegerTheoryParams,
+    engine: FiniteEngine,
+    onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+): OpenTheoryExecution = if (engine.pureLocalSearch) {
+    incompleteOpenExecution(objective, TerminationReason.Unsupported)
+        .withSourceSemantics(preparedPlan.sourceSemantics)
+} else {
+    optimizeNumericalNonlinearInteger(projection, params, objective, maximize, onAccepted)
+}
 
 internal class NonlinearIntegerInvocation(
     request: NonlinearIntegerTheoryRequest,
