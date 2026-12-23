@@ -44,6 +44,21 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class QfLraSystemTest {
+    // Runs [body] on a system over [problem] once its columns are installed in an LP of at most [maxRows] rows.
+    private inline fun withInstalledSystem(
+        problem: Problem = source(),
+        maxRows: Int = Int.MAX_VALUE,
+        body: (LpPropagator, LiveQfLraSystem) -> Unit,
+    ) {
+        LpPropagator(object : LpSearchPolicy {}, effort = { LpEffortProfile(maxRows = maxRows) }).use { lp ->
+            val system = LiveQfLraSystem(problem, lp)
+            assertTrue(system.install())
+            body(lp, system)
+        }
+    }
+
+    private fun initializedSession(lp: LpPropagator) = SearchSession(listOf(lp)).also { it.initialize() }
+
     @Test
     fun `mixed source atoms should preserve typed coordinates in a shared term`() {
         val source = realProblem(
@@ -52,9 +67,7 @@ class QfLraSystemTest {
             realUpper = doubleArrayOf(10.0, 10.0),
         )
         for (upper in listOf(true, false)) {
-            LpPropagator(object : LpSearchPolicy {}).use { lp ->
-                val system = LiveQfLraSystem(source, lp)
-                assertTrue(system.install())
+            withInstalledSystem(source) { lp, system ->
                 assertTrue(system.assertRow(row(listOf(1, 2, 3, 4), 20), axiom))
                 val atom = assertNotNull(SourceBoundAtom.side(listOf(
                     SourceBoundTerm(SearchRealValue(1), BigFraction.ofLong(2L)),
@@ -76,9 +89,7 @@ class QfLraSystemTest {
 
     @Test
     fun `out of range source atom coordinates should leave the state intact`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
+        withInstalledSystem { lp, system ->
             val before = lp.state
             val atom = assertNotNull(SourceBoundAtom.side(
                 listOf(SourceBoundTerm(SearchRealValue(2), BigFraction.ONE)), BigFraction.ZERO, true,
@@ -99,10 +110,7 @@ class QfLraSystemTest {
             factors = arrayOf(factor),
         )
         val form = factor.linearRows.single().exactForm(0)
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp)
-            assertTrue(system.install())
-
+        withInstalledSystem(source) { _, system ->
             assertTrue(system.assertComparison(form.comparison(false) { false }, null, axiom))
 
             assertFalse(system.acceptsPoint(listOf(BigFraction.of(1L, 2L)), ExecutionControl.Never))
@@ -138,8 +146,7 @@ class QfLraSystemTest {
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             val system = LiveQfLraSystem(source, lp, forms)
             assertTrue(system.install())
-            val session = SearchSession(listOf(lp))
-            session.initialize()
+            val session = initializedSession(lp)
             val first = forms[0][0].comparison(true) { false }
             assertEquals(listOf(null, null), system.affineInputSides(first, ExecutionControl.Never))
             session.push(SearchDecision.Bool(Lit.make(0, true)))
@@ -173,8 +180,7 @@ class QfLraSystemTest {
             LpPropagator(object : LpSearchPolicy {}).use { lp ->
                 val system = LiveQfLraSystem(source, lp, forms, strictMargin = true)
                 assertTrue(system.install())
-                val session = SearchSession(listOf(lp))
-                session.initialize()
+                val session = initializedSession(lp)
                 session.push(SearchDecision.Bool(Lit.make(0, true)))
                 assertTrue(system.assertComparison(forms[0][0].comparison(true) { false }, null, premise(0)))
                 val expected = if (op == LinearOp.GE) BigFraction.ONE else BigFraction.MINUS_ONE
@@ -195,9 +201,7 @@ class QfLraSystemTest {
 
     @Test
     fun `a retained certified point should reuse its funded bounds check`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
+        withInstalledSystem { lp, system ->
             assertTrue(system.assertRow(row(listOf(1, -1), 1), axiom))
             val working = assertNotNull(assertNotNull(lp.state).toWorkingModel())
             val certificate = reconstructCertificate(working, primal = doubleArrayOf(0.0, 0.0),
@@ -215,9 +219,7 @@ class QfLraSystemTest {
     @Test
     fun `retained affine points should reject tightening across checked and unchecked states`() {
         for (skipState in listOf(false, true)) {
-            LpPropagator(object : LpSearchPolicy {}).use { lp ->
-                val system = LiveQfLraSystem(source(), lp)
-                assertTrue(system.install())
+            withInstalledSystem { _, system ->
                 val point = listOf(BigFraction.ZERO, BigFraction.ZERO)
                 assertTrue(system.assertRow(row(listOf(1, -1), 1), axiom))
                 assertTrue(system.acceptsPoint(point, ExecutionControl.Never))
@@ -232,9 +234,7 @@ class QfLraSystemTest {
 
     @Test
     fun `retained affine values should follow changes to a supplied point`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
+        withInstalledSystem { _, system ->
             assertTrue(system.assertRow(row(listOf(1, -1), -1), axiom))
             val point = mutableListOf(BigFraction.ZERO, BigFraction.ONE)
             assertTrue(system.acceptsPoint(point, ExecutionControl.Never))
@@ -251,11 +251,8 @@ class QfLraSystemTest {
             doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0, true)
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp)
-            assertTrue(system.install())
-            val session = SearchSession(listOf(lp))
-            session.initialize()
+        withInstalledSystem(source) { lp, system ->
+            val session = initializedSession(lp)
             session.push(SearchDecision.Bool(Lit.make(0, true)))
             assertTrue(system.assertComparison(form.comparison(true) { false }, null, premise(0)))
             val boundary = listOf(BigFraction.ZERO, BigFraction.ZERO)
@@ -276,11 +273,8 @@ class QfLraSystemTest {
     @Test
     fun `batched source sides should keep strict strengthening premises and retract with their scope`() {
         for (upper in listOf(false, true)) {
-            LpPropagator(object : LpSearchPolicy {}).use { lp ->
-                val system = LiveQfLraSystem(source(), lp)
-                assertTrue(system.install())
-                val session = SearchSession(listOf(lp))
-                session.initialize()
+            withInstalledSystem { lp, system ->
+                val session = initializedSession(lp)
                 session.push(SearchDecision.Bool(Lit.make(0, true)))
                 session.publish(SearchDecision.Bool(Lit.make(1, true)))
                 val op = if (upper) LinearOp.LE else LinearOp.GE
@@ -305,11 +299,8 @@ class QfLraSystemTest {
 
     @Test
     fun `a conflicting source batch should commit only fully asserted comparisons`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-            val session = SearchSession(listOf(lp))
-            session.initialize()
+        withInstalledSystem { lp, system ->
+            val session = initializedSession(lp)
             session.push(SearchDecision.Bool(Lit.make(0, true)))
             session.publish(SearchDecision.Bool(Lit.make(1, true)))
             val comparisons = listOf(
@@ -370,9 +361,7 @@ class QfLraSystemTest {
 
     @Test
     fun `a refused definition should retain the committed source prefix across sibling retries`() {
-        LpPropagator(object : LpSearchPolicy {}, effort = { LpEffortProfile(maxRows = 0) }).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
+        withInstalledSystem(maxRows = 0) { lp, system ->
             assertTrue(lp.atLevel(1))
             val comparisons = listOf(
                 PremisedSmtComparison(ExactComparison(mapOf(0 to BigFraction.ONE), BigFraction.ONE,
@@ -400,11 +389,8 @@ class QfLraSystemTest {
 
     @Test
     fun `root source comparisons should substitute an earlier equality before preparing later rows`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-            val session = SearchSession(listOf(lp))
-            session.initialize()
+        withInstalledSystem { lp, system ->
+            val session = initializedSession(lp)
             for (variable in 0..1) session.publish(SearchDecision.Bool(Lit.make(variable, true)))
             val comparisons = listOf(
                 PremisedSmtComparison(ExactComparison(mapOf(0 to BigFraction.ONE), BigFraction.ONE,
@@ -428,9 +414,7 @@ class QfLraSystemTest {
 
     @Test
     fun `constant true comparisons should complete without asserting a source side`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
+        withInstalledSystem { lp, system ->
             assertTrue(lp.atLevel(1))
             val before = lp.state
             val committed = ArrayList<Int>()
@@ -446,9 +430,7 @@ class QfLraSystemTest {
 
     @Test
     fun `cancellation during source staging should discard the whole pending batch`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
+        withInstalledSystem { lp, system ->
             assertTrue(lp.atLevel(1))
             val before = lp.state
             val comparisons = (0..1).map { column ->
@@ -468,9 +450,7 @@ class QfLraSystemTest {
 
     @Test
     fun `batched equalities should preserve wide exact endpoints on both sides`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
+        withInstalledSystem { lp, system ->
             assertTrue(lp.atLevel(1))
             val value = BigFraction.ofLong(9007199254740993L)
             val committed = ArrayList<Int>()
@@ -501,9 +481,7 @@ class QfLraSystemTest {
             realUpper = DoubleArray(4) { Double.POSITIVE_INFINITY },
             factors = factors,
         )
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp)
-            assertTrue(system.install())
+        withInstalledSystem(source) { lp, system ->
             for (factor in factors) {
                 val comparison = factor.linearRows.single().exactForm(4).comparison(true) { false }
                 assertTrue(system.assertComparison(comparison, null, axiom))
@@ -522,11 +500,8 @@ class QfLraSystemTest {
     @Test
     fun `repeated and weaker rows should preserve the active bound and its premise`() {
         for (upper in listOf(false, true)) {
-            LpPropagator(object : LpSearchPolicy {}).use { lp ->
-                val system = LiveQfLraSystem(source(), lp)
-                assertTrue(system.install())
-                val session = SearchSession(listOf(lp))
-                session.initialize()
+            withInstalledSystem { lp, system ->
+                val session = initializedSession(lp)
                 session.push(SearchDecision.Bool(Lit.make(0, true)))
                 val coefficients = if (upper) listOf(1, 2) else listOf(-1, -2)
                 val strong = row(coefficients, if (upper) 3 else -3)
@@ -552,11 +527,8 @@ class QfLraSystemTest {
 
     @Test
     fun `a weaker row should be asserted after rollback removes its stronger sibling`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-            val session = SearchSession(listOf(lp))
-            session.initialize()
+        withInstalledSystem { lp, system ->
+            val session = initializedSession(lp)
             session.push(SearchDecision.Bool(Lit.make(0, true)))
             assertTrue(system.assertRow(row(listOf(1, 2), 2), premise(0)))
             session.push(SearchDecision.Bool(Lit.make(1, true)))
@@ -578,9 +550,7 @@ class QfLraSystemTest {
     @Test
     fun `a strict row should strengthen an equal nonstrict bound on either side`() {
         for (upper in listOf(false, true)) {
-            LpPropagator(object : LpSearchPolicy {}).use { lp ->
-                val system = LiveQfLraSystem(source(), lp)
-                assertTrue(system.install())
+            withInstalledSystem { lp, system ->
                 assertTrue(lp.atLevel(1))
                 val plain = row(if (upper) listOf(1) else listOf(-1), if (upper) 3 else -3)
                 assertTrue(system.assertRow(plain, axiom))
@@ -641,8 +611,7 @@ class QfLraSystemTest {
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             val system = LiveQfLraSystem(source, lp, listOf(listOf(form)))
             assertTrue(system.install())
-            val session = SearchSession(listOf(lp))
-            session.initialize()
+            val session = initializedSession(lp)
             for (variable in 0..2) session.publish(SearchDecision.Bool(Lit.make(variable, true)))
             val comparison = form.comparison(true) { false }
             assertTrue(system.assertComparison(comparison, null, premise(0)))
@@ -662,9 +631,7 @@ class QfLraSystemTest {
 
     @Test
     fun `registered negative rational sides should reuse a term across sibling scopes`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
+        withInstalledSystem { lp, system ->
             val session = SearchSession(listOf(lp), atoms = SearchAtomRegistry(0))
             session.initialize()
             val third = BigFraction.ofLong(3).reciprocal().negated()
@@ -693,10 +660,7 @@ class QfLraSystemTest {
 
     @Test
     fun `declined definition appends should not publish a column mapping`() {
-        LpPropagator(object : LpSearchPolicy {}, effort = { LpEffortProfile(maxRows = 0) }).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-
+        withInstalledSystem(maxRows = 0) { lp, system ->
             repeat(2) { assertFalse(system.assertRow(row(listOf(1, 1), 1), axiom)) }
 
             assertEquals(0, assertNotNull(lp.state).model.m)
@@ -707,11 +671,8 @@ class QfLraSystemTest {
 
     @Test
     fun `signed rational atoms should share a definition while preserving distinct bounds`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-            val session = SearchSession(listOf(lp))
-            session.initialize()
+        withInstalledSystem { lp, system ->
+            val session = initializedSession(lp)
             assertTrue(system.assertRow(row(listOf(2, 4), 6), axiom))
             assertTrue(lp.atLevel(1))
             assertTrue(system.assertRow(row(listOf(-3, -6), -12), axiom))
@@ -726,11 +687,8 @@ class QfLraSystemTest {
 
     @Test
     fun `root substitution should keep both conditional fixing premises`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-            val session = SearchSession(listOf(lp))
-            session.initialize()
+        withInstalledSystem { lp, system ->
+            val session = initializedSession(lp)
             for (variable in 0..3) session.publish(SearchDecision.Bool(Lit.make(variable, true)))
             assertTrue(lp.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2)), premise(0)))
             assertTrue(lp.assertBound(0, true, ExactLpSide(ExactLpNumber.of(2)), premise(1)))
@@ -752,9 +710,7 @@ class QfLraSystemTest {
 
     @Test
     fun `nonroot fixings should not change permanent term identities`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
+        withInstalledSystem { lp, system ->
             assertTrue(lp.atLevel(1))
             assertTrue(lp.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2)), axiom))
             assertTrue(lp.assertBound(0, true, ExactLpSide(ExactLpNumber.of(2)), axiom))
@@ -774,11 +730,8 @@ class QfLraSystemTest {
 
     @Test
     fun `unavailable root fixing premises should withhold the whole conflict`() {
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
-            val session = SearchSession(listOf(lp))
-            session.initialize()
+        withInstalledSystem { lp, system ->
+            val session = initializedSession(lp)
             assertTrue(lp.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2))))
             assertTrue(lp.assertBound(0, true, ExactLpSide(ExactLpNumber.of(2))))
             assertTrue(system.assertRow(row(listOf(1, 1), 3), axiom))
@@ -791,11 +744,8 @@ class QfLraSystemTest {
     @Test
     fun `constant strict bounds should retain source premises for exact completion`() {
         for (strict in listOf(false, true)) {
-            LpPropagator(object : LpSearchPolicy {}).use { lp ->
-                val system = LiveQfLraSystem(source(), lp)
-                assertTrue(system.install())
-                val session = SearchSession(listOf(lp))
-                session.initialize()
+            withInstalledSystem { lp, system ->
+                val session = initializedSession(lp)
                 session.publish(SearchDecision.Bool(Lit.make(0, true)))
                 val constant = ExactRationalInequality(intArrayOf(), emptyList(), BigFraction.ZERO, strict)
                 assertTrue(system.assertRow(constant, premise(0)))
@@ -823,9 +773,7 @@ class QfLraSystemTest {
             Linear(intArrayOf(0), doubleArrayOf(2.0), intArrayOf(0), doubleArrayOf(-4.0), LinearOp.EQ, 2.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(7), longArrayOf(7), null, null),
         )
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp)
-            assertTrue(system.install())
+        withInstalledSystem(source) { lp, system ->
             assertTrue(system.assertRow(row(listOf(-4, 2), 2), axiom))
             assertTrue(system.assertRow(row(listOf(4, -2), -2), axiom))
 
@@ -844,9 +792,7 @@ class QfLraSystemTest {
             doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0, strict = true)
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp)
-            assertTrue(system.install())
+        withInstalledSystem(source) { lp, system ->
             val session = SearchSession(listOf(lp))
             assertIs<ComponentResult.Consistent>(session.initialize())
             session.push(SearchDecision.Bool(Lit.make(0, true)))
@@ -873,9 +819,7 @@ class QfLraSystemTest {
         val factor = reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 3.0)
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
-        LpPropagator(object : LpSearchPolicy {}, effort = { LpEffortProfile(maxRows = 0) }).use { lp ->
-            val system = LiveQfLraSystem(source, lp)
-            assertTrue(system.install())
+        withInstalledSystem(source, maxRows = 0) { lp, system ->
             for (truth in listOf(true, false)) {
                 assertTrue(lp.atLevel(1))
 
