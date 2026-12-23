@@ -30,7 +30,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -178,7 +177,7 @@ class MiniZincModeTest(private val direction: String) {
         val solvable = preparedSourceSolvable(invocation, { "" }, { "" }, stats, 17)
 
         assertSame(invocation, solvable.sourceInvocation)
-        assertSame(invocation.finiteShape(), solvable.finiteShape)
+        assertSame(invocation.finiteShape().problem, solvable.finiteProblem)
         assertEquals(10L, assertNotNull(solvable.objectiveValue)(Sample(booleanArrayOf(), longArrayOf(1))))
         assertSame(stats, solvable.routingLpStats)
         assertEquals(17L, solvable.routingElapsedMs)
@@ -204,7 +203,7 @@ class MiniZincModeTest(private val direction: String) {
     }
 
     @Test
-    fun `finite loading should capture source definitions without materializing heuristic state`() {
+    fun `finite loading should capture source definitions`() {
         val source = File.createTempFile("source-setup-flatzinc", ".fzn").apply {
             writeText("var -2..2: x; var 0..2: a; var 4..8: score; " +
                 "constraint int_abs(x,a) :: defines_var(a); " +
@@ -215,14 +214,11 @@ class MiniZincModeTest(private val direction: String) {
                 val context = RunContext(CliOptions(engine = engine))
 
                 val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
-                val shape = solvable.finiteShape
-                val invocation = assertNotNull(shape.sourceInvocation)
+                val invocation = assertNotNull(solvable.sourceInvocation)
 
-                assertTrue(solvable.problem === invocation.source.originalSource)
-                assertSame(shape.preparedPlan, invocation.preparedPlan)
+                assertSame(solvable.finiteProblem, invocation.source.originalSource)
+                assertSame(invocation.finiteShape().preparedPlan, invocation.preparedPlan)
                 assertEquals(2, invocation.source.definitionHints.size)
-                assertNull(solvable.definitionalSweep)
-                assertNull(solvable.lsObjective)
             }
         } finally {
             source.delete()

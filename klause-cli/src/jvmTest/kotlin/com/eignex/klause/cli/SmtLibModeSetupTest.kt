@@ -36,15 +36,15 @@ class SmtLibModeSetupTest(private val engine: String) {
             file.delete()
         }
 
-        val invocation = assertNotNull(solvable.finiteShape.sourceInvocation)
-        val plan = solvable.finiteShape.preparedPlan
+        val invocation = assertNotNull(solvable.sourceInvocation)
+        val shape = invocation.finiteShape()
+        val plan = shape.preparedPlan
         val sample = Sample(BooleanArray(0), longArrayOf(2, 3, 6))
-        assertSame(invocation, solvable.sourceInvocation)
-        assertSame(invocation.finiteShape(), solvable.finiteShape)
+        assertSame(shape.problem, solvable.finiteProblem)
         assertSame(invocation.preparedPlan, plan)
-        assertSame(assertNotNull(plan.componentPlan), solvable.finiteShape.componentPlan)
+        assertSame(assertNotNull(plan.componentPlan), shape.componentPlan)
         assertEquals(11L, assertNotNull(plan.objective).evaluateLong(sample))
-        assertEquals(-11L, assertNotNull(solvable.linearObjective).evaluateLong(sample))
+        assertEquals(-11L, assertNotNull(shape.linearObjective).evaluateLong(sample))
         assertEquals(true, plan.maximize)
         assertEquals(11L, assertNotNull(solvable.objectiveValue)(sample))
     }
