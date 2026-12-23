@@ -1087,11 +1087,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                 val b = fpValue(arguments[1], a.eb, a.sb)
                 val pn = fpMinMaxZeroBool(operator == "fp.min", a.eb, a.sb, posNeg = true)
                 val np = fpMinMaxZeroBool(operator == "fp.min", a.eb, a.sb, posNeg = false)
-                val outBits = if (operator == "fp.min") {
-                    fpCircuit.fpMin(a.eb, a.sb, a.bits, b.bits, pn, np)
-                } else {
-                    fpCircuit.fpMax(a.eb, a.sb, a.bits, b.bits, pn, np)
-                }
+                val outBits = fpCircuit.fpExtreme(a.eb, a.sb, a.bits, b.bits, operator == "fp.min", pn, np)
                 val res = Value.FloatingPoint(a.eb, a.sb, outBits)
                 recordFp(operator, emptyList(), arguments, res, extraBools = listOf(pn, np))
                 return res

@@ -334,12 +334,22 @@ private fun LinearSourceExtension.AbsoluteSum.lowerAbsoluteSum(
         lowerExtremum(absolute, listOf(ExtremumOperand(argument), ExtremumOperand(argument, negated = true)),
             null, max = true, factors, nextBoolean)
     }
+    tolerance.lowerSum(sourceResult, coordinates, factors, nextBoolean)
+    return true
+}
+
+// Fixes the first coordinate to the sum of the others within the tolerance.
+private fun LinearExtensionTolerance.lowerSum(
+    sourceResult: Int,
+    coordinates: IntArray,
+    factors: MutableList<Factor>,
+    nextBoolean: () -> Int,
+) {
     val coefficients = List(coordinates.size) { if (it == 0) BigFraction.ONE else BigFraction.MINUS_ONE }
-    val slack = if (tolerance.relative.isZero) tolerance.absolute else BigFraction.ZERO
+    val slack = if (relative.isZero) absolute else BigFraction.ZERO
     factors += if (slack.isZero) Linear.exact(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
     else Linear.exactInterval(coordinates, coefficients, slack.negated(), slack)
-    if (!tolerance.relative.isZero) tolerance.lowerValueBand(sourceResult, coordinates[0], factors, nextBoolean)
-    return true
+    if (!relative.isZero) lowerValueBand(sourceResult, coordinates[0], factors, nextBoolean)
 }
 
 private fun LinearSourceExtension.NonzeroCount.lowerNonzeroCount(
@@ -375,10 +385,6 @@ private fun LinearSourceExtension.NonzeroCount.lowerNonzeroCount(
         coordinates[2 * index + 1] = Term.ofLit(negLit)
         coordinates[2 * index + 2] = Term.ofLit(posLit)
     }
-    val coefficients = List(coordinates.size) { if (it == 0) BigFraction.ONE else BigFraction.MINUS_ONE }
-    val slack = if (tolerance.relative.isZero) tolerance.absolute else BigFraction.ZERO
-    factors += if (slack.isZero) Linear.exact(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
-    else Linear.exactInterval(coordinates, coefficients, slack.negated(), slack)
-    if (!tolerance.relative.isZero) tolerance.lowerValueBand(sourceResult, coordinates[0], factors, nextBoolean)
+    tolerance.lowerSum(sourceResult, coordinates, factors, nextBoolean)
     return true
 }

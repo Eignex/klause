@@ -353,13 +353,16 @@ class PropagationSession private constructor(
         val base = state.undoTop
         val fid = state.addLearnedClause(clause, lbd, permanent = sourceReplacement, origin = origin,
             ownedLiterals = ownedLiterals)
-        val conflict = state.inprocessingFixpoint(fid, cancellation)
+        settleRoot(base, state.inprocessingFixpoint(fid, cancellation))
+    }
+
+    // Publishes a root fixpoint: a conflict is the session's verdict, and only a finished one moves the root mark.
+    private fun settleRoot(base: Int, conflict: IntArray?): PropagationResult {
         inprocessingRootPending = state.runCancelled
-        if (conflict != null) {
-            return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
-        }
-        if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
-        if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
+        if (conflict != null) return revertAndUnsat(conflict).also { bakedUnsat = it }
+        if (inprocessingRootPending) return PropagationResult.Implied.EMPTY
+        levelStates[levelTop - 1] = state.mark()
+        return impliedSince(base)
     }
 
     internal fun markRootUnsat() {
@@ -375,13 +378,7 @@ class PropagationSession private constructor(
             check(canSimplifyRoot)
             val base = state.undoTop
             state.setAttachedParities(parities)
-            val conflict = state.runAttachedParityFixpoint(cancellation)
-            inprocessingRootPending = state.runCancelled
-            if (conflict != null) {
-                return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
-            }
-            if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
-            if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
+            settleRoot(base, state.runAttachedParityFixpoint(cancellation))
         }
 
     internal fun retireRootSource(factor: Int, literals: IntArray) {

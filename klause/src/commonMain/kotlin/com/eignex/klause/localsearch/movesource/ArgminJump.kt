@@ -90,24 +90,8 @@ class ArgminJump(
             }
             return
         }
-        val occurrences = state.projection.intOccurrences[v]
-        var emittedViolated = 0
-        for (fid in occurrences) {
-            if (emittedViolated >= maxValueTries) break
-            if (!state.violated.contains(fid)) continue
-            val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
-            val before = candidates.size
+        forEachJumpSource(state, state.projection.intOccurrences[v], candidates) { jumpable, fid ->
             jumpable.proposeIntJumps(state, fid, v, candidates)
-            if (candidates.size > before) emittedViolated++
-        }
-        var emittedSatisfied = 0
-        for (fid in occurrences) {
-            if (emittedSatisfied >= ARGMIN_MAX_SATISFIED_BREAKPOINTS) break
-            if (state.violated.contains(fid)) continue
-            val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
-            val before = candidates.size
-            jumpable.proposeIntJumps(state, fid, v, candidates)
-            if (candidates.size > before) emittedSatisfied++
         }
         if (0L != cur && 0L in d) candidates.addChannelingIntSet(state, v, 0L)
         if (cur > d.min) candidates.addChannelingIntSet(state, v, d.lower(cur))
@@ -128,28 +112,34 @@ class ArgminJump(
         val lo = state.problem.realLower[r]
         val hi = state.problem.realUpper[r]
         if (lo == hi && cur == lo) return
-        val occurrences = state.projection.realOccurrences[r]
-        var emittedViolated = 0
-        for (fid in occurrences) {
-            if (emittedViolated >= maxValueTries) break
-            if (!state.violated.contains(fid)) continue
-            val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
-            val before = candidates.size
+        forEachJumpSource(state, state.projection.realOccurrences[r], candidates) { jumpable, fid ->
             jumpable.proposeRealJumps(state, fid, r, candidates)
-            if (candidates.size > before) emittedViolated++
-        }
-        var emittedSatisfied = 0
-        for (fid in occurrences) {
-            if (emittedSatisfied >= ARGMIN_MAX_SATISFIED_BREAKPOINTS) break
-            if (state.violated.contains(fid)) continue
-            val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
-            val before = candidates.size
-            jumpable.proposeRealJumps(state, fid, r, candidates)
-            if (candidates.size > before) emittedSatisfied++
         }
         if (0.0 in lo..hi && 0.0 != cur) candidates.addRealSet(r, 0.0)
         if (lo.isFinite() && lo != cur) candidates.addRealSet(r, lo)
         if (hi.isFinite() && hi != cur) candidates.addRealSet(r, hi)
+    }
+
+    // Lets violated factors propose first, then satisfied ones, each up to its own number of productive factors.
+    private inline fun forEachJumpSource(
+        state: LocalSearchState,
+        occurrences: IntArray,
+        candidates: MoveSink,
+        propose: (VariableJumpInvariant, Int) -> Unit,
+    ) {
+        repeat(2) { pass ->
+            val violated = pass == 0
+            val limit = if (violated) maxValueTries else ARGMIN_MAX_SATISFIED_BREAKPOINTS
+            var productive = 0
+            for (fid in occurrences) {
+                if (productive >= limit) break
+                if (state.violated.contains(fid) != violated) continue
+                val jumpable = state.factors[fid] as? VariableJumpInvariant ?: continue
+                val before = candidates.size
+                propose(jumpable, fid)
+                if (candidates.size > before) productive++
+            }
+        }
     }
 
     private fun emitBestJump(state: LocalSearchState, candidates: MoveSink, sink: MoveSink) {

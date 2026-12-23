@@ -984,7 +984,7 @@ class SearchSession(
         }
     }
 
-    /** Open a resumable traversal over the shared component set. */
+    /** Open a resumable traversal over the shared component set, choosing branches by [branchSelection]. */
     fun openRun(
         numBoolVars: Int,
         params: SearchSolveParams = SearchSolveParams(),
@@ -996,24 +996,7 @@ class SearchSession(
         nodePolicy: SearchNodePolicy = SearchNodePolicy.ExpandAll,
         lifecycle: SearchRunLifecycle = SearchRunLifecycle.None,
         candidateHints: SearchCandidateHints = SearchCandidateHints.None,
-    ): SearchRun = openRunAt(
-        numBoolVars, params, booleanBranching, decisionBudget, observer,
-        modelContinuation, modelPolicy, nodePolicy, lifecycle, candidateHints, SearchBranchSelection.Default, 0,
-    )
-
-    /** Open a resumable traversal with independent lazy branch selection. */
-    fun openRun(
-        numBoolVars: Int,
-        params: SearchSolveParams = SearchSolveParams(),
-        booleanBranching: BooleanBranching = BooleanBranching.SourceOrder(numBoolVars),
-        decisionBudget: SearchDecisionBudget = SearchDecisionBudget.Unlimited,
-        observer: SearchRunObserver = SearchRunObserver.None,
-        modelContinuation: SearchModelContinuation = SearchModelContinuation.Chronological,
-        modelPolicy: SearchModelPolicy = SearchModelPolicy.SurfaceAll,
-        nodePolicy: SearchNodePolicy = SearchNodePolicy.ExpandAll,
-        lifecycle: SearchRunLifecycle = SearchRunLifecycle.None,
-        candidateHints: SearchCandidateHints = SearchCandidateHints.None,
-        branchSelection: SearchBranchSelection,
+        branchSelection: SearchBranchSelection = SearchBranchSelection.Default,
     ): SearchRun = openRunAt(
         numBoolVars, params, booleanBranching, decisionBudget, observer,
         modelContinuation, modelPolicy, nodePolicy, lifecycle, candidateHints, branchSelection, 0,

@@ -210,8 +210,8 @@ private fun QuadraticOptimizationResult.capturedEvidence(): SourceResultEvidence
     is QuadraticOptimizationResult.Unknown -> evidence
 }
 
-internal fun QuadraticOptimizationResult.capturedInvocations(): List<QuadraticEngineInvocation> {
-    val certificates = when (this) {
+private val QuadraticOptimizationResult.certificates
+    get() = when (this) {
         is QuadraticOptimizationResult.Optimal -> listOf(certificate, bound.certificate)
         is QuadraticOptimizationResult.UnattainedLimit -> listOf(certificate, bound.certificate)
         is QuadraticOptimizationResult.Unbounded -> listOf(certificate)
@@ -219,17 +219,9 @@ internal fun QuadraticOptimizationResult.capturedInvocations(): List<QuadraticEn
         is QuadraticOptimizationResult.BestFound -> listOfNotNull(bound?.certificate)
         is QuadraticOptimizationResult.Unknown -> listOfNotNull(bound?.certificate)
     }
-    return certificates.mapNotNull { it.invocation }
-}
 
-internal fun QuadraticOptimizationResult.capturedEvidencePackages(): List<SourceResultEvidence> {
-    val certificates = when (this) {
-        is QuadraticOptimizationResult.Optimal -> listOf(certificate, bound.certificate)
-        is QuadraticOptimizationResult.UnattainedLimit -> listOf(certificate, bound.certificate)
-        is QuadraticOptimizationResult.Unbounded -> listOf(certificate)
-        is QuadraticOptimizationResult.Infeasible -> listOf(certificate)
-        is QuadraticOptimizationResult.BestFound -> listOfNotNull(bound?.certificate)
-        is QuadraticOptimizationResult.Unknown -> listOfNotNull(bound?.certificate)
-    }
-    return listOfNotNull(capturedEvidence()) + certificates.mapNotNull { it.evidence }
-}
+internal fun QuadraticOptimizationResult.capturedInvocations(): List<QuadraticEngineInvocation> =
+    certificates.mapNotNull { it.invocation }
+
+internal fun QuadraticOptimizationResult.capturedEvidencePackages(): List<SourceResultEvidence> =
+    listOfNotNull(capturedEvidence()) + certificates.mapNotNull { it.evidence }

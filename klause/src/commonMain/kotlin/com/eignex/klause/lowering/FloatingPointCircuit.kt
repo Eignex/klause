@@ -190,43 +190,24 @@ internal class FloatingPointCircuit<T>(
 
     fun fpGeq(eb: Int, sb: Int, a: List<T>, b: List<T>): T = fpLeq(eb, sb, b, a)
 
-    fun fpMin(
+    // The choice of sign between opposite zeros is the caller's.
+    fun fpExtreme(
         eb: Int,
         sb: Int,
         a: List<T>,
         b: List<T>,
-        minPosNegZeroSign: T,
-        minNegPosZeroSign: T,
+        min: Boolean,
+        posNegZeroSign: T,
+        negPosZeroSign: T,
     ): List<T> {
         val ca = classify(eb, sb, a)
         val cb = classify(eb, sb, b)
         val posNegZero = gates.and(gates.and(ca.isZero, gates.not(ca.sign)), gates.and(cb.isZero, cb.sign))
         val negPosZero = gates.and(gates.and(ca.isZero, ca.sign), gates.and(cb.isZero, gates.not(cb.sign)))
         val bothOppZeros = gates.or(posNegZero, negPosZero)
-        val zeroSign = gates.ite(posNegZero, minPosNegZeroSign, minNegPosZeroSign)
+        val zeroSign = gates.ite(posNegZero, posNegZeroSign, negPosZeroSign)
         val zeroRes = signedZero(eb, sb, zeroSign)
-        val ordered = bv.ite(fpLeq(eb, sb, a, b), a, b)
-        val nonNaN = bv.ite(bothOppZeros, zeroRes, ordered)
-        val aNaN = bv.ite(cb.isNaN, canonicalNan(eb, sb), b)
-        return bv.ite(ca.isNaN, aNaN, bv.ite(cb.isNaN, a, nonNaN))
-    }
-
-    fun fpMax(
-        eb: Int,
-        sb: Int,
-        a: List<T>,
-        b: List<T>,
-        maxPosNegZeroSign: T,
-        maxNegPosZeroSign: T,
-    ): List<T> {
-        val ca = classify(eb, sb, a)
-        val cb = classify(eb, sb, b)
-        val posNegZero = gates.and(gates.and(ca.isZero, gates.not(ca.sign)), gates.and(cb.isZero, cb.sign))
-        val negPosZero = gates.and(gates.and(ca.isZero, ca.sign), gates.and(cb.isZero, gates.not(cb.sign)))
-        val bothOppZeros = gates.or(posNegZero, negPosZero)
-        val zeroSign = gates.ite(posNegZero, maxPosNegZeroSign, maxNegPosZeroSign)
-        val zeroRes = signedZero(eb, sb, zeroSign)
-        val ordered = bv.ite(fpGeq(eb, sb, a, b), a, b)
+        val ordered = bv.ite(if (min) fpLeq(eb, sb, a, b) else fpGeq(eb, sb, a, b), a, b)
         val nonNaN = bv.ite(bothOppZeros, zeroRes, ordered)
         val aNaN = bv.ite(cb.isNaN, canonicalNan(eb, sb), b)
         return bv.ite(ca.isNaN, aNaN, bv.ite(cb.isNaN, a, nonNaN))
