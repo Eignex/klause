@@ -11,6 +11,11 @@ internal val ZERO_COUNT: SumResult = SumResult(sum = 0.0)
 
 internal val NO_MAX: MaxResult = MaxResult(Double.NEGATIVE_INFINITY)
 
+internal operator fun SumResult.plus(other: SumResult): SumResult = SumResult(sum + other.sum)
+
+internal fun mergeCounts(first: Map<String, Long>, second: Map<String, Long>): Map<String, Long> =
+    (first.keys + second.keys).associateWith { (first[it] ?: 0L) + (second[it] ?: 0L) }
+
 // NaN means unpopulated and defers to the other reading.
 internal inline fun naNDeferring(a: Double, b: Double, reduce: (Double, Double) -> Double): Double = when {
     a.isNaN() -> b

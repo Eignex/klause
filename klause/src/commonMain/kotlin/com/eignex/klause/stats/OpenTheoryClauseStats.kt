@@ -40,6 +40,6 @@ data class OpenTheoryClauseStats(
         assertingConflicts + other.assertingConflicts,
         nonAssertingConflicts + other.nonAssertingConflicts,
         reductionNanos + other.reductionNanos,
-        mergeLearningCounts(learning, other.learning),
+        mergeCounts(learning, other.learning),
     )
 }
