@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
+import com.eignex.klause.util.awaitResult
 
 internal class PolynomialBooleanSigns(
     private val nodes: List<FormulaNode>,
@@ -34,11 +35,7 @@ internal class PolynomialBooleanSigns(
             val required = requirements()
             var domains: PolynomialSignDomains? = null
             val preparing = preparePolynomialSignPropagation(required, realCount, arithmetic) { domains = it }
-            var conflict: Boolean? = null
-            while (conflict == null) {
-                conflict = preparing.next()
-                if (conflict == null) yield(null)
-            }
+            val conflict = awaitResult(preparing)
             if (conflict) {
                 yield(false)
                 return@sequence

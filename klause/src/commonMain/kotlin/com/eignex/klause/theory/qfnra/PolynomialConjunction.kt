@@ -12,6 +12,7 @@ import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.ZERO_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.negateSigns
 import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
+import com.eignex.klause.util.awaitResult
 
 internal class PolynomialConjunction(val atoms: List<PolynomialAtom>, val inconsistent: Boolean, val changed: Boolean)
 
@@ -19,13 +20,13 @@ internal fun preparePolynomialConjunction(
     atoms: List<PolynomialAtom>,
     arithmetic: PolynomialArithmetic,
 ): Iterator<PolynomialConjunction?> = sequence {
-    val initial = awaitConjunction(prepareMergedConjunction(atoms, arithmetic))
+    val initial = awaitResult(prepareMergedConjunction(atoms, arithmetic))
     var current = initial.atoms
     var inconsistent = initial.inconsistent
     var changed = initial.changed
     var equationCount = if (inconsistent) 0 else countEquations(current, arithmetic)
     while (!inconsistent) {
-        val reduced = awaitConjunction(prepareEqualityRemainders(current, arithmetic))
+        val reduced = awaitResult(prepareEqualityRemainders(current, arithmetic))
         if (reduced.inconsistent) {
             inconsistent = true
             changed = true
@@ -33,7 +34,7 @@ internal fun preparePolynomialConjunction(
         }
         if (!reduced.changed) break
         changed = true
-        val remerged = awaitConjunction(prepareMergedConjunction(reduced.atoms, arithmetic))
+        val remerged = awaitResult(prepareMergedConjunction(reduced.atoms, arithmetic))
         if (remerged.inconsistent) {
             inconsistent = true
             break
@@ -46,15 +47,6 @@ internal fun preparePolynomialConjunction(
     arithmetic.step()
     yield(PolynomialConjunction(if (inconsistent) emptyList() else current, inconsistent, changed))
 }.iterator()
-
-private suspend fun SequenceScope<PolynomialConjunction?>.awaitConjunction(
-    cursor: Iterator<PolynomialConjunction?>,
-): PolynomialConjunction {
-    while (true) {
-        cursor.next()?.let { return it }
-        yield(null)
-    }
-}
 
 private fun countEquations(atoms: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): Int {
     var count = 0
@@ -130,15 +122,10 @@ private fun prepareEqualityRemainders(
             result.add(atom)
             continue
         }
-        var polynomial: Polynomial? = null
-        try {
-            val reducing = remainders.prepare(atom.polynomial)
-            while (polynomial == null) {
-                polynomial = reducing.next()
-                if (polynomial == null) yield(null)
-            }
+        val polynomial = try {
+            awaitResult(remainders.prepare(atom.polynomial))
         } catch (_: PolynomialResourceLimit) {
-            polynomial = atom.polynomial
+            atom.polynomial
         }
         if (polynomial == atom.polynomial) {
             result.add(atom)

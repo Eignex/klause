@@ -17,8 +17,8 @@ import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.SharingMemorySnapshot
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.pollStop
-import com.eignex.klause.util.resumeArithmetic
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -599,7 +599,7 @@ class PropagationSession private constructor(
             conflict: IntArray?,
         ): Iterator<PropagationSession?> = sequence<PropagationSession?> {
             val buffers = prepared(PropagationSessionBuffers.preparation(state.problem))
-            val mark = resumeArithmetic(state.prepareMark())
+            val mark = awaitResult(state.prepareMark())
             yield(PropagationSession(
                 state.problem, cancellation, state.cancelFloor, state.nativeSat, state.pbLearning,
                 state.projection, state, conflict, buffers, mark,
@@ -677,7 +677,7 @@ class PropagationSession private constructor(
             intPinnedLevel[v] = trail.size + 1
             trail.add(encInt(v))
         }
-        levelPush(resumeArithmetic(state.prepareMark()))
+        levelPush(awaitResult(state.prepareMark()))
         yield(null)
     }
 
@@ -711,7 +711,7 @@ class PropagationSession private constructor(
             yield(revertAndUnsat(conflict))
             return@sequence
         }
-        val mark = resumeArithmetic(state.prepareMark())
+        val mark = awaitResult(state.prepareMark())
         levelStates[levelTop - 1] = mark
         yield(impliedSince(base))
     }.iterator()
