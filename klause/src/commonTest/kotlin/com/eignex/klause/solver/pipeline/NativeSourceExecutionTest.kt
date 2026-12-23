@@ -60,6 +60,14 @@ internal val SUMMED_FACTORS = """
     solve satisfy;
 """.trimIndent()
 
+private val OPEN_PRODUCT = """
+    var int: x;
+    var int: y;
+    var int: z;
+    constraint int_times(x, y, z);
+    solve satisfy;
+""".trimIndent()
+
 class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `numerical FlatZinc should refute a contradictory finite peer with floating LP authority`() {
@@ -216,26 +224,66 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `numerical FlatZinc should keep a solution when an open product objective has no limit`() {
+    fun `numerical FlatZinc should report an open product objective without a limit in both directions`() {
+        for (maximize in listOf(false, true)) {
+            val request = openIntegerProductRequest(
+                null, OPEN_PRODUCT, NodeBudget(64),
+                objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L)), maximize = maximize,
+            )
+
+            val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+            val unbounded = assertIs<OpenTheoryOptimum.Unbounded>(
+                assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
+            val (x, y, z) = List(3) { unbounded.witness.intValue(it).toLong() }
+
+            assertEquals(z, x * y)
+        }
+    }
+
+    @Test
+    fun `numerical FlatZinc should report a ray through a row coupled to an open product`() {
         val request = openIntegerProductRequest(
             null,
             """
             var int: x;
             var int: y;
             var int: z;
+            var int: w;
             constraint int_times(x, y, z);
+            constraint int_lin_eq([1, 3], [z, w], 5);
+            constraint int_lin_le([-1], [x], -2);
+            solve satisfy;
+            """.trimIndent(),
+            NodeBudget(64),
+            objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L)),
+        )
+
+        val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+
+        assertIs<OpenTheoryOptimum.Unbounded>(assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
+    }
+
+    @Test
+    fun `numerical FlatZinc should keep a solution when only a curve improves an open objective`() {
+        val request = openIntegerProductRequest(
+            null,
+            """
+            var int: x;
+            var int: z;
+            constraint int_times(x, x, z);
             solve satisfy;
             """.trimIndent(),
             NodeBudget(12),
-            objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L)),
+            objective = LinearObjective(intCoefficients = longArrayOf(0L, 1L)),
+            maximize = true,
         )
 
         val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
         val best = assertIs<OpenTheoryOptimum.Bounded>(
             assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
-        val (x, y, z) = List(3) { assertNotNull(best.incumbent).intValue(it).toLong() }
+        val (x, z) = List(2) { assertNotNull(best.incumbent).intValue(it).toLong() }
 
-        assertEquals(z, x * y)
+        assertEquals(z, x * x)
     }
 
     @Test

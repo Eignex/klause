@@ -114,11 +114,10 @@ private fun numericalLinearSearch(
                 base, originalDirection(direction), checking, withinRounding = true,
             )
         } else {
-            direction.subList(problem.numRealVars, direction.size).all { it.isZero } &&
-                objective?.let {
-                    problem.provesUnboundedWithinTolerance(it, sample, direction.take(problem.numRealVars), policy,
-                        checking)
-                } == true
+            objective?.let {
+                problem.provesUnboundedWithinTolerance(it, sample, direction.take(problem.numRealVars), policy,
+                    checking, integers = direction.drop(problem.numRealVars))
+            } == true
         }
 
     val publication = SourcePublicationObserver(onAccepted)
