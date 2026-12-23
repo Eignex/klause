@@ -694,7 +694,13 @@ class SharedClausePoolTest {
 
         val pool = SharedClausePool(booleanOnly = true)
         assertEquals(3, pool.publish(listOf(clause, pbA, pbReordered, pbHigherDegree)))
-        assertTrue(pool.memory().getValue("poolPayloadBytes") > clause.payloadBytes)
+
+        val wideLits = IntArray(32) { it * 2 }
+        val wideClause = SharedClause(wideLits, LongArray(0), lbd = 2)
+        val widePb = SharedClause.compactPb(wideLits, LongArray(32) { 2L }, degree = 4L, lbd = 2)
+        assertEquals(1, SharedClausePool(softLimitBytes = 320L, booleanOnly = true).publish(listOf(wideClause)))
+        assertEquals(0, SharedClausePool(softLimitBytes = 320L, booleanOnly = true).publish(listOf(widePb)))
+        assertEquals(1, SharedClausePool(softLimitBytes = 1024L, booleanOnly = true).publish(listOf(widePb)))
     }
 
     @Test
