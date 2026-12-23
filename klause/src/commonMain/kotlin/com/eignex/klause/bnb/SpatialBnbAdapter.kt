@@ -36,14 +36,12 @@ import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.lp.engine.solveCertificationWork
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -136,7 +134,7 @@ internal class SpatialBnbAdapter(
     private val sink: SolveStatsSink,
     private val baseRowSources: List<SpatialLinearRow?> = emptyList(),
     private val session: PropagationSession? = null,
-    private val rootCpLevel: Int = 0,
+    rootCpLevel: Int = 0,
     private val exactArithmetic: TranscendentalArithmetic? = null,
     private val checkUnboundedRay: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)? = null,
     private val extraPrimalProposals: ((DoubleArray, ExecutionControl) -> List<DoubleArray>)? = null,
@@ -146,8 +144,9 @@ internal class SpatialBnbAdapter(
     private val onDualBound: ((Double, BigFraction?) -> Unit)? = null,
 ) : BnbNodeAdapter, AutoCloseable {
 
-    private val cpSyncedPath = ArrayList<BnbNode>()
-    private val cpNodeLevels = IntArrayList()
+    private val cpTrail = session?.let { cp ->
+        BnbCpTrail(cp, rootCpLevel) { step -> applyBoundsToCp(cp, step.boundChanges) }
+    }
     private val nodeBoxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
     private val pointPolish by lazy(LazyThreadSafetyMode.NONE) {
         SpatialPointPolish(graph, maxOf(config.feasibilityTolerance, 1e-9))
@@ -236,8 +235,8 @@ internal class SpatialBnbAdapter(
 
         // 1. Sync optional CP PropagationSession via LCA.
         val cp = session
-        if (cp != null) {
-            when (syncCpSession(cp, node, stop)) {
+        if (cpTrail != null) {
+            when (cpTrail.syncTo(node, stop)) {
                 true -> Unit
                 false -> return BnbPropagationOutcome.Infeasible()
                 null -> return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
@@ -821,8 +820,7 @@ internal class SpatialBnbAdapter(
     )
 
     override fun close() {
-        cpSyncedPath.clear()
-        cpNodeLevels.clear()
+        cpTrail?.clear()
         session?.releaseRetainedState()
         driver.close()
     }
@@ -1943,103 +1941,23 @@ internal class SpatialBnbAdapter(
         return changes
     }
 
-    // Whether the session holds [node]'s path without a conflict, or null when propagation was interrupted.
-    private fun syncCpSession(cp: PropagationSession, node: BnbNode, stop: ExecutionControl): Boolean? {
-        val targetPath = node.pathFromRoot()
-        var lcaIdx = 0
-        val maxCommon = minOf(cpSyncedPath.size, targetPath.size)
-        while (lcaIdx < maxCommon && cpSyncedPath[lcaIdx] === targetPath[lcaIdx]) {
-            lcaIdx++
-        }
-        val targetLevel = if (lcaIdx == 0) rootCpLevel else cpNodeLevels[lcaIdx - 1]
-        cp.popToLevel(targetLevel)
-        while (cpSyncedPath.size > lcaIdx) {
-            cpSyncedPath.removeAt(cpSyncedPath.lastIndex)
-            cpNodeLevels.removeAtSwap(cpNodeLevels.size - 1)
-        }
-        for (i in lcaIdx until targetPath.size) {
-            if (stop()) return null
-            val step = targetPath[i]
-            val applied = applyBoundsToCp(cp, step.boundChanges)
-            if (applied != true) {
-                val revertLevel = if (cpNodeLevels.isEmpty()) rootCpLevel else cpNodeLevels[cpNodeLevels.size - 1]
-                cp.popToLevel(revertLevel)
-                return applied
-            }
-            cpSyncedPath.add(step)
-            cpNodeLevels.add(cp.decisionLevel)
-        }
-        return true
-    }
-
     // Whether every change stands without a conflict, or null once an interrupted pin leaves the session partial: its
     // unfinished domain mutation admits no further pin.
     private fun applyBoundsToCp(cp: PropagationSession, changes: List<BnbBoundChange>): Boolean? {
         for (change in changes) {
             val spec = graph.columns[change.column]
-            val boundVal = change.bound.value
-            val res = when (spec.kind) {
+            val stands = when (spec.kind) {
                 BnbColumnKind.REAL -> continue
                 BnbColumnKind.BOOLEAN -> {
                     if (spec.boolVarId < 0) continue
-                    val desired = if (change.upper) {
-                        when {
-                            boundVal < BigFraction.ZERO || (change.strict && boundVal == BigFraction.ZERO) ->
-                                return false
-                            boundVal < BigFraction.ONE || (change.strict && boundVal == BigFraction.ONE) -> false
-                            else -> continue
-                        }
-                    } else {
-                        when {
-                            boundVal > BigFraction.ONE || (change.strict && boundVal == BigFraction.ONE) -> return false
-                            boundVal > BigFraction.ZERO || (change.strict && boundVal == BigFraction.ZERO) -> true
-                            else -> continue
-                        }
-                    }
-                    val cur = cp.boolValue(spec.boolVarId)
-                    if (cur != null) {
-                        if (cur == desired) PropagationResult.Implied.EMPTY else PropagationResult.Unsat()
-                    } else {
-                        cp.pinBool(spec.boolVarId, desired)
-                    }
+                    cp.pinBoolBound(spec.boolVarId, change) ?: continue
                 }
                 BnbColumnKind.INTEGER -> {
                     if (spec.intVarId < 0) continue
-                    val dom = cp.intDomain(spec.intVarId)
-                    if (change.upper) {
-                        val fl = boundVal.floorLongOrNull()
-                        val isExactInt = boundVal.isInteger
-                        val hi = when {
-                            fl != null -> if (change.strict && isExactInt) {
-                                if (fl == Long.MIN_VALUE) return false else fl - 1L
-                            } else fl
-                            boundVal.signum() < 0 -> return false
-                            else -> dom.max
-                        }
-                        when {
-                            hi < dom.min -> PropagationResult.Unsat()
-                            hi >= dom.max -> PropagationResult.Implied.EMPTY
-                            else -> cp.pinIntAtMost(spec.intVarId, hi)
-                        }
-                    } else {
-                        val ce = boundVal.ceilLongOrNull()
-                        val isExactInt = boundVal.isInteger
-                        val lo = when {
-                            ce != null -> if (change.strict && isExactInt) {
-                                if (ce == Long.MAX_VALUE) return false else ce + 1L
-                            } else ce
-                            boundVal.signum() > 0 -> return false
-                            else -> dom.min
-                        }
-                        when {
-                            lo > dom.max -> PropagationResult.Unsat()
-                            lo <= dom.min -> PropagationResult.Implied.EMPTY
-                            else -> cp.pinIntAtLeast(spec.intVarId, lo)
-                        }
-                    }
+                    cp.pinIntBound(spec.intVarId, change)
                 }
             }
-            if (res is PropagationResult.Unsat) return false
+            if (!stands) return false
             if (cp.fixpointCancelled) return null
         }
         return true
