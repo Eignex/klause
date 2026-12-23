@@ -760,26 +760,78 @@ class SharedClausePoolTest {
     }
 
     @Test
-    fun `publication and reclamation work should not depend on payload array identity`() {
-        fun runOnce(booleanOnly: Boolean, softLimitBytes: Long?): Long {
-            val pool = SharedClausePool(cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly)
-            val batch = List(48) { i ->
-                val bools = intArrayOf(i * 2, (i * 2) + 3)
-                val atoms = if (booleanOnly || i % 2 == 0) LongArray(0)
-                else longArrayOf(i.toLong(), 0L, (i + 1).toLong(), 0L)
-                SharedClause(bools, atoms, lbd = (i % 4) + 1)
+    fun `publication and reclamation outcomes should not depend on payload array identity`() {
+        fun freshBatch(booleanOnly: Boolean): List<SharedClause> = List(48) { i ->
+            val bools = intArrayOf(i * 2, (i * 2) + 3)
+            val atoms = if (booleanOnly || i % 2 == 0) LongArray(0)
+            else longArrayOf(i.toLong(), 0L, (i + 1).toLong(), 0L)
+            SharedClause(bools, atoms, lbd = (i % 4) + 1)
+        }
+
+        fun minimumBudget(predicate: (Long) -> Boolean): Long {
+            var lo = 0L
+            var hi = 65_536L
+            assertTrue(predicate(hi))
+            while (lo < hi) {
+                val mid = lo + (hi - lo) / 2L
+                if (predicate(mid)) hi = mid else lo = mid + 1L
             }
-            var charged = 0L
-            pool.publish(batch, origin = 1, charge = { charged++ })
-            pool.reclaim(charge = { charged++ })
-            return charged
+            return lo
         }
 
         for (booleanOnly in listOf(false, true)) {
             for (softLimitBytes in listOf(null, 8192L)) {
-                val expected = runOnce(booleanOnly, softLimitBytes)
+                val fullPool = SharedClausePool(cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly)
+                assertEquals(48, fullPool.publish(freshBatch(booleanOnly), origin = 1))
+                assertEquals(SharedClausePool.ReclamationStatus.RECLAIMED, fullPool.reclaim().status)
+                val fullReclaimedKeys = fullPool.drainSince(0).clauses.map { it.key }
+
+                val publishCutoff = minimumBudget { budget ->
+                    SharedClausePool(cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly)
+                        .publish(freshBatch(booleanOnly), origin = 1, maxWork = budget) >= 24
+                }
+                val expectedPartial = SharedClausePool(
+                    cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly,
+                )
+                val partialCount = expectedPartial.publish(freshBatch(booleanOnly), origin = 1, maxWork = publishCutoff)
+                assertTrue(partialCount in 24 until 48)
+                val partialKeys = expectedPartial.drainSince(0).clauses.map { it.key }
+
+                val reclaimCutoff = minimumBudget { budget ->
+                    val pool = SharedClausePool(cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly)
+                    pool.publish(freshBatch(booleanOnly), origin = 1)
+                    pool.reclaim(maxWork = budget).status == SharedClausePool.ReclamationStatus.RECLAIMED
+                }
+                assertTrue(reclaimCutoff > 0L)
+
                 repeat(15) {
-                    assertEquals(expected, runOnce(booleanOnly, softLimitBytes))
+                    val partialPool = SharedClausePool(
+                        cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly,
+                    )
+                    assertEquals(
+                        partialCount,
+                        partialPool.publish(freshBatch(booleanOnly), origin = 1, maxWork = publishCutoff),
+                    )
+                    assertEquals(partialKeys, partialPool.drainSince(0).clauses.map { it.key })
+
+                    val passPool = SharedClausePool(
+                        cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly,
+                    )
+                    assertEquals(48, passPool.publish(freshBatch(booleanOnly), origin = 1))
+                    assertEquals(
+                        SharedClausePool.ReclamationStatus.RECLAIMED,
+                        passPool.reclaim(maxWork = reclaimCutoff).status,
+                    )
+                    assertEquals(fullReclaimedKeys, passPool.drainSince(0).clauses.map { it.key })
+
+                    val deferPool = SharedClausePool(
+                        cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly,
+                    )
+                    assertEquals(48, deferPool.publish(freshBatch(booleanOnly), origin = 1))
+                    assertEquals(
+                        SharedClausePool.ReclamationStatus.DEFERRED,
+                        deferPool.reclaim(maxWork = reclaimCutoff - 1L).status,
+                    )
                 }
             }
         }
