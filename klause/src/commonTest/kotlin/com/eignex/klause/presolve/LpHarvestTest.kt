@@ -126,7 +126,7 @@ class LpHarvestTest {
             ),
         ).bake()
         val obj = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
-        val harvested = lpHarvest(problem, obj, objShavingParams, cancellation = ExecutionControl.Never)
+        val harvested = lpHarvestReporting(problem, obj, objShavingParams).problem
         assertTrue(harvested !== problem)
         assertTrue(harvested.finiteIntDomain(3).min >= 2)
         assertTrue(2 in harvested.finiteIntDomain(3))
@@ -143,7 +143,7 @@ class LpHarvestTest {
         val obj = LinearObjective(intCoefficients = longArrayOf(0L, -1L))
         assertSame(
             problem,
-            lpHarvest(problem, obj, objShavingParams, cancellation = ExecutionControl.Never),
+            lpHarvestReporting(problem, obj, objShavingParams).problem,
         )
     }
 
@@ -162,7 +162,7 @@ class LpHarvestTest {
             ),
         ).bake()
         assertTrue(problem.baked !is PropagationResult.Unsat)
-        val harvested = lpHarvest(problem, LinearObjective(), shavingParams, cancellation = ExecutionControl.Never)
+        val harvested = lpHarvestReporting(problem, LinearObjective(), shavingParams).problem
         assertTrue(harvested.baked is PropagationResult.Unsat)
     }
 
@@ -195,7 +195,7 @@ class LpHarvestTest {
                 Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 5),
             ),
         ).bake()
-        val harvested = lpHarvest(problem, LinearObjective(), shavingParams, cancellation = ExecutionControl.Never)
+        val harvested = lpHarvestReporting(problem, LinearObjective(), shavingParams).problem
         assertTrue(harvested.factors.none { it is Linear && it.vars.size == 3 })
         assertEquals(3, harvested.factors.count { it is Linear })
         assertSameFeasibleSet(problem, harvested, hi = 10)
@@ -213,7 +213,7 @@ class LpHarvestTest {
                 Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.LE, 0),
             ),
         ).bake()
-        val harvested = lpHarvest(problem, LinearObjective(), shavingParams, cancellation = ExecutionControl.Never)
+        val harvested = lpHarvestReporting(problem, LinearObjective(), shavingParams).problem
         assertTrue(
             harvested.factors.any { it is Linear && it.op == LinearOp.EQ && it.vars.size == 2 },
         )
@@ -279,7 +279,7 @@ class LpHarvestTest {
     }
 
     @Test
-    fun `lpRootInfeasible should certify a wide difference cycle without baking`() {
+    fun `the root LP should refute a wide difference cycle without baking`() {
         val problem = Problem(
             0,
             2,
@@ -296,7 +296,7 @@ class LpHarvestTest {
     }
 
     @Test
-    fun `lpRootBounds should tighten a coupled domain beyond propagation`() {
+    fun `prebake bounds should tighten a coupled domain beyond propagation`() {
         val problem = Problem(
             0,
             2,
@@ -314,7 +314,7 @@ class LpHarvestTest {
     }
 
     @Test
-    fun `lpRootBounds should tighten a wide domain past its solve allowance in index order`() {
+    fun `prebake bounds should tighten a wide domain past its solve allowance in index order`() {
         val padding = 80
         val domains = Array(padding + 2) { if (it < padding) IntDomain(0, 1) else IntDomain(0, 1_000_000_000) }
         val x = padding
@@ -328,8 +328,8 @@ class LpHarvestTest {
                 Linear(intArrayOf(1, -1), intArrayOf(x, y), LinearOp.LE, 0),
             ),
         ).bake()
-        val tightened = lpRootBounds(problem, LinearObjective(), LpPlan(bounding = true))
-        assertEquals(5L, tightened.finiteIntDomain(x).max)
+        val result = lpRootBoundsReporting(problem, LinearObjective(), LpPlan(bounding = true))
+        assertEquals(5L, result.problem.finiteIntDomain(x).max)
     }
 
     @Test

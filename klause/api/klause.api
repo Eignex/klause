@@ -10284,14 +10284,8 @@ public final class com/eignex/klause/presolve/BakeConfig$Companion {
 }
 
 public final class com/eignex/klause/presolve/LpHarvestKt {
-	public static final fun lpHarvest (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/ir/Problem;
-	public static synthetic fun lpHarvest$default (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/ir/Problem;
 	public static final fun lpHarvestReporting (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Ljava/lang/Long;Z)Lcom/eignex/klause/presolve/LpHarvestResult;
 	public static synthetic fun lpHarvestReporting$default (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/presolve/BakeConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Ljava/lang/Long;ZILjava/lang/Object;)Lcom/eignex/klause/presolve/LpHarvestResult;
-	public static final fun lpRootBounds (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Ljava/lang/Long;)Lcom/eignex/klause/ir/Problem;
-	public static synthetic fun lpRootBounds$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Ljava/lang/Long;ILjava/lang/Object;)Lcom/eignex/klause/ir/Problem;
-	public static final fun lpRootInfeasible (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Ljava/lang/Long;)Z
-	public static synthetic fun lpRootInfeasible$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/lp/bounding/LpPlan;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Ljava/lang/Long;ILjava/lang/Object;)Z
 }
 
 public final class com/eignex/klause/presolve/LpHarvestResult {
