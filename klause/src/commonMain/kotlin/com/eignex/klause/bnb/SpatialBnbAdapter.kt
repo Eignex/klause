@@ -9,6 +9,7 @@ import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.isTranscendental
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber

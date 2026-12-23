@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.solver.result.TerminationReason
@@ -157,19 +158,6 @@ internal sealed interface BnbIncumbentCheck {
     data object Paused : BnbIncumbentCheck
 
     data class Indeterminate(val reason: TerminationReason) : BnbIncumbentCheck
-}
-
-internal data class BnbProbeSide(
-    val objective: Double?,
-    val infeasible: Boolean,
-    val iterations: Int,
-)
-
-internal data class BnbProbeResult(
-    val down: BnbProbeSide,
-    val up: BnbProbeSide,
-) {
-    val totalIterations: Int get() = down.iterations + up.iterations
 }
 
 internal enum class BnbBranchingMode {
