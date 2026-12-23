@@ -33,6 +33,7 @@ import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -418,11 +419,7 @@ internal class RationalTheoryDescent(
         try {
             callback(candidate)
         } catch (failure: Throwable) {
-            try {
-                close()
-            } catch (cleanup: Throwable) {
-                failure.addSuppressed(cleanup)
-            }
+            failure.suppressing { close() }
             throw failure
         }
     }

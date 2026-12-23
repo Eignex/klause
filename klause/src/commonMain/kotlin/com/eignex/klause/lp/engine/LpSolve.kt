@@ -6,6 +6,7 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
@@ -452,15 +453,7 @@ internal fun certifyLpResult(
         throw primary
     } finally {
         val primary = failure
-        if (primary == null) {
-            pairing?.report(requireNotNull(observer), completed)
-        } else {
-            try {
-                pairing?.report(requireNotNull(observer), completed)
-            } catch (observation: Throwable) {
-                primary.addSuppressed(observation)
-            }
-        }
+        primary.suppressing { pairing?.report(requireNotNull(observer), completed) }
     }
 }
 

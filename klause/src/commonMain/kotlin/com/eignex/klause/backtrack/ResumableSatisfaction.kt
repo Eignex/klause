@@ -15,6 +15,7 @@ import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.followStopControl
 import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
 
@@ -178,10 +179,6 @@ internal class ResumableSatisfaction(
     }
 
     private fun closeAfter(failure: Throwable) {
-        try {
-            close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { close() }
     }
 }

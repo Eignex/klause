@@ -31,7 +31,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
-import com.eignex.klause.lp.engine.reportLpPreparation
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.lp.relaxation.LpCutEdit
 import com.eignex.klause.lp.relaxation.LpSourceCompaction
@@ -647,7 +646,7 @@ internal class LpPropagator(
             failure = primary
             throw primary
         } finally {
-            reportLpPreparation(failure) {
+            failure.suppressing {
                 if (updateLast) {
                     lastMetrics = takePreparationMetrics(current)
                     onPreparation?.invoke(lastMetrics)

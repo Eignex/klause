@@ -99,6 +99,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.runAll
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -980,18 +981,7 @@ internal class ResumableMinimize(
     // A lazy sequence can be abandoned while suspended, so it must not carry native factors across a yield.
     internal fun releaseForSequenceYield() {
         check(!closed) { "search is closed" }
-        var failure: Throwable? = null
-        try {
-            lpEngine.releasePersistentSolvers()
-        } catch (closeFailure: Throwable) {
-            failure = closeFailure
-        }
-        try {
-            leafSolver?.releaseSolvers()
-        } catch (closeFailure: Throwable) {
-            failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
-        }
-        failure?.let { throw it }
+        runAll({ lpEngine.releasePersistentSolvers() }, { leafSolver?.releaseSolvers() })
     }
 
     private fun closeAfter(failure: Throwable) {

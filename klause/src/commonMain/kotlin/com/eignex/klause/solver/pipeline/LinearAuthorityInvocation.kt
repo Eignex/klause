@@ -28,6 +28,7 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
@@ -284,11 +285,7 @@ internal class LinearAuthorityInvocation(
                 is BnbTerminal.Stopped -> finish(null, incompleteReason(bnbResult.reason))
             }
         } catch (failure: Throwable) {
-            try {
-                close()
-            } catch (cleanup: Throwable) {
-                failure.addSuppressed(cleanup)
-            }
+            failure.suppressing { close() }
             throw failure
         } finally {
             callback = { _, _ -> }

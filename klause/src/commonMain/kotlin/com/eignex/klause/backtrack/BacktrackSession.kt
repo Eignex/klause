@@ -124,7 +124,7 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
     private fun releaseRetained(primary: Throwable? = null) {
         val current = retained ?: return
         retained = null
-        if (primary == null) current.traversal.close() else primary.suppressing { current.traversal.close() }
+        primary.suppressing { current.traversal.close() }
     }
 }
 

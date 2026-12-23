@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.runAll
 
 internal class PortfolioWorkerSlot(
     val index: Int,
@@ -37,14 +38,7 @@ internal class PortfolioWorkerSlot(
     override fun close() {
         if (closed) return
         closed = true
-        var failure: Throwable? = null
-        for (resource in owned.asReversed()) {
-            runCatching { resource.close() }.exceptionOrNull()?.let { error ->
-                if (failure == null) failure = error else requireNotNull(failure).addSuppressed(error)
-            }
-        }
-        owned.clear()
-        failure?.let { throw it }
+        runAll({ owned.asReversed().runAll { it.close() } }, owned::clear)
     }
 }
 
@@ -69,15 +63,7 @@ internal class PortfolioInvocationResources(
     fun nativeAllowances(limit: Long, complete: Set<Int>): LongArray =
         nativeWorkerAllowances(workerSlots.size, limit, complete)
 
-    override fun close() {
-        var failure: Throwable? = null
-        for (slot in workerSlots.asReversed()) {
-            runCatching { slot.close() }.exceptionOrNull()?.let { error ->
-                if (failure == null) failure = error else requireNotNull(failure).addSuppressed(error)
-            }
-        }
-        failure?.let { throw it }
-    }
+    override fun close() = workerSlots.asReversed().runAll { it.close() }
 }
 
 internal fun nativeWorkerAllowances(count: Int, limit: Long, complete: Set<Int>): LongArray {

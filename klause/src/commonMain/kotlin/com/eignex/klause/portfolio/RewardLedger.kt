@@ -5,6 +5,7 @@ import com.eignex.klause.stats.ArmSchedule
 import com.eignex.klause.stats.PortfolioStats
 import com.eignex.klause.stats.SharingStats
 import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.util.suppressSafely
 
 // Credit is posted per signal, each in its own unit, at any time and for any arm, including one that is not
 // running; it waits until that arm's next segment settles it. An arm is scored on the rate it earned each signal
@@ -189,7 +190,7 @@ internal class ScheduleLog(private val workers: List<PortfolioWorker>) {
                 failure.stackTraceToString().take(4096),
             )
         } catch (reporting: Throwable) {
-            failure.suppressPortfolioFailure(reporting)
+            failure.suppressSafely(reporting)
             throw failure
         }
     }

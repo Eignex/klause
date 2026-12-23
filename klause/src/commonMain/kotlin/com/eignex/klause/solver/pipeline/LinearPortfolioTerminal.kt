@@ -13,6 +13,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -23,7 +24,7 @@ internal class LinearPortfolioSearch(
     init {
         if (!descent.matchesInvocation(invocation)) {
             val failure = IllegalArgumentException("linear handle differs from its runtime invocation")
-            runCatching { descent.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+            failure.suppressing { descent.close() }
             throw failure
         }
     }

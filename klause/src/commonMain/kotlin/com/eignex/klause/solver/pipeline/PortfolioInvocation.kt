@@ -25,6 +25,8 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
@@ -140,12 +142,8 @@ internal class PortfolioInvocation(
             it.automaticBooleanProof = automatic
         }
     } catch (failure: Throwable) {
-        for (worker in workers.asReversed()) {
-            runCatching { worker.close() }.exceptionOrNull()
-                ?.takeUnless { it === failure }?.let(failure::addSuppressed)
-        }
-        runCatching { resources.close() }.exceptionOrNull()
-            ?.takeUnless { it === failure }?.let(failure::addSuppressed)
+        for (worker in workers.asReversed()) failure.suppressing { worker.close() }
+        failure.suppressing { resources.close() }
         throw failure
     }
     private var closed = false
@@ -275,13 +273,6 @@ internal class PortfolioInvocation(
     override fun close() {
         if (closed) return
         closed = true
-        try {
-            portfolio.close()
-        } catch (failure: Throwable) {
-            runCatching { resources.close() }.exceptionOrNull()
-                ?.takeUnless { it === failure }?.let(failure::addSuppressed)
-            throw failure
-        }
-        resources.close()
+        runAll(portfolio::close, resources::close)
     }
 }

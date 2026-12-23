@@ -618,11 +618,7 @@ internal fun LpEngine.harvestRootCuts(
         } finally {
             val owned = ownedSimplex
             ownedSimplex = null
-            if (primaryFailure == null) {
-                sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() }
-            } else {
-                primaryFailure.suppressing { sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() } }
-            }
+            primaryFailure.suppressing { sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() } }
         }
     } catch (_: CheckedLongOverflowException) {
         return pool.cuts()

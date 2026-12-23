@@ -1,16 +1,7 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.saturatedAdd
-
-@Suppress("TooGenericExceptionCaught") // Reporting preserves the preparation's primary failure.
-internal inline fun reportLpPreparation(primary: Throwable?, report: () -> Unit) {
-    try {
-        report()
-    } catch (failure: Throwable) {
-        if (primary == null) throw failure
-        if (failure !== primary) primary.addSuppressed(failure)
-    }
-}
 
 @Suppress("TooGenericExceptionCaught") // Partial preparation still reports work when the child fails.
 internal inline fun <T> withLpPreparationReport(report: () -> Unit, action: () -> T): T {
@@ -21,7 +12,7 @@ internal inline fun <T> withLpPreparationReport(report: () -> Unit, action: () -
         failure = primary
         throw primary
     } finally {
-        reportLpPreparation(failure, report)
+        failure.suppressing(report)
     }
 }
 

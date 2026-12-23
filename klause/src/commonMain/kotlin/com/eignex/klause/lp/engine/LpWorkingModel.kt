@@ -204,6 +204,6 @@ internal class LpWorkingScope internal constructor(
     internal fun close(primary: Throwable? = null) {
         if (closed) return
         closed = true
-        if (primary == null) owner.close() else primary.suppressing { owner.close() }
+        primary.suppressing { owner.close() }
     }
 }

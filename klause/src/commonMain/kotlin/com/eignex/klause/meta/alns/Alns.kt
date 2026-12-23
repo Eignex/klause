@@ -38,6 +38,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.bandit.univariate.RouletteWheelBandit
@@ -234,11 +235,7 @@ internal class Alns(
             primaryFailure = failure
             throw failure
         } finally {
-            try {
-                search.close()
-            } catch (closeFailure: Throwable) {
-                primaryFailure?.addSuppressed(closeFailure) ?: throw closeFailure
-            }
+            primaryFailure.suppressing { search.close() }
         }
     }
 
@@ -714,11 +711,7 @@ internal class Alns(
                 )
                 return if (search.finished(params)) finish(search.result()) else null
             } catch (failure: Throwable) {
-                try {
-                    close()
-                } catch (closeFailure: Throwable) {
-                    failure.addSuppressed(closeFailure)
-                }
+                failure.suppressing { close() }
                 throw failure
             } finally {
                 if (sliceInstructions == Long.MAX_VALUE) {

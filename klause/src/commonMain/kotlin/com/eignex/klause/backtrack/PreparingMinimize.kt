@@ -16,6 +16,7 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 import kotlin.time.TimeSource
 
@@ -145,11 +146,7 @@ internal class PreparingMinimize(
             budget.noteOverspend()
             return null
         } catch (failure: Throwable) {
-            try {
-                close()
-            } catch (closeFailure: Throwable) {
-                failure.addSuppressed(closeFailure)
-            }
+            failure.suppressing { close() }
             throw failure
         }
     }
