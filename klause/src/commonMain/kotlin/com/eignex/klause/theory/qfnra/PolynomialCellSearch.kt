@@ -157,6 +157,14 @@ internal suspend fun <R : Any> SequenceScope<R?>.distinctRoots(
         val specialized = algebraic.specialize(polynomial, variable, coordinates)
         if (!specialized.isZero) roots.addAll(awaitResult(algebraic.prepareRoots(specialized)))
     }
+    return sortedDistinct(roots, algebraic, arithmetic)
+}
+
+internal fun sortedDistinct(
+    roots: MutableList<AlgebraicReal>,
+    algebraic: AlgebraicArithmetic,
+    arithmetic: PolynomialArithmetic,
+): List<AlgebraicReal> {
     roots.sortWith(Comparator { left, right -> algebraic.compare(left, right) })
     val distinct = mutableListOf<AlgebraicReal>()
     for (root in roots) {
