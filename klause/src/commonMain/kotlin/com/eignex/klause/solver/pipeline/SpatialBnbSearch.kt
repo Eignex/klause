@@ -159,14 +159,19 @@ internal object SpatialBnbGraphBuilder {
         val boolOffset = 0
         val intOffset = boolCount
         val realOffset = boolCount + intCount
-        val tolerancePolicy = if (quadraticSource == null) {
-            problem.semantics.effective.feasibilityTolerance?.takeUnless { it.isExact }
+        val tolerancePolicy = problem.semantics.effective.feasibilityTolerance?.takeUnless { it.isExact }
+        val toleranceScope = if (tolerancePolicy != null && quadraticSource == null) {
+            RealToleranceScope.of(problem)
         } else {
             null
         }
-        val toleranceScope = if (tolerancePolicy != null) RealToleranceScope.of(problem) else null
-        val toleranceRowScale = if (tolerancePolicy != null) {
+        val toleranceRowScale = if (tolerancePolicy != null && quadraticSource == null) {
             problem.toleranceRowScale(stop) ?: return SpatialBnbGraphResult.Unsupported
+        } else {
+            null
+        }
+        val quadraticRowScale = if (tolerancePolicy != null && quadraticSource != null) {
+            quadraticSource.view.source.toleranceRowScale(stop) ?: return SpatialBnbGraphResult.Unsupported
         } else {
             null
         }
@@ -344,19 +349,31 @@ internal object SpatialBnbGraphBuilder {
                     val effective = if (isStrictMargin) {
                         factor.marginRow(strictRowMargin(strictMargin, toleranceRowScale, factorIdx))
                     } else factor
-                    val readsRowSlack = tolerancePolicy != null && toleranceScope != null &&
-                        !isStrictMargin &&
-                        factor.variables.reals.isNotEmpty() &&
-                        !toleranceScope.isExact(factor.variables.reals[0])
-                    val rowAbs = if (readsRowSlack) {
+                    val quadraticRowIdx = quadraticSource?.view?.sourceRowIndex(factorIdx) ?: -1
+                    val readsRowSlack = if (quadraticSource != null) {
+                        tolerancePolicy != null && !isStrictMargin && quadraticRowIdx >= 0
+                    } else {
+                        tolerancePolicy != null && toleranceScope != null &&
+                            !isStrictMargin &&
+                            factor.variables.reals.isNotEmpty() &&
+                            !toleranceScope.isExact(factor.variables.reals[0])
+                    }
+                    val rowAbs = if (!readsRowSlack) {
+                        BigFraction.ZERO
+                    } else if (quadraticSource != null) {
+                        val scale = requireNotNull(quadraticRowScale)
+                        if (quadraticRowIdx < quadraticSource.view.source.rowValues.size) {
+                            scale.absoluteSlack(policyAbs, scale.exponent(quadraticRowIdx))
+                        } else {
+                            policyAbs
+                        }
+                    } else {
                         val rowCount = (factor.linearForm?.rows?.size ?: 1).coerceAtLeast(1)
                         var minExp = toleranceRowScale?.exponent(factorIdx, 0) ?: 0
                         for (pos in 1 until rowCount) {
                             minExp = minOf(minExp, toleranceRowScale?.exponent(factorIdx, pos) ?: 0)
                         }
                         absoluteRowSlack(policyAbs, minExp)
-                    } else {
-                        BigFraction.ZERO
                     }
                     if (!emitLinearFactor(
                             effective, boolOffset, intOffset, realOffset,

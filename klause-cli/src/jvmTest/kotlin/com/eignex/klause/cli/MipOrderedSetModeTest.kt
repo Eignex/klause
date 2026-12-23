@@ -76,6 +76,8 @@ class MipOrderedSetModeTest {
         )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(kotlin.math.abs(objective - 1.3) < 1e-4, output)
     }
 
     @Test

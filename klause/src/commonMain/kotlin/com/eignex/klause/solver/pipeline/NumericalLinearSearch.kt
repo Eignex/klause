@@ -83,9 +83,6 @@ internal class NumericalLinearSearch(
     private val accept: (Sample, ExecutionControl) -> Boolean,
     private val checkRay: (Sample, List<BigFraction>, ExecutionControl) -> Boolean,
     private val publish: (Sample, BigFraction) -> Unit,
-    private val inwardPoint: ((Sample, ExecutionControl) -> Sample?)? = null,
-    private val checkedValue: ((Sample, ExecutionControl) -> BigFraction?)? = null,
-    private val recoverBoundary: Boolean = false,
 ) : AutoCloseable {
     private val lp = NumericalLinearLp(source.columns, source.costs, budget)
     private val objective = source.context.scope.objective != null
@@ -245,13 +242,6 @@ internal class NumericalLinearSearch(
         if (ctx.rows.any { it.strict }) {
             checkInterior(ctx.rows, ctx, condition, bound, stop)?.let { return it }
         }
-        if (recoverBoundary && best?.let { closes(bound, it.second) } != true) {
-            val witnessRows = numericalSourceWitnessRows(ctx.rows, source.problem.numRealVars, stop)
-                ?: return BnbIncumbentCheck.Indeterminate(TerminationReason.RepresentationDeclined)
-            if (witnessRows.any { it.strict }) {
-                checkInterior(witnessRows, ctx, condition, bound, stop, reserveGap = true)?.let { return it }
-            }
-        }
         // Check if an incumbent was accepted during interior recovery.
         val standing = best
         if (satisfactionComplete && standing != null) {
@@ -273,9 +263,8 @@ internal class NumericalLinearSearch(
         condition: SourceCondition,
         bound: BigFraction?,
         stop: ExecutionControl,
-        reserveGap: Boolean = false,
     ): BnbIncumbentCheck? =
-        when (val step = interior(rows, ctx.solved, condition, ctx.box, bound, stop, reserveGap = reserveGap)) {
+        when (val step = interior(rows, ctx.solved, condition, ctx.box, bound, stop)) {
             NumericalLinearStep.Closed -> {
                 val standing = best
                 if (satisfactionComplete && standing != null) {
@@ -621,15 +610,12 @@ internal class NumericalLinearSearch(
         box: BranchBox,
         bound: BigFraction?,
         stop: ExecutionControl,
-        reserveGap: Boolean = false,
     ): NumericalLinearStep? {
         // A closed-boundary optimum supplies a bound. Search its optimal face for a strict witness first.
         if (bound != null && objective && solved is NumericalLinearLpResult.Optimal) {
             val face = BigFraction.ofDouble(solved.bound) ?: return declined()
             val allowance = tolerance?.gapAllowance(best?.second ?: bound) ?: BigFraction.ZERO
-            // The point's recomputed source score must still fit the gap after float rounding.
-            val withinGap = if (reserveGap) allowance * BigFraction.ofLong(2L).reciprocal() else allowance
-            val cutoff = exactRow(source.costs.withIndex().associate { it.index to it.value }, face + withinGap)
+            val cutoff = exactRow(source.costs.withIndex().associate { it.index to it.value }, face + allowance)
             val result = lp.margin(rows + cutoff, box.sides, stop)
             if (result is NumericalLinearLpResult.Stopped) return stopped(result)
             if (result is NumericalLinearLpResult.Optimal && result.bound < 0.0) {
@@ -663,15 +649,10 @@ internal class NumericalLinearSearch(
         stop: ExecutionControl,
     ): NumericalLinearWitness? {
         val proposal = sample(point, condition, box) ?: return null
-        fun checked(candidate: Sample): NumericalLinearWitness? {
-            if (stop() || !checksStrictRows(rows, candidate, stop)) return null
-            val value = if (checkedValue != null) checkedValue.invoke(candidate, stop) else {
-                if (!accept(candidate, stop)) return null
-                source.context.linearValue(candidate, stop)
-            }
-            return if (value == null || stop()) null else NumericalLinearWitness(candidate, value)
-        }
-        val witness = checked(proposal) ?: inwardPoint?.invoke(proposal, stop)?.let(::checked) ?: return null
+        if (stop() || !checksStrictRows(rows, proposal, stop) || !accept(proposal, stop)) return null
+        val value = source.context.linearValue(proposal, stop)
+        if (value == null || stop()) return null
+        val witness = NumericalLinearWitness(proposal, value)
         val standing = best
         if (standing == null || witness.value < standing.second) {
             best = witness.sample to witness.value

@@ -17,6 +17,9 @@ import com.eignex.klause.lp.engine.probeColumn
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.saturatedAdd
 
 // Manages LCA-based synchronization of an `LpScopedSolver` with `BnbNode`s (applying Boolean, integer,
@@ -29,6 +32,11 @@ internal class BnbNodeLpDriver(
     private var witnessSeq = 1L
     private var nextLocalRowId = 1L
     private var lastSolvedNode: BnbNode? = null
+    private val localRowOrigins = MutableLongObjectMap<Any>()
+    private val scopedOriginDepths = IntArrayList()
+    private val scopedOriginIds = LongArrayList()
+
+    fun localRowOrigin(rowId: Long): Any? = localRowOrigins[rowId]
 
     var lastFloatRecession: FloatLpRecession? = null
         private set
@@ -55,6 +63,7 @@ internal class BnbNodeLpDriver(
         val lcaDepth = if (lcaIdx == 0) 0 else targetPath[lcaIdx - 1].depth
         if (solver.state.depth > lcaDepth) {
             if (!solver.pop(lcaDepth, stop)) return null
+            popOriginsAbove(lcaDepth)
             lastSolvedNode = null
             val retired = solver.state.rows.retiredCount
             if (retired > 0 && (retired >= NODE_LP_COMPACT_RETIRED_ROWS || retired * 2 >= solver.state.rows.size)) {
@@ -116,8 +125,19 @@ internal class BnbNodeLpDriver(
                 is LpBoundBatchResult.Applied -> if (solver.state.conflict != null) return false
             }
         }
-        if (localRows.isNotEmpty() && !solver.append(emptyList(), stampRows(localRows), scoped = true, token = stop)) {
-            return null
+        if (localRows.isNotEmpty()) {
+            val stamped = stampRows(localRows)
+            if (!solver.append(emptyList(), stamped, scoped = true, token = stop)) {
+                return null
+            }
+            val depth = solver.state.depth
+            for (i in localRows.indices) {
+                val origin = localRows[i].origin ?: continue
+                val id = stamped[i].id
+                localRowOrigins.put(id, origin)
+                scopedOriginDepths.add(depth)
+                scopedOriginIds.add(id)
+            }
         }
         return solver.state.conflict == null
     }
@@ -200,8 +220,8 @@ internal class BnbNodeLpDriver(
     }
 
     // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via warm-started float dual
-    // simplex capped at `iterationLimit` iterations per side. Runs no exact certification. With `checkRefutation` an
-    // infeasible side counts only when its float ray refutes it.
+    // simplex capped at `iterationLimit` iterations per side. Runs no exact certification. When `refutes` is
+    // provided an infeasible side counts only when that predicate confirms the refutation.
     fun probeColumnFloat(
         column: Int,
         floorValue: Long,
@@ -209,7 +229,7 @@ internal class BnbNodeLpDriver(
         iterationLimit: Int,
         stop: ExecutionControl,
         workLimit: Long = 0L,
-        checkRefutation: Boolean = false,
+        refutes: ((ExecutionControl) -> Boolean)? = null,
     ): BnbProbeResult? {
         if (iterationLimit <= 0 || stop()) return null
         return try {
@@ -221,7 +241,7 @@ internal class BnbNodeLpDriver(
                 nextWitness = { witnessSeq++ },
                 warmBasis = { model -> parentBasis?.adaptedTo(model) },
                 workAllowance = { workLimit },
-                checkRefutation = checkRefutation,
+                refutes = refutes,
                 onSolved = { metrics ->
                     probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
                 },
@@ -232,6 +252,15 @@ internal class BnbNodeLpDriver(
         }
     }
 
+    private fun popOriginsAbove(depth: Int) {
+        while (scopedOriginDepths.size > 0 && scopedOriginDepths[scopedOriginDepths.size - 1] > depth) {
+            val last = scopedOriginDepths.size - 1
+            scopedOriginDepths.removeAtSwap(last)
+            val id = scopedOriginIds[last]
+            scopedOriginIds.removeAtSwap(last)
+            localRowOrigins.remove(id)
+        }
+    }
     // Reset tracked synced path after root cuts or model compaction change the base LP layout.
     fun resetSyncTracking() {
         syncedPath.clear()
@@ -241,6 +270,9 @@ internal class BnbNodeLpDriver(
     override fun close() {
         syncedPath.clear()
         lastSolvedNode = null
+        localRowOrigins.clear()
+        scopedOriginDepths.clear()
+        scopedOriginIds.clear()
         solver.close()
     }
 }

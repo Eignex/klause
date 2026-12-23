@@ -30,11 +30,10 @@ internal fun PreparedLinearSource.leafInteriorModel(
     val cached = AtomicReference<LeafToleranceModel?>(null)
     return prepare@{ stop ->
         cached.load()?.let { return@prepare it }
-        val bands = source.working.numericalSourceBands(source.linearized, stop) ?: return@prepare null
-        val interior = bands.withInteriorResidual(source.working, source.linearized, source.originalColumnCount, stop)
+        val interior = source.working.withInteriorResidual(source.linearized, source.originalColumnCount, stop)
             ?: return@prepare null
         val lowered = lowerQuadraticSource(source, interior, view.model.settings, stop) ?: return@prepare null
-        val residual = Term.realVar(lowered.columns[bands.variableValues.size])
+        val residual = Term.realVar(lowered.columns[source.working.variableValues.size])
         val model = lowered.model
         if (model.numRealVars != view.model.numRealVars + 1 || model.numIntVars != view.model.numIntVars ||
             model.numBoolVars != view.model.numBoolVars || stop()
@@ -51,10 +50,9 @@ internal fun PreparedLinearSource.leafInteriorModel(
     }
 }
 
-// A residual of one retains the same widened leaf. Only original variable and row bands share the residual;
-// complementarity guards and expression links still use their original constraints.
+// Residual 0 is the source model and residual 1 is the absolute tolerance band. Only original real declarations and
+// rows touching real variables share the residual; complementarity guards and expression links stay exact.
 private fun LinearSourceProblem.withInteriorResidual(
-    nominal: LinearSourceProblem,
     original: LinearSourceProblem,
     originalColumnCount: Int,
     stop: ExecutionControl,
@@ -66,25 +64,28 @@ private fun LinearSourceProblem.withInteriorResidual(
     var name = "_sourceInterior"
     val names = variableValues.mapTo(HashSet()) { it.name }
     while (name in names) name += "_"
-    val rows = rowValues.toMutableList()
-    for (id in 0 until originalColumnCount) {
+    val rows = ArrayList<LinearSourceRow>(rowValues.size + originalColumnCount * 2)
+    val variables = variableValues.mapIndexed { id, declaration ->
         stop.charge(1L)
         if (stop()) return null
-        val declaration = nominal.variableValues[id]
-        if (declaration.integer) continue
+        if (id >= originalColumnCount || declaration.integer) return@mapIndexed declaration
         val row = LinearSourceRow(listOf(LinearSourceTerm(id, SemanticRational.ONE)),
             declaration.lower, declaration.upper)
         rows.addToleranceResidual(row, residual, absolute)
+        declaration.copy(lower = null, upper = null)
     }
-    for ((id, row) in nominal.rowValues.withIndex()) {
+    for ((id, row) in rowValues.withIndex()) {
         stop.charge(1L + row.termValues.size)
         if (stop()) return null
-        if (row.termValues.none { !nominal.variableValues[it.column].integer }) continue
+        if (row.termValues.none { !variableValues[it.column].integer }) {
+            rows += row
+            continue
+        }
         val unit = if (id < original.rowValues.size) scale.absoluteSlack(slack, scale.exponent(id)) else slack
         rows.addToleranceResidual(row, residual, SemanticRational.fromFraction(unit))
     }
     return LinearSourceProblem(
-        variableValues + LinearSourceVariable(name, false, SemanticRational.ZERO, SemanticRational.ONE),
+        variables + LinearSourceVariable(name, false, SemanticRational.ZERO, SemanticRational.ONE),
         rows, objective, semantics, binaryColumns, extensions,
     )
 }

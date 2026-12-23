@@ -93,7 +93,7 @@ class MipFunctionsModeTest {
     }
 
     @Test
-    fun `a decreasing logarithm should bound the objective on an open positive argument band`() {
+    fun `a decreasing logarithm should refute a fixed zero argument on the source rows`() {
         val output = solveNumerical(
             ".lp",
             """
@@ -110,9 +110,31 @@ class MipFunctionsModeTest {
             "--param", "nra-work-limit=100000",
         )
 
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a decreasing logarithm should bound the objective on a positive source interval`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Minimize
+                y
+            Subject To
+            Bounds
+                0.25 <= x <= 0.5
+                y free
+            General Constraints
+                y = LOG_0.5 ( x )
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.25", "--source-relative-tolerance", "0",
+            "--param", "nra-work-limit=100000",
+        )
+
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
-        assertTrue(abs(objective - ln(1e-7) / ln(0.5)) < 0.0001, output)
+        assertTrue(abs(objective - 1.0) < 0.0001, output)
     }
 
     @Test
@@ -596,7 +618,7 @@ class MipFunctionsModeTest {
     }
 
     @Test
-    fun `a numerical LP zero norm should admit a nonzero within bound tolerance`() {
+    fun `a numerical LP zero norm should accept result slack without widening a fixed zero operand`() {
         val output = solveNumerical(
             ".lp",
             """
@@ -605,12 +627,10 @@ class MipFunctionsModeTest {
             Bounds
                 x = 0
                 y = 1
-                n = 1
+                n = 0.125
                 b = 1
             General Constraints
                 n = NORM ( 0 ) ( x )
-            Generals
-                n
             Binaries
                 b
             End
@@ -620,35 +640,30 @@ class MipFunctionsModeTest {
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
         val witness = output.lineSequence().first { it.startsWith("v ") }
-        val x = witness.substringAfter("x=").substringBefore(' ').toDouble()
-        assertTrue(x != 0.0 && x in -0.125..0.125 && "n=1" in witness, output)
+        assertTrue("x=0 " in witness && "n=0.125" in witness, output)
     }
 
     @Test
-    fun `a numerical zero norm should combine declaration slack with a relative count band`() {
+    fun `a numerical zero norm should accept relative result slack on a positive source operand`() {
         val output = solveNumerical(
             ".lp",
             """
             Subject To
             Bounds
-                x = 0
-                n = 0.6875
+                0.25 <= x <= 0.5
+                n = 0.875
             General Constraints
                 n = NORM ( 0 ) ( x )
             End
             """.trimIndent(),
-            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
+            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "0.125",
         )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
-        val witness = output.lineSequence().first { it.startsWith("v ") }
-        val x = witness.substringAfter("x=").substringBefore(' ').toDouble()
-        val result = witness.substringAfter("n=").substringBefore(' ').toDouble()
-        assertTrue(x != 0.0 && x in -0.125..0.125 && result in 7.0 / 9.0..0.8125, output)
     }
 
     @Test
-    fun `an inward zero norm witness should use its recomputed objective for gap closure`() {
+    fun `a numerical zero norm optimum should close on the source rows`() {
         val output = solveNumerical(
             ".lp",
             """
@@ -667,8 +682,55 @@ class MipFunctionsModeTest {
             "--source-absolute-optimality-tolerance", "0", "--source-relative-optimality-tolerance", "0",
         )
 
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - (-0.25)) < 1e-9, output)
+    }
+
+    @Test
+    fun `a scaled fractional objective over an integer zero norm should publish source units`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Minimize
+                obj: 0.5 n
+            Subject To
+            Bounds
+                0.25 <= x <= 0.5
+                0 <= n <= 1
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            Generals
+                n
+            End
+            """.trimIndent(),
+            "--source-absolute-optimality-tolerance", "0", "--source-relative-optimality-tolerance", "0",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - 0.5) < 1e-9, output)
+    }
+
+    @Test
+    fun `a real zero norm with an unrelated component should retain ranged indicator capture`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+                other: z = 1
+            Bounds
+                0.25 <= x <= 0.5
+                n = 0.875
+                0 <= z <= 2
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
+        )
+
         assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue(output.lineSequence().none { it.startsWith("c workingModelOptimizationStatus=") }, output)
     }
 
     @Test

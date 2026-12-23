@@ -92,13 +92,14 @@ internal fun LinearSourceExtension.lower(
         if (stop()) false else {
             val selector = nextBoolean()
             val term = columns[column]
-            factors.addInactiveBound(selector, term, tolerance.absolute)
+            val discrete = Term.isInt(term)
+            factors.addInactiveBound(selector, term, if (discrete) tolerance.absolute else BigFraction.ZERO)
             lower?.let { bound ->
-                val side = tolerance.shift(bound.fraction(), upper = false)
+                val side = if (discrete) tolerance.shift(bound.fraction(), upper = false) else bound.fraction()
                 factors += enabledBound(selector, true, term, LinearOp.GE, side)
             }
             upper?.let { bound ->
-                val side = tolerance.shift(bound.fraction(), upper = true)
+                val side = if (discrete) tolerance.shift(bound.fraction(), upper = true) else bound.fraction()
                 factors += enabledBound(selector, true, term, LinearOp.LE, side)
             }
             true

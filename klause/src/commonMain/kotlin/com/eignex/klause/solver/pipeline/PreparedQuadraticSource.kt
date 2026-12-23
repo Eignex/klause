@@ -30,8 +30,8 @@ internal fun prepareNumericalQuadraticSource(
     if (quadratic.isAffineMipSource) {
         return prepareLinearSource(request, source, stop, onLpStats, quadratic)
     }
-    val bands = quadratic.working.numericalSourceBands(source, stop) ?: return interrupted()
-    val lowered = lowerQuadraticSource(quadratic, bands, request.source.settings, stop) ?: return interrupted()
+    val lowered = lowerQuadraticSource(quadratic, quadratic.working, request.source.settings, stop)
+        ?: return interrupted()
     val functionResults = quadratic.functionResults + quadratic.functions.map { function ->
         SourceFunctionResult(function.result, function.expected)
     }
@@ -54,11 +54,7 @@ internal fun prepareNumericalQuadraticSource(
             extension is LinearSourceExtension.Logical &&
                 extension.hasRealComparison { !source.variableValues[it].integer }
         }
-    val prepared = PreparedLinearSource(view, objective, quadratic = quadratic, functionReals = functionReals,
-        workingToleranceDeclarations = bands.variableValues.takeIf {
-            quadratic.hasSourceRoot || hasSpatialFunctions || hasConstantExponential ||
-                quadratic.functionResults.isNotEmpty() || hasRealLogic
-        })
+    val prepared = PreparedLinearSource(view, objective, quadratic = quadratic, functionReals = functionReals)
     fun unsupportedRows() = SourceRouteSelection(
         request, SourceProblemRoute.NativeFormula(null, TerminationReason.Unsupported), stop, prepared,
     )
