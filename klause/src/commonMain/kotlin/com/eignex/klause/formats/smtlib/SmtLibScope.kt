@@ -388,11 +388,6 @@ internal class SmtLibScope(
         if (!retainTerms) nodeSorts.clear()
     }
 
-    internal fun modelValue(name: String, sort: SmtSort) {
-        require(name.startsWith('@'))
-        recordGlobal(polynomialSymbol(name), Signature(emptyList(), sort, symbolIdentity++))
-    }
-
     internal fun <T> withModelValues(values: Map<String, SmtSort>, block: () -> T): T {
         if (values.isEmpty()) return block()
         val previous = ArrayList<Pair<String, Signature?>>(values.size)
