@@ -166,22 +166,19 @@ internal object KlauseLabSuite : BenchSuite {
     }
 
     internal fun declaredFeatures(ref: ProblemRef, collection: String, inputs: List<BenchInput>): Map<String, String> {
-        InstanceClassifier.classifyDeclared(ref.format, collection)?.let { return featureAttributes(it) }
+        InstanceClassifier.classifyDeclared(ref.format, collection)?.let { return it.attributes() }
         CommittedCorpusFeatures.lookup(ref, collection, inputs)?.let { entry ->
-            return buildMap {
-                if (entry.structure.isNotEmpty()) put("structure", entry.structure)
-                if (entry.logic.isNotEmpty()) put("logic", entry.logic)
-                if (entry.themes.isNotEmpty()) put("themes", entry.themes.sorted().joinToString(","))
-            }
+            return featureAttributes(entry.structure, entry.logic, entry.themes)
         }
-        classifyLocal(ref, inputs)?.let { return featureAttributes(it) }
-        return emptyMap()
+        return classifyLocal(ref, inputs)?.attributes().orEmpty()
     }
 
-    private fun featureAttributes(features: InstanceFeatures): Map<String, String> = buildMap {
-        if (features.structure.isNotEmpty()) put("structure", features.structure)
-        if (features.logic.isNotEmpty()) put("logic", features.logic)
-        if (features.themes.isNotEmpty()) put("themes", features.themes.sorted().joinToString(","))
+    private fun InstanceFeatures.attributes() = featureAttributes(structure, logic, themes)
+
+    private fun featureAttributes(structure: String, logic: String, themes: Set<String>) = buildMap {
+        if (structure.isNotEmpty()) put("structure", structure)
+        if (logic.isNotEmpty()) put("logic", logic)
+        if (themes.isNotEmpty()) put("themes", themes.sorted().joinToString(","))
     }
 
     // Classifies local repo fixtures and already-materialized inputs without touching the network.
