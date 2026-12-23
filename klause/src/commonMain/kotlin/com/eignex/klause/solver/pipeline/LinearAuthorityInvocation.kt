@@ -20,7 +20,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
-import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solution.Sample
@@ -54,9 +53,6 @@ internal class LinearAuthorityInvocation(
         ?: SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit),
     cuts: Boolean = boundOrdered && params.sourceCuts,
     activeRows: Boolean = false,
-    onNumericalFeedback: ((SourceNumericalFeedbackResult) -> Unit)? = null,
-    latestFeedback: Boolean = true,
-    feedbackRequest: LinearAuthorityFeedbackRequest? = null,
     aggregateBranching: Boolean = false,
     private val onIncumbentImport: (() -> Unit)? = null,
     private val onIncumbentUse: (() -> Unit)? = null,
@@ -126,13 +122,10 @@ internal class LinearAuthorityInvocation(
             }
         },
         borrowedAuthority = borrowedAuthority,
-        useGuidance = boundOrdered || guidance || onNumericalFeedback != null,
+        useGuidance = boundOrdered || guidance,
         inheritBounds = boundOrdered,
         useCuts = cuts,
         useActiveRows = activeRows,
-        onNumericalFeedback = onNumericalFeedback,
-        latestFeedback = latestFeedback,
-        feedbackRequest = feedbackRequest,
         aggregateBranching = aggregateBranching,
         repairGuidance = repairGuidance,
         gap = gap,
