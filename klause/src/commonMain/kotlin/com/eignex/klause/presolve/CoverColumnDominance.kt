@@ -4,6 +4,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.ScanMeter
 
 internal class CoverDominanceResult(
@@ -144,8 +145,7 @@ internal object CoverColumnDominance {
         }
         if (!work.beginComparisons()) return CoverDominanceResult(changed = false, interrupted = true)
 
-        val slotStamp = IntArray(matrix.slotCount)
-        var stampGen = 0
+        val slotMarks = GenerationMarks(matrix.slotCount)
         var changed = false
         for (x in 0 until numBools) {
             if (!work.visit()) return CoverDominanceResult(changed = changed, interrupted = true)
@@ -166,12 +166,8 @@ internal object CoverColumnDominance {
                     continue
                 }
                 val ySlots = matrix.liveBoolSlots(y, ExecutionControl.Never)
-                stampGen++
-                if (stampGen == Int.MAX_VALUE) {
-                    slotStamp.fill(0)
-                    stampGen = 1
-                }
-                val contained = containsAllSlots(ySlots, xSlots, slotStamp, stampGen, work)
+                slotMarks.clear()
+                val contained = containsAllSlots(ySlots, xSlots, slotMarks, work)
                 when (contained) {
                     null -> return CoverDominanceResult(changed = changed, interrupted = true)
                     false -> continue
@@ -188,17 +184,16 @@ internal object CoverColumnDominance {
     private fun containsAllSlots(
         superset: IntArray,
         subset: IntArray,
-        stamp: IntArray,
-        gen: Int,
+        marks: GenerationMarks,
         work: Work,
     ): Boolean? {
         for (slot in superset) {
             if (!work.visit()) return null
-            stamp[slot] = gen
+            marks.add(slot)
         }
         for (slot in subset) {
             if (!work.visit()) return null
-            if (stamp[slot] != gen) return false
+            if (slot !in marks) return false
         }
         return true
     }

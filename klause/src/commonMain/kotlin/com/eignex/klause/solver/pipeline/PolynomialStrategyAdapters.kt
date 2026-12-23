@@ -114,24 +114,17 @@ internal class PolynomialStrategyAdapters(
         val identity = ModelIdentity.of(model.source, objective)
         val binding = EngineInvocation(plan, identity, objective, sourceAssumptions = params.assumptions)
         val operation = if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
-        val admitted = plan.capabilities.admission(engine, operation).arms
+        val admission = plan.capabilities.admission(engine, operation)
         // Heuristic arms only explore the finite projection; without free discrete variables they repeat
         // the complete arm's single polynomial check without resumable progress.
         val selected = if (engine == FiniteEngine.MIXED &&
-            ExecutionStrategy.COMPLETE in admitted &&
-            !hasFreeDiscreteVars()
+            ExecutionStrategy.COMPLETE in admission.arms &&
+            hasFreeDiscreteVars()
         ) {
-            listOf(ExecutionStrategy.COMPLETE)
-        } else {
-            admitted
-        }
+            admission.arms
+        } else admission.portfolioArms(engine)
         val factories = selected.map { strategy ->
-            val arm = when (strategy) {
-                ExecutionStrategy.COMPLETE -> 0
-                ExecutionStrategy.LOCAL_SEARCH -> 1
-                ExecutionStrategy.ALNS -> 2
-                ExecutionStrategy.MIXED -> error("admission supplies participating arms")
-            }
+            val arm = strategy.arm
             val family = NonlinearRealWorkerAdapter.armFamily(arm)
             val executionAssumptions = if (arm == 0) {
                 params.backtrack.withAssumptions(params.assumptions).assumptions

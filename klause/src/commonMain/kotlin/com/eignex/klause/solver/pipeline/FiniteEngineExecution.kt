@@ -56,6 +56,7 @@ import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.runAll
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.TimeMark
@@ -181,32 +182,15 @@ internal class ResumableBlockSearch(
     val nativeObjectiveBound: FiniteObjectiveBound?
         get() = if (closed) cachedNativeBound else nativeBoundProvider()
 
-    @Suppress("TooGenericExceptionCaught")
     override fun close() {
         if (closed) return
         closed = true
-        var failure: Throwable? = null
-        try {
-            cachedNativeBound = nativeBoundProvider()
-        } catch (caught: Throwable) {
-            failure = caught
-        }
-        try {
-            handle.close()
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else failure.addSuppressed(caught)
-        }
-        try {
-            cachedStats = statsProvider()
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else failure.addSuppressed(caught)
-        }
-        try {
-            closeOwner()
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else failure.addSuppressed(caught)
-        }
-        failure?.let { throw it }
+        runAll(
+            { cachedNativeBound = nativeBoundProvider() },
+            handle::close,
+            { cachedStats = statsProvider() },
+            closeOwner,
+        )
     }
 }
 
@@ -221,27 +205,10 @@ internal class ResumableBlockSolve(
 
     val stats: SolveStats get() = cachedStats ?: statsProvider()
 
-    @Suppress("TooGenericExceptionCaught")
     override fun close() {
         if (closed) return
         closed = true
-        var failure: Throwable? = null
-        try {
-            handle.close()
-        } catch (caught: Throwable) {
-            failure = caught
-        }
-        try {
-            cachedStats = statsProvider()
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else failure.addSuppressed(caught)
-        }
-        try {
-            closeOwner()
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else failure.addSuppressed(caught)
-        }
-        failure?.let { throw it }
+        runAll(handle::close, { cachedStats = statsProvider() }, closeOwner)
     }
 }
 
@@ -255,19 +222,7 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
             val options = if (request.problem.fixedCumulativeScheduling()) {
                 ExecutionOptions(ExecutionOption.costAwarePropagation(true)).overriddenBy(request.executionOptions)
             } else request.executionOptions
-            val plan = planFixedBacktrack(
-                FixedBacktrackPlanRequest(
-                    annotatedParams = request.fixedAnnotation(),
-                    executionOptions = options,
-                    randomSeed = request.randomSeed,
-                    cancellation = request.cancellation,
-                    nodeBudget = request.nodeBudget,
-                    solveBudgetMillis = request.solveBudgetMillis,
-                    lpConfig = request.lpConfig,
-                    zeroObjectivePricing = request.zeroObjectivePricing,
-                    onEvent = request.onEvent,
-                ),
-            )
+            val plan = planFixedBacktrack(request.fixedPlan(options))
             if (plan.dryRun) return null
             val params = plan.params.copy(
                 toleranceCheck = request.toleranceCheck,
@@ -304,19 +259,7 @@ internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest):
     ) return null
     return when (request.engine) {
         FiniteEngine.FIXED -> {
-            val plan = planFixedBacktrack(
-                FixedBacktrackPlanRequest(
-                    annotatedParams = request.fixedAnnotation(),
-                    executionOptions = request.executionOptions,
-                    randomSeed = request.randomSeed,
-                    cancellation = request.cancellation,
-                    nodeBudget = request.nodeBudget,
-                    solveBudgetMillis = request.solveBudgetMillis,
-                    lpConfig = request.lpConfig,
-                    zeroObjectivePricing = request.zeroObjectivePricing,
-                    onEvent = request.onEvent,
-                ),
-            )
+            val plan = planFixedBacktrack(request.fixedPlan())
             if (plan.dryRun) return null
             val params = plan.params.copy(toleranceCheck = request.toleranceCheck)
             val handle = BacktrackSolver(request.problem, request.lpSolveContext).resumableSolve(params)
@@ -524,19 +467,7 @@ private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecu
     val options = if (request.optimize && request.problem.fixedCumulativeScheduling()) {
         ExecutionOptions(ExecutionOption.costAwarePropagation(true)).overriddenBy(request.executionOptions)
     } else request.executionOptions
-    val plan = FinitePipeline.planFixedBacktrack(
-        FixedBacktrackPlanRequest(
-            annotatedParams = request.fixedAnnotation(),
-            executionOptions = options,
-            randomSeed = request.randomSeed,
-            cancellation = request.cancellation,
-            nodeBudget = request.nodeBudget,
-            solveBudgetMillis = request.solveBudgetMillis,
-            lpConfig = request.lpConfig,
-            zeroObjectivePricing = request.zeroObjectivePricing,
-            onEvent = request.onEvent,
-        ),
-    )
+    val plan = FinitePipeline.planFixedBacktrack(request.fixedPlan(options))
     val solver = BacktrackSolver(relaxation?.problem ?: request.problem, request.lpSolveContext)
     if (plan.dryRun) return FiniteExecutionResult.DryRun("solver dry-run:", solver.describe(plan.params).lines())
 
@@ -1039,3 +970,15 @@ private fun AttributedImprovement.toFiniteImprovement(preamble: Duration): Finit
         improvement.sample, workerLabel, (elapsed + preamble).inWholeMilliseconds, improvement.objective,
     )
 }
+
+private fun FiniteExecutionRequest.fixedPlan(options: ExecutionOptions = executionOptions) = FixedBacktrackPlanRequest(
+    annotatedParams = fixedAnnotation(),
+    executionOptions = options,
+    randomSeed = randomSeed,
+    cancellation = cancellation,
+    nodeBudget = nodeBudget,
+    solveBudgetMillis = solveBudgetMillis,
+    lpConfig = lpConfig,
+    zeroObjectivePricing = zeroObjectivePricing,
+    onEvent = onEvent,
+)

@@ -37,6 +37,7 @@ import com.eignex.klause.stats.AlnsStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.runAll
 import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.bandit.univariate.RouletteWheelBandit
@@ -890,25 +891,8 @@ internal class Alns(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught") // keep the primary error while releasing every retained search
-    private fun closeSearches(searches: List<AutoCloseable?>, afterClose: () -> Unit = {}) {
-        var failure: Throwable? = null
-        for (search in searches) {
-            try {
-                search?.close()
-            } catch (closeFailure: Throwable) {
-                val primary = failure
-                if (primary == null) failure = closeFailure else primary.addSuppressed(closeFailure)
-            }
-        }
-        try {
-            afterClose()
-        } catch (observationFailure: Throwable) {
-            val primary = failure
-            if (primary == null) failure = observationFailure else primary.addSuppressed(observationFailure)
-        }
-        failure?.let { throw it }
-    }
+    private fun closeSearches(searches: List<AutoCloseable?>, afterClose: () -> Unit = {}) =
+        runAll({ searches.runAll { it?.close() } }, afterClose)
 
     private fun withTelemetry(result: MinimizeResult, telemetry: AlnsStats): MinimizeResult {
         val stats = result.stats.copy(alns = result.stats.alns.mergedWith(telemetry))

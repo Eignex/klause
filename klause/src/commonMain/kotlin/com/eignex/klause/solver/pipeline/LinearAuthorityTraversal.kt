@@ -696,6 +696,18 @@ internal class LinearAuthorityTraversal(
         val frac = value - floor(value)
         val threshold = BigFraction.ofLong(floorValue)
         val next = BigFraction.ofLong(floorValue + 1L)
+        fun child(state: Any, upper: Boolean) = BnbBranchChild(
+            boundChanges = listOf(
+                BnbBoundChange(column, upper, ExactLpNumber.of(if (upper) floorValue else floorValue + 1L)),
+            ),
+            adapterState = state,
+            preferred = upper != preferUpper,
+            branchColumn = column,
+            branchUpper = upper,
+            branchFraction = frac,
+            estimatedBound = if (upper) downEstimate else upEstimate,
+        )
+        fun integerChildren(below: Any, above: Any) = listOf(child(below, upper = true), child(above, upper = false))
 
         numerical?.let { search ->
             val coord = search.coordinateForColumn(column)
@@ -703,25 +715,8 @@ internal class LinearAuthorityTraversal(
             pending++
             retained += 2
             peakPending = maxOf(peakPending, pending)
-            return listOf(
-                BnbBranchChild(
-                    boundChanges = listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(floorValue))),
-                    adapterState = condition.bound(coord, threshold, upper = true),
-                    preferred = !preferUpper,
-                    branchColumn = column,
-                    branchUpper = true,
-                    branchFraction = frac,
-                    estimatedBound = downEstimate,
-                ),
-                BnbBranchChild(
-                    boundChanges = listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(floorValue + 1L))),
-                    adapterState = condition.bound(coord, next, upper = false),
-                    preferred = preferUpper,
-                    branchColumn = column,
-                    branchUpper = false,
-                    branchFraction = frac,
-                    estimatedBound = upEstimate,
-                ),
+            return integerChildren(
+                condition.bound(coord, threshold, upper = true), condition.bound(coord, next, upper = false),
             )
         }
 
@@ -732,26 +727,7 @@ internal class LinearAuthorityTraversal(
             ProofNode(condition.bound(coord, threshold, upper = true), splitCoord = coord, splitThreshold = threshold)
         val aboveProof =
             ProofNode(condition.bound(coord, next, upper = false), splitCoord = coord, splitThreshold = threshold)
-        return listOf(
-            BnbBranchChild(
-                boundChanges = listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(floorValue))),
-                adapterState = belowProof,
-                preferred = !preferUpper,
-                branchColumn = column,
-                branchUpper = true,
-                branchFraction = frac,
-                estimatedBound = downEstimate,
-            ),
-            BnbBranchChild(
-                boundChanges = listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(floorValue + 1L))),
-                adapterState = aboveProof,
-                preferred = preferUpper,
-                branchColumn = column,
-                branchUpper = false,
-                branchFraction = frac,
-                estimatedBound = upEstimate,
-            ),
-        )
+        return integerChildren(belowProof, aboveProof)
     }
 
     override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {

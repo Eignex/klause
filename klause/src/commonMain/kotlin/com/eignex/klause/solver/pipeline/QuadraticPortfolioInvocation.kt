@@ -83,21 +83,9 @@ internal class QuadraticPortfolioInvocation(
             return QuadraticOptimizationResult.Unknown(
                 null, TerminationReason.Unsupported, sense, SolveStats.EMPTY)
         }
-        val selected = if (engine == FiniteEngine.MIXED && ExecutionStrategy.COMPLETE in admission.arms) {
-            listOf(ExecutionStrategy.COMPLETE)
-        } else admission.arms
-        val factories = selected.map { strategy ->
-            val arm = when (strategy) {
-                ExecutionStrategy.COMPLETE -> 0
-                ExecutionStrategy.LOCAL_SEARCH -> 1
-                ExecutionStrategy.ALNS -> 2
-                ExecutionStrategy.MIXED -> error("admission supplies participating arms")
-            }
-            val family = when (arm) {
-                0 -> ArmFamily.Backtrack
-                1 -> ArmFamily.LocalSearch
-                else -> ArmFamily.Lns
-            }
+        val factories = admission.portfolioArms(engine).map { strategy ->
+            val arm = strategy.arm
+            val family = NonlinearRealWorkerAdapter.armFamily(arm)
             PortfolioArmFactory(plan, arm, family) { slot ->
                 val scope = native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance))
                 create(arm, slot, scope) {

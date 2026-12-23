@@ -592,41 +592,25 @@ internal class MatrixColumns private constructor(
         val start = numBoolVars
         if (count == 0) return start
         val nextCount = start + count
-        boolState = boolState.copyOf(nextCount)
-        val nextPins = Bits(nextCount)
-        val nextConsumed = Bits(nextCount)
-        val nextEliminated = Bits(nextCount)
-        for (b in 0 until start) {
-            if (initialBoolPins[b]) nextPins.set(b)
-            if (consumedInitialBoolPins[b]) nextConsumed.set(b)
-            if (eliminatedBools[b]) nextEliminated.set(b)
-        }
-        initialBoolPins = nextPins
-        consumedInitialBoolPins = nextConsumed
-        eliminatedBools = nextEliminated
-        numBoolVars = nextCount
+        resizeBools(nextCount)
         boolColumnsModified = true
         return start
     }
 
     internal fun shrinkBoolColumns(targetCount: Int, savedModified: Boolean) {
         require(targetCount in 0..numBoolVars) { "invalid target bool count $targetCount (current $numBoolVars)" }
-        if (targetCount < numBoolVars) {
-            boolState = boolState.copyOf(targetCount)
-            val nextPins = Bits(targetCount)
-            val nextConsumed = Bits(targetCount)
-            val nextEliminated = Bits(targetCount)
-            for (b in 0 until targetCount) {
-                if (initialBoolPins[b]) nextPins.set(b)
-                if (consumedInitialBoolPins[b]) nextConsumed.set(b)
-                if (eliminatedBools[b]) nextEliminated.set(b)
-            }
-            initialBoolPins = nextPins
-            consumedInitialBoolPins = nextConsumed
-            eliminatedBools = nextEliminated
-            numBoolVars = targetCount
-        }
+        if (targetCount < numBoolVars) resizeBools(targetCount)
         boolColumnsModified = savedModified
+    }
+
+    private fun resizeBools(count: Int) {
+        val kept = minOf(count, numBoolVars)
+        fun resized(bits: Bits) = Bits(count).also { for (b in 0 until kept) if (bits[b]) it.set(b) }
+        boolState = boolState.copyOf(count)
+        initialBoolPins = resized(initialBoolPins)
+        consumedInitialBoolPins = resized(consumedInitialBoolPins)
+        eliminatedBools = resized(eliminatedBools)
+        numBoolVars = count
     }
 
     companion object {

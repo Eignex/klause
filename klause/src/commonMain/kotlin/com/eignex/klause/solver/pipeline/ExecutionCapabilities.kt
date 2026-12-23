@@ -250,3 +250,15 @@ fun ExecutionCapabilities.admission(
     FiniteEngine.ALNS -> ExecutionStrategy.ALNS
     FiniteEngine.MIXED -> ExecutionStrategy.MIXED
 }, operation)
+
+// An admitted complete arm runs alone in a mixed portfolio.
+internal fun StrategyAdmission.portfolioArms(engine: FiniteEngine): List<ExecutionStrategy> =
+    if (engine == FiniteEngine.MIXED && ExecutionStrategy.COMPLETE in arms) listOf(ExecutionStrategy.COMPLETE) else arms
+
+internal val ExecutionStrategy.arm: Int
+    get() = when (this) {
+        ExecutionStrategy.COMPLETE -> 0
+        ExecutionStrategy.LOCAL_SEARCH -> 1
+        ExecutionStrategy.ALNS -> 2
+        ExecutionStrategy.MIXED -> error("admission supplies participating arms")
+    }
