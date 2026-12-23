@@ -578,13 +578,15 @@ class BacktrackSolverTest {
     @Test
     fun `minimize should enforce a fractional row over integers`() {
         val objective = LinearObjective(intCoefficients = longArrayOf(-1L, -1L))
-        for (reification in Linear.Reification.entries) for (bounding in listOf(false, true)) {
-            val problem = pairWithinEight(reification)
-            val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = bounding))
+        for (reification in Linear.Reification.entries) {
+            for (bounding in listOf(false, true)) {
+                val problem = pairWithinEight(reification)
+                val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = bounding))
 
-            val result = BacktrackSolver(problem.bake()).minimize(objective, params)
+                val result = BacktrackSolver(problem.bake()).minimize(objective, params)
 
-            assertEquals(-2.0, assertIs<MinimizeResult.Optimal>(result, "$reification $bounding").objective)
+                assertEquals(-2.0, assertIs<MinimizeResult.Optimal>(result, "$reification $bounding").objective)
+            }
         }
     }
 
