@@ -190,7 +190,10 @@ added at the root.
 
 Node bounds and infeasibility follow the engine's tolerances, and a solution must pass the
 check against the source model. Optimality requires that every branch is accounted for, so
-one unsettled branch leaves the final answer incomplete. Rows over integers alone are first
+one unsettled branch leaves the final answer incomplete. An objective without a limit is
+reported once a solution has a direction that improves it forever. The LP may first show
+such a direction at a fractional point, and splitting then continues until the point is
+integral. Rows over integers alone are first
 divided by their common factor and rounded, which already refutes `1 <= 3n - 3m <= 2`. The
 lattice reduction and the exact completion described above belong to exact mode.
 

@@ -690,6 +690,19 @@ internal class LinearAuthorityTraversal(
         return ray
     }
 
+    override fun onUnboundedRelaxation(
+        node: BnbNode,
+        result: BnbNodeLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): BnbBranch? {
+        val branch = numerical?.splitUnboundedForBnb(conditionOf(node), result, stop) ?: return null
+        observe("numericalFractionalSplits")
+        pending++
+        retained += 2
+        peakPending = maxOf(peakPending, pending)
+        return branch
+    }
+
     override fun createIntegerChildren(
         node: BnbNode,
         column: Int,
