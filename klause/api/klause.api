@@ -6704,8 +6704,8 @@ public final class com/eignex/klause/localsearch/strategy/LocalSearchRecipe {
 
 public final class com/eignex/klause/localsearch/strategy/ProbSat {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/strategy/ProbSat;
-	public final fun adaptive (DDLcom/eignex/klause/localsearch/TabuFilter;IDLjava/lang/Double;Z)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public static synthetic fun adaptive$default (Lcom/eignex/klause/localsearch/strategy/ProbSat;DDLcom/eignex/klause/localsearch/TabuFilter;IDLjava/lang/Double;ZILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
+	public final fun adaptive (DDLcom/eignex/klause/localsearch/TabuFilter;IDZ)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
+	public static synthetic fun adaptive$default (Lcom/eignex/klause/localsearch/strategy/ProbSat;DDLcom/eignex/klause/localsearch/TabuFilter;IDZILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public final fun bandit (DDLcom/eignex/klause/localsearch/TabuFilter;JZ)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public static synthetic fun bandit$default (Lcom/eignex/klause/localsearch/strategy/ProbSat;DDLcom/eignex/klause/localsearch/TabuFilter;JZILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public final fun invoke (DDLcom/eignex/klause/localsearch/TabuFilter;Z)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
@@ -6750,8 +6750,8 @@ public final class com/eignex/klause/localsearch/strategy/StallPerturbation : ko
 
 public final class com/eignex/klause/localsearch/strategy/WalkSat {
 	public static final field INSTANCE Lcom/eignex/klause/localsearch/strategy/WalkSat;
-	public final fun adaptive (DLcom/eignex/klause/localsearch/TabuFilter;IDLjava/lang/Double;Z)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
-	public static synthetic fun adaptive$default (Lcom/eignex/klause/localsearch/strategy/WalkSat;DLcom/eignex/klause/localsearch/TabuFilter;IDLjava/lang/Double;ZILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
+	public final fun adaptive (DLcom/eignex/klause/localsearch/TabuFilter;IDZ)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
+	public static synthetic fun adaptive$default (Lcom/eignex/klause/localsearch/strategy/WalkSat;DLcom/eignex/klause/localsearch/TabuFilter;IDZILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public final fun invoke (DLcom/eignex/klause/localsearch/TabuFilter;Z)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 	public static synthetic fun invoke$default (Lcom/eignex/klause/localsearch/strategy/WalkSat;DLcom/eignex/klause/localsearch/TabuFilter;ZILjava/lang/Object;)Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
 }

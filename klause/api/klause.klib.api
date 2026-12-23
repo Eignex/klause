@@ -19861,7 +19861,7 @@ final object com.eignex.klause.localsearch.strategy/AxisEdits { // com.eignex.kl
 }
 
 final object com.eignex.klause.localsearch.strategy/ProbSat { // com.eignex.klause.localsearch.strategy/ProbSat|null[0]
-    final fun adaptive(kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Double? = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/ProbSat.adaptive|adaptive(kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Int;kotlin.Double;kotlin.Double?;kotlin.Boolean){}[0]
+    final fun adaptive(kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/ProbSat.adaptive|adaptive(kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Int;kotlin.Double;kotlin.Boolean){}[0]
     final fun bandit(kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Long = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/ProbSat.bandit|bandit(kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Long;kotlin.Boolean){}[0]
     final fun invoke(kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/ProbSat.invoke|invoke(kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Boolean){}[0]
 }
@@ -19873,7 +19873,7 @@ final object com.eignex.klause.localsearch.strategy/SimulatedAnnealing { // com.
 }
 
 final object com.eignex.klause.localsearch.strategy/WalkSat { // com.eignex.klause.localsearch.strategy/WalkSat|null[0]
-    final fun adaptive(kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Double? = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/WalkSat.adaptive|adaptive(kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Int;kotlin.Double;kotlin.Double?;kotlin.Boolean){}[0]
+    final fun adaptive(kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/WalkSat.adaptive|adaptive(kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Int;kotlin.Double;kotlin.Boolean){}[0]
     final fun invoke(kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/WalkSat.invoke|invoke(kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Boolean){}[0]
 }
 

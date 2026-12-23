@@ -58,7 +58,6 @@ object WalkSat {
         tabu: TabuFilter = TabuFilter(tenure = 10),
         theta: Int = 50,
         phi: Double = 0.2,
-        ewmaAlpha: Double? = null,
         configurationChecking: Boolean = false,
     ): SourceDrivenStrategy = focusedRecipe(
         AcceptanceRule.WalkSatNoise(baselineNoise),
@@ -71,7 +70,6 @@ object WalkSat {
                 phi = phi,
                 minLevel = baselineNoise,
                 maxLevel = 1.0,
-                ewmaAlpha = ewmaAlpha,
             ),
         ),
     )
@@ -104,13 +102,12 @@ object ProbSat {
         tabu: TabuFilter = TabuFilter(tenure = 10),
         theta: Int = 50,
         phi: Double = 0.2,
-        ewmaAlpha: Double? = null,
         configurationChecking: Boolean = false,
     ): SourceDrivenStrategy = focusedRecipe(
         AcceptanceRule.ProbSat(baselineCb, eps),
         tabu,
         configurationChecking,
-        ScheduleBundle(noise = NoiseController(initial = 0.0, theta = theta, phi = phi, ewmaAlpha = ewmaAlpha)),
+        ScheduleBundle(noise = NoiseController(initial = 0.0, theta = theta, phi = phi)),
     )
 
     /**

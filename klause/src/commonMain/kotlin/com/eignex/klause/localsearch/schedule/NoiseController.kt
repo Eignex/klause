@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch.schedule
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
 import com.eignex.kumulant.bandit.univariate.UCB1
-import com.eignex.kumulant.stat.decay.EwmaMeanStat
 import kotlin.random.Random
 
 // `level` in `[0, 1]` scales diversification. The per-step `observe(cost)` serves focused-LS strategies
@@ -16,29 +15,23 @@ internal interface NoiseSchedule : AdaptivePolicy {
 // After H. H. Hoos, "An adaptive noise mechanism for WalkSAT", AAAI 2002,
 // https://aaai.org/papers/00655-an-adaptive-noise-mechanism-for-walksat/: `theta` observations without
 // improvement raise the level by `(1 - level)·phi`; an improvement lowers it by `(2/3)·level·phi`.
-// Improvement is against the all-time best, or with `ewmaAlpha` against a smoothed trend, which is less
-// reactive to single-step jitter.
+// Improvement is against the best cost since the last reset.
 internal class NoiseController(
     initial: Double,
     val theta: Int = 50,
     val phi: Double = 0.2,
     val minLevel: Double = 0.0,
     val maxLevel: Double = 1.0,
-    val ewmaAlpha: Double? = null,
 ) : NoiseSchedule {
     init {
         require(initial in minLevel..maxLevel) { "initial $initial outside [$minLevel, $maxLevel]" }
         require(theta > 0) { "theta must be positive, got $theta" }
         require(phi in 0.0..1.0) { "phi must be in [0, 1], got $phi" }
-        require(ewmaAlpha == null || ewmaAlpha in 0.0..1.0) {
-            "ewmaAlpha must be in (0, 1], got $ewmaAlpha"
-        }
     }
 
     override var level: Double = initial
         private set
 
-    private val ewma: EwmaMeanStat? = ewmaAlpha?.let { EwmaMeanStat(alpha = it) }
     private var bestCostSeen: Double = Double.POSITIVE_INFINITY
     private var stallCount: Int = 0
 
@@ -47,15 +40,8 @@ internal class NoiseController(
     override fun observe(round: RoundLog) = observeCost(round.incumbentCost)
 
     private fun observeCost(cost: Double) {
-        val improving = if (ewma != null) {
-            ewma.update(cost, timestampNanos = 0L, weight = 1.0)
-            cost < ewma.read(0L).mean
-        } else {
-            val better = cost < bestCostSeen
-            if (better) bestCostSeen = cost
-            better
-        }
-        if (improving) {
+        if (cost < bestCostSeen) {
+            bestCostSeen = cost
             stallCount = 0
             level = (level - (2.0 / 3.0) * level * phi).coerceIn(minLevel, maxLevel)
         } else {
@@ -71,7 +57,6 @@ internal class NoiseController(
     override fun reset() {
         bestCostSeen = Double.POSITIVE_INFINITY
         stallCount = 0
-        ewma?.reset()
     }
 }
 
