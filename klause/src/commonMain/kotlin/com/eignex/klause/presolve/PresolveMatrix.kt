@@ -434,15 +434,13 @@ internal class PresolveMatrix internal constructor(
         control.charge(1L + row.size)
         var toStore = row
         var rowOrigin = origin
-        if (foldSingleVar && (row.size == 0 || (row.isUnconditional && row.size == 1))) {
-            when (val folded = row.foldUnconditional(columns, activeTransaction)) {
+        if (foldSingleVar && row.isFoldable) {
+            when (val folded = foldIntoColumns(row)) {
                 is RowFoldResult.Tombstone -> {
-                    recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)
                     modified = true
                     return -1
                 }
                 is RowFoldResult.Retain -> {
-                    recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)
                     if (folded.row !== row) {
                         toStore = folded.row
                         rowOrigin = null
@@ -504,15 +502,13 @@ internal class PresolveMatrix internal constructor(
         markRowInitialBoolPinsConsumed(oldRow)
         var toStore = newRow
         var nextOrigin = origin
-        if (foldSingleVar && (newRow.size == 0 || (newRow.isUnconditional && newRow.size == 1))) {
-            when (val folded = newRow.foldUnconditional(columns, activeTransaction)) {
+        if (foldSingleVar && newRow.isFoldable) {
+            when (val folded = foldIntoColumns(newRow)) {
                 is RowFoldResult.Tombstone -> {
-                    recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)
                     tombstone(slot, control)
                     return false
                 }
                 is RowFoldResult.Retain -> {
-                    recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)
                     if (folded.row !== newRow) nextOrigin = null
                     toStore = folded.row
                 }
@@ -579,36 +575,28 @@ internal class PresolveMatrix internal constructor(
         modified = true
     }
 
-    private fun recordFoldColumnChange(changedBool: Int, changedInt: Int, changedReal: Int) {
-        if (changedBool >= 0) changeLog.recordBoolCol(changedBool)
-        if (changedInt >= 0) changeLog.recordIntCol(changedInt)
-        if (changedReal >= 0) changeLog.recordRealCol(changedReal)
+    private fun foldIntoColumns(row: MatrixRow): RowFoldResult {
+        val folded = row.foldUnconditional(columns, activeTransaction)
+        if (folded.changedBool >= 0) changeLog.recordBoolCol(folded.changedBool)
+        if (folded.changedInt >= 0) changeLog.recordIntCol(folded.changedInt)
+        if (folded.changedReal >= 0) changeLog.recordRealCol(folded.changedReal)
+        return folded
     }
 
     // Folds a 0/1-variable unconditional row in place, updating column bounds and changeLog consistently.
     // Returns true if the slot was modified or tombstoned.
     fun foldSlot(slot: Int, control: ExecutionControl = ExecutionControl.Never): Boolean {
         val row = rowOrNull(slot) ?: return false
-        if (row.size != 0 && !(row.isUnconditional && row.size == 1)) return false
+        if (!row.isFoldable) return false
         control.charge(1L + row.size)
-        return when (val folded = row.foldUnconditional(columns, activeTransaction)) {
-            is RowFoldResult.Tombstone -> {
-                recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)
-                tombstone(slot, control)
-                true
-            }
-            is RowFoldResult.Retain -> {
-                val colChanged = folded.changedBool >= 0 || folded.changedInt >= 0 || folded.changedReal >= 0
-                recordFoldColumnChange(folded.changedBool, folded.changedInt, folded.changedReal)
-                if (folded.row !== row) {
-                    replaceRow(slot, folded.row, foldSingleVar = false, control = control)
-                    true
-                } else {
-                    if (colChanged) modified = true
-                    colChanged
-                }
-            }
+        val folded = foldIntoColumns(row)
+        when {
+            folded !is RowFoldResult.Retain -> tombstone(slot, control)
+            folded.row !== row -> replaceRow(slot, folded.row, foldSingleVar = false, control = control)
+            folded.changesColumn -> modified = true
+            else -> return false
         }
+        return true
     }
 
     // Substitutes fixed columns into a single live slot (or specializes an implied Linear).
@@ -632,21 +620,12 @@ internal class PresolveMatrix internal constructor(
         control.charge(1L)
         val lit = factor.activatorLit
         val pinned = columns.boolValueOrNull(Lit.variable(lit)) ?: return false
-        return if (pinned == Lit.isPositive(lit)) {
-            val wasImplied = isImplied(slot)
-            tombstone(slot, control)
-            addRow(
-                row = PresolveMatrixCodec.rowFromLinearUnconditional(factor),
-                implied = wasImplied,
-                origin = null,
-                foldSingleVar = true,
-                control = control,
-            )
-            true
-        } else {
-            tombstone(slot, control)
-            true
+        val wasImplied = isImplied(slot)
+        tombstone(slot, control)
+        if (pinned == Lit.isPositive(lit)) {
+            addRow(PresolveMatrixCodec.rowFromLinearUnconditional(factor), implied = wasImplied, control = control)
         }
+        return true
     }
 
     // Cascades fixed-column substitution and 0/1-variable bound folding until fixpoint or cancellation.
@@ -735,10 +714,7 @@ internal class PresolveMatrix internal constructor(
         PresolveScan(control).use { scan ->
             for (slot in 0 until slotCount) {
                 if (infeasible || scan.poll()) break
-                val row = rowOrNull(slot) ?: continue
-                if (row.size == 0 || (row.isUnconditional && row.size == 1)) {
-                    if (foldSlot(slot, scan)) changed = true
-                }
+                if (foldSlot(slot, scan)) changed = true
             }
             if (changed && !infeasible && !scan.poll()) {
                 propagateFixedColumns(scan)

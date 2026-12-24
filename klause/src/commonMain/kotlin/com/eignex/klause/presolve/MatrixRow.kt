@@ -33,20 +33,15 @@ import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
-// Outcome of folding a 0- or 1-variable unconditional MatrixRow into column bounds.
-internal sealed interface RowFoldResult {
-    class Tombstone(
-        val changedBool: Int = -1,
-        val changedInt: Int = -1,
-        val changedReal: Int = -1,
-    ) : RowFoldResult
+// Outcome of folding a 0- or 1-variable unconditional MatrixRow into column bounds, with the column it changed.
+internal sealed class RowFoldResult(val changedBool: Int, val changedInt: Int, val changedReal: Int) {
+    val changesColumn: Boolean get() = changedBool >= 0 || changedInt >= 0 || changedReal >= 0
 
-    class Retain(
-        val row: MatrixRow,
-        val changedBool: Int = -1,
-        val changedInt: Int = -1,
-        val changedReal: Int = -1,
-    ) : RowFoldResult
+    class Tombstone(changedBool: Int = -1, changedInt: Int = -1, changedReal: Int = -1) :
+        RowFoldResult(changedBool, changedInt, changedReal)
+
+    class Retain(val row: MatrixRow, changedBool: Int = -1, changedInt: Int = -1, changedReal: Int = -1) :
+        RowFoldResult(changedBool, changedInt, changedReal)
 }
 
 // Canonical linear relation over sorted tagged Term references: Boolean literals canonicalized
@@ -87,6 +82,9 @@ internal sealed class MatrixRow(
     val hasReals: Boolean get() = realCount > 0
     val isBoolOnly: Boolean get() = boolCount == size
     val isIntOnly: Boolean get() = intCount == size
+
+    // Whether column bounds, or the activator alone, can hold this row.
+    val isFoldable: Boolean get() = size == 0 || (isUnconditional && size == 1)
 
     abstract val hasLower: Boolean
     abstract val hasUpper: Boolean
@@ -293,9 +291,9 @@ internal sealed class MatrixRow(
         val lower: Long,
         override val hasUpper: Boolean,
         val upper: Long,
-        lowerStrict: Boolean,
-        upperStrict: Boolean,
-        excluded: Boolean,
+        lowerStrict: Boolean = false,
+        upperStrict: Boolean = false,
+        excluded: Boolean = false,
         activator: Int,
         override val lowerDivisor: BigInt = BIG_ONE,
         override val upperDivisor: BigInt = BIG_ONE,
@@ -396,7 +394,7 @@ internal sealed class MatrixRow(
                 foldZeroVarActivated(this, activator, columns, journal)
             }
         }
-        if (activator != LinearRow.ALWAYS || size > 1) return RowFoldResult.Retain(this)
+        if (!isFoldable) return RowFoldResult.Retain(this)
         val ref = refs[0]
         return when {
             Term.isBool(ref) -> foldSingleBool(this, Lit.variable(Term.lit(ref)), columns, journal)
