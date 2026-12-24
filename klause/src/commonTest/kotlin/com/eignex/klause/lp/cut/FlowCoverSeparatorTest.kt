@@ -29,10 +29,11 @@ class FlowCoverSeparatorTest {
         )
     }
 
-    private fun cutsAtMaxFlow(p: Problem, n: Int): Pair<List<Cut>, CutContext> {
-        val obj = LinearObjective(intCoefficients = LongArray(2 * n) { if (it < n) -1L else 0L })
+    private fun cutsAtMaxFlow(p: Problem, n: Int) = cutsAtMinimum(p, LongArray(2 * n) { if (it < n) -1L else 0L })
+
+    private fun cutsAtMinimum(p: Problem, costs: LongArray): Pair<List<Cut>, CutContext> {
         val session = PropagationSession(p)
-        val relaxation = CpToLpRelaxation(p, obj).build(session)
+        val relaxation = CpToLpRelaxation(p, LinearObjective(intCoefficients = costs)).build(session)
         val primal = RevisedSimplex(relaxation.model).solve()?.primal ?: DoubleArray(relaxation.model.n)
         val ctx = CutContext(p, relaxation, primal, session)
         return FlowCoverSeparator().separate(ctx) to ctx
@@ -45,14 +46,8 @@ class FlowCoverSeparatorTest {
         return Problem(0, n, domains, factors)
     }
 
-    private fun cutsAtMaxLoad(p: Problem, weights: IntArray): Pair<List<Cut>, CutContext> {
-        val obj = LinearObjective(intCoefficients = LongArray(weights.size) { -weights[it].toLong() })
-        val session = PropagationSession(p)
-        val relaxation = CpToLpRelaxation(p, obj).build(session)
-        val primal = RevisedSimplex(relaxation.model).solve()?.primal ?: DoubleArray(relaxation.model.n)
-        val ctx = CutContext(p, relaxation, primal, session)
-        return FlowCoverSeparator().separate(ctx) to ctx
-    }
+    private fun cutsAtMaxLoad(p: Problem, weights: IntArray) =
+        cutsAtMinimum(p, LongArray(weights.size) { -weights[it].toLong() })
 
     @Test
     fun `flow cover should fire on a knapsack with no explicit flow variable`() {

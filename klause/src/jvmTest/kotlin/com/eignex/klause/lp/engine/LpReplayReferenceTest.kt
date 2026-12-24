@@ -69,7 +69,7 @@ private object LpWave0ReplaySlice {
             ),
             LpWave0Workload("cancelled", cancellationModel(), cancelSettings, listOf(LpReplayEvent.Solve())),
             LpWave0Workload("continuous-witness", continuous, settings, listOf(LpReplayEvent.Solve())),
-            LpWave0Workload("pivot-bounded", coveringModel(), boundedSettings, listOf(LpReplayEvent.Solve())),
+            LpWave0Workload("pivot-bounded", coverModel(upper = 3L), boundedSettings, listOf(LpReplayEvent.Solve())),
         )
     }
 
@@ -84,16 +84,6 @@ private object LpWave0ReplaySlice {
                 (row % 6 + 2).toLong(),
             )
         }
-        return builder.build(Sense.MINIMIZE)
-    }
-
-    private fun coveringModel(): LpModel {
-        val builder = LpBuilder()
-        val variables = IntArray(4) { builder.addVar(0L, 3L, cost = 1L) }
-        builder.addRow(intArrayOf(variables[0], variables[1]), longArrayOf(1L, 1L), Relation.GE, 3L)
-        builder.addRow(intArrayOf(variables[1], variables[2]), longArrayOf(1L, 1L), Relation.GE, 4L)
-        builder.addRow(intArrayOf(variables[2], variables[3]), longArrayOf(1L, 1L), Relation.GE, 5L)
-        builder.addRow(intArrayOf(variables[0], variables[3]), longArrayOf(1L, 1L), Relation.GE, 2L)
         return builder.build(Sense.MINIMIZE)
     }
 }

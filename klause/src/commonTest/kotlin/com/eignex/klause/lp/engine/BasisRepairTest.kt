@@ -61,15 +61,7 @@ class BasisRepairTest {
             }
             val control = BasisRepairControl(maxWork = limit)
 
-            val result = EngineBasisRepairer().recover(
-                solver,
-                intArrayOf(0, 1),
-                2,
-                Array(4) { BasisBoundState(true, false, false) },
-                arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER),
-                null,
-                control = control,
-            )
+            val result = recoverSlackPair(solver, control)
 
             assertEquals(if (limit == 5L) 0 else 1, fallbacks)
             assertEquals(limit > 5, result is BasisRecoveryResult.Recovered)
@@ -98,15 +90,7 @@ class BasisRepairTest {
             }
 
             val actual = assertFailsWith<BasisArithmeticException> {
-                EngineBasisRepairer().recover(
-                    solver,
-                    intArrayOf(0, 1),
-                    2,
-                    Array(4) { BasisBoundState(true, false, false) },
-                    arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER),
-                    null,
-                    control = control,
-                )
+                recoverSlackPair(solver, control)
             }
 
             assertTrue(actual === failure)
@@ -258,3 +242,14 @@ class BasisRepairTest {
         return assertNotNull(LpExactState(source).toWorkingModel())
     }
 }
+
+private fun recoverSlackPair(solver: BasisSolver, control: BasisRepairControl): BasisRecoveryResult =
+    EngineBasisRepairer().recover(
+        solver,
+        intArrayOf(0, 1),
+        2,
+        Array(4) { BasisBoundState(true, false, false) },
+        arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER),
+        null,
+        control = control,
+    )

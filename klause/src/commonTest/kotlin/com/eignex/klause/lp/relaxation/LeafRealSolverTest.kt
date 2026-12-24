@@ -38,19 +38,24 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+// Its real columns are fixed to zero and one, which the row of near equal 5000 bit coefficients refutes.
+private fun opposedWideRowProblem(): Problem {
+    val scale = BIG_ONE shl 5000
+    return realProblem(
+        Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+            listOf(BigFraction.of(scale + BIG_ONE, BIG_ONE), BigFraction.of(scale, BIG_ONE)),
+            LinearOp.EQ, BigFraction.ZERO),
+        Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 0L),
+        Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 1L),
+        realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+        realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+    )
+}
+
 class LeafRealSolverTest {
     @Test
     fun `leaf entry points should use caller funded exact scalar allowances`() {
-        val scale = BIG_ONE shl 5000
-        val problem = realProblem(
-            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
-                listOf(BigFraction.of(scale + BIG_ONE, BIG_ONE), BigFraction.of(scale, BIG_ONE)),
-                LinearOp.EQ, BigFraction.ZERO),
-            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 0L),
-            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 1L),
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
-        )
+        val problem = opposedWideRowProblem()
         val sample = Sample(booleanArrayOf(), longArrayOf())
         val context = LpSolveContext(
             refinementLimits = LpRefinementLimits(maxBits = 16384),
@@ -76,16 +81,7 @@ class LeafRealSolverTest {
 
     @Test
     fun `numerical leaves should refute a wide row beyond exact certificate limits`() {
-        val scale = BIG_ONE shl 5000
-        val problem = realProblem(
-            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
-                listOf(BigFraction.of(scale + BIG_ONE, BIG_ONE), BigFraction.of(scale, BIG_ONE)),
-                LinearOp.EQ, BigFraction.ZERO),
-            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 0L),
-            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 1L),
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
-        )
+        val problem = opposedWideRowProblem()
         val sample = Sample(booleanArrayOf(), longArrayOf())
         val cases = listOf(false to LpVerdict.INDETERMINATE, true to LpVerdict.INFEASIBLE)
         for ((numerical, verdict) in cases) {

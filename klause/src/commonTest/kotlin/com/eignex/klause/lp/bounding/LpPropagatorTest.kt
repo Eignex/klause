@@ -29,6 +29,7 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.exactEntries
 import com.eignex.klause.lp.engine.exactModel
+import com.eignex.klause.lp.engine.hookedBasisSolvers
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRetainedCuts
@@ -39,9 +40,6 @@ import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.BasisSolver
-import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentCheck
@@ -649,13 +647,13 @@ class LpPropagatorTest {
             rhs = LongArray(3) { -1L },
         )
         val factory = persistentEngineFactory { request ->
-            RevisedSimplex(request.model, request.cancellation, basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun ftran(x: IndexedVector, expectedDensity: Double): Unit =
-                        throw BasisArithmeticException("injected numerical solve failure")
-                }
-            })
+            RevisedSimplex(
+                request.model,
+                request.cancellation,
+                basisSolverFactory = hookedBasisSolvers(
+                    onFtran = { throw BasisArithmeticException("injected numerical solve failure") },
+                ),
+            )
         }
         var profile = LpEffortProfile(continuation = ExactContinuationLimits(maxPivots = 1))
         val stats = LpStatsSink()

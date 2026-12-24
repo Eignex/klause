@@ -136,15 +136,7 @@ class RationalBasisFactorsTest {
     @Test
     fun `build limit should decline without a rank claim`() {
         val matrix = matrix(listOf(2, 1), listOf(1, 3))
-        val cases = listOf(
-            RationalBasisLimits(dimension = 1) to RationalBasisDecline.DIMENSION,
-            RationalBasisLimits(work = 0) to RationalBasisDecline.WORK,
-            RationalBasisLimits(allocationBytes = 0) to RationalBasisDecline.MEMORY,
-            RationalBasisLimits(fill = 0) to RationalBasisDecline.FILL,
-            RationalBasisLimits(bits = 0) to RationalBasisDecline.BITS,
-            RationalBasisLimits(time = Duration.ZERO) to RationalBasisDecline.TIME,
-        )
-        for ((limits, reason) in cases) {
+        for ((limits, reason) in decliningLimits) {
             val declined = assertIs<RationalBasisBuild.Declined>(RationalBasisFactors.factor(matrix, limits = limits))
             assertEquals(reason, declined.reason)
             assertTrue(declined.stats.work <= limits.work)
@@ -157,15 +149,7 @@ class RationalBasisFactorsTest {
         val matrix = matrix(listOf(2, 1), listOf(1, 3))
         val factors = ready(matrix).factors
         val rhs = listOf(BigFraction.ONE, BigFraction.ONE)
-        val cases = listOf(
-            RationalBasisLimits(dimension = 1) to RationalBasisDecline.DIMENSION,
-            RationalBasisLimits(work = 0) to RationalBasisDecline.WORK,
-            RationalBasisLimits(allocationBytes = 0) to RationalBasisDecline.MEMORY,
-            RationalBasisLimits(fill = 0) to RationalBasisDecline.FILL,
-            RationalBasisLimits(bits = 0) to RationalBasisDecline.BITS,
-            RationalBasisLimits(time = Duration.ZERO) to RationalBasisDecline.TIME,
-        )
-        for ((limits, reason) in cases) {
+        for ((limits, reason) in decliningLimits) {
             for (transpose in listOf(false, true)) {
                 val declined = assertIs<RationalBasisSolve.Declined>(factors.solve(rhs, transpose, limits))
                 assertEquals(reason, declined.reason)
@@ -271,3 +255,12 @@ class RationalBasisFactorsTest {
     private fun identityOrder(n: Int) = RationalBasisOrder(IntArray(n) { it }, IntArray(n) { it })
     private fun power(bits: Int) = BigFraction.of(BIG_ONE shl bits, BIG_ONE)
 }
+
+private val decliningLimits = listOf(
+    RationalBasisLimits(dimension = 1) to RationalBasisDecline.DIMENSION,
+    RationalBasisLimits(work = 0) to RationalBasisDecline.WORK,
+    RationalBasisLimits(allocationBytes = 0) to RationalBasisDecline.MEMORY,
+    RationalBasisLimits(fill = 0) to RationalBasisDecline.FILL,
+    RationalBasisLimits(bits = 0) to RationalBasisDecline.BITS,
+    RationalBasisLimits(time = Duration.ZERO) to RationalBasisDecline.TIME,
+)

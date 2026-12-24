@@ -2,6 +2,7 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.sixVariableCover
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
@@ -210,7 +211,7 @@ class LpLifecycleTest {
     @Test
     fun `paused resumable search should retain factors until explicit close`() {
         val factory = LifecycleFactory()
-        val search = BacktrackSolver(wideProblem().bake(), context(factory)).resumable(
+        val search = BacktrackSolver(sixVariableCover().bake(), context(factory)).resumable(
             objective(),
             params().copy(lpConfig = null),
         )
@@ -246,7 +247,7 @@ class LpLifecycleTest {
             }
         }
         val factory = LifecycleFactory().also { it.failPersistentClose = true }
-        val solver = BacktrackSolver(wideProblem().bake(), context(factory))
+        val solver = BacktrackSolver(sixVariableCover().bake(), context(factory))
         val repair = solver.openRepair(objective(), params().copy(clauseExchange = exchange))
         repair.repair(
             Assumptions.None,
@@ -272,7 +273,7 @@ class LpLifecycleTest {
     @Test
     fun `callback failure should close the resumable owner and keep the primary failure`() {
         val factory = LifecycleFactory().also { it.failPersistentClose = true }
-        val search = BacktrackSolver(wideProblem().bake(), context(factory)).resumable(
+        val search = BacktrackSolver(sixVariableCover().bake(), context(factory)).resumable(
             objective(),
             params().copy(lpConfig = null),
         )
@@ -307,7 +308,7 @@ class LpLifecycleTest {
             it.failCloseAt = 0
             it.gatedSolveDeclines = true
         }
-        val problem = gatedProblem()
+        val problem = gatedRealProblem()
         val engine = LpEngine(
             problem,
             LinearObjective(intCoefficients = LongArray(0)),
@@ -344,17 +345,6 @@ class LpLifecycleTest {
 
     private fun objective() = LinearObjective(intCoefficients = LongArray(6) { (it % 4 + 1).toLong() })
 
-    private fun wideProblem(): Problem {
-        val n = 6
-        val vars = IntArray(n) { it }
-        return intProblem(
-            Array(n) { IntDomain(0, 3) },
-            Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
-            Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
-            Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
-        )
-    }
-
     private fun enumerationProblem(): Problem = intProblem(
         Array(3) { IntDomain(0, 1) },
         Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1),
@@ -380,13 +370,13 @@ class LpLifecycleTest {
             problem, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink("lifecycle"), context(factory),
         )
     }
-
-    private fun gatedProblem(): Problem = realProblem(
-        reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
-        numBoolVars = 1,
-        realLower = doubleArrayOf(0.0),
-        realUpper = doubleArrayOf(1.0),
-    )
 }
 
 private const val RESUME_ATTEMPTS = 64
+
+internal fun gatedRealProblem(): Problem = realProblem(
+    reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+    numBoolVars = 1,
+    realLower = doubleArrayOf(0.0),
+    realUpper = doubleArrayOf(1.0),
+)

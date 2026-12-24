@@ -501,13 +501,7 @@ class LpScopedSolverTest {
     fun `failed adoption should not reuse a prior work stop`() {
         val state = LpExactState(scopedLowerBoundModel())
         var reject = false
-        val factory = persistentEngineFactory { request ->
-            val delegate = request.production()
-            object : PersistentLpSolver by delegate {
-                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
-                    !reject && delegate.adopt(state, token)
-            }
-        }
+        val factory = rejectingEngineFactory { reject }
         LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
             owner.withWorkingModel(LpWorkingModel.overrides(state)) { scope ->
                 val first = assertNotNull(scope.solveFloat(allowance = LpFloatAllowance(1L, 100)))
@@ -827,13 +821,7 @@ class LpScopedSolverTest {
         val one = ExactLpNumber.of(1L)
         val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
         var reject = false
-        val factory = persistentEngineFactory { request ->
-            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
-            object : PersistentLpSolver by delegate {
-                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
-                    !reject && delegate.adopt(state, token)
-            }
-        }
+        val factory = rejectingEngineFactory { reject }
         LpScopedSolver(
             LpExactState(source),
             context = LpSolveContext(engineFactory = factory),

@@ -182,13 +182,7 @@ class LpBoundTrailTest {
             LpBuilder().apply { addVar(0, 10, cost = 1) }.build(Sense.MINIMIZE).authoritativeModel(),
         )
         var reject = false
-        val factory = persistentEngineFactory { request ->
-            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
-            object : PersistentLpSolver by delegate {
-                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
-                    !reject && delegate.adopt(state, token)
-            }
-        }
+        val factory = rejectingEngineFactory { reject }
         LpPropagator(object : LpSearchPolicy {}, solveContext = LpSolveContext(engineFactory = factory)).use { core ->
             assertTrue(core.install(Any(), source))
             assertNotNull(core.solve())
