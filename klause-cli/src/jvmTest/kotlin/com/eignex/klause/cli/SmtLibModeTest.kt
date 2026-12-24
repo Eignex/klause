@@ -8,7 +8,6 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -28,9 +27,10 @@ class SmtLibModeTest(private val route: String, private val engine: String) {
     @Test
     fun `source receipts should retain exact objective units through ordinary and native routing`() {
         val objective = if (route == "ordinary") "(+ 7 (* 0.25 x))" else "(+ 0.3 (* 0.1 x))"
-        val source = File.createTempFile("smt-source-objective", ".smt2").apply {
-            writeText("(declare-const x Real) (assert (= (* 3 x) 1)) (minimize $objective) (check-sat)")
-        }
+        val source = sourceFile(
+            ".smt2",
+            "(declare-const x Real) (assert (= (* 3 x) 1)) (minimize $objective) (check-sat)",
+        )
         val context = RunContext(
             CliOptions(
                 engine = this@SmtLibModeTest.engine,
@@ -54,11 +54,7 @@ class SmtLibModeTest(private val route: String, private val engine: String) {
             }
         }
 
-        try {
-            SolveCore.solve(session.load(source.absolutePath, context), context, output)
-        } finally {
-            source.delete()
-        }
+        SolveCore.solve(session.load(source.absolutePath, context), context, output)
 
         val expected = if (route == "ordinary") {
             BigFraction.ofLong(85) * BigFraction.ofLong(12).reciprocal()

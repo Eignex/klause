@@ -24,26 +24,20 @@ import kotlin.test.assertTrue
 class CliModePresolveTest {
     @Test
     fun `comparison folding should publish a complete FlatZinc assignment satisfying both reifications`() {
-        val fzn = File.createTempFile("comparison-indicators", ".fzn").apply {
-            writeText("""
-                var 0..1: x :: output_var;
-                var 0..1: y :: output_var;
-                var bool: b :: output_var;
-                var bool: c :: output_var;
-                constraint int_eq_reif(x, 1, b);
-                constraint int_eq_reif(y, 1, c);
-                constraint bool_clause([b, c], []);
-                solve satisfy;
-            """.trimIndent())
-        }
-
-        val output = try {
-            captureStdout {
-                assertEquals(0, runCli(arrayOf("--presolve", "conservative", "-r", "3", "-p", "1", fzn.absolutePath)))
-            }
-        } finally {
-            fzn.delete()
-        }
+        val output = solveSource(
+            ".fzn",
+            """
+            var 0..1: x :: output_var;
+            var 0..1: y :: output_var;
+            var bool: b :: output_var;
+            var bool: c :: output_var;
+            constraint int_eq_reif(x, 1, b);
+            constraint int_eq_reif(y, 1, c);
+            constraint bool_clause([b, c], []);
+            solve satisfy;
+            """.trimIndent(),
+            "--presolve", "conservative", "-r", "3", "-p", "1",
+        )
 
         val values = Regex("(?m)^(x|y|b|c) = (0|1|false|true);$").findAll(output)
             .associate { it.groupValues[1] to it.groupValues[2] }

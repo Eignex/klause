@@ -6,7 +6,6 @@ import com.eignex.klause.cli.mode.MiniZincMode
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -23,21 +22,17 @@ class MiniZincEnumerationTest(
         @JvmStatic
         @BeforeClass
         fun initializeSolver() {
-            val source = File.createTempFile("enumeration-startup", ".fzn").apply { writeText(MODEL) }
-            try {
-                val context = RunContext(
-                    CliOptions(
-                        engine = "fixed",
-                        parallel = 1,
-                        allSolutions = true,
-                    ),
-                )
-                val session = MiniZincMode.newSession()
-                val solvable = session.load(source.absolutePath, context)
-                captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
-            } finally {
-                source.delete()
-            }
+            val source = sourceFile(".fzn", MODEL)
+            val context = RunContext(
+                CliOptions(
+                    engine = "fixed",
+                    parallel = 1,
+                    allSolutions = true,
+                ),
+            )
+            val session = MiniZincMode.newSession()
+            val solvable = session.load(source.absolutePath, context)
+            captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
         }
 
         @JvmStatic
@@ -51,28 +46,22 @@ class MiniZincEnumerationTest(
 
     @Test
     fun `finite enumeration should list the requested assignments and mark only exhaustion`() {
-        val source = File.createTempFile("finite-enumeration", ".fzn").apply {
-            writeText(MODEL)
-        }
-        try {
-            val context = RunContext(
-                CliOptions(
-                    engine = this@MiniZincEnumerationTest.engine,
-                    allSolutions = all,
-                    solutionCap = cap?.toLong(),
-                    parallel = 1,
-                    randomSeed = 17,
-                ),
-            )
-            val session = MiniZincMode.newSession()
-            val solvable = session.load(source.absolutePath, context)
+        val source = sourceFile(".fzn", MODEL)
+        val context = RunContext(
+            CliOptions(
+                engine = this@MiniZincEnumerationTest.engine,
+                allSolutions = all,
+                solutionCap = cap?.toLong(),
+                parallel = 1,
+                randomSeed = 17,
+            ),
+        )
+        val session = MiniZincMode.newSession()
+        val solvable = session.load(source.absolutePath, context)
 
-            val out = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
+        val out = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
-            assertEquals(cap ?: 6, out.lines().count { it == "----------" }, out)
-            assertEquals(cap == null, "==========" in out.lines(), out)
-        } finally {
-            source.delete()
-        }
+        assertEquals(cap ?: 6, out.lines().count { it == "----------" }, out)
+        assertEquals(cap == null, "==========" in out.lines(), out)
     }
 }

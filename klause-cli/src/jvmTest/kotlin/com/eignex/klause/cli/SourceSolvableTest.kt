@@ -12,7 +12,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -67,24 +66,19 @@ class SourceSolvableTest(private val direction: String) {
 
     @Test
     fun `XCSP optimization should publish exact source units beyond binary64 integer precision`() {
-        val source = File.createTempFile("xcsp-source-setup", ".xml").apply {
-            writeText(
-                """
-                <instance format="XCSP3" type="COP">
-                  <variables><var id="x">1999999999..2000000000</var></variables>
-                  <objectives><$direction type="sum">
-                    <list>x</list><coeffs>2000000001</coeffs>
-                  </$direction></objectives>
-                </instance>
-                """.trimIndent(),
-            )
-        }
-        val output = try {
-            captureStdout {
-                main(arrayOf("--format", "xcsp3", "-e", "cp", "-p", "1", source.absolutePath))
-            }
-        } finally {
-            source.delete()
+        val source = sourceFile(
+            ".xml",
+            """
+            <instance format="XCSP3" type="COP">
+              <variables><var id="x">1999999999..2000000000</var></variables>
+              <objectives><$direction type="sum">
+                <list>x</list><coeffs>2000000001</coeffs>
+              </$direction></objectives>
+            </instance>
+            """.trimIndent(),
+        )
+        val output = captureStdout {
+            main(arrayOf("--format", "xcsp3", "-e", "cp", "-p", "1", source.absolutePath))
         }
 
         val objective = if (direction == "maximize") "4000000002000000000" else "3999999999999999999"

@@ -42,7 +42,6 @@ import com.eignex.klause.solver.pipeline.optimizeLinear
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import java.io.File
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -84,9 +83,7 @@ class CliModePublicationTest {
 
     @Test
     fun `ordinary source publication failure should leave a later invocation independent`() {
-        val source = File.createTempFile("linear-publication-failure", ".smt2").apply {
-            writeText("(declare-const x Real) (assert (= (* 3 x) 1)) (minimize (+ 7 x)) (check-sat)")
-        }
+        val source = sourceFile(".smt2", "(declare-const x Real) (assert (= (* 3 x) 1)) (minimize (+ 7 x)) (check-sat)")
         val context = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
         val session = SmtLibMode.newSession()
         val expected = IOException("closed linear consumer")
@@ -102,15 +99,11 @@ class CliModePublicationTest {
         }
         val healthy = RecordingOutput(session.output(context))
 
-        try {
-            val solvable = session.load(source.absolutePath, context)
-            assertIs<SourceRendering.ExactSource>(solvable.rendering)
-            assertSame(expected, assertFailsWith<IOException> { SolveCore.solve(solvable, context, failed) })
-            val later = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
-            SolveCore.solve(solvable, later, healthy)
-        } finally {
-            source.delete()
-        }
+        val solvable = session.load(source.absolutePath, context)
+        assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        assertSame(expected, assertFailsWith<IOException> { SolveCore.solve(solvable, context, failed) })
+        val later = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
+        SolveCore.solve(solvable, later, healthy)
 
         assertFalse(terminal)
         assertEquals(listOf(BigFraction.ofLong(22) * BigFraction.ofLong(3).reciprocal()),
@@ -120,9 +113,7 @@ class CliModePublicationTest {
 
     @Test
     fun `an ordinary source rendering veto should withhold its witness and terminal metadata`() {
-        val source = File.createTempFile("linear-source-veto", ".smt2").apply {
-            writeText("(declare-const x Real) (assert (= x 1)) (minimize 7) (check-sat)")
-        }
+        val source = sourceFile(".smt2", "(declare-const x Real) (assert (= x 1)) (minimize 7) (check-sat)")
         val context = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
         val session = SmtLibMode.newSession()
         var checked = 0
@@ -138,13 +129,9 @@ class CliModePublicationTest {
                 error("a rejected source rendering cannot justify terminal metadata")
         }
 
-        try {
-            val solvable = session.load(source.absolutePath, context)
-            assertIs<SourceRendering.ExactSource>(solvable.rendering)
-            SolveCore.solve(solvable, context, output)
-        } finally {
-            source.delete()
-        }
+        val solvable = session.load(source.absolutePath, context)
+        assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        SolveCore.solve(solvable, context, output)
 
         assertTrue(checked > 0)
         assertEquals(Verdict.UNKNOWN, output.verdict)
@@ -152,12 +139,11 @@ class CliModePublicationTest {
 
     @Test
     fun `cancellation from the second arithmetic publication should survive cleanup without terminal claims`() {
-        val source = File.createTempFile("quadratic-publication-cancel", ".smt2").apply {
-            writeText(
-                "(declare-const b Bool) (declare-const x Real) (assert (= x (ite b 0 1))) " +
-                    "(minimize (- 7 (* x x))) (check-sat)",
-            )
-        }
+        val source = sourceFile(
+            ".smt2",
+            "(declare-const b Bool) (declare-const x Real) (assert (= x (ite b 0 1))) " +
+                "(minimize (- 7 (* x x))) (check-sat)",
+        )
         val context = RunContext(CliOptions(engine = "cp", parallel = 1, randomSeed = 17))
         val session = SmtLibMode.newSession()
         val expected = CancellationException("consumer cancelled")
@@ -172,16 +158,12 @@ class CliModePublicationTest {
             override fun onComplete(verdict: Verdict) = error("cancelled publication cannot emit a terminal claim")
         }
 
-        try {
-            assertSame(
-                expected,
-                assertFailsWith<CancellationException> {
-                    SolveCore.solve(session.load(source.absolutePath, context), context, output)
-                },
-            )
-        } finally {
-            source.delete()
-        }
+        assertSame(
+            expected,
+            assertFailsWith<CancellationException> {
+                SolveCore.solve(session.load(source.absolutePath, context), context, output)
+            },
+        )
 
         assertEquals(listOf(BigFraction.ofLong(7), BigFraction.ofLong(6)), values)
         assertNull(output.verdictContext)
