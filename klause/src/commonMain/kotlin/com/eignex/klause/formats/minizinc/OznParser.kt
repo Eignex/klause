@@ -172,9 +172,12 @@ internal class OznParser(private val tokens: List<OznToken>) {
     private fun parseConjunction(): OznExpr =
         parseLeftAssociative({ parseComparison() }) { it.kind == OznTokenKind.PUNCT && it.text == "/\\" }
 
-    private fun parseComparison(): OznExpr = parseLeftAssociative({ parseSetUnion() }) {
-        val isCmp = it.kind == OznTokenKind.PUNCT && it.text in setOf("<", "<=", ">", ">=", "=", "==", "!=")
-        isCmp || (it.kind == OznTokenKind.KEYWORD && it.text in setOf("in", "subset", "superset"))
+    private fun parseComparison(): OznExpr = parseLeftAssociative({ parseSetRelation() }) {
+        it.kind == OznTokenKind.PUNCT && it.text in setOf("<", "<=", ">", ">=", "=", "==", "!=")
+    }
+
+    private fun parseSetRelation(): OznExpr = parseLeftAssociative({ parseSetUnion() }) {
+        it.kind == OznTokenKind.KEYWORD && it.text in setOf("in", "subset", "superset")
     }
 
     private fun parseSetUnion(): OznExpr = parseLeftAssociative({ parseSetIntersect() }) {
