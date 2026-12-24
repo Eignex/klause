@@ -67,17 +67,10 @@ class SearchSession(
     private var conflictOwner: SearchComponent? = null
     private var lastQueryRootConflict: SearchExplanation? = null
     private var lastPushCreatedLevel = false
-    private var unassignListener: SearchUnassignListener? = null
-    private val learnedUnassignments = object : SearchUnassignListener {
-        override fun onUnassign(variable: Int) {
-            learning.unassigned(variable)
-            unassignListener?.onUnassign(variable)
-        }
-
-        override fun onUnassign(variable: Int, value: Boolean) {
-            learning.unassigned(variable)
-            unassignListener?.onUnassign(variable, value)
-        }
+    private var unassignListener: TrailUnassignListener? = null
+    private val learnedUnassignments = TrailUnassignListener { variable, value ->
+        learning.unassigned(variable)
+        unassignListener?.onUnassign(variable, value)
     }
     private val conflictAnalyzer = SearchConflictAnalyzer()
     private var checks = 0L
@@ -454,7 +447,7 @@ class SearchSession(
         return propagate()
     }
 
-    internal fun observeUnassignments(listener: SearchUnassignListener?) {
+    internal fun observeUnassignments(listener: TrailUnassignListener?) {
         unassignListener = listener
     }
 
@@ -976,17 +969,16 @@ class SearchSession(
             "scoped runs require chronological model continuation"
         }
         beginTraversal()
-        val listener = booleanBranching as? SearchUnassignListener
+        val listener: TrailUnassignListener? = when (booleanBranching) {
+            is HeuristicBooleanBranching -> TrailUnassignListener(booleanBranching::onUnassignValue)
+            is ActivityRestartBooleanBranching -> TrailUnassignListener(booleanBranching::onUnassignValue)
+            is SearchUnassignListener -> TrailUnassignListener { variable, _ -> booleanBranching.onUnassign(variable) }
+            else -> null
+        }
         observeUnassignments(
             if (atoms != null && listener != null) {
-                object : SearchUnassignListener {
-                    override fun onUnassign(variable: Int) {
-                        if (variable < numBoolVars) listener.onUnassign(variable)
-                    }
-
-                    override fun onUnassign(variable: Int, value: Boolean) {
-                        if (variable < numBoolVars) listener.onUnassign(variable, value)
-                    }
+                TrailUnassignListener { variable, value ->
+                    if (variable < numBoolVars) listener.onUnassign(variable, value)
                 }
             } else {
                 listener
