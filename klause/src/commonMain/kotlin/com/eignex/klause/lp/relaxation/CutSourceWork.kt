@@ -1,6 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
-import com.eignex.klause.lp.engine.withLpPreparationReport
+import com.eignex.klause.util.runFinally
 
 internal class CutSourceWork(val structural: Long, val exact: Long)
 
@@ -32,5 +32,5 @@ internal inline fun <T> measureCutSourceWork(
     action: (CutSourceWorkMeter) -> T,
 ): T {
     val work = CutSourceWorkMeter()
-    return withLpPreparationReport({ work.report(onWork) }) { action(work) }
+    return runFinally({ work.report(onWork) }) { action(work) }
 }

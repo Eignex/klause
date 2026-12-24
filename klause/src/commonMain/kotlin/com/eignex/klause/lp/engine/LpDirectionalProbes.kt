@@ -75,6 +75,11 @@ internal data class LpProbeMetrics(
     }
 }
 
+internal fun declinedProbe(reason: LpProbeDecline, observe: (LpProbeMetrics) -> Unit): Nothing? {
+    observe(LpProbeMetrics(0L, 0L, 0, reason))
+    return null
+}
+
 internal interface LpDirectionalProbeSolver {
     fun directionalGains(
         pointModel: LpModel,
@@ -131,10 +136,7 @@ internal class LpDirectionalProbes(
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? {
-        val reference = parentObjective ?: run {
-            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.NO_OPTIMUM))
-            return null
-        }
+        val reference = parentObjective ?: return declinedProbe(LpProbeDecline.NO_OPTIMUM, observe)
         return query(columns, splits, allowance, token, observe, ResultMapping(
             value = { objective -> (objective - reference).takeIf { it.isFinite() && it >= 0.0 } },
             pair = ::LpDirectionalGain))
@@ -167,10 +169,7 @@ internal class LpDirectionalProbes(
                 (columns.size == 2 && columns[0] == columns[1]) -> LpProbeDecline.SPLIT
             else -> null
         }
-        if (decline != null) {
-            observe(LpProbeMetrics(0L, 0L, 0, decline))
-            return null
-        }
+        if (decline != null) return declinedProbe(decline, observe)
         val budget = ProbeSession(allowance, 2 * columns.size)
         try {
             budget.use {
