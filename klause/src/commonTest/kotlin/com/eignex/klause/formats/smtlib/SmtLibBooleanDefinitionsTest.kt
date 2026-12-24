@@ -62,15 +62,7 @@ class SmtLibBooleanDefinitionsTest {
 
     // The value of `expression` over a Boolean `p` that is fixed to `truth`.
     private fun definedTruth(expression: String, truth: Boolean): Boolean {
-        val source = admitSmt(
-            """
-                (declare-const p Bool)
-                (declare-const q Bool)
-                (declare-const x Real)
-                (assert (= p $truth))
-                (assert (= q $expression))
-            """.trimIndent(),
-        )
+        val source = admitAssertions("(= p $truth)", "(= q $expression)", bools = "p q", reals = "x")
         return source.satisfyingAssignment().boolValue(source.boolVarNames.getValue("q"))
     }
 }
