@@ -9,7 +9,6 @@ import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceWitnessPublication
 import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.solve
@@ -42,8 +41,8 @@ fun SourceSetup.execute(
     callbacks: SourceExecutionCallbacks = SourceExecutionCallbacks(),
 ): SourceExecutionResult {
     val invocation = request.invocation
-    val declinedPreparation = (invocation.engineRoute as? SourceProblemRoute.NativeFormula)
-        ?.let { it.execution == null && invocation.linearSource?.independentChecks == null } == true
+    val declinedPreparation = invocation.engineRoute is SourceProblemRoute.Declined &&
+        invocation.linearSource?.independentChecks == null
     if (!declinedPreparation && invocation.operation == ExecutionOperation.ENUMERATE &&
         invocation.executionKind !in setOf(SourceExecutionKind.FINITE, SourceExecutionKind.REFUTED)
     ) return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
@@ -101,11 +100,9 @@ fun SourceSetup.execute(
         val effort = if (request.presolveBudget == null && observed?.effort != null) {
             observed.effort
         } else config.effortStats(request.presolveBudget, observed?.effort?.elapsed ?: Duration.ZERO)
-        val observedSignature = observed?.modelSignature ?: when (val route = invocation.engineRoute) {
-            is SourceProblemRoute.OpenTheory -> presolvedModelSignature(
-                route.request.model, route.request.minimizedObjective, infeasible = false,
-            )
-            else -> null
+        val open = invocation.engineRoute as? SourceProblemRoute.OpenTheory
+        val observedSignature = observed?.modelSignature ?: open?.request?.let { theory ->
+            presolvedModelSignature(theory.model, theory.minimizedObjective, infeasible = false)
         }
         result.preparationStats = (observed ?: PresolveStats()).copy(
             effort = effort,
@@ -147,8 +144,6 @@ private fun executeCapturedSource(
     val engine = invocation.request.engine
     val route = invocation.engineRoute
     return when (route) {
-        is SourceProblemRoute.NativeFormula -> executeNativeSource(request, route, callbacks, validation)
-
         is SourceProblemRoute.Finite -> {
             val shape = invocation.finiteShape()
             val finite = request.finiteRequest?.invoke(shape)
@@ -206,18 +201,13 @@ private fun executeCapturedSource(
             SourceExecutionResult.Linear(invocation, result)
         }
 
-        is SourceProblemRoute.PolynomialTheory -> {
-            val original = if (invocation.linearSource == null) {
-                route.request
-            } else {
-                PolynomialTheoryRequest(
-                    route.request.problem,
-                    route.preparedPlan.linearWorkingPlan(),
-                    gapTolerance = requireNotNull(invocation.linearSource).workingGapTolerance(),
-                )
-            }
-            executePolynomialSource(request, original, invocation.workingLinearObjective, null, callbacks)
-        }
+        is SourceProblemRoute.Polynomial -> executePolynomialSource(request, route, callbacks)
+
+        is SourceProblemRoute.IntegerPolynomial -> executeIntegerPolynomialSource(request, route, callbacks)
+
+        is SourceProblemRoute.Functions -> executeFunctionSource(request, route, callbacks, validation)
+
+        is SourceProblemRoute.Declined -> executeDeclinedSource(request, route)
 
         is SourceProblemRoute.UnsupportedOpen -> {
             if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {

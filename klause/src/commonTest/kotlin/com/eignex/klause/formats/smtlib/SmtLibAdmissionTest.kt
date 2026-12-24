@@ -150,7 +150,7 @@ class SmtLibAdmissionTest {
 
         val invocation = prepareSource(source.source)
 
-        assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
+        assertIs<SourceProblemRoute.IntegerPolynomial>(invocation.route)
     }
 
     @Test
@@ -293,9 +293,7 @@ class SmtLibAdmissionTest {
 
         val invocation = prepareSource(source.source)
 
-        val route = assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
-
-        assertNotNull(route.preparedPlan)
+        assertIs<SourceProblemRoute.IntegerPolynomial>(invocation.route)
 
         assertEquals(mapOf("n" to 0), source.intVarNames)
         assertEquals(mapOf("x" to 0, "y" to 1), source.realVarNames)

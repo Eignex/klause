@@ -533,7 +533,7 @@ class SpatialBnbTest {
         val inv = prepareSource(
             SourceAttachment(Mps.parse(mps), ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
         )
-        val poly = assertIs<SourceProblemRoute.PolynomialTheory>(inv.route).request
+        val poly = assertIs<SourceProblemRoute.Polynomial>(inv.route).request
         val model = poly.resolvedModel()
         val quad = requireNotNull(inv.linearSource)
         val built = SpatialBnbGraphBuilder.build(

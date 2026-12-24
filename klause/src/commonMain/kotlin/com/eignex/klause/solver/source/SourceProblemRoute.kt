@@ -13,12 +13,14 @@ import com.eignex.klause.presolve.linear.withAffineRealLinks
 import com.eignex.klause.presolve.linear.withFiniteFloatChoices
 import com.eignex.klause.presolve.linear.withIntegerRealImages
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
+import com.eignex.klause.solver.open.TranscendentalTheoryRequest
 import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -44,29 +46,48 @@ import com.eignex.klause.util.ScanMeter
 
 /** A source model prepared for the finite or complete open-theory pipeline. */
 sealed interface SourceProblemRoute {
-    /** Captured exact source formula, with no invented factor model or finite declarations. */
-    class NativeFormula internal constructor(
-        internal val execution: NativeSourceExecution?,
-        internal val preparationReason: com.eignex.klause.result.TerminationReason? =
-            if (execution == null) com.eignex.klause.result.TerminationReason.Cancelled else null,
-        internal val preparationDetail: String? = null,
-    ) : SourceProblemRoute {
-        /** Completed native ownership, absent when source preparation was interrupted. */
-        val preparedPlan: PreparedSourcePlan? get() = execution?.preparedPlan
-    }
-
-    /** Polynomial completion beside a finite projection of the shared source model. */
-    data class PolynomialTheory(
+    /** Polynomial completion of real constraints beside any finite factors of the source. */
+    data class Polynomial(
         /** Source decomposition and exact continuous constraints. */
         val request: PolynomialTheoryRequest,
-        /** Original affine source objective, or null for satisfaction. */
+        /** What the source is, which fixes its arithmetic and preparation. */
+        val form: PolynomialRouteForm,
+        /** Original affine source objective, or null for satisfaction or a quadratic objective. */
         val objective: LinearObjective? = null,
-        /** Whether [objective] is maximized. */
+        /** Whether the source objective is maximized. */
         val maximize: Boolean = false,
     ) : SourceProblemRoute {
         /** Shared source preparation used by every polynomial strategy. */
         val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
     }
+
+    /** Integer polynomial search over the original, possibly open, integer declarations. */
+    class IntegerPolynomial internal constructor(
+        /** Original declarations and exact polynomial source formula. */
+        val request: NonlinearIntegerTheoryRequest,
+    ) : SourceProblemRoute {
+        /** Shared source preparation used by every integer polynomial strategy. */
+        val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
+    }
+
+    /** Exact real functions over their original domains and declarations. */
+    class Functions internal constructor(
+        /** Original function source. */
+        val request: TranscendentalTheoryRequest,
+    ) : SourceProblemRoute {
+        /** Shared source preparation used by every function strategy. */
+        val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
+    }
+
+    /** A source whose preparation was interrupted or that no route accepts, with the reason it stays undecided. */
+    class Declined internal constructor(
+        /** Containing interruption, exhausted resource or missing support. */
+        val reason: TerminationReason,
+        /** Diagnostic detail, if preparation captured any. */
+        val detail: String?,
+        /** Execution family of the declined source. */
+        val kind: SourceExecutionKind,
+    ) : SourceProblemRoute
 
     /** A fully bounded source model selected for deferred finite-domain preparation. */
     data class Finite(
@@ -290,7 +311,9 @@ private fun Problem.pipelineRouteObserved(
             maximize = maximize, providers = providers, projections = selection.forEngineView(routed),
             cancellation = polynomialCancellation)
         return if (plan.execution is PreparedExecution.Polynomial) {
-            SourceProblemRoute.PolynomialTheory(plan.polynomialRequest(), objective, maximize)
+            SourceProblemRoute.Polynomial(
+                plan.polynomialRequest(), PolynomialRouteForm.FACTOR_MODEL, objective, maximize,
+            )
         } else SourceProblemRoute.UnsupportedOpen(null, routed, plan)
     }
     val finiteIntegerRanges = routed.hasFiniteIntegerRanges()
@@ -357,16 +380,17 @@ private fun Problem.pipelineRouteObserved(
     val arithmeticExecution = when (val execution = arithmetic.execution) {
         is PreparedExecution.Declined -> return SourceProblemRoute.UnsupportedOpen(null, routed, arithmetic)
 
-        is PreparedExecution.Polynomial -> return SourceProblemRoute.PolynomialTheory(
+        is PreparedExecution.Polynomial -> return SourceProblemRoute.Polynomial(
             arithmetic.polynomialRequest(),
+            PolynomialRouteForm.FACTOR_MODEL,
             objective,
             maximize,
         )
 
         is PreparedExecution.FiniteLinear -> execution
 
-        is PreparedExecution.NonlinearInteger -> return SourceProblemRoute.NativeFormula(
-            NativeSourceExecution.IntegerPolynomial(NonlinearIntegerTheoryRequest(execution.source, arithmetic)),
+        is PreparedExecution.NonlinearInteger -> return SourceProblemRoute.IntegerPolynomial(
+            NonlinearIntegerTheoryRequest(execution.source, arithmetic),
         )
 
         is PreparedExecution.Transcendental -> error("factor source requires polynomial execution")
@@ -434,7 +458,9 @@ private fun Problem.routeIntegerRealImage(
         if (polynomial) polynomialCancellation else preparationCancellation,
     )
     if (prepared.execution is PreparedExecution.Polynomial) {
-        return SourceProblemRoute.PolynomialTheory(prepared.polynomialRequest(), objective, maximize)
+        return SourceProblemRoute.Polynomial(
+            prepared.polynomialRequest(), PolynomialRouteForm.FACTOR_MODEL, objective, maximize,
+        )
     }
     val plan = prepared.componentPlan ?: return null
     if (plan.theoryPipeline != ProblemPipeline.FINITE_CP) return null
@@ -487,3 +513,18 @@ private fun Problem.withProvedDomains(original: Problem): Problem =
  * [SourceSetup.prepare].
  */
 fun Problem.sourceRoute(): ProblemPipeline = componentPlan(preferFinite = hasFiniteIntegerRanges()).theoryPipeline
+
+// The kind follows the formula this request attached, not one derived from its factors during preparation.
+internal fun SourceSetupRequest.declined(
+    reason: TerminationReason = TerminationReason.Cancelled,
+    detail: String? = null,
+): SourceProblemRoute.Declined = SourceProblemRoute.Declined(
+    reason,
+    detail,
+    when (source.formula) {
+        is AttachedSourceFormula.Linear -> SourceExecutionKind.LINEAR
+        is AttachedSourceFormula.IntegerPolynomial -> SourceExecutionKind.NONLINEAR_INTEGER
+        is AttachedSourceFormula.Functions -> SourceExecutionKind.FUNCTIONS
+        is AttachedSourceFormula.Polynomial, null -> SourceExecutionKind.POLYNOMIAL
+    },
+)

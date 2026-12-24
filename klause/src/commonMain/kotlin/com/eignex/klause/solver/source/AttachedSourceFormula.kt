@@ -35,28 +35,12 @@ internal sealed interface AttachedSourceFormula {
     }
 }
 
-internal sealed interface NativeSourceExecution {
-    val preparedPlan: PreparedSourcePlan
-
-    class Polynomial(val request: PolynomialTheoryRequest) : NativeSourceExecution {
-        override val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
-    }
-
-    class IntegerPolynomial(val request: NonlinearIntegerTheoryRequest) : NativeSourceExecution {
-        override val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
-    }
-
-    class Functions(val request: TranscendentalTheoryRequest) : NativeSourceExecution {
-        override val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
-    }
-}
-
 internal fun prepareNativeSource(
     request: SourceSetupRequest,
     formula: AttachedSourceFormula,
     stop: ExecutionControl,
-): SourceProblemRoute.NativeFormula {
-    if (stop()) return SourceProblemRoute.NativeFormula(null)
+): SourceProblemRoute {
+    if (stop()) return request.declined()
     val visits = when (formula) {
         is AttachedSourceFormula.Linear -> error("linear sources prepare their source-unit execution view")
         is AttachedSourceFormula.Polynomial -> formula.problem.totalRealCount.toLong() + formula.problem.totalBoolCount
@@ -64,30 +48,33 @@ internal fun prepareNativeSource(
         is AttachedSourceFormula.Functions -> formula.problem.numericCount.toLong() + formula.problem.boolCount
     }
     stop.charge(visits)
-    if (stop()) return SourceProblemRoute.NativeFormula(null)
-    val execution = when (formula) {
+    if (stop()) return request.declined()
+    val route = when (formula) {
         is AttachedSourceFormula.Linear -> error("linear sources prepare their source-unit execution view")
 
-        is AttachedSourceFormula.Polynomial -> NativeSourceExecution.Polynomial(
+        is AttachedSourceFormula.Polynomial -> SourceProblemRoute.Polynomial(
             PolynomialTheoryRequest(
                 formula.problem,
                 formula.problem.prepareExecutionPlan(request.source.settings, stop).bindObjective(request),
             ),
+            PolynomialRouteForm.ATTACHED_FORMULA,
+            request.objective,
+            request.maximize,
         )
 
-        is AttachedSourceFormula.IntegerPolynomial -> NativeSourceExecution.IntegerPolynomial(
+        is AttachedSourceFormula.IntegerPolynomial -> SourceProblemRoute.IntegerPolynomial(
             NonlinearIntegerTheoryRequest(
                 formula.problem,
                 formula.problem.prepareExecutionPlan().bindObjective(request),
             ),
         )
 
-        is AttachedSourceFormula.Functions -> NativeSourceExecution.Functions(
+        is AttachedSourceFormula.Functions -> SourceProblemRoute.Functions(
             TranscendentalTheoryRequest(formula.problem,
                 formula.problem.prepareExecutionPlan(request.providers, stop).bindObjective(request)),
         )
     }
-    return SourceProblemRoute.NativeFormula(execution.takeUnless { stop() })
+    return if (stop()) request.declined() else route
 }
 
 private fun PreparedSourcePlan.bindObjective(request: SourceSetupRequest): PreparedSourcePlan = when {

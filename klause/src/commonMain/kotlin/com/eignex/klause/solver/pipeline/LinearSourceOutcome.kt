@@ -106,7 +106,7 @@ internal fun executeLinearSource(
 ): SourceExecutionResult {
     val invocation = request.invocation
     val prepared = requireNotNull(invocation.linearSource)
-    val polynomialRoute = invocation.engineRoute is SourceProblemRoute.PolynomialTheory
+    val polynomialRoute = invocation.engineRoute is SourceProblemRoute.Polynomial
     var stop = invocation.cancellation or request.theory.cancellation or request.theory.timeout or
         request.polynomial.cancellation or request.polynomial.timeout
     var incumbent: LinearSourceWitness? = null

@@ -188,7 +188,7 @@ class SharedPolynomialModelTest {
                 "square" to NamedConstraint((x * x) eq 2.0),
             ),
         ).compile()
-        val route = assertIs<SourceProblemRoute.PolynomialTheory>(compiled.problem.pipelineRoute())
+        val route = assertIs<SourceProblemRoute.Polynomial>(compiled.problem.pipelineRoute())
 
         val execution = OpenTheoryPipeline.execute(route.request, engine = FiniteEngine.BACKTRACK)
 

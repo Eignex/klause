@@ -46,7 +46,6 @@ import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOptions
-import com.eignex.klause.solver.source.NativeSourceExecution
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -304,7 +303,8 @@ class SourceStrategy internal constructor(
         val route = invocation.engineRoute
         if (scope.stop()) return scope.unknown()
         val result = when (route) {
-            is SourceProblemRoute.NativeFormula -> {
+            is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial,
+            is SourceProblemRoute.Functions, is SourceProblemRoute.Declined -> {
                 if (!scope.supportsPolynomial(engine)) return scope.unsupported()
                 when (val execution = SourceSetup.execute(
                     SourceExecutionRequest(invocation, polynomial = scope.polynomial),
@@ -313,19 +313,7 @@ class SourceStrategy internal constructor(
                     is SourceExecutionResult.Transcendental -> execution.result.result
                     is SourceExecutionResult.Refuted -> OpenTheoryResult.Unsat(SolveStats.EMPTY)
                     is SourceExecutionResult.Declined -> OpenTheoryResult.Unknown(execution.reason, SolveStats.EMPTY)
-                    else -> error("native factor satisfaction requires a satisfaction result")
-                }
-            }
-
-            is SourceProblemRoute.PolynomialTheory -> {
-                if (!scope.supportsPolynomial(engine)) return scope.unsupported()
-                when (val execution = SourceSetup.execute(
-                    SourceExecutionRequest(invocation, polynomial = scope.polynomial),
-                )) {
-                    is SourceExecutionResult.Polynomial -> execution.result.result
-                    is SourceExecutionResult.Refuted -> OpenTheoryResult.Unsat(SolveStats.EMPTY)
-                    is SourceExecutionResult.Declined -> OpenTheoryResult.Unknown(execution.reason, SolveStats.EMPTY)
-                    else -> error("polynomial satisfaction requires a satisfaction result")
+                    else -> error("nonlinear satisfaction requires a satisfaction result")
                 }
             }
 
@@ -535,10 +523,7 @@ class SourceStrategy internal constructor(
                 }
             }
 
-            is SourceProblemRoute.NativeFormula -> {
-                if (route.execution != null && route.execution !is NativeSourceExecution.Functions) {
-                    return incomplete(TerminationReason.Unsupported)
-                }
+            is SourceProblemRoute.Functions, is SourceProblemRoute.Declined -> {
                 val execution = SourceSetup.execute(SourceExecutionRequest(invocation,
                     theory = scope.theory, polynomial = scope.polynomial))
                 when (execution) {
@@ -552,7 +537,8 @@ class SourceStrategy internal constructor(
                 OpenTheoryExecution.Optimize(OpenTheoryOptimum.Infeasible(SolveStats.EMPTY))
             }
 
-            else -> incomplete(TerminationReason.Unsupported)
+            is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial ->
+                incomplete(TerminationReason.Unsupported)
         }
     }
 

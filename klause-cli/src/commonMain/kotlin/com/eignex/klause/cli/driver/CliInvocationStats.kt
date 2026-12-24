@@ -32,7 +32,7 @@ internal data class CliInvocationStats(
 internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering): CliInvocationStats {
     val invocation = (rendering as? SourceRendering.ExactSource)?.invocation
     val kind = invocation?.executionKind
-    val numericalPolynomial = invocation != null && invocation.route is SourceProblemRoute.PolynomialTheory &&
+    val numericalPolynomial = invocation != null && invocation.route is SourceProblemRoute.Polynomial &&
         invocation.arithmetic == SourceArithmetic.NUMERICAL
     return CliInvocationStats(
         context.loadElapsedMs,

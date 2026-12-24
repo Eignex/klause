@@ -211,12 +211,12 @@ object SourceSetup {
     ): SourceRouteSelection {
         request.source.deferredSource?.let { deferred ->
             if (stop()) {
-                return SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null, stopReason(stop)), stop)
+                return SourceRouteSelection(request, request.declined(stopReason(stop)), stop)
             }
             return when (val prepared = deferred.prepare(request.source.settings, stop, request.boundCancellation)) {
                 is DeferredSourceOutcome.Declined -> {
                     val reason = if (stop()) stopReason(stop) else prepared.reason
-                    SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null, reason, prepared.detail), stop)
+                    SourceRouteSelection(request, request.declined(reason, prepared.detail), stop)
                 }
 
                 is DeferredSourceOutcome.Refuted -> SourceRouteSelection(request, SourceProblemRoute.Refuted, stop)
@@ -224,7 +224,7 @@ object SourceSetup {
                 is DeferredSourceOutcome.Ready -> {
                     if (stop()) {
                         return SourceRouteSelection(
-                            request, SourceProblemRoute.NativeFormula(null, stopReason(stop)), stop,
+                            request, request.declined(stopReason(stop)), stop,
                         )
                     }
                     val attached = request.source.witnessValidators.fold(prepared.attachment) { acc, validator ->
@@ -238,7 +238,7 @@ object SourceSetup {
         }
         request.source.formula?.let { formula ->
             if (request.callerObjective != null) {
-                return SourceRouteSelection(request, unscoredRoute(TerminationReason.Unsupported), stop)
+                return SourceRouteSelection(request, request.unscoredRoute(TerminationReason.Unsupported), stop)
             }
             if (formula is AttachedSourceFormula.Linear) {
                 formula.quadratic?.let { return prepareNumericalQuadraticSource(request, it, stop, onLpStats) }
@@ -254,15 +254,18 @@ object SourceSetup {
                 return SourceRouteSelection(request, SourceProblemRoute.Refuted, stop)
             is ExactRealCertificationOutcome.Declined ->
                 return SourceRouteSelection(
-                    request, SourceProblemRoute.NativeFormula(null, certified.reason, certified.detail), stop,
+                    request, request.declined(certified.reason, certified.detail), stop,
                 )
         }
         val activeRequest = if (problem === rawProblem) request else request.withCertifiedProblem(problem)
         if (problem.factors.any {
                 it is com.eignex.klause.factor.arithmetic.ExactRealEquality && it.value.algebraic == null
             }) {
-            val exact = if (activeRequest.callerObjective != null) unscoredRoute(TerminationReason.Unsupported)
-            else prepareExactRealSource(activeRequest, stop)
+            val exact = if (activeRequest.callerObjective != null) {
+                activeRequest.unscoredRoute(TerminationReason.Unsupported)
+            } else {
+                prepareExactRealSource(activeRequest, stop)
+            }
             return SourceRouteSelection(activeRequest, exact, stop)
         }
         val projections = (problem as? BakedProblem)?.factorProjections
@@ -302,7 +305,7 @@ object SourceSetup {
             nominalFloatOperands = activeRequest.engine.isWitnessOnly,
         )
         val selected = when {
-            activeRequest.callerObjective != null -> scoredRoute(route, stop)
+            activeRequest.callerObjective != null -> activeRequest.scoredRoute(route, stop)
             weighted != null && linearUnits == null && route is SourceProblemRoute.Finite ->
                 route.copy(preparedPlan = route.preparedPlan.withWeightedClauses(weighted))
             else -> route
@@ -361,12 +364,15 @@ object SourceSetup {
 }
 
 // The finite search behind [route] bound to a caller's score, or a decline when another procedure owns the source.
-private fun scoredRoute(route: SourceProblemRoute, stop: ExecutionControl): SourceProblemRoute = when (route) {
+private fun SourceSetupRequest.scoredRoute(
+    route: SourceProblemRoute,
+    stop: ExecutionControl,
+): SourceProblemRoute = when (route) {
     is SourceProblemRoute.Finite -> route.copy(preparedPlan = route.preparedPlan.withCallerScore())
 
     SourceProblemRoute.Refuted -> route
 
-    is SourceProblemRoute.NativeFormula -> unscoredRoute(route.preparationReason ?: TerminationReason.Unsupported)
+    is SourceProblemRoute.Declined -> unscoredRoute(route.reason)
 
     is SourceProblemRoute.UnsupportedOpen -> unscoredRoute(
         when {
@@ -376,12 +382,13 @@ private fun scoredRoute(route: SourceProblemRoute, stop: ExecutionControl): Sour
         },
     )
 
-    is SourceProblemRoute.OpenTheory, is SourceProblemRoute.PolynomialTheory ->
+    is SourceProblemRoute.OpenTheory, is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial,
+    is SourceProblemRoute.Functions ->
         unscoredRoute(TerminationReason.Unsupported)
 }
 
-private fun unscoredRoute(reason: TerminationReason): SourceProblemRoute.NativeFormula =
-    SourceProblemRoute.NativeFormula(null, reason, "a caller's score needs a finite route over a factor source")
+private fun SourceSetupRequest.unscoredRoute(reason: TerminationReason): SourceProblemRoute.Declined =
+    declined(reason, "a caller's score needs a finite route over a factor source")
 
 private fun stopReason(stop: ExecutionControl): TerminationReason {
     val deadline = stop.deadline()

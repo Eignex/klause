@@ -148,7 +148,7 @@ class FiniteExecutionTest {
         val invocation = program.prepareSourceExecution(SourceSetupRequest(program.sourceAttachment(),
             if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE, engine,
             objective = objective, maximize = maximize))
-        if (invocation.engineRoute is SourceProblemRoute.PolynomialTheory) return solvePolynomial(invocation, onSample)
+        if (invocation.engineRoute is SourceProblemRoute.Polynomial) return solvePolynomial(invocation, onSample)
         val request = SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), engine,
             presolveConfig = presolve, cancellation = ExecutionControl.Never, randomSeed = seed,
             toleranceCheck = if (floatPoints) null else exactPointsOnly(program.sourceProgram.problem),

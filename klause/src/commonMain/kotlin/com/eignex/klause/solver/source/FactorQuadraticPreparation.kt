@@ -37,7 +37,7 @@ internal fun prepareFactorQuadratic(
 
         is OpenPresolveResult.Tightened -> result.spec
     }
-    if (stop()) return SourceProblemRoute.NativeFormula(null)
+    if (stop()) return request.declined()
     val plan = request.boundCancellation.presolveBudget().observePreparation(
         PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, bounded, polynomialStop,
     ) { token, observation ->
@@ -52,19 +52,17 @@ internal fun prepareFactorQuadratic(
             prepared.withObjective(it, if (request.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE)
         } ?: prepared.withObjective(requireNotNull(request.objective), request.maximize)
     }
-    if (stop()) return SourceProblemRoute.NativeFormula(null)
-    val native = when (val execution = plan.execution) {
-        is PreparedExecution.Polynomial -> NativeSourceExecution.Polynomial(plan.polynomialRequest())
+    if (stop()) return request.declined()
+    return when (val execution = plan.execution) {
+        is PreparedExecution.Polynomial -> SourceProblemRoute.Polynomial(
+            plan.polynomialRequest(), PolynomialRouteForm.EXACT_OBJECTIVE, request.objective, request.maximize,
+        )
 
-        is PreparedExecution.NonlinearInteger -> NativeSourceExecution.IntegerPolynomial(
+        is PreparedExecution.NonlinearInteger -> SourceProblemRoute.IntegerPolynomial(
             NonlinearIntegerTheoryRequest(execution.source, plan),
         )
 
-        else -> null
-    }
-    if (native == null) {
-        return SourceProblemRoute.NativeFormula(
-            null,
+        else -> request.declined(
             if (plan.decline == PreparedPlanDecline.RESOURCE) {
                 TerminationReason.BudgetExhausted
             } else {
@@ -72,5 +70,4 @@ internal fun prepareFactorQuadratic(
             },
         )
     }
-    return SourceProblemRoute.NativeFormula(native)
 }

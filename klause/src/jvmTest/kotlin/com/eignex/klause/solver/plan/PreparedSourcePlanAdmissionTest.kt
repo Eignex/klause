@@ -33,7 +33,6 @@ import com.eignex.klause.solver.pipeline.integer.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.source.FiniteSolveShape
-import com.eignex.klause.solver.source.NativeSourceExecution
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.stats.SolveStats
@@ -119,8 +118,7 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
     @Test
     fun `admitted strategy should solve a nonlinear integer source`() {
         val captured = admitSmt("(declare-const n Int) (assert (= (* n n) 4))")
-        val route = assertIs<SourceProblemRoute.NativeFormula>(captured.model.pipelineRoute())
-        val request = assertIs<NativeSourceExecution.IntegerPolynomial>(route.execution).request
+        val request = assertIs<SourceProblemRoute.IntegerPolynomial>(captured.model.pipelineRoute()).request
 
         val execution = OpenTheoryPipeline.execute(request, engine = engine)
 

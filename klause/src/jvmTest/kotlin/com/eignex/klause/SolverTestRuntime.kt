@@ -76,7 +76,7 @@ internal object SolverTestRuntime {
             "y" to FloatSpec(0.0, 1.0),
             "square" to NamedConstraint((x * x) eq y),
         )).compile()
-        check(compiled.problem.pipelineRoute(compiled.minimize(y)) is SourceProblemRoute.PolynomialTheory)
+        check(compiled.problem.pipelineRoute(compiled.minimize(y)) is SourceProblemRoute.Polynomial)
     }
 
     private fun initializeSearch() {

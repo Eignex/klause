@@ -12,6 +12,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.PolynomialRouteForm
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -155,8 +156,12 @@ internal class RunContext(
     // The elapsed ceiling can stop routing before its work allowance is exhausted, so both are logged.
     fun logRoute(route: SourceProblemRoute, elapsedMs: Long) {
         val lane = when (route) {
-            is SourceProblemRoute.NativeFormula -> "native-formula"
-            is SourceProblemRoute.PolynomialTheory -> "polynomial"
+            is SourceProblemRoute.Polynomial -> when (route.form) {
+                PolynomialRouteForm.FACTOR_MODEL -> "polynomial"
+                PolynomialRouteForm.EXACT_OBJECTIVE, PolynomialRouteForm.ATTACHED_FORMULA -> "native-formula"
+            }
+            is SourceProblemRoute.IntegerPolynomial, is SourceProblemRoute.Functions,
+            is SourceProblemRoute.Declined -> "native-formula"
             is SourceProblemRoute.Finite -> "finite"
             is SourceProblemRoute.OpenTheory -> "open"
             is SourceProblemRoute.UnsupportedOpen -> "unsupported"
