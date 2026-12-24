@@ -4,7 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.CpIntId
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
@@ -24,6 +25,7 @@ import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
@@ -223,17 +225,22 @@ class PlannedSearchTest {
 
     @Test
     fun `open linear search should refute fixed real element contradiction during initialization`() {
-        val parsed = admitSmt(
-            """
-            (set-logic QF_LRA)
-            (declare-const b Bool)
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert b)
-            (assert (< (ite b x y) x))
-            """.trimIndent(),
+        val model = realProblem(
+            Clause(intArrayOf(Lit.make(0, true))),
+            Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Element.real(0, 2, intArrayOf(1, 0), indexOffset = 0),
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(2), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, BigFraction.MINUS_ONE),
+                LinearOp.LE,
+                BigFraction.ZERO,
+                strict = true,
+            ),
+            numBoolVars = 1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
-        val model = parsed.model
         val plan = model.componentPlan()
 
         plan.search(model, plan.cpSourceDomains(model), maxChecks = 0).use { planned ->

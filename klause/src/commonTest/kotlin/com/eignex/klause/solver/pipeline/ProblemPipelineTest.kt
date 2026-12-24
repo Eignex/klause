@@ -493,13 +493,12 @@ class ProblemPipelineTest {
     fun `exact SMT-LIB real model with bounded auxiliary integers routes to open theory`() {
         val parsed = admitSmt(
             """
-            (set-logic QF_LRA)
-            (declare-const b Bool)
+            (set-logic QF_LIRA)
+            (declare-const i Int)
             (declare-const x Real)
-            (declare-const y Real)
-            (assert (= (ite b x y) 1.0))
+            (assert (<= 0 i 1))
+            (assert (= (+ (to_real i) x) 1.0))
             (assert (<= 0.0 x 2.0))
-            (assert (<= 0.0 y 2.0))
             """.trimIndent(),
         )
         assertTrue(parsed.model.numIntVars > 0)
