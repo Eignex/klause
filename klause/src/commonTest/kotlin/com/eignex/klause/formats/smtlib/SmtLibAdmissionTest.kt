@@ -59,8 +59,7 @@ class SmtLibAdmissionTest {
     @Test
     fun `an open product beside a native arithmetic term should retain both operand coordinates`() {
         for (expression in listOf("(div x 3)", "(mod x 3)", "(abs x)", "(to_int (/ (to_real y) 2.0))")) {
-            val source = admitSmt("(declare-const x Int) (declare-const y Int) " +
-                "(assert (= (* x y) $expression))")
+            val source = admitAssertions("(= (* x y) $expression)", ints = "x y")
 
             val product = source.model.factors.filterIsInstance<Product>().single()
             assertEquals(source.intVarNames.values.toSet(), setOf(product.a, product.b))
@@ -128,10 +127,7 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `feasible integer scalar equations should retain exact linear witnesses`() {
-        val source = admitSmt(
-            "(declare-const x1 Int) (declare-const x2 Int) (declare-const x3 Int) (declare-const x4 Int) " +
-                "(assert (= (+ x1 x2) 9)) (assert (= x1 (* 3 x3))) (assert (= x2 (* 6 x4)))",
-        )
+        val source = admitAssertions("(= (+ x1 x2) 9)", "(= x1 (* 3 x3))", "(= x2 (* 6 x4))", ints = "x1 x2 x3 x4")
 
         val witness = source.satisfyingAssignment()
         val values = source.intVarNames.mapValues { (_, id) -> witness.intValue(id).toLong() }
@@ -143,17 +139,13 @@ class SmtLibAdmissionTest {
     @Test
     fun `refuted integer premises should not admit unsupported nonlinear syntax`() {
         assertFailsWith<UnsupportedSmtException> {
-            admitSmt("(declare-const x Int) (declare-const y Int) " +
-                "(assert (= (* 2 x) (+ (* 2 y) 1))) (assert (= (^ x (- 1)) 0))")
+            admitAssertions("(= (* 2 x) (+ (* 2 y) 1))", "(= (^ x (- 1)) 0)", ints = "x y")
         }
     }
 
     @Test
     fun `feasible open nonlinear premises should retain exact nonlinear source admission`() {
-        val source = admitSmt(
-            "(declare-const x Int) (declare-const y Int) " +
-                "(assert (= (* 2 x) (+ (* 2 y) 2))) (assert (= (* x y) 0))",
-        )
+        val source = admitAssertions("(= (* 2 x) (+ (* 2 y) 2))", "(= (* x y) 0)", ints = "x y")
 
         val invocation = prepareSource(source.source)
 
