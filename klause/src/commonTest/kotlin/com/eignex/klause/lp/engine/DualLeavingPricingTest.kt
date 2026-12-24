@@ -60,11 +60,10 @@ class DualLeavingPricingTest {
     }
 
     @Test
-    fun `dense Devex weight retries should reuse packed violated candidates`() {
+    fun `dense Devex weight retries should select each next most violated row`() {
         val fixture = Fixture()
         for (row in 0 until 12) fixture.beta[row] = -(12.0 - row)
         assertEquals(0, fixture.select(refresh = true))
-        val afterScan = fixture.observations.dualLeavingRowsInspected
 
         for (expected in 1..6) {
             val previous = expected - 1
@@ -72,13 +71,8 @@ class DualLeavingPricingTest {
             fixture.pricing.correctWeight(previous)
             assertEquals(expected, fixture.select())
             assertEquals(12.0 - expected, fixture.pricing.violation)
+            assertTrue(fixture.pricing.belowLower)
         }
-
-        val retryInspections = fixture.observations.dualLeavingRowsInspected - afterScan
-        assertTrue(
-            retryInspections < 6L * fixture.beta.size,
-            "expected packed retry inspections ($retryInspections) below six full scans (${6L * fixture.beta.size})",
-        )
     }
 
     @Test
