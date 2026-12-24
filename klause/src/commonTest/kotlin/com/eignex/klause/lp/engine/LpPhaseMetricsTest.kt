@@ -10,10 +10,7 @@ import kotlin.test.assertTrue
 class LpPhaseMetricsTest {
     @Test
     fun `an accepted source optimum should allocate no authoritative state`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 2.0, cost = 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(3.0), Relation.EQ, 1.0) { addRealVar(0.0, 2.0, cost = 1.0) }
         val events = ArrayList<LpPhaseMetrics>()
         val vetoed = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
 

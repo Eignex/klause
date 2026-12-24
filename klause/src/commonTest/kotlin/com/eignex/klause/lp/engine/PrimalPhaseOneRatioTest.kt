@@ -58,11 +58,10 @@ class PrimalPhaseOneRatioTest {
 
     @Test
     fun `incremental feasibility values should retain bound flips before the next pivot`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 1L)
-        val y = builder.addVar(0L, 3L, cost = 1L)
-        builder.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 2L)
-        RevisedSimplex(builder.build(Sense.MINIMIZE)).use { solver ->
+        RevisedSimplex(singleRowLp(longArrayOf(1L, 1L), Relation.GE, 2L) {
+            addVar(0L, 1L)
+            addVar(0L, 3L, cost = 1L)
+        }).use { solver ->
             val result = assertNotNull(solver.solvePrimal())
 
             assertEquals(listOf(1.0, 1.0), result.primal.toList())

@@ -293,11 +293,8 @@ class LpReplayTest {
 
     @Test
     fun `persistent replay should execute solve rebind and resolve through the seam`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 10L, cost = 1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
         val capture = LpCapture.capture(
-            builder.build(Sense.MINIMIZE),
+            singleRowLp(longArrayOf(1L), Relation.GE, 3L) { addVar(0L, 10L, cost = 1L) },
             persistentSettings("rebind"),
             listOf(
                 LpReplayEvent.Solve(),

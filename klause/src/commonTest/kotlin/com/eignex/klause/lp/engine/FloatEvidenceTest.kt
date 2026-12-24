@@ -33,10 +33,7 @@ class FloatEvidenceTest {
 
     @Test
     fun `a float deduction certificate should decline a reduced cost that needs an open side`() {
-        val model = LpBuilder().apply {
-            val x = addFreeVar(0L, null, cost = -1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addFreeVar(0L, null, cost = -1L) }
 
         assertNull(FloatDeductionCertificate.of(model, doubleArrayOf(0.0)))
     }
@@ -200,12 +197,7 @@ class FloatEvidenceTest {
 
     @Test
     fun `a farkas ray meeting an open column should fold in the row that bounds it and stay citable`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 1L)
-            val z = addOpenAboveVar(0L)
-            addRow(intArrayOf(z, x), longArrayOf(1L, -1L), Relation.GE, 1L)
-            addRow(intArrayOf(z), longArrayOf(1L), Relation.LE, 0L)
-        }.build(Sense.MINIMIZE)
+        val model = refutedOpenColumnModel()
         val base = listOf(doubleArrayOf(1.0, 1.0), doubleArrayOf(1.0, -1.0)).first { floatFarkasRay(model, it) != null }
 
         val relaxation = LpRelaxation(model, intArrayOf(0, 1), BooleanArray(2), 0L, intArrayOf(0, 1), intArrayOf())
@@ -218,12 +210,9 @@ class FloatEvidenceTest {
 
     @Test
     fun `an integral farkas ray should be checked at the finite side its exact combination meets`() {
-        val source = assertNotNull(
-            LpBuilder().apply {
-                val x = addOpenAboveVar(-1_000_000L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, -2_000_000L)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
-        )
+        val source = assertNotNull(singleRowLp(longArrayOf(1L), Relation.GE, -2_000_000L) {
+            addOpenAboveVar(-1_000_000L)
+        }.authoritativeModel())
         val model = assertNotNull(LpExactState(source).toWorkingModel())
 
         val refuted = listOf(1L, -1L).filter { refutesInBox(model, FloatEvidenceModel(model), longArrayOf(it)) }
@@ -259,12 +248,7 @@ class FloatEvidenceTest {
 
     @Test
     fun `a rounded float farkas ray should never rest on an open side`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 1L)
-            val z = addOpenAboveVar(0L)
-            addRow(intArrayOf(z, x), longArrayOf(1L, -1L), Relation.GE, 1L)
-            addRow(intArrayOf(z), longArrayOf(1L), Relation.LE, 0L)
-        }.build(Sense.MINIMIZE)
+        val model = refutedOpenColumnModel()
         val base = listOf(doubleArrayOf(1.0, 1.0), doubleArrayOf(1.0, -1.0)).first { floatFarkasRay(model, it) != null }
 
         val rays = listOf(1.0 + 1e-9, 1.0 - 1e-9).map { floatFarkasRay(model, doubleArrayOf(base[0], base[1] * it)) }
@@ -278,14 +262,7 @@ class FloatEvidenceTest {
 
     @Test
     fun `a tiny reduced cost on an open side should not raise the bound past the optimum`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 10L, cost = 1L)
-            val z = addOpenAboveVar(0L)
-            val u = addVar(0L, 100_000_000L)
-            addRow(intArrayOf(z, u), longArrayOf(1L, -1L), Relation.EQ, 100_000_000L)
-        }.build(Sense.MINIMIZE)
-
-        val bound = FloatDeductionCertificate.of(model, doubleArrayOf(5e-8))?.lowerBound
+        val bound = FloatDeductionCertificate.of(openColumnModel(), doubleArrayOf(5e-8))?.lowerBound
 
         assertTrue(bound == null || bound <= 0.0, "bound $bound")
     }
@@ -346,6 +323,14 @@ class FloatEvidenceTest {
         assertEquals(emptyList(), certificate.integralObjectiveRows()?.toList())
         assertEquals(2.0, certificate.roundedLowerBound)
     }
+
+    // z - x >= 1 and z <= 0 for a binary x and an open z of at least 0.
+    private fun refutedOpenColumnModel() = LpBuilder().apply {
+        val x = addVar(0L, 1L)
+        val z = addOpenAboveVar(0L)
+        addRow(intArrayOf(z, x), longArrayOf(1L, -1L), Relation.GE, 1L)
+        addRow(intArrayOf(z), longArrayOf(1L), Relation.LE, 0L)
+    }.build(Sense.MINIMIZE)
 
     // min x over z - u = 1e8 with z open above and u in [0, 1e8]: the row bounds z by 2e8 through u's upper side.
     private fun openColumnModel() = LpBuilder().apply {

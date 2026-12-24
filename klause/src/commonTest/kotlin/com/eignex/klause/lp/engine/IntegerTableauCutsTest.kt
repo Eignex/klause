@@ -177,10 +177,9 @@ class IntegerTableauCutsTest {
     @Test
     fun `continuous and synthetic lower bounds should decline at the tableau entry point`() {
         for (continuous in listOf(false, true)) {
-            val builder = LpBuilder()
-            if (continuous) builder.addRealVar(0.0, 3.0) else builder.addFreeVar(null, null)
-            builder.addRow(mapOf(0 to 2L), Relation.LE, 3)
-            val model = builder.build(Sense.MINIMIZE)
+            val model = singleRowLp(longArrayOf(2L), Relation.LE, 3L) {
+                if (continuous) addRealVar(0.0, 3.0) else addFreeVar(null, null)
+            }
 
             val cuts = integerTableauCuts(
                 model,
@@ -215,11 +214,8 @@ class IntegerTableauCutsTest {
 
     @Test
     fun `a cancelled extraction should read no tableau rows`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0, 5)
-        builder.addRow(mapOf(x to 2L), Relation.LE, 3)
-        val model = builder.build(Sense.MINIMIZE)
-        val basis = Basis(intArrayOf(x), Array(model.numVars) { VarStatus.AT_LOWER })
+        val model = singleRowLp(longArrayOf(2L), Relation.LE, 3L) { addVar(0L, 5L) }
+        val basis = Basis(intArrayOf(0), Array(model.numVars) { VarStatus.AT_LOWER })
 
         val cuts = integerTableauCuts(model, basis, doubleArrayOf(1.5),
             TableauCutRequest(8, 8, ExecutionControl { true }))
@@ -229,11 +225,8 @@ class IntegerTableauCutsTest {
 
     @Test
     fun `extraction should charge its modeled work to the caller`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0, 5)
-        builder.addRow(mapOf(x to 2L), Relation.LE, 3)
-        val model = builder.build(Sense.MINIMIZE)
-        val basis = Basis(intArrayOf(x), Array(model.numVars) { VarStatus.AT_LOWER })
+        val model = singleRowLp(longArrayOf(2L), Relation.LE, 3L) { addVar(0L, 5L) }
+        val basis = Basis(intArrayOf(0), Array(model.numVars) { VarStatus.AT_LOWER })
         var charged = 0L
 
         val cuts = integerTableauCuts(model, basis, doubleArrayOf(1.5),

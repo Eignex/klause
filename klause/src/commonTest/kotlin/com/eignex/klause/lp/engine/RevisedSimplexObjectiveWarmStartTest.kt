@@ -12,36 +12,28 @@ import kotlin.test.assertTrue
 class RevisedSimplexObjectiveWarmStartTest {
     @Test
     fun `a basis kept from an infeasible repair should be priced before reporting an optimum`() {
-        val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
-        val y = builder.addOpenAboveVar(0)
-        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.EQ, 1)
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val trail = openDifferenceTrail()
         RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
             assertNull(solver.solvePrimal())
             assertTrue(trail.push())
-            assertTrue(trail.assertBound(x, true, ExactLpSide(ExactLpNumber.of(0L)), 0L))
+            assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(0L)), 0L))
             assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
             assertNull(solver.resolveBounds())
             assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
             assertTrue(trail.pop(0))
-            assertTrue(trail.assertBound(x, true, ExactLpSide(ExactLpNumber.of(3L)), 1L))
+            assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(3L)), 1L))
             assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
 
             val result = assertNotNull(solver.resolveBounds())
 
             assertEquals(-3.0, result.objective)
-            assertEquals(2.0, result.primal[y])
+            assertEquals(2.0, result.primal[1])
         }
     }
 
     @Test
     fun `unbounded objective candidates should reuse feasible factors after objective adoption`() {
-        val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
-        val y = builder.addOpenAboveVar(0)
-        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.EQ, 1)
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val trail = openDifferenceTrail()
         RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
             assertNull(solver.solvePrimal())
             assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
@@ -62,21 +54,17 @@ class RevisedSimplexObjectiveWarmStartTest {
 
     @Test
     fun `bounding an unbounded objective should repair its primal basis before reporting an optimum`() {
-        val builder = LpBuilder()
-        val x = builder.addOpenAboveVar(0, cost = -1)
-        val y = builder.addOpenAboveVar(0)
-        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.EQ, 1)
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val trail = openDifferenceTrail()
         RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
             assertNull(solver.solvePrimal())
-            assertTrue(trail.assertBound(x, true, ExactLpSide(ExactLpNumber.of(3L)), 0L))
+            assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(3L)), 0L))
             assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
 
             val result = assertNotNull(solver.resolveBounds())
 
             assertEquals(-3.0, result.objective)
-            assertEquals(3.0, result.primal[x])
-            assertEquals(2.0, result.primal[y])
+            assertEquals(3.0, result.primal[0])
+            assertEquals(2.0, result.primal[1])
             assertEquals(
                 BigFraction.ofLong(-3L),
                 certifyLpResult(assertNotNull(trail.state.toWorkingModel()), solver, result).lowerBound,
@@ -226,4 +214,12 @@ class RevisedSimplexObjectiveWarmStartTest {
         assertNull(cancelled)
         assertNull(exhausted)
     }
+
+    // Minimizes -x subject to x - y = 1 with both columns open above 0, which is unbounded.
+    private fun openDifferenceTrail() = LpBoundTrail(
+        assertNotNull(singleRowLp(longArrayOf(1, -1), Relation.EQ, 1) {
+            addOpenAboveVar(0, cost = -1)
+            addOpenAboveVar(0)
+        }.authoritativeModel()),
+    )
 }

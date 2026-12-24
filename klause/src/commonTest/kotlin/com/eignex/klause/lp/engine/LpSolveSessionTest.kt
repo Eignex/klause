@@ -18,10 +18,9 @@ import kotlin.test.assertTrue
 class LpSolveSessionTest {
     @Test
     fun `retained solves should continue exact pivots under an extended caller allowance`() {
-        val model = LpBuilder().apply {
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.EQ, 1.0) {
             addRealVar(0.0, 2.0)
-            addRealRow(intArrayOf(0), doubleArrayOf(1.0), Relation.EQ, 1.0)
-        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        }.authorityWorkingModel()
         val factory = persistentEngineFactory { request ->
             val delegate = request.production()
             object : PersistentLpSolver by delegate {
@@ -48,10 +47,7 @@ class LpSolveSessionTest {
 
     @Test
     fun `float-only cursors should pause after spending work on a stopped solve`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 5.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
+        val model = ownerModel(upper = 5.0)
         val factory = persistentEngineFactory { request ->
             val delegate = request.production()
             object : PersistentLpSolver by delegate {
@@ -76,10 +72,7 @@ class LpSolveSessionTest {
 
     @Test
     fun `float-only cursors should resume without certifying a refused optimum`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 5.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
+        val model = ownerModel(upper = 5.0)
         var proposals = 0
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ ->
             error("float-only completion must not certify")
@@ -102,10 +95,7 @@ class LpSolveSessionTest {
 
     @Test
     fun `query observations should capture exact bounds before retained solves`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 5.0, cost = 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val trail = LpBoundTrail(assertNotNull(ownerModel(upper = 5.0, cost = 1.0).authoritativeModel()))
         val captures = ArrayList<ByteArray>()
         val queries = ArrayList<LpQueryObservation>()
         val pricing = LpPricingOptions(tieSeed = 7L)
@@ -119,7 +109,7 @@ class LpSolveSessionTest {
             assertEquals(BigFraction.ONE,
                 owner.solve(assertNotNull(trail.state.ownerWorkingModel()), workLimit = 100_000L).lowerBound)
             assertTrue(trail.push())
-            assertTrue(trail.assertBound(x, false, ExactLpSide(ExactLpNumber.of(3L)), 7L))
+            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 7L))
             assertEquals(BigFraction.ofLong(3L),
                 owner.solve(assertNotNull(trail.state.ownerWorkingModel()), workLimit = 200_000L).lowerBound)
         }
@@ -131,19 +121,14 @@ class LpSolveSessionTest {
         assertTrue(queries.all { it.claim == LpClaim.ATTAINED_OPTIMUM && !it.componentSplit })
         assertTrue(queries.all { it.pricing === pricing })
         assertEquals(BigFraction.ZERO,
-            assertNotNull(LpExactCapture.decode(captures[0]).initialState.model.column(x).bounds.lower).number.value)
+            assertNotNull(LpExactCapture.decode(captures[0]).initialState.model.column(0).bounds.lower).number.value)
         assertEquals(BigFraction.ofLong(3L),
-            assertNotNull(LpExactCapture.decode(captures[1]).initialState.model.column(x).bounds.lower).number.value)
+            assertNotNull(LpExactCapture.decode(captures[1]).initialState.model.column(0).bounds.lower).number.value)
     }
 
     @Test
     fun `cursor queries should be observed once when numerical work starts`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val x = builder.addRealVar(0.0, 5.0, cost = 1.0)
-            builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        }
-        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
+        val model = separateRowsModel(1.0, 1.0)
         var observations = 0
         val context = LpSolveContext(onQuery = { observations++ })
 
@@ -164,10 +149,7 @@ class LpSolveSessionTest {
 
     @Test
     fun `failed query observers should release borrowed views and permit another solve`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 5.0, cost = 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
+        val model = ownerModel(upper = 5.0, cost = 1.0)
         val primary = IllegalArgumentException("capture stopped")
         val factory = RecordingLpEngineFactory()
         val queries = ArrayList<LpQueryObservation>()
@@ -190,12 +172,7 @@ class LpSolveSessionTest {
 
     @Test
     fun `component cursors should reuse unchanged child results without resumable support`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 5.0, cost = 1.0)
-        val y = builder.addRealVar(0.0, 5.0, cost = 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        builder.addRealRow(intArrayOf(y), doubleArrayOf(1.0), Relation.GE, 2.0)
-        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
+        val model = separateRowsModel(1.0, 2.0)
         var cold = 0
         var retained = 0
         val factory = persistentEngineFactory { request ->
@@ -229,12 +206,7 @@ class LpSolveSessionTest {
     @Test
     fun `paused solve work should be charged once before certification`() {
         for (split in listOf(false, true)) {
-            val builder = LpBuilder()
-            val x = builder.addRealVar(0.0, 5.0, cost = 1.0)
-            val y = builder.addRealVar(0.0, 5.0, cost = 1.0)
-            builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-            builder.addRealRow(intArrayOf(y), doubleArrayOf(1.0), Relation.GE, 2.0)
-            val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
+            val model = separateRowsModel(1.0, 2.0)
             val baseline = LpStatsSink(LpRoute.STANDALONE)
             val expected = LpSolveSession(componentSplit = split).use { owner ->
                 owner.solve(model, observer = baseline.certificationObserver())
@@ -283,16 +255,7 @@ class LpSolveSessionTest {
 
     @Test
     fun `retained solves should use a per call work allowance independent of construction`() {
-        val model = assertNotNull(
-            LpExactState(
-                assertNotNull(
-                    LpBuilder().apply {
-                        val x = addRealVar(0.0, 5.0, cost = 1.0)
-                        addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-                    }.build(Sense.MINIMIZE).authoritativeModel(),
-                ),
-            ).ownerWorkingModel(),
-        )
+        val model = ownerModel(upper = 5.0, cost = 1.0)
         val allowances = ArrayList<LpFloatAllowance?>()
         val factory = persistentEngineFactory { request ->
             val delegate = request.production()
@@ -316,16 +279,7 @@ class LpSolveSessionTest {
 
     @Test
     fun `solve failures should preserve the primary error and retire owned factors`() {
-        val model = assertNotNull(
-            LpExactState(
-                assertNotNull(
-                    LpBuilder().apply {
-                        val x = addRealVar(0.0, 2.0)
-                        addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-                    }.build(Sense.MINIMIZE).authoritativeModel(),
-                ),
-            ).ownerWorkingModel(),
-        )
+        val model = ownerModel(upper = 2.0)
         val primary = IllegalArgumentException("solve")
         val cleanup = IllegalStateException("close")
         var closed = 0
@@ -353,12 +307,7 @@ class LpSolveSessionTest {
     @Test
     fun `retained solves should match fresh proofs across bounds and pops`() {
         for (split in listOf(false, true)) {
-            val builder = LpBuilder()
-            repeat(2) {
-                val x = builder.addRealVar(0.0, 5.0, cost = 1.0)
-                builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-            }
-            val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            val trail = LpBoundTrail(assertNotNull(separateRowsModel(1.0, 1.0).authoritativeModel()))
             val factory = RecordingLpEngineFactory()
             LpSolveSession(LpSolveContext(factory), componentSplit = split).use { owner ->
                 assertEquals(
@@ -389,16 +338,7 @@ class LpSolveSessionTest {
 
     @Test
     fun `release should retire factors and permit a fresh numerical lifetime`() {
-        val model = assertNotNull(
-            LpExactState(
-                assertNotNull(
-                    LpBuilder().apply {
-                        val x = addRealVar(0.0, 2.0, cost = 1.0)
-                        addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-                    }.build(Sense.MINIMIZE).authoritativeModel(),
-                ),
-            ).ownerWorkingModel(),
-        )
+        val model = ownerModel(upper = 2.0, cost = 1.0)
         var opened = 0
         var closed = 0
         val factory = persistentEngineFactory { request ->
@@ -463,4 +403,18 @@ class LpSolveSessionTest {
             assertEquals(BigFraction.ZERO, assertNotNull(funded.bound).value)
         }
     }
+
+    // x >= 1 for one continuous column on [0, upper].
+    private fun ownerModel(upper: Double, cost: Double = 0.0): LpModel =
+        assertNotNull(singleRealRowLp(doubleArrayOf(1.0), Relation.GE, 1.0) {
+            addRealVar(0.0, upper, cost = cost)
+        }.authorityState().ownerWorkingModel())
+
+    // One continuous column of cost 1 on [0, 5] for every bound, each at least that bound by a row of its own.
+    private fun separateRowsModel(vararg bounds: Double): LpModel = assertNotNull(LpBuilder().apply {
+        repeat(bounds.size) { addRealVar(0.0, 5.0, cost = 1.0) }
+        for ((column, bound) in bounds.withIndex()) {
+            addRealRow(intArrayOf(column), doubleArrayOf(1.0), Relation.GE, bound)
+        }
+    }.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
 }

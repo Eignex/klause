@@ -36,10 +36,7 @@ private object LpWave0ReplaySlice {
 
         val infeasible = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L) }
 
-        val continuous = LpBuilder().apply {
-            val x = addRealVar(0.0, 10.0, cost = 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 3.0)
-        }.build(Sense.MINIMIZE)
+        val continuous = singleRealRowLp(doubleArrayOf(1.0), Relation.GE, 3.0) { addRealVar(0.0, 10.0, cost = 1.0) }
 
         val boundedSettings = LpReplaySettings(
             label = LABEL,
@@ -134,10 +131,9 @@ class LpReplayReferenceTest {
 
     @Test
     fun `an unattained strict infimum should keep the persistent bound and general witness separate`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0, cost = 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 0.0, strict = true)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.GE, 0.0, strict = true) {
+            addRealVar(0.0, 1.0, cost = 1.0)
+        }
         val settings = LpReplaySettings(
             label = "strict-infimum",
             seed = LpWave0ReplaySlice.SEED,

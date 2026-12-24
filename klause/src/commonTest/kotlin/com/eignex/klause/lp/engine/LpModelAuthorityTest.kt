@@ -25,10 +25,7 @@ class LpModelAuthorityTest {
 
     @Test
     fun `a continuous row should not make its logical column integral`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 2.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(0.5), Relation.LE, 1.0)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(0.5), Relation.LE, 1.0) { addRealVar(0.0, 2.0) }
 
         val exact = assertNotNull(model.authoritativeModel())
 
@@ -37,10 +34,7 @@ class LpModelAuthorityTest {
 
     @Test
     fun `cancellation should not publish a strict witness`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 0.0, strict = true)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.GE, 0.0, strict = true) { addRealVar(0.0, 1.0) }
 
         val result = solveAndCertify(model, cancellation = ExecutionControl { true })
 

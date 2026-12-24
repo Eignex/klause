@@ -12,12 +12,11 @@ import kotlin.test.assertTrue
 class LpRowBoundsTest {
     @Test
     fun `a real interval with no integer row activity should yield a conflict bound`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 1L)
-            val y = addVar(0L, 1L)
-            val r = addRealVar(0.25, 0.75)
-            addRow(intArrayOf(x, y, r), longArrayOf(1L, 1L, 1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val model = singleRowLp(longArrayOf(1L, 1L, 1L), Relation.EQ, 1L) {
+            addVar(0L, 1L)
+            addVar(0L, 1L)
+            addRealVar(0.25, 0.75)
+        }.authorityWorkingModel()
 
         val bounds = mixedRowBounds(model)
 
@@ -26,12 +25,7 @@ class LpRowBoundsTest {
 
     @Test
     fun `integer row residues should exclude a binary endpoint left by interval projection`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 1L)
-            val y = addVar(0L, 2L)
-            val r = addRealVar(0.0, 1.0)
-            addRow(intArrayOf(x, y, r), longArrayOf(3L, 4L, 1L), Relation.EQ, 5L)
-        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val model = residueModel(1.0).authorityWorkingModel()
 
         val bounds = mixedRowBounds(model)
 
@@ -41,17 +35,11 @@ class LpRowBoundsTest {
     @Test
     fun `integer row residues should retain source shifts and signed coefficients`() {
         for (sign in listOf(-1L, 1L)) {
-            val model = LpBuilder().apply {
-                val x = addVar(3L, 4L)
-                val y = addVar(0L, 2L)
-                val r = addRealVar(0.0, 1.0)
-                addRow(
-                    intArrayOf(x, y, r),
-                    longArrayOf(3L * sign, 4L, 1L),
-                    Relation.EQ,
-                    if (sign > 0L) 14L else -7L,
-                )
-            }.build(Sense.MINIMIZE).authorityWorkingModel()
+            val model = singleRowLp(longArrayOf(3L * sign, 4L, 1L), Relation.EQ, if (sign > 0L) 14L else -7L) {
+                addVar(3L, 4L)
+                addVar(0L, 2L)
+                addRealVar(0.0, 1.0)
+            }.authorityWorkingModel()
 
             val bounds = mixedRowBounds(model)
 
@@ -66,12 +54,7 @@ class LpRowBoundsTest {
 
     @Test
     fun `integer row residues should decline an absent real interval endpoint`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 1L)
-            val y = addVar(0L, 2L)
-            val r = addRealVar(0.0, null)
-            addRow(intArrayOf(x, y, r), longArrayOf(3L, 4L, 1L), Relation.EQ, 5L)
-        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val model = residueModel(null).authorityWorkingModel()
 
         val bounds = mixedRowBounds(model)
 
@@ -80,13 +63,7 @@ class LpRowBoundsTest {
 
     @Test
     fun `strict real endpoints should exclude an equal integer residue`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 1L)
-            val y = addVar(0L, 2L)
-            val r = addRealVar(0.0, 1.0)
-            addRow(intArrayOf(x, y, r), longArrayOf(3L, 4L, 1L), Relation.EQ, 5L)
-        }.build(Sense.MINIMIZE)
-        val exact = assertNotNull(source.authoritativeModel())
+        val exact = assertNotNull(residueModel(1.0).authoritativeModel())
         val real = exact.column(2)
         val changed = exact.withBoundColumns(
             List(exact.numVars) {
@@ -106,12 +83,11 @@ class LpRowBoundsTest {
 
     @Test
     fun `row projections should retain independent bounds across integral coordinates`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 5L)
-            val y = addVar(0L, 4L)
-            val r = addRealVar(0.0, 1.0)
-            addRow(intArrayOf(x, y, r), longArrayOf(1L, 2L, 1L), Relation.LE, 4L)
-        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val model = singleRowLp(longArrayOf(1L, 2L, 1L), Relation.LE, 4L) {
+            addVar(0L, 5L)
+            addVar(0L, 4L)
+            addRealVar(0.0, 1.0)
+        }.authorityWorkingModel()
 
         val bounds = mixedRowBounds(model)
 
@@ -124,17 +100,11 @@ class LpRowBoundsTest {
         for (origin in listOf(0L, 3L)) {
             for (sign in listOf(-1.0, 1.0)) {
                 for (strict in listOf(false, true)) {
-                    val model = LpBuilder().apply {
-                        val x = addVar(origin, origin + 2L)
-                        val r = addRealVar(0.0, 1.0)
-                        addRealRow(
-                            intArrayOf(x, r),
-                            doubleArrayOf(sign, 1.0),
-                            Relation.GE,
-                            if (sign > 0.0) origin.toDouble() + 2.0 else -origin.toDouble(),
-                            strict = strict,
-                        )
-                    }.build(Sense.MINIMIZE).authorityWorkingModel()
+                    val rhs = if (sign > 0.0) origin.toDouble() + 2.0 else -origin.toDouble()
+                    val model = singleRealRowLp(doubleArrayOf(sign, 1.0), Relation.GE, rhs, strict = strict) {
+                        addVar(origin, origin + 2L)
+                        addRealVar(0.0, 1.0)
+                    }.authorityWorkingModel()
 
                     val bound = mixedRowBounds(model).single()
 
@@ -197,16 +167,10 @@ class LpRowBoundsTest {
     @Test
     fun `mixed rows should project fractional real endpoints onto both integer bound directions`() {
         for (sign in listOf(-1.0, 1.0)) {
-            val model = LpBuilder().apply {
-                val x = addVar(0L, 1L, cost = 2L)
-                val r = addRealVar(0.0, 0.25, cost = 0.5)
-                addRealRow(
-                    intArrayOf(x, r),
-                    doubleArrayOf(sign, 1.0),
-                    Relation.GE,
-                    if (sign > 0.0) 0.75 else -0.25,
-                )
-            }.build(Sense.MINIMIZE).authorityWorkingModel()
+            val model = singleRealRowLp(doubleArrayOf(sign, 1.0), Relation.GE, if (sign > 0.0) 0.75 else -0.25) {
+                addVar(0L, 1L, cost = 2L)
+                addRealVar(0.0, 0.25, cost = 0.5)
+            }.authorityWorkingModel()
 
             val bounds = mixedRowBounds(model)
 
@@ -220,11 +184,10 @@ class LpRowBoundsTest {
 
     @Test
     fun `strict row endpoints should exclude an equal integer coordinate`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 2L)
-            val r = addRealVar(0.0, 0.25)
-            addRealRow(intArrayOf(x, r), doubleArrayOf(1.0, 1.0), Relation.GE, 1.25, strict = true)
-        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val model = singleRealRowLp(doubleArrayOf(1.0, 1.0), Relation.GE, 1.25, strict = true) {
+            addVar(0L, 2L)
+            addRealVar(0.0, 0.25)
+        }.authorityWorkingModel()
 
         val bound = mixedRowBounds(model).single()
 
@@ -235,11 +198,10 @@ class LpRowBoundsTest {
 
     @Test
     fun `an absent supporting real endpoint should not use the working probe bound`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 1L)
-            val r = addRealVar(null, null)
-            addRealRow(intArrayOf(x, r), doubleArrayOf(1.0, 1.0), Relation.GE, 0.75)
-        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val model = singleRealRowLp(doubleArrayOf(1.0, 1.0), Relation.GE, 0.75) {
+            addVar(0L, 1L)
+            addRealVar(null, null)
+        }.authorityWorkingModel()
 
         val bounds = mixedRowBounds(model)
 
@@ -248,13 +210,10 @@ class LpRowBoundsTest {
 
     @Test
     fun `row certificates should not cross supporting bound rollback`() {
-        val source = assertNotNull(
-            LpBuilder().apply {
-                val x = addVar(0L, 1L)
-                val r = addRealVar(0.0, 1.0)
-                addRealRow(intArrayOf(x, r), doubleArrayOf(1.0, 1.0), Relation.GE, 0.75)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
-        )
+        val source = assertNotNull(singleRealRowLp(doubleArrayOf(1.0, 1.0), Relation.GE, 0.75) {
+            addVar(0L, 1L)
+            addRealVar(0.0, 1.0)
+        }.authoritativeModel())
         val trail = LpBoundTrail(source)
         assertTrue(trail.push())
         assertTrue(
@@ -274,11 +233,10 @@ class LpRowBoundsTest {
 
     @Test
     fun `cancelled row certification should discard its deductions`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 1L)
-            val r = addRealVar(0.0, 0.25)
-            addRealRow(intArrayOf(x, r), doubleArrayOf(1.0, 1.0), Relation.GE, 0.75)
-        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val model = singleRealRowLp(doubleArrayOf(1.0, 1.0), Relation.GE, 0.75) {
+            addVar(0L, 1L)
+            addRealVar(0.0, 0.25)
+        }.authorityWorkingModel()
 
         val bounds = mixedRowBounds(model, ExecutionControl { true })
 
@@ -287,11 +245,10 @@ class LpRowBoundsTest {
 
     @Test
     fun `oversized row arithmetic should withhold coordinate deductions`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 1L)
-            val r = addRealVar(0.0, 0.25)
-            addRealRow(intArrayOf(x, r), doubleArrayOf(1.0e40, 1.0), Relation.GE, 0.75e40)
-        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val model = singleRealRowLp(doubleArrayOf(1.0e40, 1.0), Relation.GE, 0.75e40) {
+            addVar(0L, 1L)
+            addRealVar(0.0, 0.25)
+        }.authorityWorkingModel()
 
         val bounds = mixedRowBounds(model)
 
@@ -422,4 +379,12 @@ class LpRowBoundsTest {
 
         assertTrue(bounds.none { it.column == 0 })
     }
+
+    // 3x + 4y + r = 5 over binary x, y up to 2 and a continuous r of at least 0.
+    private fun residueModel(realUpper: Double?): LpModel =
+        singleRowLp(longArrayOf(3L, 4L, 1L), Relation.EQ, 5L) {
+            addVar(0L, 1L)
+            addVar(0L, 2L)
+            addRealVar(0.0, realUpper)
+        }
 }

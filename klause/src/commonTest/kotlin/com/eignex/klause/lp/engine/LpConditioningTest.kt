@@ -8,12 +8,10 @@ class LpConditioningTest {
 
     @Test
     fun `coefficients spanning decades should fall outside the no-scaling window`() {
-        val b = LpBuilder()
-        b.addVar(0L, 5L, cost = 1L)
-        b.addVar(0L, 5L, cost = 1L)
-        b.addRow(intArrayOf(0, 1), longArrayOf(1L, 1_000_000L), Relation.LE, 10L)
-
-        val spread = lpConditioning(b.build(Sense.MINIMIZE))
+        val spread = lpConditioning(singleRowLp(longArrayOf(1L, 1_000_000L), Relation.LE, 10L) {
+            addVar(0L, 5L, cost = 1L)
+            addVar(0L, 5L, cost = 1L)
+        })
 
         assertEquals(1.0, spread.minValue)
         assertEquals(1_000_000.0, spread.maxValue)
@@ -23,11 +21,9 @@ class LpConditioningTest {
 
     @Test
     fun `conditioning should exclude slack columns from the matrix ratio`() {
-        val b = LpBuilder()
-        b.addVar(0L, 5L, cost = 1L)
-        b.addRow(intArrayOf(0), longArrayOf(1_000_000L), Relation.LE, 10L)
-
-        val spread = lpConditioning(b.build(Sense.MINIMIZE))
+        val spread = lpConditioning(singleRowLp(longArrayOf(1_000_000L), Relation.LE, 10L) {
+            addVar(0L, 5L, cost = 1L)
+        })
 
         assertEquals(1, spread.entries)
         assertEquals(1.0, spread.matrixRatio)

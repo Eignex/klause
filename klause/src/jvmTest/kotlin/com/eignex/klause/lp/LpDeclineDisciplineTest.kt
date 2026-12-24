@@ -50,6 +50,7 @@ import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.TableauCuts
+import com.eignex.klause.lp.engine.singleRealRowLp
 import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
@@ -285,10 +286,7 @@ class LpDeclineDisciplineTest {
 
     @Test
     fun `standalone feasible proof ladder should not surface SAT or optimum after decline`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.EQ, 0.5)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.EQ, 0.5) { addRealVar(0.0, 1.0) }
         val harness = harness()
 
         val declined = solveAndCertify(model, componentSplit = false, context = harness.context)

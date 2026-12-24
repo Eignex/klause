@@ -87,10 +87,7 @@ class SafeObjectiveBoundTest {
     @Test
     fun `exact and projected variable bounds should retain finite support on an open column`() {
         // maximize x subject to x <= 5, x open above.
-        val b = LpBuilder()
-        val x = b.addFreeVar(0L, null, cost = -1L)
-        b.addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 5L)
-        val model = b.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.LE, 5L) { addFreeVar(0L, null, cost = -1L) }
         val result = assertNotNull(RevisedSimplex(model).solvePrimal())
 
         val exact = model.exactVariableBound(result, maximize = true)
@@ -102,10 +99,7 @@ class SafeObjectiveBoundTest {
 
     @Test
     fun `continuous objective bounds should retain their fractional units`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0, cost = 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.EQ, 1.0)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(2.0), Relation.EQ, 1.0) { addRealVar(0.0, 1.0, cost = 1.0) }
         val duals = doubleArrayOf(0.5)
 
         assertEquals(null, model.exactObjectiveLowerBoundCeil(duals))
@@ -146,10 +140,7 @@ class SafeObjectiveBoundTest {
 
     @Test
     fun `safe bound should decline nonfinite or malformed inputs`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.EQ, 0.5)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.EQ, 0.5) { addRealVar(0.0, 1.0) }
 
         for (dual in listOf(doubleArrayOf(), doubleArrayOf(Double.NaN), doubleArrayOf(Double.POSITIVE_INFINITY))) {
             assertEquals(null, safeObjectiveLowerBound(model, dual))

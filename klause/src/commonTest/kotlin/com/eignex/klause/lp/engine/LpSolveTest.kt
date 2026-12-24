@@ -18,10 +18,7 @@ import kotlin.test.assertTrue
 class LpSolveTest {
     @Test
     fun `standalone certification should honor direct basis allowances independently of refinement`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 2.0, cost = 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(3.0), Relation.EQ, 1.0) { addRealVar(0.0, 2.0, cost = 1.0) }
         for (dimension in listOf(0, 1)) {
             val context = LpSolveContext(
                 certificationPolicy = LpCertificationPolicy { certifier, success ->
@@ -45,10 +42,7 @@ class LpSolveTest {
 
     @Test
     fun `numerical refutations should carry no exact proof package`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.GE, 4.0)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(3.0), Relation.GE, 4.0) { addRealVar(0.0, 1.0) }
         val context = LpSolveContext(
             certificationPolicy = LpCertificationPolicy { _, _ -> error("exact certification was requested") },
             numericalDeductions = true,
@@ -70,10 +64,7 @@ class LpSolveTest {
 
     @Test
     fun `a numerical projected float optimum the engine declares optimal should be accepted on the projected solve`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 10.0, cost = 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.GE, 3.0)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(2.0), Relation.GE, 3.0) { addRealVar(0.0, 10.0, cost = 1.0) }
         val displaced = generalEngineFactory { _, production ->
             val engine = production()
             object : LpSolver by engine {
@@ -101,10 +92,7 @@ class LpSolveTest {
 
     @Test
     fun `numerical refutations should require an infeasibility declared on the current model`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.GE, 4.0)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(3.0), Relation.GE, 4.0) { addRealVar(0.0, 1.0) }
         val retained = model.authorityWorkingModel()
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false },
             numericalDeductions = true)
@@ -123,10 +111,7 @@ class LpSolveTest {
 
     @Test
     fun `an infeasibility the engine declares should refute uncited when its ray fails the check`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.GE, 4.0)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(3.0), Relation.GE, 4.0) { addRealVar(0.0, 1.0) }
         val solver = UnsolvedLp(doubleArrayOf(0.0))
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false },
             numericalDeductions = true)
@@ -141,10 +126,7 @@ class LpSolveTest {
 
     @Test
     fun `a numerical refutation cancelled during its check should decide nothing`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.GE, 4.0)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(3.0), Relation.GE, 4.0) { addRealVar(0.0, 1.0) }
         var cancelled = false
         val solver = object : UnsolvedLp() {
             override val infeasibleRay: DoubleArray get() {
@@ -192,10 +174,7 @@ class LpSolveTest {
 
     @Test
     fun `a numerical stop the engine cannot decide should leave the LP undecided without exact work`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, null, cost = -1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.GE, 1.0) { addRealVar(0.0, null, cost = -1.0) }
         val retained = model.authorityWorkingModel()
         val iterate = FloatLpResult(Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER)), -1.0,
             doubleArrayOf(0.0), doubleArrayOf(1.0), optimal = false, exactState = retained.exactState)
@@ -276,12 +255,9 @@ class LpSolveTest {
 
     @Test
     fun `retained rational bounds should omit inactive row weight and recover ancestor support after pop`() {
-        val source = assertNotNull(
-            LpBuilder().apply {
-                val x = addRealVar(0.0, 4.0, cost = 1.0)
-                addRealRow(intArrayOf(x), doubleArrayOf(0.5), Relation.GE, 0.5)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
-        )
+        val source = assertNotNull(singleRealRowLp(doubleArrayOf(0.5), Relation.GE, 0.5) {
+            addRealVar(0.0, 4.0, cost = 1.0)
+        }.authoritativeModel())
         val trail = LpBoundTrail(source)
         assertTrue(trail.push())
         assertTrue(trail.suspend(setOf(0L)))
@@ -515,10 +491,9 @@ class LpSolveTest {
 
     @Test
     fun `a strict infimum should retain an interior witness without claiming attainment`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0, cost = 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 0.0, strict = true)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.GE, 0.0, strict = true) {
+            addRealVar(0.0, 1.0, cost = 1.0)
+        }
 
         val result = solveAndCertify(model)
         val point = assertNotNull(result.exactPrimal).single()
@@ -606,10 +581,7 @@ class LpSolveTest {
 
     @Test
     fun `strict infeasibility should carry exact row multipliers and all blocking sides`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, 0.0, strict = true)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.LE, 0.0, strict = true) { addRealVar(0.0, 1.0) }
 
         val result = solveAndCertify(model)
         val conflict = assertNotNull(result.rationalConflict)
@@ -707,9 +679,8 @@ class LpSolveTest {
     @Test
     fun `a coefficient outside every scaling ladder should certify via the rational fallback`() {
         // 1/3 fits neither the dyadic nor the decimal ladder, so only the rational simplex can refute it.
-        val b = LpBuilder()
-        val x = b.addRealVar(0.0, 5.0, cost = 1.0)
-        b.addRealRow(intArrayOf(x), doubleArrayOf(1.0 / 3.0), Relation.GE, 2.0)
-        assertEquals(LpVerdict.INFEASIBLE, solveAndCertify(b.build(Sense.MINIMIZE)).verdict)
+        assertEquals(LpVerdict.INFEASIBLE, solveAndCertify(singleRealRowLp(doubleArrayOf(1.0 / 3.0), Relation.GE, 2.0) {
+            addRealVar(0.0, 5.0, cost = 1.0)
+        }).verdict)
     }
 }

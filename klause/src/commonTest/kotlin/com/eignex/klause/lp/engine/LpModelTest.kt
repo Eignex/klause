@@ -481,18 +481,12 @@ class LpModelTest {
         assertEquals(-7.0, result.primal[1], 1e-7)
         assertEquals(-17.0, result.objective, 1e-7)
 
-        val unbounded = LpBuilder().apply {
-            val x = addFreeVar(null, 5L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 3L)
-        }.build(Sense.MINIMIZE)
+        val unbounded = singleRowLp(longArrayOf(1L), Relation.LE, 3L) { addFreeVar(null, 5L, cost = 1L) }
         val solver = RevisedSimplex(unbounded)
         assertNull(solver.solve())
         assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
 
-        val infeasible = LpBuilder().apply {
-            val x = addFreeVar(null, -2L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, -1L)
-        }.build(Sense.MINIMIZE)
+        val infeasible = singleRowLp(longArrayOf(1L), Relation.GE, -1L) { addFreeVar(null, -2L) }
         assertNotNull(integerFarkasRay(infeasible, doubleArrayOf(-1.0)))
     }
 }
