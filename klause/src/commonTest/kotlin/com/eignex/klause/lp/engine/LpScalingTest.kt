@@ -258,10 +258,9 @@ class LpScalingTest {
         }
     }
 
-    private fun mixedScaleModel(): LpModel {
-        return singleRealRowLp(doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0), Relation.GE, 2_097_157.0) {
+    private fun mixedScaleModel(): LpModel =
+        singleRealRowLp(doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0), Relation.GE, 2_097_157.0) {
             addRealVar(5.0, 15.0, cost = 3.0)
             addRealVar(0.0, 4.0, cost = 2.0)
         }
-    }
 }
