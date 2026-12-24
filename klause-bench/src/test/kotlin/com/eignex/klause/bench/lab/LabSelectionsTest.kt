@@ -80,7 +80,7 @@ class LabSelectionsTest {
 
         assertEquals(name, recipe.getValue("name").jsonPrimitive.content)
         assertEquals(null, recipe["tags"], name)
-        assertTrue(recipe.getValue("confirm").jsonPrimitive.content.toBooleanStrict(), name)
+        assertEquals(null, recipe["confirm"], name)
         assertTrue(bench.getValue("sourceValidation").jsonPrimitive.content.toBooleanStrict(), name)
         assertTrue(knownSuites.containsAll(suites), name)
         assertEquals(suites, selections.map { it.getValue("suite").jsonPrimitive.content }.toSet(), name)
