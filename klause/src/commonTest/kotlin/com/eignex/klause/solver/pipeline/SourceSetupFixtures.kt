@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
@@ -57,4 +59,14 @@ internal fun finiteRequest(
     zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = nodeBudget,
     solveBudgetMillis = null, allSolutions = false, solutionCap = solutionCap,
     deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null, toleranceCheck = toleranceCheck,
+)
+
+internal fun backtrackRequest(
+    shape: FiniteSolveShape,
+    params: BacktrackParams = BacktrackParams(randomSeed = 0L),
+): FiniteSolveRequest = FiniteSolveRequest(shape, SourceFiniteControls.Backtrack(params))
+
+// A rational linear source over one unbounded integer column, without a row.
+internal fun freeIntegerSource() = SourceAttachment(
+    LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
 )
