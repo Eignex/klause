@@ -231,23 +231,18 @@ internal class LinearAuthorityInvocation(
             val bnbResult = bnbEngine.runSlice(stop, millis, sliceNodes)
 
             numericalSearch?.let { search ->
+                fun finishBounded(exact: BigFraction?, bound: Double, gapClosed: Boolean): LinearInvocationResult {
+                    (exact ?: BigFraction.ofDouble(bound))?.let(search::recordBoundClosure)
+                    return finish(null, TerminationReason.SearchExhausted, gapClosed)
+                }
                 return when {
-                    search.satisfactionComplete || search.unbounded != null ->
+                    search.satisfactionComplete || search.unbounded != null ||
+                        bnbResult is BnbTerminal.Infeasible || bnbResult is BnbTerminal.Unbounded ->
                         finish(null, TerminationReason.SearchExhausted)
-                    bnbResult is BnbTerminal.Optimal -> {
-                        val b = bnbResult.exactDualBound ?: BigFraction.ofDouble(bnbResult.dualBound)
-                        if (b != null) search.recordBoundClosure(b)
-                        finish(null, TerminationReason.SearchExhausted, gapClosed = bnbResult.gapClosed)
-                    }
-                    bnbResult is BnbTerminal.ExhaustedByCutoff -> {
-                        val b = bnbResult.exactDualBound ?: BigFraction.ofDouble(bnbResult.dualBound)
-                        if (b != null) search.recordBoundClosure(b)
-                        finish(null, TerminationReason.SearchExhausted, gapClosed = bnbResult.gapClosed)
-                    }
-                    bnbResult is BnbTerminal.Infeasible ->
-                        finish(null, TerminationReason.SearchExhausted)
-                    bnbResult is BnbTerminal.Unbounded ->
-                        finish(null, TerminationReason.SearchExhausted)
+                    bnbResult is BnbTerminal.Optimal ->
+                        finishBounded(bnbResult.exactDualBound, bnbResult.dualBound, bnbResult.gapClosed)
+                    bnbResult is BnbTerminal.ExhaustedByCutoff ->
+                        finishBounded(bnbResult.exactDualBound, bnbResult.dualBound, bnbResult.gapClosed)
                     bnbResult is BnbTerminal.Stopped ->
                         finish(null, incompleteReason(bnbResult.reason))
                     bnbResult == null && !stop() && !funding.exhausted && !budgetExhausted &&

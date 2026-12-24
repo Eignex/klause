@@ -117,11 +117,7 @@ internal class FiniteBnbSearch(
                     lpConfig = lpConfig,
                     solveContext = solveContext,
                     sink = sink,
-                    boundSupplier = {
-                        val ext = readExternalBound()
-                        val supplied = params.objectiveBoundSupplier?.invoke() ?: Double.POSITIVE_INFINITY
-                        minOf(ext, supplied)
-                    },
+                    boundSupplier = ::externalBound,
                     onLocalIncumbent = { sample, value ->
                         if (value < bestObjective) {
                             bestSample = sample
@@ -154,16 +150,9 @@ internal class FiniteBnbSearch(
                     }
                     FiniteBnbAdapter.OpenOutcome.Unsupported -> {
                         // Model had no LP-emittable relaxation; delegate cleanly to standard CP backtrack.
-                        val boundParams = params.copy(
-                            objectiveBoundSupplier = {
-                                val ext = readExternalBound()
-                                val supplied = params.objectiveBoundSupplier?.invoke() ?: Double.POSITIVE_INFINITY
-                                minOf(ext, supplied)
-                            },
-                        )
                         fallback = com.eignex.klause.backtrack.BacktrackSolver(
                             problem, solveContext,
-                        ).resumable(objective, boundParams)
+                        ).resumable(objective, params.copy(objectiveBoundSupplier = ::externalBound))
                     }
                 }
             }
@@ -236,6 +225,9 @@ internal class FiniteBnbSearch(
         }
     }
 
+    private fun externalBound(): Double =
+        minOf(readExternalBound(), params.objectiveBoundSupplier?.invoke() ?: Double.POSITIVE_INFINITY)
+
     private fun convertTerminal(terminal: BnbTerminal, stop: ExecutionControl): MinimizeResult {
         val snapshot = buildStats()
         return when (terminal) {
@@ -244,11 +236,8 @@ internal class FiniteBnbSearch(
                 terminalAppliedGap = terminal.gapClosed
                 terminalGapFloor = if (terminal.gapClosed) terminal.dualBound else Double.POSITIVE_INFINITY
                 recordedExhaustionBound = minOf(terminalGapFloor, terminal.dualBound, terminal.objective)
-                if (terminal.gapClosed) {
-                    MinimizeResult.Optimal(sample, terminal.objective, snapshot, gapBound = terminal.dualBound)
-                } else {
-                    MinimizeResult.Optimal(sample, terminal.objective, snapshot)
-                }
+                MinimizeResult.Optimal(sample, terminal.objective, snapshot,
+                    gapBound = if (terminal.gapClosed) terminal.dualBound else null)
             }
             is BnbTerminal.ExhaustedByCutoff -> {
                 terminalAppliedGap = terminal.gapClosed

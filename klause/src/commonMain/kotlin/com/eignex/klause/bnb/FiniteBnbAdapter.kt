@@ -1183,14 +1183,12 @@ internal class FiniteBnbAdapter(
             val plan = LpAutoConfig.resolve(problem, lpConfig, params.lpPlan, objective)
             if (!plan.bounding) return OpenOutcome.Unsupported
             val session = PropagationSession(problem, stop)
-            if (session.isUnsatAtRoot) {
+            fun decline(outcome: OpenOutcome): OpenOutcome {
                 session.releaseRetainedState()
-                return OpenOutcome.Infeasible
+                return outcome
             }
-            val seedRes = session.seed(params.assumptions)
-            if (seedRes is PropagationResult.Unsat) {
-                session.releaseRetainedState()
-                return OpenOutcome.Infeasible
+            if (session.isUnsatAtRoot || session.seed(params.assumptions) is PropagationResult.Unsat) {
+                return decline(OpenOutcome.Infeasible)
             }
             val rootCpLevel = session.decisionLevel
             val relaxer = CpToLpRelaxation(
@@ -1217,21 +1215,12 @@ internal class FiniteBnbAdapter(
             val relaxation = try {
                 relaxer.build(session, cancellation = stop)
             } catch (_: Throwable) {
-                session.releaseRetainedState()
-                return OpenOutcome.Unsupported
+                return decline(OpenOutcome.Unsupported)
             }
-            if (relaxation.model.n == 0 || relaxation.model.m == 0) {
-                session.releaseRetainedState()
-                return OpenOutcome.Unsupported
-            }
-            val exactModel = relaxation.model.authoritativeModel() ?: run {
-                session.releaseRetainedState()
-                return OpenOutcome.Unsupported
-            }
-            val conditionalRows = BnbConditionalRows.of(problem, relaxation, stop) ?: run {
-                session.releaseRetainedState()
-                return OpenOutcome.Unsupported
-            }
+            if (relaxation.model.n == 0 || relaxation.model.m == 0) return decline(OpenOutcome.Unsupported)
+            val exactModel = relaxation.model.authoritativeModel() ?: return decline(OpenOutcome.Unsupported)
+            val conditionalRows = BnbConditionalRows.of(problem, relaxation, stop)
+                ?: return decline(OpenOutcome.Unsupported)
             val pricing = LpPricingOptions(zeroObjective = params.zeroObjectivePricing)
             val scopedSolver = LpScopedSolver(
                 initial = LpExactState(exactModel),
