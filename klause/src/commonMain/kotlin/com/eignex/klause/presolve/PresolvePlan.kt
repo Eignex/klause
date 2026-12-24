@@ -132,8 +132,7 @@ class PresolveConfig(
     internal fun keepsBinaryComparisons(finiteLane: Boolean): Boolean =
         finiteLane && overrides[PresolvePass.FOLD_COMPARISON_CLAUSES] != true
 
-    private fun auto(pass: PresolvePass, context: PresolveContext): Boolean = pass.autoEligible &&
-        pass.timing in emphasis.timings &&
+    private fun auto(pass: PresolvePass, context: PresolveContext): Boolean = pass.timing in emphasis.timings &&
         (pass.guarantees.bijection || !context.solutionSetSensitive) &&
         !((pass == PresolvePass.BREAK_SYMMETRIES || pass == PresolvePass.BREAK_OBJECTIVE_SYMMETRIES) &&
             context.modelBreaksSymmetry) &&
