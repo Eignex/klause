@@ -7,6 +7,7 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.toBacktrackParams
+import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
@@ -449,6 +450,23 @@ class PortfolioBuilderTest {
         val result = worker.solve(ExecutionControl.Never, maxInstructions = 10_000)
 
         assertNotNull(assertIs<SolveResult.Sat>(result).assignment.exactReals)
+    }
+
+    @Test
+    fun `workers built without a solve request should decide a tolerant model within its tolerance`() {
+        // Exact arithmetic refutes `3 * y = 6.0000000001` over `y` in `[0, 2]`.
+        val problem = tolerantReals(
+            arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ,
+                6.0000000001)),
+            doubleArrayOf(0.0), doubleArrayOf(2.0),
+        ).bake()
+        for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.BACKTRACK)) {
+            val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = engine)
+
+            PortfolioBuilder.build(problem, scenario).single().use { worker ->
+                assertIs<SolveResult.Sat>(worker.solve(ExecutionControl.Never, maxInstructions = 10_000), "$engine")
+            }
+        }
     }
 
     @Test

@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.config.PipelineConfigException
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.flatzinc.SolveDirective
@@ -12,6 +14,7 @@ import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
@@ -563,6 +566,22 @@ class FiniteExecutionTest {
         assertEquals(mapOf("within the slack" to FiniteSolveVerdict.SAT, "beyond the slack" to FiniteSolveVerdict.UNSAT,
             "optimum" to FiniteSolveVerdict.OPTIMAL, "unbounded" to FiniteSolveVerdict.UNBOUNDED,
             "with Booleans" to FiniteSolveVerdict.SAT), verdicts)
+    }
+
+    @Test
+    fun `a mixed portfolio should solve a directly built model within its declared tolerance`() {
+        // Exact arithmetic refutes `3 * y = 6.0000000001` over `y` in `[0, 2]`.
+        val problem = tolerantReals(
+            arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ,
+                6.0000000001)),
+            doubleArrayOf(0.0), doubleArrayOf(2.0),
+        )
+
+        val completed = plainRequest(
+            problem, objective = null, FiniteEngine.MIXED, nodeBudget = NodeBudget(64), arms = 2,
+        ).complete()
+
+        assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
     }
 
     // Each strict row keeps a 1e-6 margin, so their combined bound must admit a gap of at least 2e-6.
