@@ -56,9 +56,7 @@ class QfLiraSolverHintsTest {
             ExactLiraSearchComponent(model).use { component ->
                 val hints = assertNotNull(component.partialPointHints(stop, defaultOpening)).second
                 val registrationWork = charged
-                val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(2))
-
-                assertIs<ComponentResult.Consistent>(session.initialize())
+                val session = startedSession(2, component)
 
                 assertEquals(true, hints.preferredBool(0))
                 assertEquals(true, component.partialPointHintAvailable())
@@ -82,9 +80,7 @@ class QfLiraSolverHintsTest {
             component.observeCompleteTraversal()
             component.useSourcePolarityForOpeningPoint()
             val hints = component.pointHints()
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, component)
 
             assertTrue(component.partialPointHintAvailable())
             assertNull(hints.preferredBool(0))
@@ -348,9 +344,7 @@ class QfLiraSolverHintsTest {
         )
         ExactLiraSearchComponent(model).use { component ->
             val hints = component.pointHints()
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, component)
 
             assertNull(hints.preferredBool(0))
             assertNull(session.boolValue(0))
