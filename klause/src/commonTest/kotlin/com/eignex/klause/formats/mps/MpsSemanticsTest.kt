@@ -386,8 +386,7 @@ class MpsSemanticsTest {
         )
 
         val compiled = source.toProblem()
-        val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ofLong(3).reciprocal())))
+        val witness = source.acceptedWitness(listOf(BigFraction.ofLong(3).reciprocal()))
 
         assertTrue(compiled.sourceExact)
         assertTrue(witness.exact)

@@ -1,6 +1,9 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.solver.validation.LinearSourceWitness
+import com.eignex.util.numbers.BigFraction
+import kotlin.test.assertNotNull
 
 // A model that minimizes nothing.
 internal fun mpsModel(variables: List<MpsVar>, vararg rows: MpsConstraint): MpsModel = MpsModel(
@@ -10,3 +13,6 @@ internal fun mpsModel(variables: List<MpsVar>, vararg rows: MpsConstraint): MpsM
     variables,
     rows.toList(),
 )
+
+internal fun MpsModel.acceptedWitness(values: List<BigFraction>): LinearSourceWitness =
+    assertNotNull(assertNotNull(toLinearSourceProblem()).checkMpsWitness(values))

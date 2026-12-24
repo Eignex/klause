@@ -434,11 +434,6 @@ class AmplNlTest {
     private fun prepareExpression(body: String, row: String, bound: String): PreparedLinearSource =
         prepareNumericalSource(AmplNl.parse(singleRowModel(body, row, bound)))
 
-    // Spaces in [body] separate its lines.
-    private fun singleRowModel(body: String, row: String, bound: String): String =
-        nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") +
-            listOf("C0", body.replace(' ', '\n'), "r", row, "b", bound).joinToString("\n")
-
     private fun PreparedLinearSource.checkAt(
         vararg reals: Double,
         stop: ExecutionControl = ExecutionControl.Never,
