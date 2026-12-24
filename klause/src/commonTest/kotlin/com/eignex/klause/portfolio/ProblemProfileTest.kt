@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -38,17 +39,10 @@ class ProblemProfileTest {
     fun `classOf should classify each model shape`() {
         val openUpper = Bits(2).also { it.set(1) }
         val cases = listOf(
-            "clauses" to Problem(
+            "clauses" to boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false)))) to ProblemClass.Sat,
+            "pseudo-Boolean row" to boolProblem(
                 2,
-                0,
-                emptyArray(),
-                arrayOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false)))),
-            ) to ProblemClass.Sat,
-            "pseudo-Boolean row" to Problem(
-                2,
-                0,
-                emptyArray(),
-                arrayOf(PseudoBoolean(longArrayOf(2, 1), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.LE, 2)),
+                PseudoBoolean(longArrayOf(2, 1), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.LE, 2),
             ) to ProblemClass.PseudoBoolean,
             "finite integers" to ints(row) to ProblemClass.FiniteCp,
             "integers and reals" to ints(row, numRealVars = 1) to ProblemClass.MixedInteger,

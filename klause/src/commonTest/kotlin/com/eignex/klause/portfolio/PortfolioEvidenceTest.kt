@@ -5,6 +5,7 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -83,13 +84,9 @@ class PortfolioEvidenceTest {
 
     @Test
     fun `unrestricted exhaustion should retain refutation only for a complete bound worker`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 0)),
-            arrayOf(
-                Linear(coeffs = intArrayOf(1), vars = intArrayOf(0), op = LinearOp.EQ, bound = 1),
-            ),
+        val source = intProblem(
+            Linear(coeffs = intArrayOf(1), vars = intArrayOf(0), op = LinearOp.EQ, bound = 1),
+            IntDomain(0, 0),
         )
         val objective = LinearObjective()
         val identity = ModelIdentity.of(source, objective)

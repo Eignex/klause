@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -72,12 +73,7 @@ class SharedPoolsTest {
 
     @Test
     fun `backtrack incumbents should use the containing runtime admission`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(Cardinality(intArrayOf(Lit.make(0, true)), min = 1, max = 1)),
-        ).bake()
+        val problem = boolProblem(1, Cardinality(intArrayOf(Lit.make(0, true)), min = 1, max = 1)).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(7))
         val worker = PortfolioBuilder.build(
             problem,

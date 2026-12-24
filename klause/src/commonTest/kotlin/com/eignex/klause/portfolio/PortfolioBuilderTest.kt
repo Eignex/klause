@@ -7,11 +7,12 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.toBacktrackParams
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -70,9 +71,7 @@ class PortfolioBuilderTest {
 
     @Test
     fun `a native factory should guide its first descent from accepted canonical incumbents`() {
-        val problem = Problem(8, 0, emptyArray(), arrayOf<Factor>(
-            Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8),
-        )).bake()
+        val problem = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L))
         val canonical = IncumbentExchange.minimizing<Sample>().apply {
             offer(Sample(BooleanArray(8) { it < 3 }, longArrayOf()), 15.0)
@@ -223,11 +222,9 @@ class PortfolioBuilderTest {
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(annotationArm = annotation)
         val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
         for (subcircuit in listOf(false, true)) {
-            val problem = Problem(
-                0,
-                4,
-                Array(4) { IntDomain(0, if (it == 3) 1 else 2) },
-                arrayOf(Circuit(intArrayOf(0, 1, 2), subcircuit = subcircuit)),
+            val problem = intProblem(
+                Circuit(intArrayOf(0, 1, 2), subcircuit = subcircuit),
+                *Array(4) { IntDomain(0, if (it == 3) 1 else 2) },
             ).bake()
 
             val workers = PortfolioBuilder.build(problem, scenario, objective)
@@ -345,12 +342,7 @@ class PortfolioBuilderTest {
 
     @Test
     fun `a restricted public worker should not refute its feasible containing source`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(Clause(intArrayOf(Lit.make(0, false)))),
-        ).bake()
+        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, false)))).bake()
         val scenario = PortfolioScenario(
             cores = 1,
             arms = 1,

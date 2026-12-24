@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.ResumableOptimizer
@@ -299,11 +300,9 @@ class PortfolioWorkAccountingTest {
 
     @Test
     fun `resumed local search should spend the exact counted instruction allowance`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            Array<Factor>(8) { mask -> Clause(IntArray(3) { v -> Lit.make(v, mask and (1 shl v) != 0) }) },
+            *Array<Factor>(8) { mask -> Clause(IntArray(3) { v -> Lit.make(v, mask and (1 shl v) != 0) }) },
         )
         for (objective in listOf(null, LinearObjective())) {
             val arms = listOf(
@@ -394,12 +393,7 @@ class PortfolioWorkAccountingTest {
 
     @Test
     fun `every arm should probe at the base allowance however many run before it`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) })),
-        )
+        val problem = boolProblem(3, Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) }))
         val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L))
         val allowances = ArrayList<Long>()
         val arms = List(3) { i ->

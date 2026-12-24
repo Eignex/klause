@@ -1,9 +1,8 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -17,12 +16,7 @@ class AlnsWorkerConfigTest {
 
     @Test
     fun `inner search should initialize shared definitions before spending moves`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 9)),
-            arrayOf<Factor>(Product(0, 1, 2)),
-        ).bake()
+        val problem = intProblem(Product(0, 1, 2), IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 9)).bake()
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
         val worker = AlnsWorkerConfig().materialize(
             problem,

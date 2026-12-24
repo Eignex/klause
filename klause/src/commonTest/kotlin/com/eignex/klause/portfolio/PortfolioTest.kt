@@ -2,9 +2,10 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -114,28 +115,16 @@ class PortfolioTest {
 
     @Test
     fun `sequential solve should return unsat on an unsat problem`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false))),
-            ),
-        )
+        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
         assertIs<SolveResult.Unsat>(Portfolio.thompson(btArms(problem, 2)).use { it.solve() })
     }
 
     @Test
     fun `sequential minimize should exhaust a small problem and prove the optimum`() {
         // Optimum 3 at x=3, y=0.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-            ),
+        val problem = intProblem(
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
+            IntDomain(0, 5), IntDomain(0, 5),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
         val r = Portfolio.thompson(btArms(problem, 3, obj)).use { it.minimize() }
@@ -144,13 +133,9 @@ class PortfolioTest {
 
     @Test
     fun `any kumulant policy should also prove the optimum`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-            ),
+        val problem = intProblem(
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
+            IntDomain(0, 5), IntDomain(0, 5),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
         val arms = btArms(problem, 3, obj)
