@@ -434,9 +434,10 @@ class AmplNlTest {
     private fun prepareExpression(body: String, row: String, bound: String): PreparedLinearSource =
         prepareNumericalSource(AmplNl.parse(singleRowModel(body, row, bound)))
 
+    // Spaces in [body] separate its lines.
     private fun singleRowModel(body: String, row: String, bound: String): String =
         nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") +
-            listOf("C0", body, "r", row, "b", bound).joinToString("\n")
+            listOf("C0", body.replace(' ', '\n'), "r", row, "b", bound).joinToString("\n")
 
     private fun PreparedLinearSource.checkAt(
         vararg reals: Double,
@@ -524,7 +525,7 @@ class AmplNlTest {
 
     @Test
     fun `numerical polynomial lifting should observe cancellation`() {
-        val model = AmplNl.parse(singleRowModel("o5\nv0\nn2", "1 4", "0 0 3"))
+        val model = AmplNl.parse(singleRowModel("o5 v0 n2", "1 4", "0 0 3"))
         var polls = 0
         val stop = ExecutionControl(Cancellation { ++polls >= 3 })
 
@@ -535,7 +536,7 @@ class AmplNlTest {
 
     @Test
     fun `parsing a large constant power should defer evaluation until controlled preparation`() {
-        val text = singleRowModel("o0\nv0\no5\nn2\nn1000000000", "1 0", "0 0 1")
+        val text = singleRowModel("o0 v0 o5 n2 n1000000000", "1 0", "0 0 1")
 
         val numerical = AmplNl.parse(text)
         var work = 0L
@@ -558,8 +559,9 @@ class AmplNlTest {
 
     @Test
     fun `an affine NL model with constant power divisors should remain affine`() {
-        for (body in listOf("o3\nn1\no5\nn2\nn2", "o5\nn2\nn-2")) {
-            val text = singleRowHeader('g', 0) + "C0\n$body\nr\n4 1\nb\n0 0 2\nJ0 1\n0 1"
+        for (body in listOf("o3 n1 o5 n2 n2", "o5 n2 n-2")) {
+            val text = singleRowHeader('g', 0) +
+                listOf("C0", body.replace(' ', '\n'), "r", "4 1", "b", "0 0 2", "J0 1", "0 1").joinToString("\n")
             for (overrides in listOf(
                 SemanticOverrides(),
                 SemanticOverrides(feasibilityTolerance = SourceTolerance()),
@@ -574,7 +576,7 @@ class AmplNlTest {
 
     @Test
     fun `a deferred constant power should fold into row offset without inflating relative tolerance`() {
-        val text = singleRowModel("o0\nv0\no5\nn1000\nn2", "1 1000000", "0 0 2")
+        val text = singleRowModel("o0 v0 o5 n1000 n2", "1 1000000", "0 0 2")
         val overrides = SemanticOverrides(
             feasibilityTolerance = SourceTolerance(
                 absolute = SemanticRational.ZERO,
@@ -595,7 +597,7 @@ class AmplNlTest {
 
     @Test
     fun `atan2 with piecewise ordinate and deferred positive constant abscissa should prepare cleanly`() {
-        val text = singleRowModel("o48\no64\n2\nn1\nn0\nn2\nv0\no82\nn2", "4 0", "0 -1 1")
+        val text = singleRowModel("o48 o64 2 n1 n0 n2 v0 o82 n2", "4 0", "0 -1 1")
         val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
         val numerical = AmplNl.parse(text)
 
@@ -605,7 +607,7 @@ class AmplNlTest {
 
     @Test
     fun `exact transcendental NL lowering should observe preparation cancellation`() {
-        val text = singleRowModel("o41\no0\nv0\no46\nv0", "4 0", "0 -1 1")
+        val text = singleRowModel("o41 o0 v0 o46 v0", "4 0", "0 -1 1")
         val model = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
         var fullWork = 0L
         assertIs<DeferredSourceOutcome.Ready>(
@@ -621,8 +623,8 @@ class AmplNlTest {
 
     @Test
     fun `parsing deeply nested constant squares should preserve power nodes without blowing up`() {
-        val squares = "o82\n".repeat(40)
-        val text = singleRowModel("o0\nv0\n${squares}n2", "1 0", "0 0 1")
+        val squares = "o82 ".repeat(40)
+        val text = singleRowModel("o0 v0 ${squares}n2", "1 0", "0 0 1")
 
         val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
         val invocation = prepareSource(SourceAttachment(exact, ProblemSettings()), engine = FiniteEngine.FIXED)
@@ -636,8 +638,8 @@ class AmplNlTest {
 
     @Test
     fun `a power whose fixed integer exponent is itself a power should allow negative bases`() {
-        val literalBase = singleRowModel("o0\nv0\no5\nn-2\no5\nn2\nn2", "4 16", "0 -1 1")
-        val variableBase = singleRowModel("o5\nv0\no82\nn2", "4 16", "0 -3 -1")
+        val literalBase = singleRowModel("o0 v0 o5 n-2 o5 n2 n2", "4 16", "0 -1 1")
+        val variableBase = singleRowModel("o5 v0 o82 n2", "4 16", "0 -3 -1")
         for (text in listOf(literalBase, variableBase)) {
             val numerical = AmplNl.parse(text)
             assertIs<DeferredSourceOutcome.Ready>(numerical.prepare(ProblemSettings()))
@@ -653,7 +655,7 @@ class AmplNlTest {
     @Test
     fun `an oversized power inside an exponent should parse and decline during preparation`() {
         fun nlWithExponent(base: Int, exponent: Int): String =
-            singleRowModel("o0\nv0\no5\nn-2\no5\nn$base\nn$exponent", "1 0", "0 0 1")
+            singleRowModel("o0 v0 o5 n-2 o5 n$base n$exponent", "1 0", "0 0 1")
         val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
 
         val overflowModel = AmplNl.parse(nlWithExponent(8, 1_000_000_000), exact)
@@ -907,21 +909,21 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should evaluate zero raised to a positive variable exponent`() {
-        val source = singleRowModel("o5\nn0\nv0", "4 0", "4 2")
+        val source = singleRowModel("o5 n0 v0", "4 0", "4 2")
 
         assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
     }
 
     @Test
     fun `numerical solving should evaluate zero raised to a zero variable exponent`() {
-        val source = singleRowModel("o5\nn0\nv0", "4 1", "4 0")
+        val source = singleRowModel("o5 n0 v0", "4 1", "4 0")
 
         assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
     }
 
     @Test
     fun `numerical solving should reject zero raised to a negative variable exponent`() {
-        val source = singleRowModel("o5\nn0\nv0", "4 0", "4 -1")
+        val source = singleRowModel("o5 n0 v0", "4 0", "4 -1")
 
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
     }
