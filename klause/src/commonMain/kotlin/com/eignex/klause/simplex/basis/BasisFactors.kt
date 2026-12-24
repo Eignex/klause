@@ -811,16 +811,6 @@ private class LuConstruction(
     private fun rejected(reason: LuBuildRejection) = LuAttemptResult.Rejected(reason, work())
 }
 
-internal fun LuFactors.copyOwned(): LuFactors = LuFactors(
-    basisColumns.copyOf(),
-    basisUnitRows.copyOf(),
-    SymbolicLu(symbolic.rowOrder.copyOf(), symbolic.columnOrder.copyOf()),
-    lower.copy(),
-    upper.copy(),
-    lowerTranspose.copy(),
-    upperTranspose.copy(),
-)
-
 private class LuEntries {
     private val rows = IntArrayList()
     private val columns = IntArrayList()
