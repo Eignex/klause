@@ -430,21 +430,16 @@ class FlatZincCompilerTest {
     }
 
     @Test
-    fun `annotation wrappers should retain source contradictions under either search hint`() {
+    fun `annotation wrappers should retain source contradictions`() {
         for (name in listOf(
             "redundant_constraint", "fzn_redundant_constraint",
             "symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint",
         )) {
-            for (forLocalSearch in listOf(false, true)) {
-                val program = parseFlatZinc(
-                    "var bool: x = false; constraint $name(x); solve satisfy;",
-                    forLocalSearch = forLocalSearch,
-                )
+            val program = parseFlatZinc("var bool: x = false; constraint $name(x); solve satisfy;")
 
-                val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
-                assertIs<SolveResult.Unsat>(result)
-            }
+            assertIs<SolveResult.Unsat>(result)
         }
     }
 
@@ -454,43 +449,31 @@ class FlatZincCompilerTest {
             "redundant_constraint", "fzn_redundant_constraint",
             "symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint",
         )) {
-            for (forLocalSearch in listOf(false, true)) {
-                val program = parseFlatZinc(
-                    "var bool: x; constraint $name(x); solve satisfy;",
-                    forLocalSearch = forLocalSearch,
-                )
+            val program = parseFlatZinc("var bool: x; constraint $name(x); solve satisfy;")
 
-                val weights = FactorWeightBook(program.problem).factorWeights
+            val weights = FactorWeightBook(program.problem).factorWeights
 
-                assertEquals(listOf(IMPLIED_FACTOR_INITIAL_WEIGHT), weights.toList())
-            }
+            assertEquals(listOf(IMPLIED_FACTOR_INITIAL_WEIGHT), weights.toList())
         }
     }
 
     @Test
     fun `symmetry wrappers should retain their source symmetry flag`() {
         for (name in listOf("symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint")) {
-            for (forLocalSearch in listOf(false, true)) {
-                val program = parseFlatZinc(
-                    "var bool: x; constraint $name(x); solve satisfy;",
-                    forLocalSearch = forLocalSearch,
-                )
+            val program = parseFlatZinc("var bool: x; constraint $name(x); solve satisfy;")
 
-                assertTrue(program.problem.hasSymmetryBreaking)
-            }
+            assertTrue(program.problem.hasSymmetryBreaking)
         }
     }
 
     @Test
-    fun `annotation wrapper arity should be validated under either search hint`() {
+    fun `annotation wrapper arity should be validated`() {
         for (name in listOf(
             "redundant_constraint", "fzn_redundant_constraint",
             "symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint",
         )) {
-            for (forLocalSearch in listOf(false, true)) {
-                assertFailsWith<FlatZincParseException> {
-                    parseFlatZinc("constraint $name(); solve satisfy;", forLocalSearch = forLocalSearch)
-                }
+            assertFailsWith<FlatZincParseException> {
+                parseFlatZinc("constraint $name(); solve satisfy;")
             }
         }
     }

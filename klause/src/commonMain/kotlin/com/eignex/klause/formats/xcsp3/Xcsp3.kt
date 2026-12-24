@@ -12,7 +12,6 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceSemanticsOwner
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 
@@ -49,26 +48,6 @@ object Xcsp3 {
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
     ): Xcsp3Problem = parse(StringCharSource(text), settings, semanticOverrides)
-
-    /** Compatibility overload. Collective recovery runs during presolve. */
-    @Deprecated("Use parse without recoveryCancellation and control recovery through presolve")
-    @Suppress("UNUSED_PARAMETER")
-    fun parse(
-        text: String,
-        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-        semanticOverrides: SemanticOverrides = SemanticOverrides(),
-        recoveryCancellation: ExecutionControl,
-    ): Xcsp3Problem = parse(StringCharSource(text), settings, semanticOverrides)
-
-    /** Compatibility overload. Collective recovery runs during presolve. */
-    @Deprecated("Use parse without recoveryCancellation and control recovery through presolve")
-    @Suppress("UNUSED_PARAMETER")
-    fun parse(
-        source: CharSource,
-        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-        semanticOverrides: SemanticOverrides = SemanticOverrides(),
-        recoveryCancellation: ExecutionControl,
-    ): Xcsp3Problem = parse(source, settings, semanticOverrides)
 
     /** Decode and lower a streamed XCSP3 [source], retaining only bounded subtrees. */
     @Suppress("SwallowedException")

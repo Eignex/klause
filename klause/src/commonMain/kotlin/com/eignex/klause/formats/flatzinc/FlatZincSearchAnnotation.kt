@@ -6,9 +6,9 @@ import com.eignex.klause.ir.ValueSelection
 import com.eignex.klause.ir.VariableSelection
 import com.eignex.util.collections.IntArrayList
 
-internal fun FlatZincCompiler.compileSearchAnnotation(context: FlatZincProgram? = null): SearchHints? {
+internal fun FlatZincCompiler.compileSearchAnnotation(): SearchHints? {
     val blocks = model.solve.annotations.filter(::isSearchAnnotation).flatMap(::searchBlocksOf)
-    val tiers = blocks.mapNotNull { compileSearchBlock(it, context) }
+    val tiers = blocks.mapNotNull { compileSearchBlock(it) }
     if (tiers.isEmpty()) return null
 
     val firstBlockVarName = blocks.firstNotNullOfOrNull { (it.args.getOrNull(1) as? FznExpr.Ident)?.name }
@@ -42,11 +42,11 @@ internal fun FlatZincCompiler.searchBlocksOf(a: FznAnnotation): List<FznAnnotati
     else -> emptyList()
 }
 
-private fun FlatZincCompiler.compileSearchBlock(a: FznAnnotation, context: FlatZincProgram?): SearchGroup? {
+private fun FlatZincCompiler.compileSearchBlock(a: FznAnnotation): SearchGroup? {
     if (a.args.size < 3) return null
     val bools = IntArrayList()
     val ints = IntArrayList()
-    collectSearchVars(a.args[0], bools, ints, context)
+    collectSearchVars(a.args[0], bools, ints)
     if (bools.isEmpty() && ints.isEmpty()) return null
     val varName = (a.args[1] as? FznExpr.Ident)?.name
     val valName = (a.args[2] as? FznExpr.Ident)?.name
@@ -58,36 +58,26 @@ private fun FlatZincCompiler.compileSearchBlock(a: FznAnnotation, context: FlatZ
     )
 }
 
-private fun FlatZincCompiler.collectSearchVars(
-    e: FznExpr,
-    bools: IntArrayList,
-    ints: IntArrayList,
-    context: FlatZincProgram?,
-) {
-    val boolNames = context?.boolVarsByName ?: boolVars
-    val intNames = context?.intVarsByName ?: intVars
-    val floatNames = context?.floatVarsByName ?: floatVars
-    val setNames = context?.setVarsByName ?: setVarsByName
-    val arrayNames = context?.arraysByName ?: arrays
+private fun FlatZincCompiler.collectSearchVars(e: FznExpr, bools: IntArrayList, ints: IntArrayList) {
     when (e) {
         is FznExpr.Ident -> {
             val name = e.name
-            boolNames[name]?.let {
+            boolVars[name]?.let {
                 bools.add(it)
                 return
             }
-            intNames[name]?.let {
+            intVars[name]?.let {
                 ints.add(it)
                 return
             }
-            floatNames[name]?.let {
+            floatVars[name]?.let {
                 return
             }
-            setNames[name]?.let { layout ->
+            setVarsByName[name]?.let { layout ->
                 for (b in layout.indicatorBoolIds) bools.add(b)
                 return
             }
-            when (val arr = arrayNames[name]) {
+            when (val arr = arrays[name]) {
                 is FlatZincArray.Vars -> {
                     when (arr.elementKind) {
                         FlatZincArray.Vars.ElementKind.Bool -> for (v in arr.varIds) bools.add(v)
@@ -101,10 +91,10 @@ private fun FlatZincCompiler.collectSearchVars(
             }
         }
 
-        is FznExpr.ArrayLit -> for (el in e.elements) collectSearchVars(el, bools, ints, context)
+        is FznExpr.ArrayLit -> for (el in e.elements) collectSearchVars(el, bools, ints)
 
         is FznExpr.ArrayAccess -> {
-            val arr = arrayNames[e.name] as? FlatZincArray.Vars ?: return
+            val arr = arrays[e.name] as? FlatZincArray.Vars ?: return
             val idx = e.index - 1
             if (idx !in arr.varIds.indices) return
             when (arr.elementKind) {
