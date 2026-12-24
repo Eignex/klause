@@ -5,6 +5,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -36,11 +37,7 @@ internal fun verifyProjectedSourceWitness(
     val checked = if (policy == null || policy.isExact) verifyRealCoordinates(source, sample, cancellation)
     else verifyCapturedRealTolerance(source, sample, policy, cancellation)
     if (cancellation()) return Verification.Indeterminate("source verification cancelled")
-    when (checked) {
-        is Verification.Accepted -> Unit
-        is Verification.Rejected -> return checked
-        is Verification.Indeterminate -> return checked
-    }
+    checked.refusal()?.let { return it }
     if (toleranceCheck != null) {
         val admitted = toleranceCheck(sample)
         if (cancellation()) return Verification.Indeterminate("source acceptance callback cancelled")

@@ -2,12 +2,12 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.bnb.linear.verifyTerminal
 import com.eignex.klause.evidence.SourceClaim
-import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.util.ExecutionControl
 
 internal fun LinearOptimizationResult.verifyRuntimeTerminal(
@@ -36,11 +36,7 @@ internal fun LinearOptimizationResult.verifyRuntimeTerminal(
         else -> null
     }
     for (sample in listOfNotNull(base, incumbent?.takeUnless { it === base })) {
-        when (val checked = expected.checkWitness(sample, cancellation)) {
-            SourceEvidenceCheck.Checked -> Unit
-            is SourceEvidenceCheck.Rejected -> return Verification.Rejected(checked.reason)
-            is SourceEvidenceCheck.Unavailable -> return Verification.Indeterminate(checked.reason)
-        }
+        expected.checkWitness(sample, cancellation).refusal()?.let { return it }
     }
     return verifyTerminal(original, cancellation, gapTolerance = gapTolerance)
 }

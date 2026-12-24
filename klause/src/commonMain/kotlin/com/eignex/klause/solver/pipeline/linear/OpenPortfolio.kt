@@ -43,6 +43,7 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenBranching
@@ -736,11 +737,7 @@ private fun openWitnessVerifier(
             it.checkPoint(sample, cancellation)
         }
     } else checked
-    when (authoritative) {
-        is Verification.Rejected -> return@CandidateVerifier authoritative
-        is Verification.Indeterminate -> return@CandidateVerifier authoritative
-        is Verification.Accepted -> Unit
-    }
+    authoritative.refusal()?.let { return@CandidateVerifier it }
     if (objective == null || claimed == null) return@CandidateVerifier Verification.Accepted(candidate)
     val exact = objective.evaluateExact(sample)
     val value = exact.toDouble()

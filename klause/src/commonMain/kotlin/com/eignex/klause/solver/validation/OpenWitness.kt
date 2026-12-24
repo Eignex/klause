@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.fitsLong
 import kotlin.coroutines.cancellation.CancellationException
@@ -57,11 +58,7 @@ internal fun verifyOpenWitness(
             return Verification.Rejected("int $v = $x is outside its declared values")
         }
     }
-    when (val verdict = verifyRealCoordinates(model, sample, cancellation)) {
-        is Verification.Rejected -> return verdict
-        is Verification.Indeterminate -> return verdict
-        is Verification.Accepted -> Unit
-    }
+    verifyRealCoordinates(model, sample, cancellation).refusal()?.let { return it }
     val retained = ArrayList<Int>()
     val selected = projection.selection
     var checkClausesDirectly = model.numRealVars > 0 && model.numIntVars == 0
