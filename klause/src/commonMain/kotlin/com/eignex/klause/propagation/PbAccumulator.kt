@@ -188,8 +188,6 @@ internal class PbAccumulator(initialVars: Int = 0) {
         return rhs + negativeSum
     }
 
-    fun positiveDegreeCompactOrNull(): Long? = if (!wideMode) addExactOrNull(compactRhs, compactNegativeSum) else null
-
     fun conflicting(state: PropagationState): Boolean {
         if (!wideMode) {
             var available = 0L

@@ -294,8 +294,6 @@ internal class AllDifferentInvariant(
         }
     }
 
-    internal val swapCoordinateCount: Int get() = vars.size
-
     internal fun proposeOwnedSwaps(state: LocalSearchState, factorId: Int, variable: Int, sink: MoveSink) {
         if (presents.isNotEmpty() || !exceptValues.isEmpty()) return
         if (state.seeding.ownerInt?.get(variable) != factorId || isViolated(state, factorId)) return

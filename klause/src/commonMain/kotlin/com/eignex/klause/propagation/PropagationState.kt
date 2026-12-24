@@ -752,8 +752,6 @@ class PropagationState private constructor(
     private var objBoolBaseConst: Long = 0L
     private var objBoolPenalty: RevLong? = null
 
-    internal val objectiveBoolBoundInstalled: Boolean get() = objBoolWeights != null
-
     // A no-op unless no decisions are retained and it is not yet installed; the baseline sums contributions that
     // cannot be undone. Returns false when it declined (not at root, or overflow), so the caller rescans.
     internal fun installObjectiveBoolBound(weights: LongArray): Boolean {
@@ -845,10 +843,6 @@ class PropagationState private constructor(
         val list = ArrayList<AttachedParity>(parities.size)
         for (parity in parities) list.add(AttachedParity(parity))
         attachedParities = list
-    }
-
-    internal fun clearAttachedParities() {
-        attachedParities = null
     }
 
     init {
