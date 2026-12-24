@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,18 +13,13 @@ import kotlin.test.assertTrue
 class PolynomialBooleanEqualityRegionsTest {
     @Test
     fun `graph substitutions expose strict nonzero factors within the matrix allowance`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         for ((predicate, sign) in listOf(
             "(distinct x2 0)" to 0, "(> x2 0)" to 1, "(< x2 0)" to -1,
             "(not (= x2 0))" to 0, "(not (<= x2 0))" to 1, "(not (>= x2 0))" to -1,
         )) {
-            val source = SmtLibPolynomial.parse(
-                """
-                $declarations
-                (assert (and (= x2 (* x0 x1)) $predicate (= (* x0 x3 x3) 1)
-                             (distinct (+ (* x3 x3 x3) (* x0 x0 x0)) 0)
-                             (distinct (- (* x3 x3 x3) (* x0 x0 x0)) 0)))
-                """.trimIndent(),
+            val source = unprobedSource(
+                "(assert (and (= x2 (* x0 x1)) $predicate (= (* x0 x3 x3) 1) " +
+                    "(distinct (+ (* x3 x3 x3) (* x0 x0 x0)) 0) (distinct (- (* x3 x3 x3) (* x0 x0 x0)) 0)))",
             )
 
             val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 25)))
@@ -51,13 +45,9 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `a nonzero rewritten sum retains its zero coordinate solutions`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (assert (and (= x2 (+ x0 x1)) (distinct x2 0) (= (* x0 x3 x3) 0)
-                         (= (* x3 x3) 1) (= (* x1 x1) 1) (> x1 0)))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(assert (and (= x2 (+ x0 x1)) (distinct x2 0) (= (* x0 x3 x3) 0) (= (* x3 x3) 1) (= (* x1 x1) 1) " +
+                "(> x1 0)))",
         )
 
         val witness = source.satisfyingAssignment()
@@ -70,13 +60,8 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `a weak rewritten predicate retains its zero factors`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (assert (and (= x2 (* x0 x1)) (>= x2 0) (= (* x0 x3 x3) 0)
-                         (= (* x3 x3) 1) (= (* x1 x1) 1)))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(assert (and (= x2 (* x0 x1)) (>= x2 0) (= (* x0 x3 x3) 0) (= (* x3 x3) 1) (= (* x1 x1) 1)))",
         )
 
         val witness = source.satisfyingAssignment()
@@ -88,14 +73,10 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `graph derived nonzero factors stay within their Boolean region`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (or (and (not b) (= x2 (* x0 x1)) (distinct x2 0)
-                             (distinct x3 0) (= (* x0 x3 x3) 0))
-                        (and b (= x0 0) (= x1 3) (= x2 0) (= x3 1))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) " +
+                "(assert (or (and (not b) (= x2 (* x0 x1)) (distinct x2 0) (distinct x3 0) (= (* x0 x3 x3) 0)) " +
+                "(and b (= x0 0) (= x1 3) (= x2 0) (= x3 1))))",
         )
 
         val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -107,13 +88,10 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `retracted pins remove graph derived nonzero factors`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (and (=> b (and (= x2 (* x0 x1)) (distinct x2 0) (= (* x0 x3 x3) 1)))
-                         (=> (not b) (and (= x0 0) (= x1 3) (= x2 0) (= x3 1)))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) " +
+                "(assert (and (=> b (and (= x2 (* x0 x1)) (distinct x2 0) (= (* x0 x3 x3) 1))) " +
+                "(=> (not b) (and (= x0 0) (= x1 3) (= x2 0) (= x3 1)))))",
         )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
@@ -138,10 +116,7 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `zero resultants do not accept a noncommon required root`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= (* x0 x0) 1) (= (* (- x0 1) (- x0 2)) 0)))",
-        )
+        val source = unprobedSource("(assert (and (= (* x0 x0) 1) (= (* (- x0 1) (- x0 2)) 0)))")
 
         val witness = source.satisfyingAssignment()
 
@@ -151,14 +126,9 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `required root projection fits the source matrix allowance`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (assert (and (= (+ (* x0 x0) (* x1 x1)) 1)
-                         (distinct (+ (* x1 x1 x1) (* x0 x0 x0)) 0)
-                         (distinct (- (* x1 x1 x1) (* x0 x0 x0)) 0)))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(assert (and (= (+ (* x0 x0) (* x1 x1)) 1) (distinct (+ (* x1 x1 x1) (* x0 x0 x0)) 0) " +
+                "(distinct (- (* x1 x1 x1) (* x0 x0 x0)) 0)))",
         )
 
         val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 25)))
@@ -179,13 +149,9 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `nonzero root premises stay within their source Boolean region`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (or (and (not b) (> x0 0) (= (* x0 x1) 1) (< x1 0))
-                        (and b (= x0 0) (= x1 3))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) " +
+                "(assert (or (and (not b) (> x0 0) (= (* x0 x1) 1) (< x1 0)) (and b (= x0 0) (= x1 3))))",
         )
 
         val witness = source.satisfyingAssignment()
@@ -197,13 +163,9 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `retracted source pins remove nonzero root premises`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (and (=> b (> x0 0)) (=> b (= (* x0 x1) 1))
-                         (=> (not b) (= x0 0)) (=> (not b) (= x1 3))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) " +
+                "(assert (and (=> b (> x0 0)) (=> b (= (* x0 x1) 1)) (=> (not b) (= x0 0)) (=> (not b) (= x1 3))))",
         )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
@@ -228,10 +190,7 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `unproved leading coefficients retain their zero fibers`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= (* (- x0 1) x1 x1) 0) (> x0 2) (< (* x1 x1) 1)))",
-        )
+        val source = unprobedSource("(assert (and (= (* (- x0 1) x1 x1) 0) (> x0 2) (< (* x1 x1) 1)))")
 
         val witness = source.satisfyingAssignment()
 
@@ -241,13 +200,8 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `shared zero factors satisfy weak inequalities on required roots`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (assert (and (= (+ (* x0 x0) (* x1 x1)) 1)
-                         (>= (* (- (+ (* x0 x0) (* x1 x1)) 1) (+ x1 x0 1)) 0)))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(assert (and (= (+ (* x0 x0) (* x1 x1)) 1) (>= (* (- (+ (* x0 x0) (* x1 x1)) 1) (+ x1 x0 1)) 0)))",
         )
 
         val witness = source.satisfyingAssignment()
@@ -260,13 +214,8 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `shared zero factors cannot satisfy strict inequalities on required roots`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (assert (and (= (+ (* x0 x0) (* x1 x1)) 1)
-                         (> (* (- (+ (* x0 x0) (* x1 x1)) 1) (+ x1 x0 1)) 0)))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(assert (and (= (+ (* x0 x0) (* x1 x1)) 1) (> (* (- (+ (* x0 x0) (* x1 x1)) 1) (+ x1 x0 1)) 0)))",
         )
 
         val result = source.solve()
@@ -276,10 +225,7 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `required repeated roots retain their exact algebraic coordinate`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= (* (- (* x0 x0) 2) (- (* x0 x0) 2)) 0))",
-        )
+        val source = unprobedSource("(assert (= (* (- (* x0 x0) 2) (- (* x0 x0) 2)) 0))")
 
         val witness = source.satisfyingAssignment()
 
@@ -291,10 +237,7 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `a required polynomial without real roots refutes its complete region`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= (+ (* x0 x0) 1) 0))",
-        )
+        val source = unprobedSource("(assert (= (+ (* x0 x0) 1) 0))")
 
         val result = source.solve()
 
@@ -303,10 +246,7 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `degree ordered complete projection retains original inequality coordinates`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (> x0 (* x1 x1)) (> x1 0) (> x0 0)))",
-        )
+        val source = unprobedSource("(assert (and (> x0 (* x1 x1)) (> x1 0) (> x0 0)))")
 
         val witness = source.satisfyingAssignment()
 
@@ -320,13 +260,9 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `conditional equality sections reconstruct all original coordinates after a refuted region`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (or (and (not b) (= x0 x1) (= x0 (+ x1 1)))
-                        (and b (= x0 (* x1 x1)) (= (* x1 x1) 2))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) " +
+                "(assert (or (and (not b) (= x0 x1) (= x0 (+ x1 1))) (and b (= x0 (* x1 x1)) (= (* x1 x1) 2))))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -343,10 +279,7 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `required zero products retain their singular coordinate sections`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= x0 0) (= (* x0 (+ (* x1 x1) (* x2 x2) (- 1))) 0)))",
-        )
+        val source = unprobedSource("(assert (and (= x0 0) (= (* x0 (+ (* x1 x1) (* x2 x2) (- 1))) 0)))")
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
@@ -357,13 +290,9 @@ class PolynomialBooleanEqualityRegionsTest {
 
     @Test
     fun `Boolean pin retraction rebuilds conditional equality sections`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (and (=> b (= x0 (* x1 x1)))
-                         (=> (not b) (= x0 (+ (* x1 x1) 1))) (= (* x1 x1) 2)))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) " +
+                "(assert (and (=> b (= x0 (* x1 x1))) (=> (not b) (= x0 (+ (* x1 x1) 1))) (= (* x1 x1) 2)))",
         )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 

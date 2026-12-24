@@ -19,16 +19,11 @@ import kotlin.test.assertTrue
 class PolynomialConsequenceRefutationTest {
     @Test
     fun `complete consequences combine nonzero equations and weighted squares beyond probe dimensions`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (declare-const a Real) (declare-const b Real) (declare-const w Real)
-            (declare-const u Real) (declare-const x Real)
-            (assert (and (> a 0) (> b 0) (= (* a (- w (* x x))) 0)
-              (= (+ (* a w) (* b u) (- (* a x x))) 0)
-              (= (+ a (* x x) (* (- 2) x) 1 u) 0)))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const a Real) (declare-const b Real) (declare-const w Real) (declare-const u Real) " +
+                "(declare-const x Real) " +
+                "(assert (and (> a 0) (> b 0) (= (* a (- w (* x x))) 0) (= (+ (* a w) (* b u) (- (* a x x))) 0) " +
+                "(= (+ a (* x x) (* (- 2) x) 1 u) 0)))",
         )
 
         val result = source.solve(QfNraParams(maximumWork = 100_000))
@@ -41,16 +36,11 @@ class PolynomialConsequenceRefutationTest {
 
     @Test
     fun `complete square consequences retain the feasible zero factor branch`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (declare-const a Real) (declare-const b Real) (declare-const w Real)
-            (declare-const u Real) (declare-const x Real)
-            (assert (and (> a 0) (>= b 0) (= (* a (- w (* x x))) 0)
-              (= (+ (* a w) (* b u) (- (* a x x))) 0)
-              (= (+ a (* x x) (* (- 2) x) 1 u) 0)))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const a Real) (declare-const b Real) (declare-const w Real) (declare-const u Real) " +
+                "(declare-const x Real) " +
+                "(assert (and (> a 0) (>= b 0) (= (* a (- w (* x x))) 0) (= (+ (* a w) (* b u) (- (* a x x))) 0) " +
+                "(= (+ a (* x x) (* (- 2) x) 1 u) 0)))",
         )
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -64,13 +54,7 @@ class PolynomialConsequenceRefutationTest {
 
     @Test
     fun `complete consequences keep guarded equation alternatives separate`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (assert (or (and (> x0 0) (= (* x0 x1) 0) (> x1 0)) (= x1 1)))
-            """.trimIndent(),
-        )
+        val source = unprobedSource("(assert (or (and (> x0 0) (= (* x0 x1) 0) (> x1 0)) (= x1 1)))")
 
         val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
 
@@ -113,23 +97,17 @@ class PolynomialConsequenceRefutationTest {
 
     @Test
     fun `complete weighted square reasoning refutes coupled positive polynomial equations`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val a = "(* 64 alpha b (^ r 7))"
         val t = "(* theta (+ (^ r 8) 1))"
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations
-            (declare-const delta Real) (declare-const alpha Real) (declare-const mu Real)
-            (declare-const lambda Real) (declare-const theta Real) (declare-const gamma Real)
-            (declare-const v Real) (declare-const r Real) (declare-const b Real)
-            (assert (and (> delta 0) (> alpha 0) (> mu 0) (> theta 0) (> gamma 0) (> v 0) (> r 0) (> b 0)
-              (= (* theta (- gamma (* b (+ (^ r 8) 1)))) 0)
-              (= (+ (* gamma mu) (* lambda b) (- v)) 0)
-              (= (+ (* 8 alpha (- gamma (* b (+ (^ r 8) 1)))) (* delta (- v r))) 0)
-              (= (+ (* $a $a) (* $a delta $t) (* 2 $a delta) (* 2 $a $t) $a
-                    (* (+ delta 1) (+ delta $t) (+ 1 $t))
-                    (- (* 8 delta lambda theta b (^ r 7)))) 0)))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const delta Real) (declare-const alpha Real) (declare-const mu Real) " +
+                "(declare-const lambda Real) (declare-const theta Real) (declare-const gamma Real) " +
+                "(declare-const v Real) (declare-const r Real) (declare-const b Real) " +
+                "(assert (and (> delta 0) (> alpha 0) (> mu 0) (> theta 0) (> gamma 0) (> v 0) (> r 0) (> b 0) " +
+                "(= (* theta (- gamma (* b (+ (^ r 8) 1)))) 0) (= (+ (* gamma mu) (* lambda b) (- v)) 0) " +
+                "(= (+ (* 8 alpha (- gamma (* b (+ (^ r 8) 1)))) (* delta (- v r))) 0) " +
+                "(= (+ (* $a $a) (* $a delta $t) (* 2 $a delta) (* 2 $a $t) $a (* (+ delta 1) (+ delta $t) (+ 1 $t)) " +
+                "(- (* 8 delta lambda theta b (^ r 7)))) 0)))",
         )
 
         val result = source.solve(QfNraParams(maximumWork = 1_000_000))

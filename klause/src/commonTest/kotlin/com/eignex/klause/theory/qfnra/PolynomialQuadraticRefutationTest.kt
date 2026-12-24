@@ -147,10 +147,7 @@ class PolynomialQuadraticRefutationTest {
 
     @Test
     fun `a quadratic conflict stays inside its Boolean region`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (or (and (<= (+ (* x0 x0) (* x1 x1)) 1) (>= x0 2)) (= x0 0)))",
-        )
+        val source = unprobedSource("(assert (or (and (<= (+ (* x0 x0) (* x1 x1)) 1) (>= x0 2)) (= x0 0)))")
 
         val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
 

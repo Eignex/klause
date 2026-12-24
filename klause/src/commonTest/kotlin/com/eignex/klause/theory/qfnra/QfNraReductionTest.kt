@@ -51,15 +51,12 @@ class QfNraReductionTest {
 
     @Test
     fun `retained equalities reduce projection predicates without removing coordinates`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val expression = "(+ (* x0 x0) (* x1 x1) x0)"
         for ((lower, upper) in listOf(
             "(> (* 4 $expression) 5)" to "(< (* 3 $expression) 4)",
             "(not (<= (* 4 $expression) 5))" to "(not (>= (* 3 $expression) 4))",
         )) {
-            val source = SmtLibPolynomial.parse(
-                "$declarations (assert (= (+ (* x0 x0) (* x1 x1)) 1)) (assert $lower) (assert $upper)",
-            )
+            val source = unprobedSource("(assert (= (+ (* x0 x0) (* x1 x1)) 1)) (assert $lower) (assert $upper)")
 
             val witness = source.satisfyingAssignment(
                 QfNraParams(maximumWork = 500_000, polynomialLimits = PolynomialLimits(maxMatrixCells = 9)),
@@ -78,15 +75,12 @@ class QfNraReductionTest {
 
     @Test
     fun `partial even powers retain zero boundary completions`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         for (predicate in listOf(
             "(= (+ (* x1 x1) (* x2 x2)) 0)",
             "(not (> (+ (* x1 x1) (* x2 x2)) 0))",
             "(>= (- (+ (* x1 x1) (* x2 x2))) 0)",
         )) {
-            val source = SmtLibPolynomial.parse(
-                "$declarations (assert (= (* x0 x0) 1)) (assert $predicate)",
-            )
+            val source = unprobedSource("(assert (= (* x0 x0) 1)) (assert $predicate)")
 
             val point = source.satisfyingAssignment()
 
@@ -97,10 +91,7 @@ class QfNraReductionTest {
 
     @Test
     fun `partial odd powers retain sign changing completions`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= (* x0 x0) 1)) (assert (= (+ (* x1 x1 x1) (* x0 x0)) 0))",
-        )
+        val source = unprobedSource("(assert (= (* x0 x0) 1)) (assert (= (+ (* x1 x1 x1) (* x0 x0)) 0))")
 
         val point = source.satisfyingAssignment()
 
@@ -109,11 +100,10 @@ class QfNraReductionTest {
 
     @Test
     fun `independent missing boundaries avoid Cartesian sample products`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val constraints = (0 until 8).joinToString(" ") {
             "(assert (= (+ (* x${2 * it} x${2 * it}) (* x${2 * it + 1} x${2 * it + 1})) 1))"
         }
-        val source = SmtLibPolynomial.parse("$declarations $constraints")
+        val source = unprobedSource(constraints)
 
         val point = source.satisfyingAssignment(QfNraParams(maximumWork = 2_000_000))
 
@@ -126,10 +116,7 @@ class QfNraReductionTest {
 
     @Test
     fun `a rejected mixed boundary retains later partial samples`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= (* x0 x0) 1)) (assert (> (+ (* x1 x1) x0) 0))",
-        )
+        val source = unprobedSource("(assert (= (* x0 x0) 1)) (assert (> (+ (* x1 x1) x0) 0))")
         val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 4))
 
         val point = source.satisfyingAssignment(params)
@@ -140,10 +127,7 @@ class QfNraReductionTest {
 
     @Test
     fun `an independent disequality retains its nonzero samples`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= (* x0 x0) 1)) (assert (not (= (* x1 x1) 0)))",
-        )
+        val source = unprobedSource("(assert (= (* x0 x0) 1)) (assert (not (= (* x1 x1) 0)))")
 
         val point = source.satisfyingAssignment()
 
@@ -154,10 +138,7 @@ class QfNraReductionTest {
 
     @Test
     fun `an exact sample can satisfy predicates before their full projection fits`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= (* x0 x0) 1)) (assert (> (- (* x1 x1) x0) 0))",
-        )
+        val source = unprobedSource("(assert (= (* x0 x0) 1)) (assert (> (- (* x1 x1) x0) 0))")
         val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 4))
 
         val point = source.satisfyingAssignment(params)
@@ -168,10 +149,7 @@ class QfNraReductionTest {
 
     @Test
     fun `exhausted partial samples leave unprojected root boundaries searchable`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1))",
-        )
+        val source = unprobedSource("(assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1))")
 
         val point = source.satisfyingAssignment()
 
@@ -183,11 +161,7 @@ class QfNraReductionTest {
 
     @Test
     fun `incompatible equality fibres remain refutable after partial sampling`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1)) " +
-                "(assert (= (* x1 x1) 1))",
-        )
+        val source = unprobedSource("(assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1)) (assert (= (* x1 x1) 1))")
 
         val result = source.solve()
 
@@ -196,10 +170,8 @@ class QfNraReductionTest {
 
     @Test
     fun `a partial projection refusal retains the complete required family`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (> (+ (* x0 x0 x0 x0) (* x1 x1 x1 x1)) 0)) " +
-                "(assert (= (+ (* x0 x0) (* x1 x1)) 1))",
+        val source = unprobedSource(
+            "(assert (> (+ (* x0 x0 x0 x0) (* x1 x1 x1 x1)) 0)) (assert (= (+ (* x0 x0) (* x1 x1)) 1))",
         )
         val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 36))
 
@@ -213,10 +185,7 @@ class QfNraReductionTest {
 
     @Test
     fun `containing cancellation withholds exhaustion of a partial projection`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1))",
-        )
+        val source = unprobedSource("(assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1))")
         lateinit var query: QfNraQuery
         query = QfNraQuery(source.formula, source.boolCount, source.realCount,
             QfNraParams(cancellation = ExecutionControl { query.stats.liftedCells > 0L }), PolynomialCondition())
@@ -230,10 +199,8 @@ class QfNraReductionTest {
 
     @Test
     fun `graph reductions and affine fibers reconstruct every original coordinate in reverse order`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= x0 (+ (* x1 x1) 1)) (= x2 (+ x0 x3)) " +
-                "(>= x3 x1) (<= x3 (+ x1 1))))",
+        val source = unprobedSource(
+            "(assert (and (= x0 (+ (* x1 x1) 1)) (= x2 (+ x0 x3)) (>= x3 x1) (<= x3 (+ x1 1))))",
         )
 
         val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -251,9 +218,8 @@ class QfNraReductionTest {
 
     @Test
     fun `affine elimination preserves strictness at coincident endpoints`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         for ((relation, feasible) in listOf(">=" to true, ">" to false)) {
-            val source = SmtLibPolynomial.parse("$declarations (assert ($relation x0 1)) (assert (<= x0 1))")
+            val source = unprobedSource("(assert ($relation x0 1)) (assert (<= x0 1))")
 
             val result = source.solve()
 
@@ -268,12 +234,9 @@ class QfNraReductionTest {
 
     @Test
     fun `affine elimination reconstructs one sided polynomial fibers in reverse order`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         for ((relation, direction) in listOf(">" to 1, "<" to -1)) {
             val boundary = if (direction > 0) "(* x1 x1)" else "(- (* x1 x1))"
-            val source = SmtLibPolynomial.parse(
-                "$declarations (assert ($relation x0 $boundary)) (assert (> x1 0))",
-            )
+            val source = unprobedSource("(assert ($relation x0 $boundary)) (assert (> x1 0))")
 
             val witness = source.satisfyingAssignment()
 
@@ -287,10 +250,7 @@ class QfNraReductionTest {
 
     @Test
     fun `affine elimination refutes a strict inequality cycle without matrices`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (> x0 x1) (> x1 x2) (>= x2 x0)))",
-        )
+        val source = unprobedSource("(assert (and (> x0 x1) (> x1 x2) (>= x2 x0)))")
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
@@ -299,10 +259,7 @@ class QfNraReductionTest {
 
     @Test
     fun `affine elimination retains variable coefficient zero fibers and required equations`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= x0 0) (= x1 1) (>= (* x0 x1) 0) (> x2 x1)))",
-        )
+        val source = unprobedSource("(assert (and (= x0 0) (= x1 1) (>= (* x0 x1) 0) (> x2 x1)))")
 
         val witness = source.satisfyingAssignment()
 
@@ -314,10 +271,7 @@ class QfNraReductionTest {
 
     @Test
     fun `affine elimination preserves a disequality on a remaining coordinate`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (not (= x0 0)) (> x1 x0)))",
-        )
+        val source = unprobedSource("(assert (and (not (= x0 0)) (> x1 x0)))")
 
         val witness = source.satisfyingAssignment()
 
@@ -328,10 +282,7 @@ class QfNraReductionTest {
 
     @Test
     fun `affine elimination reconstructs coincident irrational endpoints exactly`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= (* x1 x1) 2) (> x1 0) (>= x0 x1) (<= x0 x1)))",
-        )
+        val source = unprobedSource("(assert (and (= (* x1 x1) 2) (> x1 0) (>= x0 x1) (<= x0 x1)))")
 
         val witness = source.satisfyingAssignment()
 
@@ -343,10 +294,8 @@ class QfNraReductionTest {
 
     @Test
     fun `affine elimination reconstructs a strict interval between irrational endpoints`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= (* x1 x1) 2) (> x1 0) (= (* x2 x2) 3) (> x2 0) " +
-                "(> x0 x1) (< x0 x2)))",
+        val source = unprobedSource(
+            "(assert (and (= (* x1 x1) 2) (> x1 0) (= (* x2 x2) 3) (> x2 0) (> x0 x1) (< x0 x2)))",
         )
 
         val witness = source.satisfyingAssignment()
@@ -358,10 +307,8 @@ class QfNraReductionTest {
 
     @Test
     fun `affine elimination retains Boolean pins and negated numeric requirements`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (= x1 0)) " +
-                "(assert (or (and b (not (<= x0 x1))) (and (not b) (<= x0 x1))))",
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (= x1 0)) (assert (or (and b (not (<= x0 x1))) (and (not b) (<= x0 x1))))",
         )
         for (truth in listOf(true, false, true)) {
             val witness = source.satisfyingAssignment(condition = PolynomialCondition(bools = mapOf(0 to truth)))
@@ -374,10 +321,9 @@ class QfNraReductionTest {
 
     @Test
     fun `factored weak boundaries retain either zero coordinate fiber`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         for (fixed in 0..1) {
-            val source = SmtLibPolynomial.parse(
-                "$declarations (assert (and (> x${1 - fixed} 0) (>= x$fixed 0) (<= x$fixed 0) " +
+            val source = unprobedSource(
+                "(assert (and (> x${1 - fixed} 0) (>= x$fixed 0) (<= x$fixed 0) " +
                     "(>= (* x0 x0 x1 x1 (+ x0 x1)) 0) (<= (* x0 x0 x1 x1 (- x0 x1)) 0)))",
             )
 
@@ -392,10 +338,8 @@ class QfNraReductionTest {
 
     @Test
     fun `factored boundaries retain odd monomial signs in original predicates`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (>= x0 (- 1)) (<= x0 (- 1)) (>= x1 2) " +
-                "(>= (* x0 x0 x0 x1 (+ x0 x1)) 0)))",
+        val source = unprobedSource(
+            "(assert (and (>= x0 (- 1)) (<= x0 (- 1)) (>= x1 2) (>= (* x0 x0 x0 x1 (+ x0 x1)) 0)))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -405,10 +349,7 @@ class QfNraReductionTest {
 
     @Test
     fun `affine boundary intersections solve without dense matrix allocation`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (> x0 0) (>= (* x0 x1) 1) (<= (* x0 x1) 2)))",
-        )
+        val source = unprobedSource("(assert (and (> x0 0) (>= (* x0 x1) 1) (<= (* x0 x1) 2)))")
 
         val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
@@ -421,10 +362,7 @@ class QfNraReductionTest {
 
     @Test
     fun `affine projection retains zero leading coefficient fibers`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (>= x0 0) (<= x0 0) (>= (* x0 x1) 0) (>= (+ (* x0 x1) 1) 0)))",
-        )
+        val source = unprobedSource("(assert (and (>= x0 0) (<= x0 0) (>= (* x0 x1) 0) (>= (+ (* x0 x1) 1) 0)))")
 
         val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
@@ -434,10 +372,7 @@ class QfNraReductionTest {
 
     @Test
     fun `affine elimination refutes complementary derived bounds`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (>= x0 (* x1 x2)) (< x0 (* x3 x4)) (>= (* x1 x2) (* x3 x4))))",
-        )
+        val source = unprobedSource("(assert (and (>= x0 (* x1 x2)) (< x0 (* x3 x4)) (>= (* x1 x2) (* x3 x4))))")
 
         val result = source.solve()
 
@@ -446,9 +381,8 @@ class QfNraReductionTest {
 
     @Test
     fun `equality remainder refutes complementary reduced predicates`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= (* x2 x2 x2) (+ (* x0 x1) (* x0 x0) 1)) " +
+        val source = unprobedSource(
+            "(assert (and (= (* x2 x2 x2) (+ (* x0 x1) (* x0 x0) 1)) " +
                 "(> (* x2 x2 x2) 2) (<= (+ (* x0 x1) (* x0 x0) 1) 2)))",
         )
 
