@@ -13,6 +13,7 @@ import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.pipeline.integer.executeNonlinearIntegerWithBlocks
 import com.eignex.klause.solver.pipeline.integer.minimize
 import com.eignex.klause.solver.pipeline.integer.optimizeNumerically
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
@@ -20,6 +21,7 @@ import com.eignex.klause.solver.pipeline.linear.checkIndependentComponents
 import com.eignex.klause.solver.pipeline.polynomial.PolynomialRouteExecution
 import com.eignex.klause.solver.pipeline.polynomial.boundTo
 import com.eignex.klause.solver.pipeline.polynomial.executePolynomialRoute
+import com.eignex.klause.solver.pipeline.polynomial.executePolynomialWithBlocks
 import com.eignex.klause.solver.pipeline.transcendental.asQuadraticExecution
 import com.eignex.klause.solver.pipeline.transcendental.execute
 import com.eignex.klause.solver.pipeline.transcendental.optimizeTranscendental

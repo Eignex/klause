@@ -1,19 +1,18 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.ComponentCheck
@@ -30,31 +29,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class PolynomialBlockExecutionTest {
-    private fun executeSmt(
-        script: String,
-        polynomial: PolynomialTheoryParams = PolynomialTheoryParams(),
-        nonlinearInteger: NonlinearIntegerTheoryParams? = null,
-        boundCancellation: ExecutionControl = ExecutionControl.Never,
-    ): Pair<SourceExecutionResult.Polynomial, Map<String, Int>> {
-        val parsed = admitSmt(script)
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                parsed.source,
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-                boundCancellation = boundCancellation,
-            ),
-        )
-        val request = if (nonlinearInteger != null) {
-            SourceExecutionRequest(invocation, nonlinearInteger)
-        } else {
-            SourceExecutionRequest(invocation, polynomial = polynomial)
-        }
-        val result = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
-        val names = parsed.realVarNames.ifEmpty { parsed.intVarNames }
-        return result to names
-    }
-
     @Test
     fun `independent polynomial components should refute a contradictory component under a tight work cap`() {
         val decls = (0 until 5).joinToString("\n") { i ->
@@ -109,55 +83,6 @@ class PolynomialBlockExecutionTest {
     }
 
     @Test
-    fun `independent nonlinear integer components should refute a contradictory component under a tight cap`() {
-        val nonlinear = (0 until 5).joinToString("\n") { i ->
-            "(declare-const x$i Int) (declare-const y$i Int) " +
-                "(assert (= (* x$i y$i) 6)) (assert (>= x$i 2)) (assert (>= y$i 2))"
-        }
-        val script = """
-            $nonlinear
-            (declare-const a Int)
-            (declare-const b Int)
-            (assert (= (+ (* 2 a) (* 2 b)) 1))
-            (check-sat)
-        """.trimIndent()
-
-        val (execution, _) = executeSmt(
-            script,
-            nonlinearInteger = NonlinearIntegerTheoryParams(
-                maximumCandidates = 1L,
-                nodeBudget = NodeBudget(10L),
-            ),
-            boundCancellation = ExecutionControl { true },
-        )
-
-        assertIs<OpenTheoryResult.Unsat>(execution.result.result)
-    }
-
-    @Test
-    fun `independent nonlinear integer components should join integer witnesses across components`() {
-        val script = """
-            (declare-const x Int)
-            (declare-const u Int)
-            (declare-const w Int)
-            (assert (= (* x x) 4))
-            (assert (> x 0))
-            (assert (= (* u u) 9))
-            (assert (< u 0))
-            (assert (>= w 7))
-            (assert (<= w 7))
-            (check-sat)
-        """.trimIndent()
-
-        val (execution, intNames) = executeSmt(script)
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
-        assertEquals(2L, assignment.intValue(intNames.getValue("x")).toLong())
-        assertEquals(-3L, assignment.intValue(intNames.getValue("u")).toLong())
-        assertEquals(7L, assignment.intValue(intNames.getValue("w")).toLong())
-    }
-
-    @Test
     fun `engine specific assumptions should be respected on multi component polynomial sources`() {
         val script = """
             (declare-const b Bool)
@@ -188,25 +113,6 @@ class PolynomialBlockExecutionTest {
         assertEquals(false, assignment.boolValue(boolId))
         val y = assertNotNull(assignment.algebraicRealValue(parsed.realVarNames.getValue("y")))
         assertEquals(0, AlgebraicArithmetic().compare(y, AlgebraicArithmetic().rational(BigFraction.ofLong(-3))))
-    }
-
-    @Test
-    fun `finite candidate limits should stay bounded across nonlinear integer components`() {
-        val blocks = (0 until 5).joinToString("\n") { i ->
-            "(declare-const x$i Int) (declare-const y$i Int) " +
-                "(assert (= (* x$i y$i) 6)) (assert (>= x$i 2)) (assert (>= y$i 2))"
-        }
-        val script = """
-            $blocks
-            (check-sat)
-        """.trimIndent()
-
-        val (execution, _) = executeSmt(
-            script,
-            nonlinearInteger = NonlinearIntegerTheoryParams(maximumCandidates = 1L),
-        )
-
-        assertIs<OpenTheoryResult.Unknown>(execution.result.result)
     }
 
     @Test
